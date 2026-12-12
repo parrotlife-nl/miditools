@@ -44,6 +44,7 @@ site/                start page
 - Apps depend on packages, never on each other. Packages never import from apps.
 - `ui` and `notation` may use `core`; `core` uses nothing else in the repository.
 - Packages are defined up front from this spec, not grown "when a second tool needs it". A tool may keep code in its own folder until a second tool needs it; then it moves to the package this spec names.
+- **How code moves into a package:** a tool's local copy is written with the package's names and signatures. The package change lands first, with its tests; the tool then switches to it and deletes its copy in its own pull request. The tool owner first lists what its version does (keys, gestures, labels, test needs), and the package version covers that list.
 - Every app reads device data only through `core`'s profile API, which reads `profiles/` (see the Profiles proposal).
 
 **Ownership** (where each shared capability lives)
@@ -179,6 +180,10 @@ One data file in `profiles/vocabulary/`: scale and mode names with intervals (Mu
 
 `<case>.mid` (input), optional `<case>.take.mid` (a performance, Practice) or `<case>.expected.mid` (an operation result, Toolbox), and `<case>.expected.json` (expected values with tolerances). Simulated-port cases use the same `expected.json`.
 
+- Each fixture set has a `CONVENTIONS.md` next to it (grid labels, swing %, offset signs, how "straight" is written), kept by the set's owner. A change to a convention re-runs every tool's fixture tests on the latest `main` before it merges.
+- Before a case is rendered, its `expected.json` is checked against the material it needs: enough bars for the loop length it expects, the pulse a meter needs, fixed (not random) offsets for values it asserts.
+- Committed fixtures are synthetic. Recordings and files from real devices or other sources stay in the git-ignored `private/` folder; a committed fixture reproduces their traits.
+
 ## 6. Licences
 
 | What | Licence |
@@ -212,6 +217,9 @@ One data file in `profiles/vocabulary/`: scale and mode names with intervals (Mu
 
 - **One harness:** the simulated ports (§4.1) and the fixture convention (§5.5) for every tool.
 - **Rendered fixtures** from MIDAS (issue #249), extended with Practice performances and Toolbox operation cases; captured dumps and folders from the author's devices for the Librarian.
+- **Simulations follow real devices:** the simulated devices are built to reproduce the raw recordings made in the spike (§10), not only what a spec assumes.
+- **User goals:** each tool's spec names three or four goals in plain words; each has an end-to-end test with a large, real-size file.
+- **Raw data is kept:** every tool that measures or analyses saves the raw input with its results (as Timing's run files do), so results can be re-analysed and fixes re-checked offline. Exports are also offered as `.zip`, so they can be attached to a GitHub issue.
 - After each build: a structured test with real gear, feature by feature; findings fixed in a follow-up session. Then a usability test with two or three musicians on the tool's main task.
 
 ## 10. Shared spike
