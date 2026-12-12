@@ -14,3 +14,6 @@ public/vendor/
 # Playwright
 test-results/
 playwright-report/
+
+# Files The Boss supplies (songs, manuals, recordings): local only, never committed
+private/
