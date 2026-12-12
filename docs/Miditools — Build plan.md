@@ -14,7 +14,7 @@ Dec 11, 2026 · Build baseline
 | **Practice**, **Profiles**, **Score** (phases 2–3) | `apps/practice`, `apps/profiles`, `apps/score` | Wave 2 |
 | **Librarian** | `apps/librarian` | Wave 3 (needs the SysEx sandbox from Profiles) |
 
-- **Size the team to the weekly usage limit, not the 5-hour one.** Five sessions with reviewers use a full weekly limit in about 12 hours. Default: **three sessions at once** (PM, Core and one tool session), started right after a weekly reset; the PM adds a tool session only when the weekly limit leaves room for it. When a tool session finishes, the PM starts the next one from the waves above.
+- **Size the team to the weekly usage limit, not the 5-hour one.** Five sessions with reviewers use a full weekly limit in about 12 hours. Default: **four sessions at once** (PM, Core and two tool sessions), started right after a weekly reset; the PM adds a tool session only when the weekly limit leaves room for it. When a tool session finishes, the PM starts the next one from the waves above.
 - **Features that touch the same files** (in one tool or one package) are built one after another, or after a small refactor that gives each feature its own file and a short hook point. Never in parallel.
 - **Playwright ports**, one per workstream so test runs never collide: Core 4310, Score 4320, Analyzer 4330, Practice 4340, Timing 4350, Toolbox 4360, Profiles 4370, Librarian 4380.
 - Wave order is a default, not a rule: the PM may move a tool forward when its dependencies are ready (Practice needs `notation` stable; Profiles needs the profile API; Librarian needs Profiles' SysEx sandbox).
