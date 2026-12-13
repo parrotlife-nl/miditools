@@ -17,7 +17,8 @@
       "cc_msb": 0,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -25,7 +26,8 @@
       "cc_msb": 1,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -33,7 +35,8 @@
       "cc_msb": 2,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -41,7 +44,8 @@
       "cc_msb": 4,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -49,7 +53,8 @@
       "cc_msb": 5,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Bank and parameters",
@@ -57,7 +62,8 @@
       "cc_msb": 6,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -65,7 +71,8 @@
       "cc_msb": 7,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -73,7 +80,8 @@
       "cc_msb": 8,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "centered"
+      "orientation": "centered",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -81,7 +89,8 @@
       "cc_msb": 10,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "centered"
+      "orientation": "centered",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -89,7 +98,8 @@
       "cc_msb": 11,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -97,7 +107,8 @@
       "cc_msb": 12,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -105,7 +116,8 @@
       "cc_msb": 13,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -113,7 +125,8 @@
       "cc_msb": 16,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -121,7 +134,8 @@
       "cc_msb": 17,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -129,7 +143,8 @@
       "cc_msb": 18,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -137,7 +152,8 @@
       "cc_msb": 19,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Bank and parameters",
@@ -145,7 +161,8 @@
       "cc_msb": 32,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Bank and parameters",
@@ -153,7 +170,8 @@
       "cc_msb": 38,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -161,7 +179,8 @@
       "cc_msb": 64,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -169,7 +188,8 @@
       "cc_msb": 65,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -177,7 +197,8 @@
       "cc_msb": 66,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -185,7 +206,8 @@
       "cc_msb": 67,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -193,7 +215,8 @@
       "cc_msb": 68,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -201,7 +224,8 @@
       "cc_msb": 69,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -209,7 +233,8 @@
       "cc_msb": 70,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -217,7 +242,8 @@
       "cc_msb": 71,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -225,7 +251,8 @@
       "cc_msb": 72,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -233,7 +260,8 @@
       "cc_msb": 73,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -241,7 +269,8 @@
       "cc_msb": 74,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -249,7 +278,8 @@
       "cc_msb": 75,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -257,7 +287,8 @@
       "cc_msb": 76,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -265,7 +296,8 @@
       "cc_msb": 77,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -273,7 +305,8 @@
       "cc_msb": 78,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -281,7 +314,8 @@
       "cc_msb": 79,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -289,7 +323,8 @@
       "cc_msb": 80,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -297,7 +332,8 @@
       "cc_msb": 81,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -305,7 +341,8 @@
       "cc_msb": 82,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -313,7 +350,8 @@
       "cc_msb": 83,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -321,7 +359,8 @@
       "cc_msb": 84,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -329,7 +368,8 @@
       "cc_msb": 88,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -337,7 +377,8 @@
       "cc_msb": 91,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -345,7 +386,8 @@
       "cc_msb": 92,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -353,7 +395,8 @@
       "cc_msb": 93,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -361,7 +404,8 @@
       "cc_msb": 94,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Controllers",
@@ -369,7 +413,8 @@
       "cc_msb": 95,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Bank and parameters",
@@ -377,7 +422,8 @@
       "cc_msb": 96,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Bank and parameters",
@@ -385,7 +431,8 @@
       "cc_msb": 97,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Bank and parameters",
@@ -393,7 +440,8 @@
       "cc_msb": 98,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Bank and parameters",
@@ -401,7 +449,8 @@
       "cc_msb": 99,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Bank and parameters",
@@ -409,7 +458,8 @@
       "cc_msb": 100,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Bank and parameters",
@@ -417,7 +467,8 @@
       "cc_msb": 101,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Channel Mode",
@@ -425,7 +476,8 @@
       "cc_msb": 120,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Channel Mode",
@@ -433,7 +485,8 @@
       "cc_msb": 121,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Channel Mode",
@@ -441,7 +494,8 @@
       "cc_msb": 122,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Channel Mode",
@@ -449,7 +503,8 @@
       "cc_msb": 123,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Channel Mode",
@@ -457,7 +512,8 @@
       "cc_msb": 124,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Channel Mode",
@@ -465,7 +521,8 @@
       "cc_msb": 125,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Channel Mode",
@@ -473,7 +530,8 @@
       "cc_msb": 126,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     },
     {
       "section": "Channel Mode",
@@ -481,7 +539,8 @@
       "cc_msb": 127,
       "cc_min_value": 0,
       "cc_max_value": 127,
-      "orientation": "0-based"
+      "orientation": "0-based",
+      "origin": "extension"
     }
   ],
   "triggers": [
@@ -491,7 +550,8 @@
       "midi_channel": 10,
       "note_number_min_value": 35,
       "note_number_max_value": 35,
-      "note_number_default_value": 35
+      "note_number_default_value": 35,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -499,7 +559,8 @@
       "midi_channel": 10,
       "note_number_min_value": 36,
       "note_number_max_value": 36,
-      "note_number_default_value": 36
+      "note_number_default_value": 36,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -507,7 +568,8 @@
       "midi_channel": 10,
       "note_number_min_value": 37,
       "note_number_max_value": 37,
-      "note_number_default_value": 37
+      "note_number_default_value": 37,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -515,7 +577,8 @@
       "midi_channel": 10,
       "note_number_min_value": 38,
       "note_number_max_value": 38,
-      "note_number_default_value": 38
+      "note_number_default_value": 38,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -523,7 +586,8 @@
       "midi_channel": 10,
       "note_number_min_value": 39,
       "note_number_max_value": 39,
-      "note_number_default_value": 39
+      "note_number_default_value": 39,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -531,7 +595,8 @@
       "midi_channel": 10,
       "note_number_min_value": 40,
       "note_number_max_value": 40,
-      "note_number_default_value": 40
+      "note_number_default_value": 40,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -539,7 +604,8 @@
       "midi_channel": 10,
       "note_number_min_value": 41,
       "note_number_max_value": 41,
-      "note_number_default_value": 41
+      "note_number_default_value": 41,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -547,7 +613,8 @@
       "midi_channel": 10,
       "note_number_min_value": 42,
       "note_number_max_value": 42,
-      "note_number_default_value": 42
+      "note_number_default_value": 42,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -555,7 +622,8 @@
       "midi_channel": 10,
       "note_number_min_value": 43,
       "note_number_max_value": 43,
-      "note_number_default_value": 43
+      "note_number_default_value": 43,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -563,7 +631,8 @@
       "midi_channel": 10,
       "note_number_min_value": 44,
       "note_number_max_value": 44,
-      "note_number_default_value": 44
+      "note_number_default_value": 44,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -571,7 +640,8 @@
       "midi_channel": 10,
       "note_number_min_value": 45,
       "note_number_max_value": 45,
-      "note_number_default_value": 45
+      "note_number_default_value": 45,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -579,7 +649,8 @@
       "midi_channel": 10,
       "note_number_min_value": 46,
       "note_number_max_value": 46,
-      "note_number_default_value": 46
+      "note_number_default_value": 46,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -587,7 +658,8 @@
       "midi_channel": 10,
       "note_number_min_value": 47,
       "note_number_max_value": 47,
-      "note_number_default_value": 47
+      "note_number_default_value": 47,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -595,7 +667,8 @@
       "midi_channel": 10,
       "note_number_min_value": 48,
       "note_number_max_value": 48,
-      "note_number_default_value": 48
+      "note_number_default_value": 48,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -603,7 +676,8 @@
       "midi_channel": 10,
       "note_number_min_value": 49,
       "note_number_max_value": 49,
-      "note_number_default_value": 49
+      "note_number_default_value": 49,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -611,7 +685,8 @@
       "midi_channel": 10,
       "note_number_min_value": 50,
       "note_number_max_value": 50,
-      "note_number_default_value": 50
+      "note_number_default_value": 50,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -619,7 +694,8 @@
       "midi_channel": 10,
       "note_number_min_value": 51,
       "note_number_max_value": 51,
-      "note_number_default_value": 51
+      "note_number_default_value": 51,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -627,7 +703,8 @@
       "midi_channel": 10,
       "note_number_min_value": 52,
       "note_number_max_value": 52,
-      "note_number_default_value": 52
+      "note_number_default_value": 52,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -635,7 +712,8 @@
       "midi_channel": 10,
       "note_number_min_value": 53,
       "note_number_max_value": 53,
-      "note_number_default_value": 53
+      "note_number_default_value": 53,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -643,7 +721,8 @@
       "midi_channel": 10,
       "note_number_min_value": 54,
       "note_number_max_value": 54,
-      "note_number_default_value": 54
+      "note_number_default_value": 54,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -651,7 +730,8 @@
       "midi_channel": 10,
       "note_number_min_value": 55,
       "note_number_max_value": 55,
-      "note_number_default_value": 55
+      "note_number_default_value": 55,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -659,7 +739,8 @@
       "midi_channel": 10,
       "note_number_min_value": 56,
       "note_number_max_value": 56,
-      "note_number_default_value": 56
+      "note_number_default_value": 56,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -667,7 +748,8 @@
       "midi_channel": 10,
       "note_number_min_value": 57,
       "note_number_max_value": 57,
-      "note_number_default_value": 57
+      "note_number_default_value": 57,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -675,7 +757,8 @@
       "midi_channel": 10,
       "note_number_min_value": 58,
       "note_number_max_value": 58,
-      "note_number_default_value": 58
+      "note_number_default_value": 58,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -683,7 +766,8 @@
       "midi_channel": 10,
       "note_number_min_value": 59,
       "note_number_max_value": 59,
-      "note_number_default_value": 59
+      "note_number_default_value": 59,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -691,7 +775,8 @@
       "midi_channel": 10,
       "note_number_min_value": 60,
       "note_number_max_value": 60,
-      "note_number_default_value": 60
+      "note_number_default_value": 60,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -699,7 +784,8 @@
       "midi_channel": 10,
       "note_number_min_value": 61,
       "note_number_max_value": 61,
-      "note_number_default_value": 61
+      "note_number_default_value": 61,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -707,7 +793,8 @@
       "midi_channel": 10,
       "note_number_min_value": 62,
       "note_number_max_value": 62,
-      "note_number_default_value": 62
+      "note_number_default_value": 62,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -715,7 +802,8 @@
       "midi_channel": 10,
       "note_number_min_value": 63,
       "note_number_max_value": 63,
-      "note_number_default_value": 63
+      "note_number_default_value": 63,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -723,7 +811,8 @@
       "midi_channel": 10,
       "note_number_min_value": 64,
       "note_number_max_value": 64,
-      "note_number_default_value": 64
+      "note_number_default_value": 64,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -731,7 +820,8 @@
       "midi_channel": 10,
       "note_number_min_value": 65,
       "note_number_max_value": 65,
-      "note_number_default_value": 65
+      "note_number_default_value": 65,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -739,7 +829,8 @@
       "midi_channel": 10,
       "note_number_min_value": 66,
       "note_number_max_value": 66,
-      "note_number_default_value": 66
+      "note_number_default_value": 66,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -747,7 +838,8 @@
       "midi_channel": 10,
       "note_number_min_value": 67,
       "note_number_max_value": 67,
-      "note_number_default_value": 67
+      "note_number_default_value": 67,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -755,7 +847,8 @@
       "midi_channel": 10,
       "note_number_min_value": 68,
       "note_number_max_value": 68,
-      "note_number_default_value": 68
+      "note_number_default_value": 68,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -763,7 +856,8 @@
       "midi_channel": 10,
       "note_number_min_value": 69,
       "note_number_max_value": 69,
-      "note_number_default_value": 69
+      "note_number_default_value": 69,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -771,7 +865,8 @@
       "midi_channel": 10,
       "note_number_min_value": 70,
       "note_number_max_value": 70,
-      "note_number_default_value": 70
+      "note_number_default_value": 70,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -779,7 +874,8 @@
       "midi_channel": 10,
       "note_number_min_value": 71,
       "note_number_max_value": 71,
-      "note_number_default_value": 71
+      "note_number_default_value": 71,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -787,7 +883,8 @@
       "midi_channel": 10,
       "note_number_min_value": 72,
       "note_number_max_value": 72,
-      "note_number_default_value": 72
+      "note_number_default_value": 72,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -795,7 +892,8 @@
       "midi_channel": 10,
       "note_number_min_value": 73,
       "note_number_max_value": 73,
-      "note_number_default_value": 73
+      "note_number_default_value": 73,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -803,7 +901,8 @@
       "midi_channel": 10,
       "note_number_min_value": 74,
       "note_number_max_value": 74,
-      "note_number_default_value": 74
+      "note_number_default_value": 74,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -811,7 +910,8 @@
       "midi_channel": 10,
       "note_number_min_value": 75,
       "note_number_max_value": 75,
-      "note_number_default_value": 75
+      "note_number_default_value": 75,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -819,7 +919,8 @@
       "midi_channel": 10,
       "note_number_min_value": 76,
       "note_number_max_value": 76,
-      "note_number_default_value": 76
+      "note_number_default_value": 76,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -827,7 +928,8 @@
       "midi_channel": 10,
       "note_number_min_value": 77,
       "note_number_max_value": 77,
-      "note_number_default_value": 77
+      "note_number_default_value": 77,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -835,7 +937,8 @@
       "midi_channel": 10,
       "note_number_min_value": 78,
       "note_number_max_value": 78,
-      "note_number_default_value": 78
+      "note_number_default_value": 78,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -843,7 +946,8 @@
       "midi_channel": 10,
       "note_number_min_value": 79,
       "note_number_max_value": 79,
-      "note_number_default_value": 79
+      "note_number_default_value": 79,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -851,7 +955,8 @@
       "midi_channel": 10,
       "note_number_min_value": 80,
       "note_number_max_value": 80,
-      "note_number_default_value": 80
+      "note_number_default_value": 80,
+      "origin": "extension"
     },
     {
       "section": "GM drum map",
@@ -859,7 +964,8 @@
       "midi_channel": 10,
       "note_number_min_value": 81,
       "note_number_max_value": 81,
-      "note_number_default_value": 81
+      "note_number_default_value": 81,
+      "origin": "extension"
     }
   ],
   "programs": [
@@ -1703,6 +1809,11 @@
   "base": {
     "midi_guide": null,
     "overrides": []
+  },
+  "layers": {
+    "midi_guide": false,
+    "extension": true,
+    "overrides": 0
   },
   "attribution": [
     {

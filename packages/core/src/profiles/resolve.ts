@@ -5,7 +5,7 @@
 import { parseMidiGuideControls, parseMidiGuideTriggers } from './csv';
 import { ProfileError, schemaProblems, validateFile } from './schema';
 import { storageRecipeProblems } from './storage';
-import type { Attribution, DeviceExtension, DeviceProfile, ProfileIndex, MidiGuideControl, MidiGuidePin, MidiGuideTrigger, ResolvedVoice } from './types';
+import type { Attribution, DeviceExtension, DeviceProfile, ProfileIndex, MidiGuidePin, ProfileControl, ProfileTrigger, ResolvedVoice, RowOrigin } from './types';
 
 export const PROFILE_SCHEMA_VERSION = 1;
 
@@ -111,11 +111,12 @@ export function resolveProfile(inputs: ProfileInputs): DeviceProfile {
   }
   for (const o of overrides) if (o.identity.id !== id) problems.push(`override for ${o.identity.id} applied to ${id}`);
 
-  let controls: MidiGuideControl[] = controlsFile?.rows ?? [];
-  let triggers: MidiGuideTrigger[] = triggersFile?.rows ?? [];
+  const from = (origin: RowOrigin) => <T>(r: T) => ({ ...r, origin });
+  let controls: ProfileControl[] = (controlsFile?.rows ?? []).map(from('midi_guide'));
+  let triggers: ProfileTrigger[] = (triggersFile?.rows ?? []).map(from('midi_guide'));
   for (const o of overrides) {
-    controls = merge(controls, o.controls ?? [], controlKey);
-    triggers = merge(triggers, o.triggers ?? [], triggerKey);
+    controls = merge(controls, (o.controls ?? []).map(from('override')), controlKey);
+    triggers = merge(triggers, (o.triggers ?? []).map(from('override')), triggerKey);
   }
 
   // Later layers win per section: overrides correct the extension the same way they correct MIDI Guide.
@@ -187,6 +188,7 @@ export function resolveProfile(inputs: ProfileInputs): DeviceProfile {
     sources: layers.flatMap((l) => l.sources ?? []),
     notes: layers.flatMap((l) => l.notes ?? []),
     base: { midi_guide: controlsFile || triggersFile ? inputs.pin ?? null : null, overrides: overrides.map((o) => o.upstream!) },
+    layers: { midi_guide: !!(controlsFile || triggersFile), extension: ext !== null, overrides: overrides.length },
     attribution: [],
   };
   if (profile.base.midi_guide) profile.attribution.push(midiGuideAttribution(profile.base.midi_guide));
