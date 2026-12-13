@@ -2,7 +2,7 @@
  * Profiles (Profiles proposal §7): Browse and Device. Reads only the published index and profiles through core's
  * loader, so browsing needs no Web MIDI and works in every browser; only Test on the device asks for MIDI.
  */
-import { formatBytes, GENERAL_MIDI_ID, MidiHub, PROFILES_VERSION, profileLoader } from '@miditools/core';
+import { formatBytes, GENERAL_MIDI_ID, MidiHub, PROFILES_VERSION, profileLoader, Scheduler } from '@miditools/core';
 import type { DeviceProfile, DeviceType, ProfileIndex, ProfileLoader, VerificationStatus } from '@miditools/core';
 import { h } from '@miditools/ui';
 import { devicePage, SECTION_NAV, sectionId, statusBadge } from './device';
@@ -42,6 +42,10 @@ export class App {
   private hub: MidiHub | null = null;
   /** The current device page's Test on the device section; disposed when the page goes. */
   private test: TestPanel | null = null;
+  /** The page's one scheduler (Core spec §4.2), made with the first device page; device pages share it. */
+  private scheduler: Scheduler | null = null;
+  /** The current or last device page's simulated device, for the test hook: it outlives the page that made it. */
+  private lastSim: TestPanel['sim'] | null = null;
 
   /** A factory, not a loader: core's loader keeps a failed index request, so Try again needs a fresh one. */
   constructor(private readonly makeLoader: () => ProfileLoader = () => profileLoader()) {
@@ -63,11 +67,16 @@ export class App {
   dispose(): void {
     window.removeEventListener('hashchange', this.onHash);
     this.endTest();
+    this.scheduler?.stop();
+    this.scheduler = null;
   }
 
-  /** Test hook (e2e): what the simulated device on the current device page received, as hex, oldest first. */
+  /**
+   * Test hook (e2e): what the simulated device of the current or last device page received, as hex, oldest first,
+   * so a test can check what reached it as the page went.
+   */
   simulatedReceived(): string[] {
-    return this.test?.sim.requests.map((r) => formatBytes(r.data)) ?? [];
+    return this.lastSim?.requests.map((r) => formatBytes(r.data)) ?? [];
   }
 
   private endTest(): void {
@@ -282,7 +291,9 @@ export class App {
     }
     if (ticket !== this.ticket) return;
     this.endTest();
-    this.test = new TestPanel(this.midiHub(), profile);
+    this.scheduler ??= new Scheduler();
+    this.test = new TestPanel(this.midiHub(), profile, { scheduler: this.scheduler });
+    this.lastSim = this.test.sim;
     this.el.side.replaceChildren(
       back,
       h('ul', { class: 'toc' }, ...SECTION_NAV.map(([s, label]) => h('li', {}, h('button', { class: 'link', onclick: () => focusSection(s) }, label)))),

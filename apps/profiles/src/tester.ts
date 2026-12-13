@@ -3,7 +3,7 @@
  * profile suggests, and a tester that plays them on a port through core's scheduler, so tests run in virtual time.
  */
 import { createSysexDevice, drumVoices, exchangeSysex, IDENTITY_REQUEST, matchIdentity, Scheduler, SysexTimeoutError } from '@miditools/core';
-import type { DeviceProfile, MidiGuideControl, MidiGuideTrigger, MidiInputPort, MidiOutputPort, SysexDevice, TickSource, TimerClock } from '@miditools/core';
+import type { DeviceProfile, MidiGuideControl, MidiGuideTrigger, MidiInputPort, MidiOutputPort, ScheduleHandle, SysexDevice, TimerClock } from '@miditools/core';
 
 /** Velocity of a test note: loud enough to hear, below the 127 some devices treat as accent. */
 export const TEST_VELOCITY = 100;
@@ -110,22 +110,32 @@ export interface TesterOptions {
   /** Where replies arrive; without one, Identity Requests can't be answered. */
   input: MidiInputPort | null;
   channel: number;
-  /** Default performance.now(); tests pass a VirtualClock. */
-  clock?: TimerClock;
-  /** Default: the scheduler's worker; tests pass `clock.ticks()`. */
-  ticks?: TickSource;
+  /** The page's one scheduler (Core spec §4.2); its clock also times the Identity Request. */
+  scheduler: Scheduler;
   onSend?: (line: SentLine) => void;
 }
 
-/** Plays test messages to one output (and listens on one input). `dispose()` ends held notes and stops listening. */
+/** A note still sounding: its Note Off, when it is due, and the scheduled Note Off to cancel. */
+interface Held {
+  off: number[];
+  until: number;
+  handle: ScheduleHandle;
+}
+
+/**
+ * Plays test messages to one output (and listens on one input) on the page's scheduler. `dispose()` ends held notes,
+ * cancels what it scheduled and stops listening; the scheduler itself belongs to the page.
+ */
 export class DeviceTester {
   channel: number;
   readonly output: MidiOutputPort;
   readonly input: MidiInputPort | null;
-  private readonly clock: TimerClock | undefined;
   private readonly scheduler: Scheduler;
-  /** Notes still sounding: the Note Off to send on dispose, and when it is due. */
-  private held = new Map<string, { off: number[]; until: number }>();
+  /**
+   * Notes whose Note Off is not yet due, by channel and note. Pruned only by time (never from a scheduler callback,
+   * which runs up to the look-ahead early, while the Note Off may still wait in the port).
+   */
+  private held = new Map<string, Held>();
   private identity: AbortController | null = null;
   private disposed = false;
 
@@ -133,8 +143,7 @@ export class DeviceTester {
     this.output = options.output;
     this.input = options.input;
     this.channel = options.channel;
-    this.clock = options.clock;
-    this.scheduler = new Scheduler({ ...(options.clock ? { clock: options.clock } : {}), ...(options.ticks ? { ticks: options.ticks } : {}) });
+    this.scheduler = options.scheduler;
   }
 
   private now(): number {
@@ -145,21 +154,22 @@ export class DeviceTester {
     this.options.onSend?.({ t: this.now(), what, messages });
   }
 
-  /** Note On now, Note Off TEST_NOTE_MS later, both through the scheduler. */
+  /**
+   * Note On now, Note Off TEST_NOTE_MS later, both through the scheduler. Playing a note that still sounds cancels its
+   * earlier Note Off, so the new note gets its full length (unless the port already holds that Note Off).
+   */
   playNote(note: number, label = `Note ${note}`): void {
     if (this.disposed) return;
+    const t = this.now();
+    for (const [k, h] of this.held) if (h.until <= t) this.held.delete(k);
     const ch = this.channel;
     const on = noteOn(ch, note);
     const off = noteOff(ch, note);
-    const t = this.now();
-    this.scheduler.send(this.output, on, t);
-    this.scheduler.send(this.output, off, t + TEST_NOTE_MS);
     const key = `${ch}:${note}`;
+    this.held.get(key)?.handle.cancel();
+    this.scheduler.send(this.output, on, t);
     const until = t + TEST_NOTE_MS;
-    this.held.set(key, { off, until });
-    this.scheduler.at(until, () => {
-      if (this.held.get(key)?.until === until) this.held.delete(key);
-    });
+    this.held.set(key, { off, until, handle: this.scheduler.send(this.output, off, until) });
     this.log(`${label} · channel ${ch} · velocity ${TEST_VELOCITY} · ${TEST_NOTE_MS} ms`, [on, off]);
   }
 
@@ -183,7 +193,7 @@ export class DeviceTester {
 
   /**
    * Sends the Universal Identity Request and waits IDENTITY_TIMEOUT_MS for an Identity Reply on the input. A new
-   * request cancels one still waiting.
+   * request cancels one still waiting. A broken `identity_reply` pattern throws core's ProfileError.
    */
   async requestIdentity(pattern: string | undefined): Promise<IdentityResult> {
     if (this.disposed || !this.input) return { state: 'none' };
@@ -191,14 +201,14 @@ export class DeviceTester {
     const ctl = new AbortController();
     this.identity = ctl;
     this.log('Identity Request', [IDENTITY_REQUEST]);
+    let reply: Uint8Array;
     try {
-      const [msg] = await exchangeSysex({ input: this.input, output: this.output }, IDENTITY_REQUEST, {
+      [{ data: reply }] = await exchangeSysex({ input: this.input, output: this.output }, IDENTITY_REQUEST, {
         accept: isIdentityReply,
         timeoutMs: IDENTITY_TIMEOUT_MS,
         signal: ctl.signal,
-        ...(this.clock ? { clock: this.clock } : {}),
+        clock: this.scheduler.clock,
       });
-      return { state: 'reply', reply: msg.data, match: pattern === undefined ? null : matchIdentity(msg.data, pattern) };
     } catch (e) {
       if (e instanceof SysexTimeoutError) return { state: 'none' };
       if (ctl.signal.aborted) return { state: 'cancelled' };
@@ -206,30 +216,40 @@ export class DeviceTester {
     } finally {
       if (this.identity === ctl) this.identity = null;
     }
+    return { state: 'reply', reply, match: pattern === undefined ? null : matchIdentity(reply, pattern) };
   }
 
-  /** Ends notes still sounding, cancels a waiting Identity Request and stops the scheduler. */
+  /**
+   * Cancels what it scheduled first, then sends the Note Off of every note still sounding at once, so none is left
+   * hanging; a send to a port that has gone does not stop the rest of the clean-up.
+   */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    const now = this.now();
-    for (const { off, until } of this.held.values()) if (until > now) this.output.send(off);
-    this.held.clear();
     this.identity?.abort();
-    this.scheduler.stop();
+    const now = this.now();
+    for (const h of this.held.values()) h.handle.cancel();
+    for (const h of this.held.values()) {
+      if (h.until <= now) continue;
+      try {
+        this.output.send(h.off);
+      } catch {
+        // Unplugged or closed: nothing more can reach the device.
+      }
+    }
+    this.held.clear();
   }
 }
 
 /** Whether a message is the Universal Identity Request, to any device id. */
 const isIdentityRequest = (d: Uint8Array) => d.length === 6 && d[0] === 0xf0 && d[1] === 0x7e && d[3] === 0x06 && d[4] === 0x01 && d[5] === 0xf7;
 
-/** Bytes an `identity_reply` pattern matches: each `xx` as 00, each `..` as no bytes. */
+/** Bytes an `identity_reply` pattern matches: each `xx` as 00, each `..` as one 00. */
 export function replyFromPattern(pattern: string): number[] {
   return pattern
     .trim()
     .split(/\s+/)
-    .filter((t) => t !== '..')
-    .map((t) => (t === 'xx' ? 0 : parseInt(t, 16)));
+    .map((t) => (t === 'xx' || t === '..' ? 0 : parseInt(t, 16)));
 }
 
 /**

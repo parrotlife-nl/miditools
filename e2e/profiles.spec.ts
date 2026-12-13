@@ -74,7 +74,7 @@ test('a broken escape in the device id still shows the unknown-device state', as
   await expect(page.getByRole('heading', { name: 'No device with this id' })).toBeVisible();
 });
 
-/** What the simulated device on the open device page received, as hex (the app's test hook). */
+/** What the simulated device of the current or last device page received, as hex (the app's test hook). */
 const received = (page: import('@playwright/test').Page) => page.evaluate(() => (window as unknown as { miditools: { simulatedReceived(): string[] } }).miditools.simulatedReceived());
 
 test('test on the device: play a note, move a CC, send an Identity Request to the simulated device', async ({ page }) => {
@@ -109,9 +109,11 @@ test('test on the device: play a note, move a CC, send an Identity Request to th
   await sec.getByRole('button', { name: 'All notes off' }).click();
   await expect.poll(async () => (await received(page)).slice(-2)).toEqual(['B2 78 00', 'B2 7B 00']);
 
-  // Leaving the page takes the simulated device away with it.
+  // Leaving while a note sounds still ends it: the Note Off reaches the device (the hook keeps the last page's device).
+  await page.getByRole('button', { name: 'Play Bass (C4)' }).click();
   await page.getByRole('link', { name: '← All devices' }).click();
-  expect(await received(page)).toEqual([]);
+  await expect(page.getByRole('searchbox', { name: 'Search' })).toBeVisible();
+  await expect.poll(async () => (await received(page)).slice(-2)).toEqual(['92 3C 64', '82 3C 00']);
   expect(errors).toEqual([]);
 });
 

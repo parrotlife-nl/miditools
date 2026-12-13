@@ -3,7 +3,7 @@
  * simulated ports in virtual time. Every expected byte is written by hand from the MIDI 1.0 spec.
  */
 import { describe, expect, test } from 'vitest';
-import { createSysexDevice, SimulatedInput, SimulatedOutput, VirtualClock } from '@miditools/core';
+import { createSysexDevice, Scheduler, SimulatedInput, SimulatedOutput, VirtualClock } from '@miditools/core';
 import type { DeviceProfile, MidiGuideControl } from '@miditools/core';
 import { controlMessages, controlSpec, defaultChannel, DeviceTester, melodicTestNote, replyFromPattern, simulatedDevice } from '../src/tester';
 
@@ -25,7 +25,7 @@ function recorder(clock: VirtualClock) {
 }
 
 function tester(clock: VirtualClock, output: SimulatedOutput, channel = 1, input: SimulatedInput | null = null) {
-  return new DeviceTester({ output, input, channel, clock, ticks: clock.ticks() });
+  return new DeviceTester({ output, input, channel, scheduler: new Scheduler({ clock, ticks: clock.ticks() }) });
 }
 
 const TB3_PATTERN = 'F0 7E 10 06 02 41 xx 02 00 00 xx xx xx xx F7';
@@ -64,6 +64,37 @@ describe('notes', () => {
     expect(got).toEqual([
       { t: 1000, data: [0x99, 0x24, 0x64] },
       { t: 1300, data: [0x89, 0x24, 0x00] },
+    ]);
+    t.dispose();
+  });
+
+  // Regression: the scheduler runs callbacks up to its 200 ms look-ahead early, so a note pruned from a callback was
+  // forgotten while its Note Off still waited in the port, and leaving then dropped it.
+  for (const at of [100, 150, 250, 299])
+    test(`leaving ${at} ms into a note still ends it`, async () => {
+      const clock = new VirtualClock();
+      const { output, got } = recorder(clock);
+      const t = tester(clock, output, 1);
+      t.playNote(60);
+      await step(clock, at);
+      t.dispose();
+      await step(clock, 1000);
+      expect(got.filter((g) => g.data[0] === 0x80).map((g) => g.data)).toContainEqual([0x80, 0x3c, 0x00]);
+    });
+
+  test('playing a sounding note again cancels its earlier Note Off', async () => {
+    const clock = new VirtualClock();
+    const { output, got } = recorder(clock);
+    const t = tester(clock, output, 1);
+    t.playNote(60);
+    await step(clock, 50);
+    t.playNote(60);
+    await step(clock, 1000);
+    // Before the look-ahead reaches the first Note Off (at 300, handed over from 100), so only the second is sent.
+    expect(got).toEqual([
+      { t: 0, data: [0x90, 0x3c, 0x64] },
+      { t: 50, data: [0x90, 0x3c, 0x64] },
+      { t: 350, data: [0x80, 0x3c, 0x00] },
     ]);
     t.dispose();
   });
@@ -260,7 +291,7 @@ describe('profile defaults', () => {
 
   test('the simulated device answers with a reply its profile matches', async () => {
     expect(replyFromPattern(TB3_PATTERN)).toEqual([0xf0, 0x7e, 0x10, 0x06, 0x02, 0x41, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf7]);
-    expect(replyFromPattern('F0 7E .. 06 02 41 .. F7')).toEqual([0xf0, 0x7e, 0x06, 0x02, 0x41, 0xf7]);
+    expect(replyFromPattern('F0 7E .. 06 02 41 .. F7')).toEqual([0xf0, 0x7e, 0x00, 0x06, 0x02, 0x41, 0x00, 0xf7]);
     const clock = new VirtualClock();
     const dev = simulatedDevice(profile({ identity: { id: 'tb3', manufacturer: 'Roland', model: 'TB-3', identity_reply: TB3_PATTERN } }), clock);
     dev.output.sysex = true;

@@ -4,12 +4,12 @@
  * Play buttons and sliders that appear once an output is chosen, and the clean-up when the page goes.
  */
 import { describe, expect, test } from 'vitest';
-import { MidiHub, VirtualClock } from '@miditools/core';
+import { MidiHub, Scheduler, SimulatedOutput, VirtualClock } from '@miditools/core';
 import type { DeviceProfile } from '@miditools/core';
 import { devicePage } from '../src/device';
 import { TestPanel } from '../src/test-panel';
 
-function profile(): DeviceProfile {
+function profile(identity_reply = 'F0 7E 10 06 02 7D xx F7'): DeviceProfile {
   return {
     app: 'miditools',
     kind: 'device-profile',
@@ -17,7 +17,7 @@ function profile(): DeviceProfile {
     id: 'box',
     manufacturer: 'Acme',
     model: 'Box',
-    identity: { id: 'box', manufacturer: 'Acme', model: 'Box', identity_reply: 'F0 7E 10 06 02 7D xx F7' },
+    identity: { id: 'box', manufacturer: 'Acme', model: 'Box', identity_reply },
     controls: [{ parameter_name: 'BD Tune', cc_msb: 20, cc_min_value: 0, cc_max_value: 127 }],
     triggers: [{ sound_name: 'Rim shot', midi_channel: 10, note_number_default_value: 37 }],
     voices: { kick: { name: 'Bass drum', note: 36, channel: 10, controls: [{ name: 'BD Tune', cc: 20 }] } },
@@ -30,11 +30,11 @@ function profile(): DeviceProfile {
 
 const hex = (panel: TestPanel) => panel.sim.requests.map((r) => Array.from(r.data));
 
-function setup() {
+function setup(p = profile()) {
   const clock = new VirtualClock();
   const hub = new MidiHub({ sysex: true });
-  const panel = new TestPanel(hub, profile(), { clock, ticks: clock.ticks() });
-  const page = devicePage(profile(), panel);
+  const panel = new TestPanel(hub, p, { scheduler: new Scheduler({ clock, ticks: clock.ticks() }) });
+  const page = devicePage(p, panel);
   document.body.replaceChildren(page);
   return { clock, hub, panel, page };
 }
@@ -108,5 +108,48 @@ describe('Test on the device', () => {
     // Nothing more goes out once the page has gone.
     clock.advance(1000);
     expect(hex(panel)).toHaveLength(2);
+  });
+
+  test('an unplugged output gets the designed state and the controls go', () => {
+    const { hub, panel, page } = setup();
+    choose(page, 'test-out', panel.sim.output.id);
+    expect(page.hasAttribute('data-testing')).toBe(true);
+    hub.remove(panel.sim.output);
+    expect(page.hasAttribute('data-testing')).toBe(false);
+    const states = [...page.querySelectorAll('.midi-state')].map((s) => s.textContent);
+    expect(states.some((s) => s!.startsWith('Device unplugged') && s!.includes('Simulated Box (no sound) is no longer connected.'))).toBe(true);
+    expect(page.querySelector<HTMLSelectElement>('#test-out')!.selectedOptions[0].textContent).toBe('Simulated Box (no sound) (unplugged)');
+    // Back again: the same choice works again.
+    hub.add(panel.sim.output);
+    expect(page.hasAttribute('data-testing')).toBe(true);
+    expect(page.querySelector('.midi-state h3')!.textContent).not.toBe('Device unplugged');
+    panel.dispose();
+  });
+
+  test('a port plugged in redraws the lists and keeps the focus and the choice', () => {
+    const { hub, panel, page } = setup();
+    choose(page, 'test-out', panel.sim.output.id);
+    page.querySelector<HTMLSelectElement>('#test-out')!.focus();
+    const identify = page.querySelector('#test-identify');
+    const other = new SimulatedOutput({ id: 'other', name: 'Other synth' }, () => {});
+    hub.add(other);
+    const out = page.querySelector<HTMLSelectElement>('#test-out')!;
+    expect([...out.options].map((o) => o.textContent)).toContain('Other synth');
+    expect(out.value).toBe(panel.sim.output.id);
+    expect(document.activeElement).toBe(out);
+    // Action buttons are the same nodes: a redraw never takes a button from under a click.
+    expect(page.querySelector('#test-identify')).toBe(identify);
+    panel.dispose();
+  });
+
+  test('a broken identity_reply pattern is reported as a profile problem', async () => {
+    const { clock, panel, page } = setup(profile('F0 7E 10 06 02 7D zz F7'));
+    choose(page, 'test-out', panel.sim.output.id);
+    page.querySelector<HTMLButtonElement>('#test-identify')!.click();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    clock.advance(10);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(page.querySelector('[aria-label="Identity Reply"] h3')!.textContent).toBe('Profile problem');
+    panel.dispose();
   });
 });
