@@ -1,7 +1,37 @@
-import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
 
 // The page clock runs 20× real time with the simulated player (?simspeed), so a take never waits on real time.
 const URL = '/practice/?simspeed=20';
+const FIX = 'tests/fixtures/practice';
+
+type Hook = { exercisesOpened(): Promise<void> };
+const opened = (page: Page) => page.evaluate(() => (window as unknown as { __practice: Hook }).__practice.exercisesOpened());
+
+/** Opens the Packs panel, narrows it to one pack and chooses an exercise by its title. */
+async function choose(page: Page, pack: string, title: string) {
+  await page.getByRole('button', { name: 'Open pack…' }).click();
+  await page.getByLabel('Pack', { exact: true }).selectOption({ label: pack });
+  await page.getByRole('button', { name: title, exact: true }).click();
+}
+
+async function setTempo(page: Page, pct: number) {
+  const tempo = page.locator('#tempo');
+  await tempo.fill(String(pct));
+  await tempo.dispatchEvent('change');
+  await expect(tempo).toHaveValue(String(pct));
+}
+
+/** Holds every request for files matching `glob` until the returned function is called. */
+async function hold(page: Page, glob: string): Promise<() => void> {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  await page.route(glob, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  return release;
+}
 
 test('open a pack, filter, pick an exercise and play the demo take to a score', async ({ page }) => {
   const errors: string[] = [];
@@ -65,6 +95,8 @@ test('keyboard only: open the packs, reach an exercise with Tab, open it with En
   await expect(page.locator('.ptitle')).toHaveText('Four on the floor: kick and off-beat hat');
   // 4 bars of a kick on each beat and an open hat on each off-beat: 32 notes.
   await expect(page.locator('#partbar')).toContainText('32 notes');
+  // The exercise is ready: the keyboard is on Play, not lost on the page.
+  await expect(page.locator('#play')).toBeFocused();
   await page.keyboard.press('Space');
   await expect(page.getByRole('complementary', { name: 'Take' }).locator('#take-score')).toHaveText(/^\d+$/);
   expect(errors).toEqual([]);
@@ -79,4 +111,84 @@ test('a timing drill opens in Timing mode with the pads part on the drum channel
   await page.getByRole('button', { name: 'Off-beat 8ths: only the "and" (pads)' }).click();
   await expect(page.getByLabel('Mode')).toHaveValue('timing');
   await expect(page.locator('#partbar')).toContainText('16 notes');
+});
+
+test('opening an exercise sets its start tempo, whatever the tempo was', async ({ page }) => {
+  await page.goto(URL);
+  await setTempo(page, 60);
+  await choose(page, 'Keys', 'House bass: off-beat 8ths');
+  await expect(page.locator('.ptitle')).toHaveText('House bass: off-beat 8ths');
+  // The file is written at the start tempo, 100 BPM: 100 %.
+  await expect(page.locator('#tempo')).toHaveValue('100');
+});
+
+test('a file at another tempo than the start tempo opens at the % that plays the start tempo', async ({ page }) => {
+  // The house bassline's file served as a 125 BPM file with its part on track 1, channel 1: start 100 BPM is 80 %.
+  const bytes = readFileSync(`${FIX}/scale-late.mid`);
+  await page.route('**/house-*.mid', (route) => route.fulfill({ status: 200, contentType: 'audio/midi', body: bytes }));
+  await page.goto(URL);
+  await choose(page, 'Keys', 'House bass: off-beat 8ths');
+  await expect(page.locator('.ptitle')).toHaveText('House bass: off-beat 8ths');
+  await expect(page.locator('#partbar')).toContainText('125 BPM');
+  await expect(page.locator('#tempo')).toHaveValue('80');
+});
+
+test('a part chosen for an exercise wins when it is opened again', async ({ page }) => {
+  await page.goto(URL);
+  await choose(page, 'Keys', 'House bass: off-beat 8ths');
+  const drums = page.getByRole('radiogroup', { name: 'Drums' });
+  await expect(drums.getByLabel('Backing')).toBeChecked();
+  // The role radios are chosen as a person does: focus one, arrow to the next (Play, Backing, Mute).
+  await drums.getByLabel('Backing').focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(drums.getByLabel('Play')).toBeChecked();
+  // Another exercise in between, then the house bassline again.
+  await choose(page, 'Keys', 'Disco bass: octaves');
+  await expect(page.locator('.ptitle')).toHaveText('Disco bass: octaves');
+  await expect(page.getByRole('radiogroup', { name: 'Drums' }).getByLabel('Backing')).toBeChecked();
+  await choose(page, 'Keys', 'House bass: off-beat 8ths');
+  await expect(page.locator('.ptitle')).toHaveText('House bass: off-beat 8ths');
+  await expect(page.getByRole('radiogroup', { name: 'Drums' }).getByLabel('Play')).toBeChecked();
+  await expect(page.getByRole('radiogroup', { name: 'Bass' }).getByLabel('Play')).toBeChecked();
+});
+
+test('a file opened while an exercise still loads stays open, with its own mode and tempo', async ({ page }) => {
+  await page.goto(URL);
+  const release = await hold(page, '**/off-beats-*.mid');
+  await setTempo(page, 60);
+  // A timing drill (Timing mode, 100 %) is chosen; its file is held back.
+  await page.getByRole('button', { name: 'Open pack…' }).click();
+  await page.getByLabel('Pack', { exact: true }).selectOption({ label: 'Timing drills' });
+  await page.getByRole('button', { name: 'Off-beat 8ths: only the "and" (keys)', exact: true }).click();
+  await page.locator('#file').setInputFiles(`${FIX}/scale-late.mid`);
+  await expect(page.locator('.ptitle')).toHaveText('scale-late.mid');
+  release();
+  await opened(page);
+  await expect(page.locator('.ptitle')).toHaveText('scale-late.mid');
+  await expect(page.getByLabel('Mode')).toHaveValue('notes');
+  await expect(page.locator('#tempo')).toHaveValue('60');
+});
+
+test('of two exercises chosen in turn, the later one stays open', async ({ page }) => {
+  await page.goto(URL);
+  const release = await hold(page, '**/off-beats-*.mid');
+  await page.getByRole('button', { name: 'Open pack…' }).click();
+  await page.getByLabel('Pack', { exact: true }).selectOption({ label: 'Timing drills' });
+  await page.getByRole('button', { name: 'Off-beat 8ths: only the "and" (keys)', exact: true }).click();
+  // The held drill leaves the panel open: a second choice, a Keys exercise in Notes + timing.
+  await page.getByLabel('Pack', { exact: true }).selectOption({ label: 'Keys' });
+  await page.getByRole('button', { name: 'D major scale', exact: true }).click();
+  await expect(page.locator('.ptitle')).toHaveText('D major scale');
+  release();
+  await opened(page);
+  await expect(page.locator('.ptitle')).toHaveText('D major scale');
+  await expect(page.getByLabel('Mode')).toHaveValue('notes');
+});
+
+test('Done closes the panel and gives the keyboard back to Open pack', async ({ page }) => {
+  await page.goto(URL);
+  await page.getByRole('button', { name: 'Open pack…' }).click();
+  await page.locator('#packs-done').click();
+  await expect(page.locator('#panel')).toBeHidden();
+  await expect(page.locator('#packs-btn')).toBeFocused();
 });

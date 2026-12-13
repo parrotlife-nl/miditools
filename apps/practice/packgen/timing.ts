@@ -30,7 +30,7 @@ const DRILLS: DrillDef[] = [
   { id: 'triplets', title: '8th-note triplets against the click', difficulty: 3, tempo: { min: 50, max: 140, start: 70 }, bar: plain(every(STEP8T)), tags: ['drill', 'triplets'] },
   {
     id: 'accents',
-    title: '16ths with an accent every third note',
+    title: '16ths with accents grouped 3+3+3+3+4',
     difficulty: 4,
     tempo: { min: 50, max: 120, start: 66 },
     // 3 + 3 + 3 + 3 + 4 sixteenths: accents on 16ths 1, 4, 7, 10 and 13 of the bar.

@@ -3,6 +3,7 @@
  * schema profiles/schemas/mtpack.schema.json) and the exercises' MIDI files beside it. Read here before use: another
  * kind or schemaVersion is refused, saying which, and a damaged pack says what is wrong with it.
  */
+import { clampTempoPct } from '../judge';
 
 export const PACK_KIND = 'pack';
 export const PACK_SCHEMA_VERSION = 1;
@@ -173,3 +174,11 @@ export function loadPacks(sources: PackSources): LoadedPacks {
 
 /** Tempo % that plays a file whose first tempo is `fileBpm` at `startBpm`, rounded to whole %. */
 export const startTempoPct = (startBpm: number, fileBpm: number) => Math.round((startBpm / fileBpm) * 100);
+
+/**
+ * What opening an exercise sets besides the part: its mode, and the tempo % that plays its file (first tempo
+ * `fileBpm`) at the start tempo, within the tempo control's range.
+ */
+export function exerciseSettings(e: Pick<Exercise, 'mode' | 'tempo'>, fileBpm: number): { mode: PackMode; tempoPct: number } {
+  return { mode: e.mode, tempoPct: clampTempoPct(startTempoPct(e.tempo.start, fileBpm)) };
+}

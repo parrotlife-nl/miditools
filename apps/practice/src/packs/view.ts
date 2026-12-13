@@ -34,6 +34,8 @@ const MODE_NAMES: Record<PackKey['mode'], string> = {
   aeolian: 'Aeolian',
   locrian: 'Locrian',
 };
+/** The start tempo and, in brackets, the range the exercise is meant for: "80 BPM (60–160)". */
+export const tempoText = (t: Exercise['tempo']) => `${t.start} BPM (${t.min}–${t.max})`;
 export const keyText = (k: PackKey | null) => (k ? `${k.tonic} ${MODE_NAMES[k.mode]}` : '–');
 
 export interface Listed {
@@ -114,7 +116,7 @@ export function packsPanel(p: PacksPanel): HTMLElement[] {
         h(
           'thead',
           {},
-          h('tr', {}, h('th', { scope: 'col' }, 'Exercise'), several ? h('th', { scope: 'col' }, 'Pack') : null, h('th', { scope: 'col' }, 'Key'), h('th', { scope: 'col', class: 'num' }, 'Difficulty'), h('th', { scope: 'col', class: 'num' }, 'Tempo'), h('th', { scope: 'col' }, 'Mode')),
+          h('tr', {}, h('th', { scope: 'col' }, 'Exercise'), several ? h('th', { scope: 'col' }, 'Pack') : null, h('th', { scope: 'col' }, 'Key'), h('th', { scope: 'col', class: 'num' }, 'Difficulty'), h('th', { scope: 'col', class: 'num' }, 'Tempo (range)'), h('th', { scope: 'col' }, 'Mode')),
         ),
         h(
           'tbody',
@@ -128,7 +130,7 @@ export function packsPanel(p: PacksPanel): HTMLElement[] {
               several ? h('td', { class: 'dim' }, l.pack.pack.title) : null,
               h('td', {}, keyText(e.key)),
               h('td', { class: 'num' }, String(e.difficulty)),
-              h('td', { class: 'num', title: `Starts at ${e.tempo.start} BPM; meant for ${e.tempo.min}–${e.tempo.max} BPM` }, `${e.tempo.start} BPM`),
+              h('td', { class: 'num' }, tempoText(e.tempo)),
               h('td', {}, e.mode === 'notes' ? 'Notes + timing' : 'Timing'),
             );
           }),

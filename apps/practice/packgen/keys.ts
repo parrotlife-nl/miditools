@@ -11,10 +11,27 @@ export interface Rendered {
   midi: Uint8Array;
 }
 
+const minorThird = (mode: KeyModeId) => vocabularyMode(mode)!.intervals[2] === 3;
 /** Pitch classes 0–11 spelled for keys with a major third (major, Lydian, Mixolydian, major chords) … */
 const MAJOR_SPELLING = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 /** … and for keys with a minor third (minor, Dorian, Phrygian, Locrian, minor chords), as usually written. */
 const MINOR_SPELLING = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B'];
+/** Sharps (+) or flats (−) of each tonic's major key, and how far each mode moves that signature. */
+const TONIC_FIFTHS: Record<string, number> = { C: 0, G: 1, D: 2, A: 3, E: 4, B: 5, 'F#': 6, 'C#': 7, 'G#': 8, 'D#': 9, 'A#': 10, F: -1, Bb: -2, Eb: -3, Ab: -4, Db: -5, Gb: -6 };
+const MODE_FIFTHS: Record<KeyModeId, number> = { major: 0, ionian: 0, lydian: 1, mixolydian: -1, dorian: -2, minor: -3, aeolian: -3, harmonic_minor: -3, phrygian: -4, locrian: -5 };
+const ENHARMONIC: Record<string, string> = { 'C#': 'Db', Db: 'C#', 'D#': 'Eb', Eb: 'D#', 'F#': 'Gb', Gb: 'F#', 'G#': 'Ab', Ab: 'G#', 'A#': 'Bb', Bb: 'A#' };
+/** Sharps (+) or flats (−) in the signature of `tonic` in `mode`. */
+export const keyFifths = (tonic: string, mode: KeyModeId) => TONIC_FIFTHS[tonic] + MODE_FIFTHS[mode];
+
+/**
+ * How a scale's tonic is written: the usual spelling for its third, unless that key would need more than six sharps
+ * or flats (E♭ Locrian, F♯ Lydian); then the other name of the same note (D♯ Locrian, G♭ Lydian).
+ */
+export function scaleTonic(pc: number, mode: KeyModeId): string {
+  const usual = (minorThird(mode) ? MINOR_SPELLING : MAJOR_SPELLING)[pc];
+  return Math.abs(keyFifths(usual, mode)) > 6 && ENHARMONIC[usual] ? ENHARMONIC[usual] : usual;
+}
+
 const slug = (tonic: string) => tonic.toLowerCase().replace('#', '-sharp').replace(/^([a-g])b$/, '$1-flat');
 
 /** The tonic's MIDI note: C4 (60) up to F#4 (66), G3 (55) up to B3 (59), so every exercise sits round middle C. */
@@ -39,7 +56,6 @@ const SCALES: ScaleDef[] = [
   { mode: 'locrian', name: 'Locrian mode', difficulty: 4 },
 ];
 
-const minorThird = (mode: KeyModeId) => vocabularyMode(mode)!.intervals[2] === 3;
 
 /** One octave up and down in 8ths from the tonic: 8 notes up, 7 down, the last a quarter; two bars. */
 export function scaleNotes(pc: number, mode: KeyModeId): Note[] {
@@ -55,7 +71,7 @@ function scales(): Rendered[] {
   const out: Rendered[] = [];
   for (const s of SCALES)
     for (let pc = 0; pc < 12; pc++) {
-      const tonic = (minorThird(s.mode) ? MINOR_SPELLING : MAJOR_SPELLING)[pc];
+      const tonic = scaleTonic(pc, s.mode);
       const tempo = { min: 60, max: 160, start: 80 };
       out.push({
         exercise: {

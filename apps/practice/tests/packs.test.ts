@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { renderPacks } from '../packgen/render';
 import { bundledPacks } from '../src/packs/bundled';
-import { PackError, loadPacks, parsePack, startTempoPct, type PackSources } from '../src/packs/pack';
-import { NO_FILTER, exerciseRoles, filterExercises, tonicPc } from '../src/packs/view';
+import { PackError, exerciseSettings, loadPacks, parsePack, startTempoPct, type PackSources } from '../src/packs/pack';
+import { NO_FILTER, exerciseRoles, filterExercises, tempoText, tonicPc } from '../src/packs/view';
 import { readSong } from '../src/song';
 import { readSchema, schemaWalk } from './schema-walk';
 
@@ -152,6 +152,19 @@ describe('the pack loader', () => {
     expect(startTempoPct(90, 120)).toBe(75);
     expect(startTempoPct(80, 80)).toBe(100);
     expect([tonicPc('C'), tonicPc('C#'), tonicPc('Db'), tonicPc('Cb'), tonicPc('B'), tonicPc('E#')]).toEqual([0, 1, 1, 11, 11, 5]);
+  });
+
+  test('opening an exercise sets its mode and the tempo % of its start tempo, within 25–120 %', () => {
+    const at = (start: number) => ({ mode: 'timing' as const, tempo: { min: 20, max: 300, start } });
+    // 90 BPM from a file at 120 BPM: 75 %. 40 from 200 would be 20 %: the control's floor is 25 %. 150 from 100: 120 %.
+    expect(exerciseSettings(at(90), 120)).toEqual({ mode: 'timing', tempoPct: 75 });
+    expect(exerciseSettings(at(40), 200)).toEqual({ mode: 'timing', tempoPct: 25 });
+    expect(exerciseSettings(at(150), 100)).toEqual({ mode: 'timing', tempoPct: 120 });
+    expect(exerciseSettings({ mode: 'notes', tempo: { min: 60, max: 160, start: 80 } }, 80)).toEqual({ mode: 'notes', tempoPct: 100 });
+  });
+
+  test('the tempo shows as visible text: the start and the range', () => {
+    expect(tempoText({ min: 60, max: 160, start: 80 })).toBe('80 BPM (60–160)');
   });
 
   test('an exercise whose part has no notes gets no roles', () => {

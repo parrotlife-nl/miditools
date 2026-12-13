@@ -36,12 +36,25 @@ describe('scales', () => {
     expect(scaleNotes(7, 'harmonic_minor').slice(0, 8).map((x) => x.key)).toEqual([55, 57, 58, 60, 62, 63, 66, 67]);
   });
 
-  test('the file of F# Lydian: its title, key and the notes on track 1', () => {
-    const r = exercise(keysPack(), 'scales/f-sharp-lydian.mid');
-    expect(r.exercise.title).toBe('F# Lydian mode');
-    expect(r.exercise.key).toEqual({ tonic: 'F#', mode: 'lydian' });
-    // F# G# A# B# C# D# E#: F#4 66, 68, 70, 72, 73, 75, 77, F#5 78.
+  test('the file of Gb Lydian: its title, key and the notes on track 1', () => {
+    const r = exercise(keysPack(), 'scales/g-flat-lydian.mid');
+    expect(r.exercise.title).toBe('Gb Lydian mode');
+    expect(r.exercise.key).toEqual({ tonic: 'Gb', mode: 'lydian' });
+    // Gb Ab Bb C Db Eb F (5 flats; F# Lydian would need 7 sharps): Gb4 66, 68, 70, 72, 73, 75, 77, Gb5 78.
     expect(noteOns(r.midi, 1).slice(0, 8).map((x) => x[1])).toEqual([66, 68, 70, 72, 73, 75, 77, 78]);
+  });
+
+  test('tonics are spelled so no key needs more than six sharps or flats', () => {
+    const tonics = (mode: string) => keysPack().filter((r) => r.exercise.tags.includes('scale') && r.exercise.key!.mode === mode).map((r) => r.exercise.key!.tonic);
+    // Locrian: D# (4 sharps) not Eb (8 flats), A# (5 sharps) not Bb (7 flats).
+    expect(tonics('locrian')).toEqual(['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']);
+    // Phrygian: D# (5 sharps) not Eb (7 flats); Bb Phrygian has 6 flats and stays.
+    expect(tonics('phrygian')).toEqual(['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B']);
+    // Lydian: Gb (5 flats) not F# (7 sharps); B Lydian has 6 sharps and stays.
+    expect(tonics('lydian')).toEqual(['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B']);
+    expect(exercise(keysPack(), 'scales/d-sharp-locrian.mid').exercise.title).toBe('D# Locrian mode');
+    expect(exercise(keysPack(), 'scales/a-sharp-locrian.mid').exercise.title).toBe('A# Locrian mode');
+    expect(exercise(keysPack(), 'scales/d-sharp-phrygian.mid').exercise.title).toBe('D# Phrygian mode');
   });
 
   test('96 scales: 8 scales and modes in 12 keys', () => {
