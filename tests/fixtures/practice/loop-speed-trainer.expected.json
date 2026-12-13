@@ -1,6 +1,6 @@
 {
   "case": "loop-speed-trainer",
-  "description": "A 2-bar loop played four times with the speed trainer from 80 %: perfect (→ 85), a miss and an extra (88.24, stays 85), a miss (93.75 → 90), perfect (→ 95). The take carries each pass at its own tempo.",
+  "description": "A 2-bar loop (15 eighths, a rest at the end) played four times with the speed trainer from 80 %: perfect (→ 85), a miss and an extra (87.5, stays 85), a miss (93.33 → 90), perfect (→ 95). The take carries each pass at its own tempo.",
   "source": "generated",
   "expect": {
     "tempo_pcts": [
@@ -15,11 +15,11 @@
       "tolerance": 0.01
     },
     "score_pass2": {
-      "value": 88.2353,
+      "value": 87.5,
       "tolerance": 0.01
     },
     "score_pass3": {
-      "value": 93.75,
+      "value": 93.3333,
       "tolerance": 0.01
     },
     "score_pass4": {

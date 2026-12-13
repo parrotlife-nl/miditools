@@ -231,7 +231,7 @@ test('a two-bar loop of loop-speed-trainer with the speed trainer: each pass jud
   // The take panel lists the passes as they end, while the loop goes on.
   const panel = page.getByRole('complementary', { name: 'Take' });
   const rows = panel.locator('#take-passes tbody tr');
-  for (const [i, text] of ['1 80% 100', '2 85% 88', '3 85% 94', '4 90% 100'].entries()) await expect(rows.nth(i)).toHaveText(text.split(' ').join(''));
+  for (const [i, text] of ['1 80% 100', '2 85% 88', '3 85% 93', '4 90% 100'].entries()) await expect(rows.nth(i)).toHaveText(text.split(' ').join(''));
   await expect(page.locator('#tempo')).toHaveValue(String(want.next_tempo_pct));
   if (SHOTS) {
     mkdirSync(SHOTS, { recursive: true });

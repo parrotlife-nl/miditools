@@ -65,10 +65,10 @@ export const END_TAIL_MS = 500;
 /** A pass is judged this long after its cutoff, so a note stamped just before it has surely arrived. */
 export const PASS_GRACE_MS = 50;
 /**
- * The next pass's tempo is settled at least this long before it starts; its events are handed over at once, so they
- * still go out on time. Short, so a loop whose last note is 200 ms or more before its end is decided on the full pass.
+ * The next pass's tempo is settled at least this long before it starts, so its backing, click and clock events go out
+ * on time even when a main-thread timer runs late.
  */
-export const PASS_LEAD_MS = 50;
+export const PASS_LEAD_MS = 100;
 /** A click this late is skipped rather than played out of time, ms (as core's Metronome). */
 const CLICK_MAX_LATE_MS = 15;
 

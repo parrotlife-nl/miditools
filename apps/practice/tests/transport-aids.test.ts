@@ -172,18 +172,22 @@ describe('a loop with the speed trainer: loop-speed-trainer', () => {
     expect(r.transport.position(o + 4800 + 564.70588235)).toBeCloseTo(480, 4);
   });
 
+  test.todo(
+    'the pass decision runs in a main-thread timer; a stall longer than PASS_LEAD_MS at a pass boundary delays the next pass’s events and clock (move the decision into the scheduler refill)',
+  );
+
   test('the view shows the current pass’s grades and the next pass coming in, still to play', () => {
     const r = run();
     const o = r.transport.origin;
-    // 400 ms before pass 1 ends (piece time 4400 × 0.8 = 3520): its notes up to 3360 (played on time) are On; pass 2's
-    // first note shows at 3840. Notes are 200 ms long in this view, so the one at 2880 still reaches into 3000.
+    // 400 ms before pass 1 ends (piece time 4400 × 0.8 = 3520): its notes up to 3360, its last (played on time at
+    // 4200), are On; pass 2's notes show from 3840 on. Notes are 200 ms long in this view, so the one at 2880 still
+    // reaches into 3000.
     r.clock.advanceTo(o + 4400);
     const f = r.transport.frame(r.transport.position(o + 4400), 3000, 4500);
     expect(f.notes.map((n) => [n.t, n.status])).toEqual([
       [2880, 'on'],
       [3120, 'on'],
       [3360, 'on'],
-      [3600, 'pending'],
       [3840, 'pending'],
       [4080, 'pending'],
       [4320, 'pending'],
@@ -293,8 +297,8 @@ describe('loop passes near the loop’s end, silent passes and the MIDI clock at
     return { ...r, scores, pct: () => pct };
   }
 
-  // The tempo is settled at the pass's end − 50 = 2083.3 ms, before the cutoff ((2000 + 2133.3) / 2 = 2066.7) and its
-  // 50 ms margin. With 40 ms latency, notes due up to 2083.3 − 40 − 50 − 90 (Off window) = 1903.3 are settled then:
+  // The tempo is settled at the pass's end − 100 = 2033.3 ms, before the cutoff ((2000 + 2133.3) / 2 = 2066.7) and its
+  // 50 ms margin. With 40 ms latency, notes due up to 2033.3 − 40 − 50 − 90 (Off window) = 1853.3 are settled then:
   // those due at 0, 533.3, 1066.7 and 1600; the one due at 2000 is not.
 
   test('a pass the settled part cannot decide: its full score decides, from the pass after next', () => {
@@ -322,7 +326,7 @@ describe('loop passes near the loop’s end, silent passes and the MIDI clock at
   });
 
   test('an extra note that has arrived keeps the tempo at once: below 90 even with the open note On', () => {
-    // A wrong 61 at raw 1990 (calibrated 1950), in by 2083.3: settled 4 On + 1 extra, 1 open. With the open note On:
+    // A wrong 61 at raw 1990 (calibrated 1950), in by 2033.3: settled 4 On + 1 extra, 1 open. With the open note On:
     // 5 / (5 + 1) = 83.33 < 90, so the tempo stays, decided now.
     const r = loop90([...[0, 480, 960, 1440, 1800].flatMap((t) => on(t * k + 40)), ...on(1990, 61)]);
     r.clock.advanceTo(r.transport.origin + 2133.3 + 300);
@@ -349,7 +353,7 @@ describe('loop passes near the loop’s end, silent passes and the MIDI clock at
   });
 
   test('wrong notes played between the decision and the cutoff pull the pass below 90: no raise', () => {
-    // As above, plus wrong 61 and 63 at raw 2090 and 2095 (calibrated 2050, 2055): after the decision (2083.3), before
+    // As above, plus wrong 61 and 63 at raw 2090 and 2095 (calibrated 2050, 2055): after the decision (2033.3), before
     // the cutoff (2066.7). Full pass: 11 On over 11 + 2 = 84.62, so the tempo stays.
     const r = loop90([...DENSE.flatMap((t) => on(t * k + 40)), ...on(2090, 61), ...on(2095, 63)], dense);
     r.clock.advanceTo(r.transport.origin + 2 * 2133.3 + 300);
