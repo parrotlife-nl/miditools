@@ -3,9 +3,9 @@
  * to MIDI Guide, the extension as a `.mtdevice` file for a pull request to Miditools, the attribution CC BY-SA 4.0
  * asks to travel with both, and a checklist of what is still missing. Everything is read from the profile's data.
  */
-import { attributionText, controlsCsvOf, MIDI_GUIDE_NOTICE, PROFILES_PATH, safeName, todoLines, triggersCsvOf, validateExtension, zipFiles } from '@miditools/core';
-import type { Attribution, DeviceExtension, DeviceProfile, NamedFile, TodoLine } from '@miditools/core';
-import { ATTRIBUTION_NOTE, CREDITS_FILE } from './mine';
+import { ATTRIBUTION_NOTE, attributionText, controlsCsvOf, MIDI_GUIDE_NOTICE, PROFILES_PATH, safeName, todoLines, triggersCsvOf, validateExtension, zipFiles } from '@miditools/core';
+import type { Attribution, DeviceExtension, DeviceProfile, NamedFile, TodoLine, UpstreamTodoDevice } from '@miditools/core';
+import { CREDITS_FILE } from './mine';
 import { profileSectionSources, sectionHasData, type ProfileSection } from './provenance';
 
 /** The credits as one notes line: the prefix, then the credits as JSON, so an import reads them back exactly. */
@@ -121,4 +121,25 @@ export function missingFacts(p: DeviceProfile): MissingItem[] {
   if (unsourced.length) out.push({ id: 'unsourced', text: `No source for: ${unsourced.join(', ')}` });
   todoLines(p).forEach((t, i) => out.push({ id: `todo.${i}`, text: `To do (${t.where}): ${todoText(t.text)}` }));
   return out;
+}
+
+/** Where a device not in MIDI Guide yet has its MIDI chart: the manual, its edition and PDF pages, or that it has none. */
+export function chartText(chart: UpstreamTodoDevice['chart']): string {
+  const manual = chart.edition ? `${chart.manual}, edition ${chart.edition}` : chart.manual;
+  return chart.pages ? `${manual}, PDF pages ${chart.pages}` : `${manual}; this manual has no MIDI chart`;
+}
+
+/** `load` run once and its result kept; a failure is not kept, so the next call loads again. */
+export function onceUntilFailure<T>(load: () => Promise<T>): () => Promise<T> {
+  let kept: Promise<T> | null = null;
+  return () => {
+    if (!kept) {
+      const p = load();
+      p.catch(() => {
+        if (kept === p) kept = null;
+      });
+      kept = p;
+    }
+    return kept;
+  };
 }
