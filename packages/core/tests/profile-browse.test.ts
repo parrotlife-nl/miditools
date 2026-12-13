@@ -91,7 +91,7 @@ describe('searchProfiles', () => {
   });
 
   test('filters: maker, device type, verification, what is known', () => {
-    expect(ids(searchProfiles(index, '', { manufacturer: 'korg' }))).toEqual(['xd', 'volcafm']);
+    expect(ids(searchProfiles(index, '', { manufacturer: 'korg' }))).toEqual(['xd', 'volcabass', 'volcabeats', 'volcafm']);
     const drums = searchProfiles(index, '', { device_type: 'drum_machine' });
     expect(drums.length).toBeGreaterThan(0);
     expect(drums.every((e) => e.device_type === 'drum_machine')).toBe(true);
