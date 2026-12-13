@@ -24,8 +24,9 @@ test('self-test and clock stability on simulated ports', async ({ page }) => {
   await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Simulated loopback' });
   await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Simulated loopback' });
   await expect(page.locator('.wiring-list')).toContainText('Timing out (Simulated loopback)');
+  // At ?simspeed=20 a run lasts a second or two of real time: under load it can end before Stop is ever seen, so
+  // the tests check what a run leaves behind (its verdict), not the button that is shown while it runs.
   await page.getByRole('button', { name: 'Start' }).click();
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
   const card = page.getByRole('region', { name: 'Report card' });
   await expect(card.locator('.verdict-word')).toContainText('±', { timeout: 45_000 });
   await expect(card).toContainText('Input precision');
@@ -39,7 +40,6 @@ test('self-test and clock stability on simulated ports', async ({ page }) => {
   await page.getByLabel('Length').selectOption('quick');
   await page.locator('#panel h2').click();
   await page.keyboard.press('Space');
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
   await expect(card.locator('.verdict-word')).toHaveText(/Tight|Acceptable|Loose|Short|or /, { timeout: 45_000 });
   await expect(card).toContainText('Phase jitter P99');
   await expect(page.getByRole('button', { name: /Clock stability/ })).toContainText(/Tight|Acceptable|Loose|Short|Can’t tell/);
@@ -77,7 +77,8 @@ test('a run with the tab hidden is marked invalid', async ({ page }) => {
   await page.goto('/timing/?simspeed=20');
   await page.getByRole('button', { name: /Clock stability/ }).click();
   await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Simulated clock (master)' });
-  await page.getByLabel('Length').selectOption('quick');
+  // A long run (30 s of real time at 20×) is still going when the tab is hidden and Stop is pressed, even under load.
+  await page.getByLabel('Length').selectOption('long');
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
   await page.evaluate(() => {

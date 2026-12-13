@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 /** Editing a My device: a change is saved; problems from core's schema stand next to their fields and nothing is saved. */
 import { describe, expect, test } from 'vitest';
+import JSZip from 'jszip';
 import type { DeviceProfile } from '@miditools/core';
+import { mineRowsFact } from '../src/device';
 import { DeviceEditor } from '../src/editor';
-import { saveAll } from '../src/mine-page';
-import { deviceRows, fromFiles, type MyDevice } from '../src/mine';
+import { minePage, saveAll, type MineFocus } from '../src/mine-page';
+import { deviceRows, fromFiles, recordFile, type MyDevice } from '../src/mine';
 import { sectionProvenance } from '../src/provenance';
 
 const CSV = 'manufacturer,device,section,parameter_name,parameter_description,cc_msb,cc_lsb,cc_min_value,cc_max_value,cc_default_value,nrpn_msb,nrpn_lsb,nrpn_min_value,nrpn_max_value,nrpn_default_value,orientation,notes,usage\nAcme,Box,Filter,Cutoff,,74,,0,127,,,,,,,,,\n';
@@ -15,9 +17,9 @@ function device(): MyDevice {
   return r.device;
 }
 
-function editor(builtInIds?: ReadonlyMap<string, string>) {
+function editor(builtInIds?: ReadonlyMap<string, string>, start: MyDevice = device()) {
   const saved: MyDevice[] = [];
-  const ed = new DeviceEditor(device(), { save: async (d) => (saved.push(d), d), cancelHref: '#/mine/dedit', builtInIds });
+  const ed = new DeviceEditor(start, { save: async (d) => (saved.push(d), d), cancelHref: '#/mine/dedit', builtInIds });
   document.body.replaceChildren(ed.element);
   const set = (label: string, value: string) => {
     const el = [...ed.element.querySelectorAll<HTMLInputElement>('input, textarea')].find((i) => i.getAttribute('aria-label') === label || (i.id && ed.element.querySelector(`label[for="${i.id}"]`)?.textContent === label))!;
@@ -59,6 +61,20 @@ describe('editing', () => {
     const again = await ed.submit();
     expect(again.map((p) => p.field)).toEqual(['identity.id']);
     expect(id.getAttribute('aria-invalid')).toBe('true');
+    expect(saved).toEqual([]);
+  });
+});
+
+describe('problems placed by core’s paths', () => {
+  test('a voice whose note row is gone: said in its row, on its Note row input', async () => {
+    const d = device();
+    const { ed, saved } = editor(undefined, { ...d, extension: { ...d.extension, voices: { kick: { trigger: 'Kick' } } } });
+    const problems = await ed.submit();
+    expect(problems).toEqual([{ field: 'voices.kick.trigger', message: 'voice kick: trigger "Kick" matches 0 MIDI Guide note rows, needs exactly 1' }]);
+    const trigger = ed.element.querySelector<HTMLInputElement>('[aria-label="Note row, voice 1"]')!;
+    expect(trigger.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(trigger.getAttribute('aria-describedby')!)?.textContent).toBe('voice kick: trigger "Kick" matches 0 MIDI Guide note rows, needs exactly 1');
+    expect(ed.element.querySelector('[aria-label="Voice id, voice 1"]')?.hasAttribute('aria-invalid')).toBe(false);
     expect(saved).toEqual([]);
   });
 });
@@ -157,5 +173,104 @@ describe('restoring exported devices', () => {
     };
     expect(await saveAll(devices, failing)).toEqual({ done: 1, error: 'QuotaExceededError', said: '1 of 3 devices restored; then saving failed: QuotaExceededError' });
     expect(await saveAll([d], async () => undefined)).toEqual({ done: 1, error: null, said: '1 of 1 device restored.' });
+  });
+});
+
+describe('a restore that stops partway', () => {
+  test('the list is drawn again with the devices saved so far, and says what failed', async () => {
+    const one = { ...device(), key: 'done1' };
+    const two = { ...device(), key: 'done2' };
+    const zip = new JSZip();
+    for (const f of [recordFile(one), recordFile(two)]) zip.file(f.name, f.data);
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    const refreshed: unknown[] = [];
+    let saves = 0;
+    const deps = {
+      index: null,
+      indexError: null,
+      profile: async () => {
+        throw new Error('not used');
+      },
+      save: async (d: MyDevice) => {
+        if (++saves === 2) throw new Error('storage full');
+        return d;
+      },
+      remove: async () => undefined,
+      rename: async (_k: string, _l: string) => one,
+      exported: async () => undefined,
+      saveFile: () => undefined,
+      go: () => undefined,
+      refresh: (f?: unknown) => void refreshed.push(f),
+      newStart: () => ({ key: 'dnew', now: new Date('2026-12-01T00:00:00Z') }),
+      reminder: document.createElement('div'),
+      storage: document.createElement('div'),
+    };
+    const page = minePage({ devices: [], refused: [] }, deps);
+    document.body.replaceChildren(page.element);
+    const kind = page.element.querySelector<HTMLSelectElement>('#start-kind')!;
+    kind.value = 'files';
+    kind.dispatchEvent(new Event('change'));
+    const input = page.element.querySelector<HTMLInputElement>('#start-exported')!;
+    // jsdom's File has no arrayBuffer(): a file with just what the page reads.
+    const file = { name: 'My devices.zip', arrayBuffer: async () => bytes.slice().buffer, text: async () => '' };
+    Object.defineProperty(input, 'files', { value: [file] });
+    input.dispatchEvent(new Event('change'));
+    page.element.querySelector('form.start-form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    await expect.poll(() => (refreshed.length ? 'refreshed' : page.element.querySelector('.import-problems')?.textContent ?? '')).toBe('refreshed');
+    const focus = { kind: 'heading', said: 'Not every device was restored: 1 of 2 devices restored; then saving failed: storage full' };
+    expect(refreshed).toEqual([focus]);
+    // What the app does with it: the page drawn again shows the message.
+    const again = minePage({ devices: [one], refused: [] }, deps);
+    document.body.replaceChildren(again.element);
+    again.focus(focus as MineFocus);
+    expect(again.element.querySelector('p.msg[role="status"]')?.textContent).toBe(focus.said);
+  });
+});
+
+describe('a My device page: where its rows come from', () => {
+  const text = (c: ReturnType<typeof mineRowsFact>) => (typeof c === 'string' ? c : (c as Node | null)?.textContent ?? '');
+  const pin = { repository: 'https://github.com/pencilresearch/midi', commit: 'c'.repeat(40), path: 'Acme/Box Two' };
+
+  test('one line per case', () => {
+    const started = mineRowsFact({ kind: 'midi-guide', pin, changed: null }) as HTMLElement;
+    expect(text(started)).toBe('Started from MIDI Guide Acme/Box Two.csv @ ccccccc');
+    expect(started.querySelector('a')?.getAttribute('href')).toBe(`https://github.com/pencilresearch/midi/blob/${'c'.repeat(40)}/Acme/Box%20Two.csv`);
+    expect(text(mineRowsFact({ kind: 'midi-guide', pin, changed: '2026-12-07T08:00:00.000Z' }))).toBe('Started from MIDI Guide Acme/Box Two.csv @ ccccccc; rows changed here on 2026-12-07');
+    expect(text(mineRowsFact({ kind: 'midi-guide-unpinned', source: 'version unknown', changed: null }))).toBe('MIDI Guide, version unknown');
+    expect(text(mineRowsFact({ kind: 'midi-guide-unpinned', source: 'version unknown', changed: '2026-12-09T00:00:00.000Z' }))).toBe('MIDI Guide, version unknown; rows changed here on 2026-12-09');
+    expect(text(mineRowsFact({ kind: 'own' }))).toBe('Your own rows');
+    expect(text(mineRowsFact({ kind: 'none' }))).toBe('No CC or note rows yet');
+  });
+});
+
+describe('a record this version refuses', () => {
+  test('is offered for download exactly as stored, with wording that does not send the user elsewhere', () => {
+    const files: { data: Blob; name: string; type: string }[] = [];
+    const page = minePage(
+      { devices: [], refused: [{ key: 'dold', reason: 'Saved by another version of Profiles (My devices format version 1); this version reads version 2 only, so it is not opened.', text: '{"schemaVersion":1}' }] },
+      {
+        index: null,
+        indexError: null,
+        profile: async () => {
+          throw new Error('not used');
+        },
+        save: async (d: MyDevice) => d,
+        remove: async () => undefined,
+        rename: async () => device(),
+        exported: async () => undefined,
+        saveFile: (data: Blob, name: string, type: string) => void files.push({ data, name, type }),
+        go: () => undefined,
+        refresh: () => undefined,
+        newStart: () => ({ key: 'dnew', now: new Date('2026-12-01T00:00:00Z') }),
+        reminder: document.createElement('div'),
+        storage: document.createElement('div'),
+      },
+    );
+    document.body.replaceChildren(page.element);
+    const refused = page.element.querySelector('section.refused')!;
+    expect(refused.textContent).toContain('Download a saved record to keep it exactly as it is stored, or delete it here.');
+    expect(refused.textContent).not.toContain('version of Miditools that saved');
+    refused.querySelector<HTMLButtonElement>('[aria-label="Download the saved record dold (.json)"]')!.click();
+    expect(files.map((f) => [f.name, f.type, f.data.size])).toEqual([['dold.json', 'application/json', '{"schemaVersion":1}'.length]]);
   });
 });

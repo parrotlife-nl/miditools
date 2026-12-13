@@ -140,12 +140,16 @@ export function minePage(list: MyDeviceList, deps: MinePageDeps): MinePage {
         'section',
         { class: 'sec refused', 'aria-labelledby': 'refused-h' },
         h('h2', { id: 'refused-h' }, 'Not opened'),
-        h('p', { class: 'dim' }, 'Nothing is converted between versions. Open these in the version of Miditools that saved them, export them there, or delete them here.'),
+        h('p', { class: 'dim' }, 'Nothing is converted between versions, and this version can’t open these. Download a saved record to keep it exactly as it is stored, or delete it here.'),
         h(
           'ul',
           { class: 'notes' },
           ...list.refused.map((r) => {
             const li = h('li', {}, h('span', { class: 'num' }, r.key), ': ', r.reason, ' ');
+            li.append(
+              h('button', { type: 'button', class: 'btn', 'aria-label': `Download the saved record ${r.key} (.json)`, onclick: () => deps.saveFile(new Blob([r.text], { type: 'application/json' }), `${r.key}.json`, 'application/json') }, 'Download the saved record (.json)'),
+              ' ',
+            );
             li.append(
               confirmDelete(`saved record ${r.key}`, async () => {
                 await deps.remove(r.key);
@@ -390,8 +394,9 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
       }
       const r = await saveAll(restore.devices, deps.save);
       if (r.error !== null) {
-        showProblems([{ file: null, message: r.said }], 'Not every device was restored');
-        if (r.done) deps.refresh();
+        // Devices saved before the failure are in the list now: draw it again and say there what happened.
+        if (r.done) deps.refresh({ kind: 'heading', said: `Not every device was restored: ${r.said}` });
+        else showProblems([{ file: null, message: r.said }], 'Not every device was restored');
         return null;
       }
       deps.refresh({ kind: 'heading', said: r.said });
