@@ -225,18 +225,25 @@ export function matchStorageWrite(recipe: SysexStorageRecipe, message: ArrayLike
 }
 
 /**
- * The write template's fixed start, up to its first placeholder other than {device} and {channel}, which count as any
- * byte (null). A message that starts with it is a write to this device whatever slot it names, so a raw sender can
- * refuse it. Null when the recipe has no write.
+ * The write template's fixed start: its tokens up to and including the first that differs from the request template,
+ * so the head ends at the byte that makes a message a write (a DT1 rather than an RQ1) and catches a write to any
+ * address. It also ends before any placeholder other than {device} and {channel}, which count as any byte (null) and
+ * as equal on both sides. Without a request template it runs to that first placeholder. Null when the recipe has no
+ * write.
  */
 export function storageWriteHead(recipe: SysexStorageRecipe): (number | null)[] | null {
   if (!recipe.write) return null;
+  const request = recipe.request ? parseTemplate(recipe.request, 'request') : null;
   const out: (number | null)[] = [];
-  for (const t of parseTemplate(recipe.write, 'write')) {
+  const wildcard = (t: Tok | undefined) => t?.k === 'field' && (t.field === 'device' || t.field === 'channel');
+  const same = (a: Tok, b: Tok | undefined) =>
+    b !== undefined && (a.k === 'byte' ? b.k === 'byte' && b.v === a.v : wildcard(a) && wildcard(b) && (a as { width: number }).width === (b as { width: number }).width);
+  parseTemplate(recipe.write, 'write').every((t, i) => {
     if (t.k === 'byte') out.push(t.v);
-    else if (t.k === 'field' && (t.field === 'device' || t.field === 'channel')) out.push(...Array<null>(t.width).fill(null));
-    else break;
-  }
+    else if (wildcard(t)) out.push(...Array<null>((t as { width: number }).width).fill(null));
+    else return false;
+    return !request || same(t, request[i]);
+  });
   return out;
 }
 

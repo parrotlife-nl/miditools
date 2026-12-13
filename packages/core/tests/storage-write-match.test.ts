@@ -46,9 +46,28 @@ describe('matchStorageWrite', () => {
 });
 
 describe('storageWriteHead', () => {
-  test('literal bytes up to the first placeholder other than {device} or {channel}', () => {
-    expect(storageWriteHead(tb3)).toEqual([0xf0, 0x41, null, 0x00, 0x00, 0x7b, 0x12, 0x00, 0x20, 0x00, 0x00]);
+  test('up to and including the first token that differs from the request: the command byte', () => {
+    // RQ1 11 against DT1 12.
+    expect(storageWriteHead(tb3)).toEqual([0xf0, 0x41, null, 0x00, 0x00, 0x7b, 0x12]);
+    // Function byte 10 (request) against 11 (write).
     expect(storageWriteHead(store)).toEqual([0xf0, 0x42, null, 0x11]);
+  });
+
+  test('a write to another address still starts with the head', () => {
+    const head = storageWriteHead(tb3)!;
+    const other = parseBytes('F0 41 10 00 00 7B 12 00 20 10 00 05 5B F7');
+    expect(head.every((b, i) => b === null || other[i] === b)).toBe(true);
+    expect(matchStorageWrite(tb3, other)).toBe(false);
+  });
+
+  test('without a request template: literal bytes up to the first placeholder other than {device} or {channel}', () => {
+    expect(storageWriteHead({ ...tb3, request: undefined })).toEqual([0xf0, 0x41, null, 0x00, 0x00, 0x7b, 0x12, 0x00, 0x20, 0x00, 0x00]);
+    expect(storageWriteHead({ ...store, request: undefined })).toEqual([0xf0, 0x42, null, 0x11]);
+  });
+
+  test('a placeholder ends the head even before the templates differ', () => {
+    const r: SysexStorageRecipe = { request: 'F0 7D {slot} 01 F7', response: 'F0 7D {slot} {data} F7', write: 'F0 7D {slot} 02 {data} F7' };
+    expect(storageWriteHead(r)).toEqual([0xf0, 0x7d]);
   });
 
   test('null when the recipe has no write', () => {
