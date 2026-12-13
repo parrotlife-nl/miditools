@@ -23,6 +23,7 @@ import {
   fieldOf,
   renameMyDevice,
   resolveMyDevice,
+  rowsOrigin,
   saveMyDevice,
   withRows,
   type ExtensionFrom,
@@ -246,8 +247,13 @@ describe('storage', () => {
     const list = await listMyDevices();
     expect(list.devices).toEqual([]);
     expect(list.refused).toEqual([
-      { key: 'djunk', reason: 'Saved by another version of Profiles (My devices format version unknown (not readable)); this version reads version 2 only, so it is not opened.' },
-      { key: 'dold', reason: 'Saved by another version of Profiles (My devices format version 3); this version reads version 2 only, so it is not opened.' },
+      { key: 'djunk', reason: 'Saved by another version of Profiles (My devices format version unknown (not readable)); this version reads version 2 only, so it is not opened.', text: '{not json' },
+      {
+        key: 'dold',
+        reason: 'Saved by another version of Profiles (My devices format version 3); this version reads version 2 only, so it is not opened.',
+        // As stored, to download unconverted.
+        text: '{"app":"miditools","kind":"profiles-my-device","schemaVersion":3,"key":"dold"}',
+      },
     ]);
     await expect(loadMyDevice('dold')).rejects.toBeInstanceOf(MyDeviceVersionError);
     await deleteMyDevice('dold');
@@ -362,6 +368,38 @@ describe('attribution of a My device, from its record', () => {
   test('CSV rows without an answer to where they come from are not imported', () => {
     const r = fromFiles([{ name: 'Box Two.csv', text: CSV1 }], { rows: null, extension: null }, START);
     expect(r).toEqual({ problems: [{ file: null, message: 'Say where the CC and note rows come from: MIDI Guide, or your own data.' }] });
+  });
+});
+
+describe('where the rows come from, for the device page', () => {
+  const CSV2 = `${CSV_HEADER}\nAcme,Box Two,Filter,Cutoff,,74,,,,,,,,,,,,\n`;
+  const imported = (rows: RowsFrom) => {
+    const r = fromFiles([{ name: 'Box Two.csv', text: CSV2 }], { rows, extension: null }, START);
+    if (!('device' in r)) throw new Error(JSON.stringify(r.problems));
+    return r.device;
+  };
+
+  test('a copy: its MIDI Guide copy, and the date once its rows are changed here', async () => {
+    const d = fromBuiltIn(builtIn(), START);
+    expect(rowsOrigin(d)).toEqual({ kind: 'midi-guide', pin: PIN, changed: null });
+    const edited = await saveEdit(d, withRows(d, { ...deviceRows(d), controls: deviceRows(d).controls.map((r, i) => (i === 0 ? { ...r, cc_max_value: 100 } : r)) }), new Date('2026-12-07T08:00:00Z'));
+    expect(rowsOrigin(edited)).toEqual({ kind: 'midi-guide', pin: PIN, changed: '2026-12-07T08:00:00.000Z' });
+  });
+
+  test('imported MIDI Guide rows: pinned, or the version as far as known', () => {
+    expect(rowsOrigin(imported({ from: 'midi-guide' }))).toEqual({ kind: 'midi-guide-unpinned', source: 'version unknown', changed: null });
+    expect(rowsOrigin(imported({ from: 'midi-guide', repository: 'https://github.com/pencilresearch/midi' }))).toEqual({ kind: 'midi-guide-unpinned', source: 'https://github.com/pencilresearch/midi (version unknown)', changed: null });
+    expect(rowsOrigin(imported({ from: 'midi-guide', repository: 'https://github.com/pencilresearch/midi', commit: 'c'.repeat(40) }))).toEqual({
+      kind: 'midi-guide',
+      pin: { repository: 'https://github.com/pencilresearch/midi', commit: 'c'.repeat(40), path: 'Acme/Box Two' },
+      changed: null,
+    });
+  });
+
+  test('General MIDI and own data are the user’s own rows; a similar device has none yet', () => {
+    expect(rowsOrigin(fromGeneralMidi({ manufacturer: 'Acme', model: 'GM Box' }, START))).toEqual({ kind: 'own' });
+    expect(rowsOrigin(imported({ from: 'own' }))).toEqual({ kind: 'own' });
+    expect(rowsOrigin(fromSimilar(builtIn(), { manufacturer: 'Acme', model: 'Box Three' }, START))).toEqual({ kind: 'none' });
   });
 });
 

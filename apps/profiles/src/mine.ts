@@ -83,6 +83,8 @@ export interface MyDevice {
 export interface RefusedRecord {
   key: string;
   reason: string;
+  /** The record as stored, unconverted, to download and keep. */
+  text: string;
 }
 
 export class MyDeviceVersionError extends Error {
@@ -207,6 +209,19 @@ export function parseCredits(text: string): Attribution[] | null {
 }
 
 // ---- resolving ----
+
+/** Where a My device's rows come from, for its page: a MIDI Guide copy (pinned or not), the user's own, or none yet. */
+export type RowsOrigin =
+  | { kind: 'midi-guide'; pin: MidiGuidePin; changed: string | null }
+  | { kind: 'midi-guide-unpinned'; source: string; changed: string | null }
+  | { kind: 'own' }
+  | { kind: 'none' };
+
+export function rowsOrigin(d: Credited): RowsOrigin {
+  const guide = guideCredit(d);
+  if (guide) return d.pin ? { kind: 'midi-guide', pin: d.pin, changed: d.rowsChanged } : { kind: 'midi-guide-unpinned', source: guide.source, changed: d.rowsChanged };
+  return d.controlsCsv || d.triggersCsv ? { kind: 'own' } : { kind: 'none' };
+}
 
 /** The device resolved as every tool reads a profile, with its own credits. Throws ProfileError listing every problem. */
 export function resolveMyDevice(d: Credited & Pick<MyDevice, 'extension'>): DeviceProfile {
@@ -564,7 +579,7 @@ export async function listMyDevices(): Promise<MyDeviceList> {
     try {
       out.devices.push(readRecord(key, text));
     } catch (e) {
-      out.refused.push({ key, reason: (e as Error).message });
+      out.refused.push({ key, reason: (e as Error).message, text });
     }
   }
   out.devices.sort((a, b) => b.modified.localeCompare(a.modified));

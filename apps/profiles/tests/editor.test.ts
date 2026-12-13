@@ -3,6 +3,7 @@
 import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import type { DeviceProfile } from '@miditools/core';
+import { mineRowsFact } from '../src/device';
 import { DeviceEditor } from '../src/editor';
 import { minePage, saveAll, type MineFocus } from '../src/mine-page';
 import { deviceRows, fromFiles, recordFile, type MyDevice } from '../src/mine';
@@ -223,5 +224,53 @@ describe('a restore that stops partway', () => {
     document.body.replaceChildren(again.element);
     again.focus(focus as MineFocus);
     expect(again.element.querySelector('p.msg[role="status"]')?.textContent).toBe(focus.said);
+  });
+});
+
+describe('a My device page: where its rows come from', () => {
+  const text = (c: ReturnType<typeof mineRowsFact>) => (typeof c === 'string' ? c : (c as Node | null)?.textContent ?? '');
+  const pin = { repository: 'https://github.com/pencilresearch/midi', commit: 'c'.repeat(40), path: 'Acme/Box Two' };
+
+  test('one line per case', () => {
+    const started = mineRowsFact({ kind: 'midi-guide', pin, changed: null }) as HTMLElement;
+    expect(text(started)).toBe('Started from MIDI Guide Acme/Box Two.csv @ ccccccc');
+    expect(started.querySelector('a')?.getAttribute('href')).toBe(`https://github.com/pencilresearch/midi/blob/${'c'.repeat(40)}/Acme/Box%20Two.csv`);
+    expect(text(mineRowsFact({ kind: 'midi-guide', pin, changed: '2026-12-07T08:00:00.000Z' }))).toBe('Started from MIDI Guide Acme/Box Two.csv @ ccccccc; rows changed here on 2026-12-07');
+    expect(text(mineRowsFact({ kind: 'midi-guide-unpinned', source: 'version unknown', changed: null }))).toBe('MIDI Guide, version unknown');
+    expect(text(mineRowsFact({ kind: 'midi-guide-unpinned', source: 'version unknown', changed: '2026-12-09T00:00:00.000Z' }))).toBe('MIDI Guide, version unknown; rows changed here on 2026-12-09');
+    expect(text(mineRowsFact({ kind: 'own' }))).toBe('Your own rows');
+    expect(text(mineRowsFact({ kind: 'none' }))).toBe('No CC or note rows yet');
+  });
+});
+
+describe('a record this version refuses', () => {
+  test('is offered for download exactly as stored, with wording that does not send the user elsewhere', () => {
+    const files: { data: Blob; name: string; type: string }[] = [];
+    const page = minePage(
+      { devices: [], refused: [{ key: 'dold', reason: 'Saved by another version of Profiles (My devices format version 1); this version reads version 2 only, so it is not opened.', text: '{"schemaVersion":1}' }] },
+      {
+        index: null,
+        indexError: null,
+        profile: async () => {
+          throw new Error('not used');
+        },
+        save: async (d: MyDevice) => d,
+        remove: async () => undefined,
+        rename: async () => device(),
+        exported: async () => undefined,
+        saveFile: (data: Blob, name: string, type: string) => void files.push({ data, name, type }),
+        go: () => undefined,
+        refresh: () => undefined,
+        newStart: () => ({ key: 'dnew', now: new Date('2026-12-01T00:00:00Z') }),
+        reminder: document.createElement('div'),
+        storage: document.createElement('div'),
+      },
+    );
+    document.body.replaceChildren(page.element);
+    const refused = page.element.querySelector('section.refused')!;
+    expect(refused.textContent).toContain('Download a saved record to keep it exactly as it is stored, or delete it here.');
+    expect(refused.textContent).not.toContain('version of Miditools that saved');
+    refused.querySelector<HTMLButtonElement>('[aria-label="Download the saved record dold (.json)"]')!.click();
+    expect(files.map((f) => [f.name, f.type, f.data.size])).toEqual([['dold.json', 'application/json', '{"schemaVersion":1}'.length]]);
   });
 });

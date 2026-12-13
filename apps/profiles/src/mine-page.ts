@@ -140,12 +140,16 @@ export function minePage(list: MyDeviceList, deps: MinePageDeps): MinePage {
         'section',
         { class: 'sec refused', 'aria-labelledby': 'refused-h' },
         h('h2', { id: 'refused-h' }, 'Not opened'),
-        h('p', { class: 'dim' }, 'Nothing is converted between versions. Open these in the version of Miditools that saved them, export them there, or delete them here.'),
+        h('p', { class: 'dim' }, 'Nothing is converted between versions, and this version can’t open these. Download a saved record to keep it exactly as it is stored, or delete it here.'),
         h(
           'ul',
           { class: 'notes' },
           ...list.refused.map((r) => {
             const li = h('li', {}, h('span', { class: 'num' }, r.key), ': ', r.reason, ' ');
+            li.append(
+              h('button', { type: 'button', class: 'btn', 'aria-label': `Download the saved record ${r.key} (.json)`, onclick: () => deps.saveFile(new Blob([r.text], { type: 'application/json' }), `${r.key}.json`, 'application/json') }, 'Download the saved record (.json)'),
+              ' ',
+            );
             li.append(
               confirmDelete(`saved record ${r.key}`, async () => {
                 await deps.remove(r.key);
