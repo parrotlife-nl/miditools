@@ -2,7 +2,7 @@
  * Score's project file `.mtproj` (Core spec §5.2, Score proposal §5.7) and its auto-save in Score's namespace of the
  * shared storage. A file of another kind or schema version is refused with a message; nothing is upgraded.
  */
-import { schemaProblems, storeGet, storePut, type RawRecording } from '@miditools/core';
+import { schemaProblems, storeDelete, storeGet, storePut, type RawRecording } from '@miditools/core';
 import { SCHEMA_VERSION, type ChannelSettings, type ScoreModel, type TranscriptionSettings } from '@miditools/notation';
 
 export const PROJECT_KIND = 'score-project';
@@ -59,6 +59,47 @@ export async function autosave(p: Project): Promise<void> {
     await storePut('score', 'current', JSON.stringify(p));
   } catch {
     /* storage unavailable (private mode): ignore */
+  }
+}
+
+/** Where the auto-save is written; tests pass their own. */
+export interface AutosaveStore {
+  put(p: Project): Promise<void>;
+  remove(): Promise<void>;
+}
+
+const idbStore: AutosaveStore = {
+  put: autosave,
+  remove: () => storeDelete('score', 'current').catch(() => undefined),
+};
+
+/** Saves the project a moment after the last change, and forgets it when the saved copy is deleted. */
+export class Autosaver {
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(
+    private readonly project: () => Project,
+    private readonly saved: () => void,
+    private readonly store: AutosaveStore = idbStore,
+    private readonly delayMs = 800,
+  ) {}
+
+  queue() {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      void this.store.put(this.project()).then(this.saved);
+    }, this.delayMs);
+  }
+
+  /**
+   * The saved copy was deleted: a pending save would write it back, so it is dropped. A save already issued may
+   * still land after the deletion; deleting again queues behind it, as storage runs writes in order.
+   */
+  async forget() {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    await this.store.remove();
   }
 }
 
