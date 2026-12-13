@@ -157,6 +157,27 @@ describe('profiles/overrides', () => {
     }
   });
 
+  test('an extension or override in the repository may not carry the export-only Attribution line', () => {
+    const line = 'Attribution: [{"work":"MIDI Guide"}]';
+    const dir = tmp();
+    try {
+      const path = join(dir, 'extensions/Roland/TB-3.mtdevice');
+      const ext = JSON.parse(readFileSync(path, 'utf8'));
+      writeFileSync(path, new TextEncoder().encode(JSON.stringify({ ...ext, notes: [...(ext.notes ?? []), line] })));
+      expect(() => resolveAll(dir)).toThrow(/"Attribution: ".*: extensions\/Roland\/TB-3$/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const dir2 = tmp();
+    try {
+      mkdirSync(join(dir2, 'overrides/Roland'), { recursive: true });
+      writeFileSync(join(dir2, 'overrides/Roland/TB-3.mtdevice'), new TextEncoder().encode(JSON.stringify({ ...override('tb3', 'TB-3'), notes: [line] })));
+      expect(() => resolveAll(dir2)).toThrow(/"Attribution: ".*: overrides\/Roland\/TB-3$/);
+    } finally {
+      rmSync(dir2, { recursive: true, force: true });
+    }
+  });
+
   test('an override for a device without base data fails the build', () => {
     const dir = tmp();
     try {
