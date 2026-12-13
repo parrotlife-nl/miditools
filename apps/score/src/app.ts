@@ -1,5 +1,6 @@
 /** Score application: state, transport, recording, transcription, score view, editing, export. */
 import {
+  AudioClock,
   Metronome,
   MidiHub,
   Scheduler,
@@ -56,7 +57,6 @@ import { ICON, drawRoll, exportReminderBanner, h, mountShelf, mountStorageView, 
 import { isMusicXml, readMusicXml } from './musicxml';
 import { deviceOf, drumMapFor, setDevice } from './devices';
 import * as C from './editor/commands';
-import { AudioClock } from './audioclock';
 import { Player, soundingAt } from './player';
 import { PROJECT_EXTENSION, autosave, loadAutosave, makeProject, parseProject } from './project';
 
@@ -401,7 +401,7 @@ export class App {
     const countMs = this.countIn ? beats * beatMs(this.settings.bpm, this.settings.meter) : 0;
     this.rec = this.newRec(now, false);
     this.rec.origin = now + countMs + 50;
-    this.metro.start({ origin: this.rec.origin, bpm: this.settings.bpm, meter: this.settings.meter, countInBars: this.countIn ? 1 : 0 });
+    this.metro.start({ origin: this.rec.origin, tempo: [{ at: 0, bpm: this.settings.bpm }], meterMap: [{ at: 0, meter: this.settings.meter }], countInBars: this.countIn ? 1 : 0 });
     this.transport = this.countIn ? 'countin' : 'recording';
     this.resetForTake();
     if (this.countIn) setTimeout(() => {
