@@ -31,6 +31,11 @@ Use several inputs and outputs at once; a voice is a port plus a channel. Recogn
 takes (default 1, timeout 2000 ms from sending or the last part). Too slow: `SysexTimeoutError` with `received`.
 `paceMs` is the least time between two requests on the same output, kept across calls. Storage recipes read through it.
 
+**Bytes** (`src/midi/bytes.ts`): `parseBytes('F0 7E 7F 06 01 F7')`, `formatBytes(bytes)`. `splitSysex(bytes)` splits a
+typed or pasted byte stream into `{ messages, stray }`: whole F0 … F7 messages, and every other byte in stream order.
+Realtime bytes (F8–FF) inside a message are stray and the message goes on; a message cut short by another F0 (which
+starts the next), by any other status byte, or by the end of the stream is stray, that status byte too.
+
 ### Scheduler (`src/scheduler/`)
 
 One scheduler for all tools. Events within the look-ahead (200 ms) go to the port with their timestamp; a worker
@@ -69,6 +74,11 @@ Same interface as hardware, deterministic with a `seed`. Delays and jitter take 
 - `createLoopback({ delay, loss, byteMs, queueLimitBytes })`: `{ output, input, sent, lost, overflowed }`; what is
   sent comes back, respecting send timestamps. `byteMs: DIN_BYTE_MS` (0.32) makes it a DIN cable: messages queue on
   the wire, and with `queueLimitBytes` a message sent while more bytes wait is lost (`overflowed`, apart from `lost`).
+- `simulatedDeviceFor(profile, { sound: [{ slot, data }] }, options)`: a SysEx device for a profile, items keyed by
+  item type and answered through the profile's SysEx storage recipes (a type without one throws `StorageRecipeError`).
+  It answers the Identity Request with `profileIdentityReply(profile, deviceId)`: the `identity_reply` pattern with
+  `xx` as 00 (as `deviceId` in byte 2) and `..` as nothing, so `findByIdentity` recognises it; without a pattern a
+  Universal Identity Reply from `sysex_manufacturer_id` (family, model, version 00); without either no reply.
 - `createSysexDevice({ rules, replyDelay, gapMs, deviceId, channel, storage })`: answers requests from a table (hex
   text, `??` wildcards); Identity Reply by default. `storage: [{ recipe, items: [{ slot, bank?, data }] }]` makes it
   answer a storage recipe's dump requests with packed, checksummed dumps (`buildStorageDump`) of the unpacked `data`.
@@ -211,6 +221,7 @@ const item = await readStorageItem({ input, output }, recipe, 300, { channel: 1 
 item.messages; item.data; item.name; item.problems;          // unpacked data; wrong lengths and checksums listed
 matchStorageResponse(recipe, msg, { slot: 300, channel: 1 }); checkStorageLength(recipe, msgs);
 verifyStorageChecksum(recipe, msg); storageChecksum('roland', bytes);
+checkStorageItem(recipe, msgs, { slot: 300, channel: 1 });    // one verdict for a received item (below)
 pack7bit(data, '7bit-msb-first'); unpack7bit(packed);         // also '7bit-msb-first-reversed', 'none'
 decodeStorageItem(recipe, msgs); decodeStorageName(recipe, data);
 buildStorageDump(recipe, params, data);                      // what the device sends (tests, the simulated device)
@@ -225,6 +236,11 @@ item data (exactly once in a response, where it is the run of any length; at mos
 byte over `checksum.from` up to itself (`roland`, `sum7`, `xor7`); `xx` any byte in responses. A placeholder
 without a value matches any byte; a value that doesn't fit throws `StorageRecipeError`. File patterns are text with
 `{slot}`, `{bank}` (`+offset`, `:width` zero-padded digits), `{name}` and `*`, matched without regard to case.
+`checkStorageItem` is the verdict every tool shows: per message `match` (as `matchStorageResponse`, with
+`message: i`), else `mismatchAt` (first byte that doesn't fit; the message length when it ends early: the bytes
+after `{data}` are read from the end) and `expected` (two hex digits, or "any byte" for a missing byte), and
+`checksum` when the recipe has one; `length` (sizes against `length`), `count` (against `messages`, default 1, else
+null) and `name` (when every message matches and the recipe has a name location, else null).
 `validateExtension` and `validateProfile` also run `storageRecipeProblems` (route type, items, templates,
 checksum placement, per-message lengths). The byte pattern code of `identity_reply` is shared: `matchBytePattern`.
 

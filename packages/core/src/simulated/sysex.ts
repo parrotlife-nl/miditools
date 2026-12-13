@@ -4,8 +4,8 @@
  * Universal Identity Request, the common first exchange with a device.
  */
 import { parseBytes } from '../midi/bytes';
-import { buildStorageDump, fillStorageRequest } from '../profiles/storage';
-import type { SysexStorageRecipe } from '../profiles/types';
+import { buildStorageDump, fillStorageRequest, StorageRecipeError } from '../profiles/storage';
+import type { DeviceProfile, SysexStorageRecipe } from '../profiles/types';
 import { simulatedId, SimulatedInput, SimulatedOutput, type SimulatedPortOptions } from './port';
 import { sampler, seededRandom, type Distribution } from './random';
 
@@ -81,6 +81,9 @@ function asList(reply: Bytes | Bytes[]): Bytes[] {
   return Array.isArray(reply) && reply.length > 0 && typeof reply[0] !== 'number' ? (reply as Bytes[]) : [reply as Bytes];
 }
 
+const isIdentityRequest = (deviceId: number) => (r: Uint8Array) =>
+  r.length === 6 && r[0] === 0xf0 && r[1] === 0x7e && (r[2] === 0x7f || r[2] === deviceId) && r[3] === 0x06 && r[4] === 0x01 && r[5] === 0xf7;
+
 export function createSysexDevice(options: SysexDeviceOptions = {}): SysexDevice {
   const name = options.name ?? 'SysEx device (simulated)';
   const base = options.id ?? simulatedId('sysex');
@@ -88,7 +91,7 @@ export function createSysexDevice(options: SysexDeviceOptions = {}): SysexDevice
   const identity = options.identity ?? { manufacturer: [0x7d], family: 1, model: 1, version: [0, 1, 0, 0] };
   const rules: SysexRule[] = options.rules ?? [
     {
-      match: (r) => r.length === 6 && r[0] === 0xf0 && r[1] === 0x7e && (r[2] === 0x7f || r[2] === deviceId) && r[3] === 0x06 && r[4] === 0x01 && r[5] === 0xf7,
+      match: isIdentityRequest(deviceId),
       reply: [identityReply(deviceId, identity)],
     },
   ];
@@ -119,4 +122,50 @@ export function createSysexDevice(options: SysexDeviceOptions = {}): SysexDevice
     }
   });
   return { output, input, requests };
+}
+
+/**
+ * The Identity Reply a profile's device sends, read from its `identity_reply` pattern so that matchIdentity accepts
+ * it: `xx` in the device id place (byte 2) is `deviceId`, any other `xx` 00, and `..` nothing. Without a pattern,
+ * a Universal Identity Reply with `sysex_manufacturer_id` and family, model and version all 00; null without either.
+ */
+export function profileIdentityReply(profile: Pick<DeviceProfile, 'identity'>, deviceId: number): number[] | null {
+  const { identity_reply, sysex_manufacturer_id } = profile.identity;
+  if (identity_reply !== undefined) {
+    return identity_reply
+      .trim()
+      .split(/\s+/)
+      .filter((t) => t !== '..')
+      .map((t, i) => (t === 'xx' ? (i === 2 ? deviceId & 0x7f : 0) : parseInt(t, 16)));
+  }
+  if (sysex_manufacturer_id?.length) return identityReply(deviceId, { manufacturer: sysex_manufacturer_id, family: 0, model: 0, version: [0, 0, 0, 0] });
+  return null;
+}
+
+/**
+ * A simulated device for a profile: it answers the Identity Request with profileIdentityReply (and not at all when the
+ * profile has no identity bytes), and dump requests for `items`, keyed by item type, through the profile's SysEx
+ * storage recipes. `options.rules` are checked first. Throws StorageRecipeError for an item type the profile has no
+ * SysEx storage recipe for.
+ */
+export function simulatedDeviceFor(
+  profile: Pick<DeviceProfile, 'id' | 'identity' | 'storage'>,
+  items: Record<string, SimulatedStorage['items']> = {},
+  options: Omit<SysexDeviceOptions, 'identity' | 'storage'> = {},
+): SysexDevice {
+  const deviceId = options.deviceId ?? 0x10;
+  const reply = profileIdentityReply(profile, deviceId);
+  const storage = Object.entries(items).map(([type, list]): SimulatedStorage => {
+    const route = profile.storage?.routes?.find((r) => r.sysex_storage_recipes?.[type as keyof typeof r.sysex_storage_recipes]);
+    const recipe = route?.sysex_storage_recipes?.[type as keyof NonNullable<typeof route.sysex_storage_recipes>];
+    if (!recipe) throw new StorageRecipeError(`${profile.id} has no SysEx storage recipe for "${type}"`);
+    return { recipe, items: list };
+  });
+  return createSysexDevice({
+    name: `${profile.identity.manufacturer} ${profile.identity.model} (simulated)`,
+    ...options,
+    deviceId,
+    rules: [...(options.rules ?? []), ...(reply ? [{ match: isIdentityRequest(deviceId), reply: [reply] }] : [])],
+    storage,
+  });
 }
