@@ -17,7 +17,6 @@
 import { exchangeSysex, type SysexPorts } from '../midi/exchange';
 import type { MidiMessage } from '../midi/types';
 import type { TimerClock } from '../scheduler/clock';
-import { matchBytePattern } from './pattern';
 import type { FileStorageRecipe, ProfileStorage, StorageChecksum, StorageNameLocation, StoragePacking, SysexStorageRecipe } from './types';
 
 /** A storage recipe that cannot be used as written (a broken template, a value that does not fit). */
@@ -159,25 +158,46 @@ export function fillStorageWrite(recipe: SysexStorageRecipe, params: StoragePara
   return render(parseTemplate(recipe.write, 'write'), params, data ? pack7bit(data, recipe.packing ?? 'none') : null, recipe.checksum);
 }
 
+/** One response byte: a value to match, or null for any byte. */
+type Want = number | null;
+
+/** The response template for `params` as the bytes before {data} and after it. */
+function responseBytes(recipe: SysexStorageRecipe, params: Partial<StorageParams>): { head: Want[]; tail: Want[] } {
+  if (!recipe.response) throw new StorageRecipeError('the storage recipe has no response');
+  const head: Want[] = [];
+  const tail: Want[] = [];
+  let side = head;
+  for (const t of parseTemplate(recipe.response, 'response')) {
+    if (t.k === 'byte') side.push(t.v);
+    else if (t.k === 'data') side = tail;
+    else if (t.k === 'field') {
+      const v = fieldValue(t, params);
+      side.push(...(v === undefined ? Array<Want>(t.width).fill(null) : fieldBytes(t, v)));
+    } else side.push(null);
+  }
+  return { head, tail };
+}
+
+/**
+ * The first byte of `message` that does not fit the response template, and what the template wanted there; null when
+ * it fits. {data} takes whatever lies between the bytes before it (from the start) and after it (from the end). A
+ * message too short for both is read as if {data} were empty, so the index can be the message length (a missing byte).
+ */
+function responseMismatch(recipe: SysexStorageRecipe, message: ArrayLike<number>, params: Partial<StorageParams>): { at: number; want: Want } | null {
+  const { head, tail } = responseBytes(recipe, params);
+  const fits = (want: Want, at: number) => at < message.length && (want === null || message[at] === want);
+  for (let i = 0; i < head.length; i++) if (!fits(head[i], i)) return { at: i, want: head[i] };
+  const start = Math.max(head.length, message.length - tail.length);
+  for (let i = 0; i < tail.length; i++) if (!fits(tail[i], start + i)) return { at: start + i, want: tail[i] };
+  return null;
+}
+
 /**
  * Whether one message matches the recipe's response. Placeholders with a value in `params` must match it (the
  * device answered for that slot); the others match any byte.
  */
 export function matchStorageResponse(recipe: SysexStorageRecipe, message: ArrayLike<number>, params: Partial<StorageParams> = {}): boolean {
-  if (!recipe.response) throw new StorageRecipeError('the storage recipe has no response');
-  const hex = (b: number) => b.toString(16).toUpperCase().padStart(2, '0');
-  const pattern = parseTemplate(recipe.response, 'response')
-    .map((t) => {
-      if (t.k === 'byte') return hex(t.v);
-      if (t.k === 'data') return '..';
-      if (t.k === 'field') {
-        const v = fieldValue(t, params);
-        return v === undefined ? Array(t.width).fill('xx').join(' ') : fieldBytes(t, v).map(hex).join(' ');
-      }
-      return 'xx';
-    })
-    .join(' ');
-  return matchBytePattern(message, pattern);
+  return responseMismatch(recipe, message, params) === null;
 }
 
 function layout(recipe: SysexStorageRecipe): { head: number; tail: number } {
@@ -188,17 +208,25 @@ function layout(recipe: SysexStorageRecipe): { head: number; tail: number } {
   return { head: sum(toks.slice(0, at)), tail: sum(toks.slice(at + 1)) };
 }
 
-/** Problems with the number and sizes of an item's messages against `messages` and `length` (empty when right). */
-export function checkStorageLength(recipe: SysexStorageRecipe, messages: readonly ArrayLike<number>[]): string[] {
-  const out: string[] = [];
+const countProblem = (recipe: SysexStorageRecipe, got: number): string | null => {
   const want = recipe.messages ?? 1;
-  if (messages.length !== want) out.push(`expected ${want} message${want === 1 ? '' : 's'}, got ${messages.length}`);
-  if (recipe.length === undefined) return out;
+  return got === want ? null : `expected ${want} message${want === 1 ? '' : 's'}, got ${got}`;
+};
+
+function sizeProblems(recipe: SysexStorageRecipe, messages: readonly ArrayLike<number>[]): string[] {
+  if (recipe.length === undefined) return [];
+  const out: string[] = [];
   messages.forEach((m, i) => {
     const len = Array.isArray(recipe.length) ? recipe.length[i] : (recipe.length as number);
     if (len !== undefined && m.length !== len) out.push(`message ${i + 1}: expected ${len} bytes, got ${m.length}`);
   });
   return out;
+}
+
+/** Problems with the number and sizes of an item's messages against `messages` and `length` (empty when right). */
+export function checkStorageLength(recipe: SysexStorageRecipe, messages: readonly ArrayLike<number>[]): string[] {
+  const count = countProblem(recipe, messages.length);
+  return [...(count ? [count] : []), ...sizeProblems(recipe, messages)];
 }
 
 /** The checksum byte over `bytes`. */
@@ -309,6 +337,52 @@ export function decodeStorageName(recipe: { name?: StorageNameLocation }, data: 
     s += c >= 0x20 && c < 0x7f ? String.fromCharCode(c) : '?';
   }
   return s.replace(/\s+$/, '');
+}
+
+/** The verdict on one received message of an item (see checkStorageItem). */
+export interface StorageMessageCheck {
+  /** It fits the response template for these params. */
+  match: boolean;
+  /** Index of the first byte that doesn't fit; the message length when the message ends early. Absent when match. */
+  mismatchAt?: number;
+  /** What the template wanted there: two hex digits ("41"), or "any byte" where the message ended early. */
+  expected?: string;
+  /** verifyStorageChecksum; absent when the recipe has no checksum. */
+  checksum?: boolean;
+}
+
+export interface StorageItemCheck {
+  messages: StorageMessageCheck[];
+  /** Messages whose size differs from the recipe's `length`. */
+  length: string[];
+  /** The number of messages differs from `messages` (default 1); else null. */
+  count: string | null;
+  /** The item name, when every message matches and the recipe has a name location; else null. */
+  name: string | null;
+}
+
+/**
+ * One report on a received item, so every tool gives the same verdict. Message i is matched with `message: i`, as
+ * readStorageItem reads it. The count problem is in `count` only, not repeated in `length`.
+ */
+export function checkStorageItem(recipe: SysexStorageRecipe, messages: readonly ArrayLike<number>[], params: StorageParams): StorageItemCheck {
+  const checks = messages.map((m, i): StorageMessageCheck => {
+    const miss = responseMismatch(recipe, m, { ...params, message: i });
+    const out: StorageMessageCheck = { match: miss === null };
+    if (miss) {
+      out.mismatchAt = miss.at;
+      out.expected = miss.want === null ? 'any byte' : miss.want.toString(16).toUpperCase().padStart(2, '0');
+    }
+    if (recipe.checksum) out.checksum = verifyStorageChecksum(recipe, m);
+    return out;
+  });
+  const allMatch = messages.length > 0 && checks.every((c) => c.match);
+  return {
+    messages: checks,
+    length: sizeProblems(recipe, messages),
+    count: countProblem(recipe, messages.length),
+    name: allMatch && recipe.name ? decodeStorageName(recipe, decodeStorageItem(recipe, messages)) : null,
+  };
 }
 
 export interface StorageReadOptions {
