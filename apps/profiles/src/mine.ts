@@ -17,6 +17,7 @@ import {
   profileIdFor,
   PROFILES_VERSION,
   profileRows,
+  resolveProfile,
   storeDelete,
   storeGet,
   storeKeys,
@@ -28,7 +29,6 @@ import {
 } from '@miditools/core';
 import type { Attribution, DeviceExtension, DeviceIdentity, DeviceProfile, DeviceRows, ExtensionVoice, MidiGuideControl, MidiGuidePin, MidiGuideTrigger } from '@miditools/core';
 import { deviceName } from './model';
-import { resolveProfile } from './resolve';
 
 export const MY_DEVICE_KIND = 'profiles-my-device';
 export const MY_DEVICE_VERSION = 1;
