@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ProfileError, generalMidi, sourcePathProblems, validateExtension, validateProfile } from '@miditools/core';
+import { ProfileError, generalMidi, sourcePathProblems, validateExtension, validateProfile, type ProfileProblem } from '@miditools/core';
 
 const ROOT = decodeURIComponent(new URL('../../..', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1').replace(/\/$/, '');
 const PROFILES = join(ROOT, 'profiles');
@@ -14,7 +14,7 @@ const extension = (sources: unknown[]) => ({
   sources,
 });
 
-const problemsOf = (fn: () => unknown): string[] => {
+const problemsOf = (fn: () => unknown): ProfileProblem[] => {
   try {
     fn();
   } catch (e) {
@@ -68,24 +68,23 @@ describe('sources in files', () => {
       { about: ['timing'], source: 'Manual', status: 'documentation' },
       { about: ['engine', 'engine.polyfony'], source: 'Manual', status: 'documentation' },
     ])));
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toMatch(/^sources\[1\]\.about: "engine\.polyfony": engine has no property or key polyfony$/);
+    expect(problems).toEqual([{ path: 'sources[1].about', message: 'sources[1].about: "engine.polyfony": engine has no property or key polyfony' }]);
   });
 
   test('an about given as free text is refused', () => {
     const problems = problemsOf(() => validateExtension(extension([{ about: 'voices (notes)', source: 'Forum', status: 'untested' }])));
-    expect(problems.join('\n')).toMatch(/\/sources\[0\]\/about: expected array, got string/);
+    expect(problems).toEqual([{ path: 'sources[0].about', message: '/sources[0]/about: expected array, got string' }]);
   });
 
   test('an empty about and a path that is not dotted are refused by the schema', () => {
-    expect(problemsOf(() => validateExtension(extension([{ about: [], source: 'x', status: 'untested' }]))).join('\n')).toMatch(/fewer than 1 items/);
-    expect(problemsOf(() => validateExtension(extension([{ about: ['engine, timing'], source: 'x', status: 'untested' }]))).join('\n')).toMatch(/does not match/);
+    expect(problemsOf(() => validateExtension(extension([{ about: [], source: 'x', status: 'untested' }]))).map((p) => p.message).join('\n')).toMatch(/fewer than 1 items/);
+    expect(problemsOf(() => validateExtension(extension([{ about: ['engine, timing'], source: 'x', status: 'untested' }]))).map((p) => p.message).join('\n')).toMatch(/does not match/);
   });
 
   test('a resolved profile with an unknown path is refused', () => {
     const gm = generalMidi();
     const problems = problemsOf(() => validateProfile({ ...gm, sources: [{ about: ['drum_map'], source: 'x', status: 'documentation' }] }));
-    expect(problems).toEqual(['sources[0].about: "drum_map": a profile has no section drum_map']);
+    expect(problems).toEqual([{ path: 'sources[0].about', message: 'sources[0].about: "drum_map": a profile has no section drum_map' }]);
   });
 
   test('every repository extension, override and General MIDI has only valid paths', () => {

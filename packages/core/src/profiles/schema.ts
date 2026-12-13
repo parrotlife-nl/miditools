@@ -38,14 +38,27 @@ const SCHEMAS: Record<string, Schema> = {
 
 const ANNOTATIONS = new Set(['$schema', '$id', '$defs', 'title', 'description', 'default', 'examples']);
 
-/** Problems found in `value` against the schema registered as `file` (empty when valid). */
-export function schemaProblems(value: unknown, file: string): string[] {
+/**
+ * One reason a file is refused. `path` is the JSON path of the place it is about: dotted keys and `[i]` indices, such
+ * as `engine.polyphony` or `sources[2].about`; a map key goes after its dot as it is, spaces and dots included
+ * (`engine.cc_types.VCO 1 wave`). `null`: the problem is with the whole file.
+ */
+export interface ProfileProblem {
+  path: string | null;
+  message: string;
+}
+
+/** Problems found in `value` against the schema registered as `file` (empty when valid), each with its path. */
+export function locatedSchemaProblems(value: unknown, file: string): ProfileProblem[] {
   const root = SCHEMAS[file];
   if (!root) throw new Error(`Unknown schema ${file}`);
-  const out: string[] = [];
-  check(value, root, root, '', out);
+  const out: ProfileProblem[] = [];
+  check(value, root, root, '', '', out);
   return out;
 }
+
+/** The messages of `locatedSchemaProblems`, for callers that only show or count them. */
+export const schemaProblems = (value: unknown, file: string): string[] => locatedSchemaProblems(value, file).map((p) => p.message);
 
 function resolveRef(ref: string, root: Schema): [Schema, Schema] {
   const [file, pointer = ''] = ref.split('#');
@@ -60,58 +73,61 @@ function resolveRef(ref: string, root: Schema): [Schema, Schema] {
 const typeOf = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : Number.isInteger(v) ? 'integer' : typeof v);
 const isType = (v: unknown, t: string) => typeOf(v) === t || (t === 'number' && typeOf(v) === 'integer');
 const at = (path: string) => path || '(root)';
+const key = (dot: string, k: string) => (dot ? `${dot}.${k}` : k);
 
-function check(v: unknown, s: Schema, root: Schema, path: string, out: string[]): void {
+// `path` is the location as messages write it (`/a/b[0]`); `dot` the same location as a ProfileProblem path.
+function check(v: unknown, s: Schema, root: Schema, path: string, dot: string, out: ProfileProblem[]): void {
+  const fail = (why: string) => out.push({ path: dot || null, message: `${at(path)}: ${why}` });
   for (const [k, rule] of Object.entries(s)) {
     if (ANNOTATIONS.has(k)) continue;
     switch (k) {
       case '$ref': {
         const [target, base] = resolveRef(rule as string, root);
-        check(v, target, base, path, out);
+        check(v, target, base, path, dot, out);
         break;
       }
       case 'type': {
         const types = Array.isArray(rule) ? (rule as string[]) : [rule as string];
-        if (!types.some((t) => isType(v, t))) out.push(`${at(path)}: expected ${types.join(' or ')}, got ${typeOf(v)}`);
+        if (!types.some((t) => isType(v, t))) fail(`expected ${types.join(' or ')}, got ${typeOf(v)}`);
         break;
       }
       case 'const':
-        if (JSON.stringify(v) !== JSON.stringify(rule)) out.push(`${at(path)}: must be ${JSON.stringify(rule)}`);
+        if (JSON.stringify(v) !== JSON.stringify(rule)) fail(`must be ${JSON.stringify(rule)}`);
         break;
       case 'enum':
-        if (!(rule as unknown[]).some((e) => JSON.stringify(e) === JSON.stringify(v))) out.push(`${at(path)}: must be one of ${(rule as unknown[]).map((e) => JSON.stringify(e)).join(', ')}`);
+        if (!(rule as unknown[]).some((e) => JSON.stringify(e) === JSON.stringify(v))) fail(`must be one of ${(rule as unknown[]).map((e) => JSON.stringify(e)).join(', ')}`);
         break;
       case 'pattern':
-        if (typeof v === 'string' && !new RegExp(rule as string, 'u').test(v)) out.push(`${at(path)}: "${v}" does not match ${rule}`);
+        if (typeof v === 'string' && !new RegExp(rule as string, 'u').test(v)) fail(`"${v}" does not match ${rule}`);
         break;
       case 'minLength':
-        if (typeof v === 'string' && [...v].length < (rule as number)) out.push(`${at(path)}: shorter than ${rule}`);
+        if (typeof v === 'string' && [...v].length < (rule as number)) fail(`shorter than ${rule}`);
         break;
       case 'minimum':
-        if (typeof v === 'number' && v < (rule as number)) out.push(`${at(path)}: below ${rule}`);
+        if (typeof v === 'number' && v < (rule as number)) fail(`below ${rule}`);
         break;
       case 'maximum':
-        if (typeof v === 'number' && v > (rule as number)) out.push(`${at(path)}: above ${rule}`);
+        if (typeof v === 'number' && v > (rule as number)) fail(`above ${rule}`);
         break;
       case 'minItems':
-        if (Array.isArray(v) && v.length < (rule as number)) out.push(`${at(path)}: fewer than ${rule} items`);
+        if (Array.isArray(v) && v.length < (rule as number)) fail(`fewer than ${rule} items`);
         break;
       case 'maxItems':
-        if (Array.isArray(v) && v.length > (rule as number)) out.push(`${at(path)}: more than ${rule} items`);
+        if (Array.isArray(v) && v.length > (rule as number)) fail(`more than ${rule} items`);
         break;
       case 'items':
-        if (Array.isArray(v)) v.forEach((item, i) => check(item, rule as Schema, root, `${path}[${i}]`, out));
+        if (Array.isArray(v)) v.forEach((item, i) => check(item, rule as Schema, root, `${path}[${i}]`, `${dot}[${i}]`, out));
         break;
       case 'minProperties':
-        if (isType(v, 'object') && Object.keys(v as object).length < (rule as number)) out.push(`${at(path)}: fewer than ${rule} keys`);
+        if (isType(v, 'object') && Object.keys(v as object).length < (rule as number)) fail(`fewer than ${rule} keys`);
         break;
       case 'required':
-        if (isType(v, 'object')) for (const r of rule as string[]) if (!(r in (v as object))) out.push(`${at(path)}: missing ${r}`);
+        if (isType(v, 'object')) for (const r of rule as string[]) if (!(r in (v as object))) fail(`missing ${r}`);
         break;
       case 'properties':
         if (isType(v, 'object')) {
           for (const [p, sub] of Object.entries(rule as Record<string, Schema>)) {
-            if (p in (v as object)) check((v as Record<string, unknown>)[p], sub, root, `${path}/${p}`, out);
+            if (p in (v as object)) check((v as Record<string, unknown>)[p], sub, root, `${path}/${p}`, key(dot, p), out);
           }
         }
         break;
@@ -120,21 +136,21 @@ function check(v: unknown, s: Schema, root: Schema, path: string, out: string[])
           const known = new Set(Object.keys((s.properties as object | undefined) ?? {}));
           for (const [p, val] of Object.entries(v as object)) {
             if (known.has(p)) continue;
-            if (rule === false) out.push(`${at(path)}: unknown key ${p}`);
-            else if (rule !== true) check(val, rule as Schema, root, `${path}/${p}`, out);
+            if (rule === false) fail(`unknown key ${p}`);
+            else if (rule !== true) check(val, rule as Schema, root, `${path}/${p}`, key(dot, p), out);
           }
         }
         break;
       case 'propertyNames':
-        if (isType(v, 'object')) for (const p of Object.keys(v as object)) check(p, rule as Schema, root, `${path}/${p} (key)`, out);
+        if (isType(v, 'object')) for (const p of Object.keys(v as object)) check(p, rule as Schema, root, `${path}/${p} (key)`, key(dot, p), out);
         break;
       case 'anyOf': {
         const ok = (rule as Schema[]).some((sub) => {
-          const tmp: string[] = [];
-          check(v, sub, root, path, tmp);
+          const tmp: ProfileProblem[] = [];
+          check(v, sub, root, path, dot, tmp);
           return tmp.length === 0;
         });
-        if (!ok) out.push(`${at(path)}: matches none of the allowed forms`);
+        if (!ok) fail('matches none of the allowed forms');
         break;
       }
       default:
@@ -181,8 +197,8 @@ export function sourcePathProblems(path: string): string[] {
       const extra = node.additionalProperties;
       if (extra && typeof extra === 'object') {
         if (node.propertyNames) {
-          const bad: string[] = [];
-          check(seg, node.propertyNames as Schema, root, '', bad);
+          const bad: ProfileProblem[] = [];
+          check(seg, node.propertyNames as Schema, root, '', '', bad);
           if (bad.length) continue;
         }
         next.push(...step(extra as Schema, root));
@@ -195,17 +211,22 @@ export function sourcePathProblems(path: string): string[] {
   return [];
 }
 
-/** Thrown for any profile file that is refused; `problems` lists every reason. */
+/**
+ * Thrown for any profile file that is refused; `problems` lists every reason, and the message joins theirs under its
+ * first line. Thrown without problems, the message is the one reason, with path null.
+ */
 export class ProfileError extends Error {
-  constructor(message: string, readonly problems: string[] = []) {
-    super(problems.length ? `${message}\n  ${problems.join('\n  ')}` : message);
+  readonly problems: ProfileProblem[];
+  constructor(message: string, problems: ProfileProblem[] = []) {
+    super(problems.length ? `${message}\n  ${problems.map((p) => p.message).join('\n  ')}` : message);
     this.name = 'ProfileError';
+    this.problems = problems.length ? problems : [{ path: null, message }];
   }
 }
 
 /** The envelope check every reader does first: the right app and kind, and exactly the schema version this build reads. */
 export function checkEnvelope(value: unknown, kinds: string[], version: number, what: string): void {
-  const problems = schemaProblems(value, 'envelope.schema.json');
+  const problems = locatedSchemaProblems(value, 'envelope.schema.json');
   if (problems.length) throw new ProfileError(`${what} is not a Miditools file`, problems);
   const e = value as { kind: string; schemaVersion: number };
   if (!kinds.includes(e.kind)) throw new ProfileError(`${what} is a ${e.kind} file, expected ${kinds.join(' or ')}`);
@@ -220,7 +241,7 @@ export function validateFile<T>(value: unknown, file: string, kinds: string[], w
   const version = (SCHEMAS[file]?.properties as { schemaVersion?: { const?: number } } | undefined)?.schemaVersion?.const;
   if (version === undefined) throw new Error(`${file} names no schemaVersion const`);
   checkEnvelope(value, kinds, version, what);
-  const problems = schemaProblems(value, file);
+  const problems = locatedSchemaProblems(value, file);
   if (problems.length) throw new ProfileError(`${what} does not match ${file}`, problems);
   return value as T;
 }

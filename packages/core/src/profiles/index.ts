@@ -1,7 +1,7 @@
 // Profile API and vocabulary (Core spec §3, §5.3, §5.4; Profiles proposal §4–§9).
 export * from './types';
 export * from './csv';
-export { ProfileError, schemaProblems, sourcePathProblems } from './schema';
+export { locatedSchemaProblems, ProfileError, schemaProblems, sourcePathProblems, type ProfileProblem } from './schema';
 export * from './resolve';
 export * from './export';
 export * from './lookup';
