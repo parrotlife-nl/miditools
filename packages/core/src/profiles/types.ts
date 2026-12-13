@@ -307,6 +307,22 @@ export interface ProfileIndex {
   attribution: Attribution[];
 }
 
+/** profiles/upstream-todo.json, published as /data/profiles/<version>/upstream-todo.json: devices MIDI Guide has no file for yet. */
+export interface UpstreamTodo {
+  app: 'miditools';
+  kind: 'upstream-todo';
+  schemaVersion: 1;
+  /** Sorted by manufacturer, then model. */
+  devices: UpstreamTodoDevice[];
+}
+
+export interface UpstreamTodoDevice {
+  manufacturer: string;
+  model: string;
+  /** Where the maker documents the device's MIDI. `pages` are PDF page numbers ("17, 25, 28–29"), absent when the manual has no chart. */
+  chart: { manual: string; edition?: string; pages?: string };
+}
+
 export type VelocityResponse = 'loudness' | 'accent' | 'program' | 'none';
 
 /** How each `engine.velocity_response` value is shown: a short label and one plain sentence, so every tool words it the same. */

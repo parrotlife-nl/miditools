@@ -305,7 +305,7 @@ describe('lookups', () => {
 describe('published profiles', () => {
   test('one file per profile plus the index, under the repository version', () => {
     const out = publishedFiles(PROFILES);
-    expect([...out.keys()].sort()).toEqual([...all.map((p) => `${p.id}.json`), 'index.json', MIDI_GUIDE_NOTICE].sort());
+    expect([...out.keys()].sort()).toEqual([...all.map((p) => `${p.id}.json`), 'index.json', MIDI_GUIDE_NOTICE, 'upstream-todo.json'].sort());
     // CC BY-SA 4.0: creator, licence, link and changes travel with every file built on MIDI Guide.
     expect(out.get(MIDI_GUIDE_NOTICE)).toMatch(/Attribution-ShareAlike 4\.0/);
     for (const p of all) {

@@ -5,7 +5,7 @@
 import { parseMidiGuideControls, parseMidiGuideTriggers } from './csv';
 import { locatedSchemaProblems, ProfileError, sourcePathProblems, validateFile, type ProfileProblem } from './schema';
 import { storageRecipeProblems } from './storage';
-import type { Attribution, DeviceExtension, DeviceProfile, ProfileIndex, MidiGuidePin, ProfileControl, ProfileSource, ProfileTrigger, ResolvedVoice, RowOrigin } from './types';
+import type { Attribution, DeviceExtension, DeviceProfile, ProfileIndex, MidiGuidePin, ProfileControl, ProfileSource, ProfileTrigger, ResolvedVoice, RowOrigin, UpstreamTodo } from './types';
 
 export const PROFILE_SCHEMA_VERSION = 1;
 
@@ -62,6 +62,14 @@ export const EXTENSIONS_ATTRIBUTION: Attribution = {
 export function validateProfileIndex(value: unknown, what = 'Profile index'): ProfileIndex {
   return validateFile<ProfileIndex>(value, 'device-profile-index.schema.json', ['device-profile-index'], what);
 }
+
+/** Checks profiles/upstream-todo.json (as published). */
+export function validateUpstreamTodo(value: unknown, what = 'Upstream to-do list'): UpstreamTodo {
+  return validateFile<UpstreamTodo>(value, 'upstream-todo.schema.json', ['upstream-todo'], what);
+}
+
+/** File name of the upstream to-do list under PROFILES_PATH. */
+export const UPSTREAM_TODO_FILE = 'upstream-todo.json';
 
 /** Profile id for a MIDI Guide device without an extension: lower-case letters and digits of the model, at most 16. */
 export const profileIdFor = (model: string) => (model.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^[0-9]+/, '') || 'device').slice(0, 16);
