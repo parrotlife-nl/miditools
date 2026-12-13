@@ -21,7 +21,6 @@ function focusSection(s: Parameters<typeof sectionId>[0]): void {
 }
 
 export class App {
-  private loader: ProfileLoader;
   private index: ProfileIndex | null = null;
   private indexError: string | null = null;
   private state: BrowseState = { ...EMPTY_BROWSE, known: [] };
@@ -47,10 +46,7 @@ export class App {
   /** The current or last device page's simulated device, for the test hook: it outlives the page that made it. */
   private lastSim: TestPanel['sim'] | null = null;
 
-  /** A factory, not a loader: core's loader keeps a failed index request, so Try again needs a fresh one. */
-  constructor(private readonly makeLoader: () => ProfileLoader = () => profileLoader()) {
-    this.loader = makeLoader();
-  }
+  constructor(private readonly loader: ProfileLoader = profileLoader()) {}
 
   async init(root: HTMLElement): Promise<void> {
     const { app, top, side, main, status } = this.el;
@@ -94,7 +90,6 @@ export class App {
   }
 
   private async loadIndex(): Promise<void> {
-    if (this.indexError) this.loader = this.makeLoader();
     this.index = null;
     this.indexError = null;
     this.render();
