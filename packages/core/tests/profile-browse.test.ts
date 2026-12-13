@@ -60,6 +60,7 @@ describe('index verification status', () => {
 
   test('derived from the sources, strongest first, and valid against the schema', () => {
     expect(validateProfileIndex(JSON.parse(JSON.stringify(index)))).toEqual(index);
+    expect(index.profiles.length).toBe(all.length);
     expect(entry('tr8s').verification).toEqual(['hardware', 'documentation', 'community', 'untested']);
     expect(entry('virus').verification).toEqual(['documentation', 'community', 'untested']);
     expect(entry('gm').verification).toEqual(['documentation']);
@@ -80,26 +81,43 @@ describe('index verification status', () => {
 
 describe('searchProfiles', () => {
   const ids = (r: ProfileIndexEntry[]) => r.map((e) => e.id);
+  const none = { notes: false, controls: false, voices: false, engine: false, sequencer: false, storage: false, timing: false };
+  const entry = (id: string, manufacturer: string, model: string, rest: Partial<ProfileIndexEntry> = {}): ProfileIndexEntry => ({
+    id, manufacturer, model, file: `${id}.json`, todo: 0, ...rest, known: { ...none, ...rest.known },
+  });
+  // A small index written for the test, in a deliberate order that search must keep.
+  const own = {
+    ...index,
+    profiles: [
+      entry('tb3', 'Roland', 'TB-3', { device_type: 'synth', verification: ['hardware'], known: { ...none, controls: true } }),
+      entry('tr8', 'Roland', 'TR-8', { device_type: 'drum_machine', verification: ['documentation', 'community'], known: { ...none, notes: true, timing: true } }),
+      entry('tr8s', 'Roland', 'TR-8S', { device_type: 'drum_machine', verification: ['hardware', 'community'], known: { ...none, notes: true, storage: true, timing: true } }),
+      entry('volcafm', 'KORG', 'volca fm', { device_type: 'synth', verification: ['community'] }),
+      entry('xd', 'KORG', 'minilogue xd', { device_type: 'synth', verification: ['hardware', 'documentation'], known: { ...none, notes: true, storage: true } }),
+      entry('gm', 'General MIDI', 'General MIDI'),
+    ],
+  };
 
   test('maker or model text, case and punctuation ignored', () => {
-    expect(ids(searchProfiles(index, 'roland'))).toEqual(['tb3', 'tr8', 'tr8s']);
-    expect(ids(searchProfiles(index, 'tr8s'))).toEqual(['tr8s']);
-    expect(ids(searchProfiles(index, 'Roland TR-8'))).toEqual(['tr8', 'tr8s']);
-    expect(ids(searchProfiles(index, 'MINILOGUE'))).toEqual(['xd']);
-    expect(searchProfiles(index, 'nothing like it')).toEqual([]);
-    expect(searchProfiles(index.profiles, '')).toHaveLength(index.profiles.length);
+    expect(ids(searchProfiles(own, 'roland'))).toEqual(['tb3', 'tr8', 'tr8s']);
+    expect(ids(searchProfiles(own, 'tr8s'))).toEqual(['tr8s']);
+    expect(ids(searchProfiles(own, 'Roland TR-8'))).toEqual(['tr8', 'tr8s']);
+    expect(ids(searchProfiles(own, 'MINILOGUE'))).toEqual(['xd']);
+    expect(searchProfiles(own, 'nothing like it')).toEqual([]);
+    expect(ids(searchProfiles(own.profiles, ''))).toEqual(['tb3', 'tr8', 'tr8s', 'volcafm', 'xd', 'gm']);
   });
 
   test('filters: maker, device type, verification, what is known', () => {
-    expect(ids(searchProfiles(index, '', { manufacturer: 'korg' }))).toEqual(['xd', 'volcabass', 'volcabeats', 'volcafm']);
-    const drums = searchProfiles(index, '', { device_type: 'drum_machine' });
-    expect(drums.length).toBeGreaterThan(0);
-    expect(drums.every((e) => e.device_type === 'drum_machine')).toBe(true);
-    const either = searchProfiles(index, '', { device_type: ['drum_machine', 'synth'] });
-    expect(either.length).toBeGreaterThan(drums.length);
-    expect(ids(searchProfiles(index, '', { verification: 'hardware' })).sort()).toEqual(['tb3', 'tr8s', 'xd']);
-    expect(searchProfiles(index, '', { known: ['storage', 'timing'] }).every((e) => e.known.storage && e.known.timing)).toBe(true);
-    expect(ids(searchProfiles(index, 'roland', { verification: 'hardware', known: ['notes'] }))).toEqual(['tr8s']);
+    expect(ids(searchProfiles(own, '', { manufacturer: 'korg' }))).toEqual(['volcafm', 'xd']);
+    expect(ids(searchProfiles(own, '', { device_type: 'drum_machine' }))).toEqual(['tr8', 'tr8s']);
+    expect(ids(searchProfiles(own, '', { device_type: ['drum_machine', 'synth'] }))).toEqual(['tb3', 'tr8', 'tr8s', 'volcafm', 'xd']);
+    expect(ids(searchProfiles(own, '', { verification: 'hardware' }))).toEqual(['tb3', 'tr8s', 'xd']);
+    expect(ids(searchProfiles(own, '', { known: ['storage', 'timing'] }))).toEqual(['tr8s']);
+    expect(ids(searchProfiles(own, 'roland', { verification: 'hardware', known: ['notes'] }))).toEqual(['tr8s']);
+  });
+
+  test('works on the repository index too: every entry is found by its own model', () => {
+    for (const e of index.profiles) expect(ids(searchProfiles(index, e.model)), e.id).toContain(e.id);
   });
 });
 

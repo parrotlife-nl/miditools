@@ -86,14 +86,15 @@ interface Turn<T> {
   listen: boolean;
   /** Every input message while listening and not yet finished. */
   message(msg: MidiMessage): void;
-  /** Right after the request went out. */
+  /** Right after send() returned, unless a reply that came during send() already finished the exchange. */
   sent(): void;
   result(): T;
 }
 
 /**
- * Waits for the output port's turn and its pacing, listens (before sending: a fast device can answer before send()
- * returns), sends, and lets `make`'s turn decide when it is done. Every path removes the listener and the timers.
+ * Waits for the output port's turn and its pacing, listens, sends, and lets `make`'s turn decide when it is done.
+ * The listener attaches before send(), so a reply that arrives while send() is still running (a device answering at
+ * once, a send that takes time) counts like any later one. Every path removes the listener and the timers.
  */
 function takeTurn<T>(io: SysexPorts, request: ArrayLike<number>, options: SysexTurnOptions, make: (ctx: TurnContext) => Turn<T>): Promise<T> {
   const clock = options.clock ?? performanceClock;
@@ -145,7 +146,7 @@ function takeTurn<T>(io: SysexPorts, request: ArrayLike<number>, options: SysexT
           finish(err as Error);
           return;
         }
-        turn.sent();
+        if (!done) turn.sent();
       });
     });
 
@@ -168,7 +169,8 @@ export function exchangeSysex(io: SysexPorts, request: ArrayLike<number>, option
 /**
  * Exchanges on one output run one after another, in both modes: replies carry no request id, so two requests in
  * flight on one device could take each other's answers. `signal` aborts a queued or waiting exchange; an aborted one
- * never sends once it is aborted, and the queue goes on.
+ * never sends once it is aborted, and the queue goes on. Both modes listen from just before send(): a reply that
+ * arrives while send() is still running is collected, its time counted from just before send().
  */
 export function exchangeSysex(
   io: SysexPorts, request: ArrayLike<number>, options: SysexExchangeOptions | SysexCollectOptions = {},
@@ -216,7 +218,8 @@ function collectSysex(io: SysexPorts, request: ArrayLike<number>, options: Sysex
       },
       sent() {
         cap(ctx.sentAt + maxMs, end);
-        quiet(ctx.sentAt + quietMs, end);
+        // A reply during send() already set the quiet timer, from its own arrival.
+        if (!got.length) quiet(ctx.sentAt + quietMs, end);
       },
       result: () => got,
     };
