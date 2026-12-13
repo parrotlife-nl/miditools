@@ -1,0 +1,26 @@
+{
+  "case": "grid-16ths",
+  "description": "Against the grid in 16ths: 16 hat hits with offsets 0, ±5 … ±30, ±50 from the nearest line; no misses or extras.",
+  "source": "generated",
+  "expect": {
+    "on": 10,
+    "close": 4,
+    "off": 2,
+    "missed": 0,
+    "extras": 0,
+    "filtered": 0,
+    "score": {
+      "value": 85,
+      "tolerance": 0.01
+    },
+    "push_pull_ms": {
+      "value": 0,
+      "tolerance": 0.001
+    },
+    "spread_ms": {
+      "value": 24.431,
+      "tolerance": 0.001
+    },
+    "verdict": "acceptable"
+  }
+}

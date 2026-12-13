@@ -1,0 +1,73 @@
+{
+  "case": "drum-groove-flams-crosstalk",
+  "description": "Two bars of hats, kick and snare with a flam on each beat 4. Double triggers on two hats and a snare, and kick crosstalk onto the hat 3 ms after each kick (player option, level 0.25), all for the retrigger filter to drop; the flams (19 and 24 ms apart) must count. One hat missed, one stray soft kick as an extra.",
+  "source": "generated",
+  "expect": {
+    "on": 25,
+    "close": 0,
+    "off": 0,
+    "missed": 1,
+    "extras": 1,
+    "filtered": 7,
+    "score": {
+      "value": 92.5926,
+      "tolerance": 0.01
+    },
+    "notes_pct": {
+      "value": 96.1538,
+      "tolerance": 0.01
+    },
+    "push_pull_ms": {
+      "value": -2.32,
+      "tolerance": 0.001
+    },
+    "spread_ms": {
+      "value": 3.9972,
+      "tolerance": 0.001
+    },
+    "verdict": "tight",
+    "push_pull_by_key": {
+      "36": {
+        "value": 0,
+        "tolerance": 0.001
+      },
+      "38": {
+        "value": 1.3333,
+        "tolerance": 0.001
+      },
+      "42": {
+        "value": -4.4,
+        "tolerance": 0.001
+      }
+    },
+    "spread_by_key": {
+      "36": {
+        "value": 0,
+        "tolerance": 0.001
+      },
+      "38": {
+        "value": 4.6068,
+        "tolerance": 0.001
+      },
+      "42": {
+        "value": 2.6533,
+        "tolerance": 0.001
+      }
+    },
+    "velocity_by_key": {
+      "36": {
+        "value": 114,
+        "tolerance": 0.001
+      },
+      "38": {
+        "value": 86.6667,
+        "tolerance": 0.001
+      },
+      "42": {
+        "value": 80,
+        "tolerance": 0.001
+      }
+    },
+    "worst_bar": 2
+  }
+}
