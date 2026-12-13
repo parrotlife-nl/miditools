@@ -1,5 +1,6 @@
 /** Score application: state, transport, recording, transcription, score view, editing, export. */
 import {
+  AudioClock,
   Metronome,
   MidiHub,
   Scheduler,
@@ -56,7 +57,6 @@ import { ICON, drawRoll, exportReminderBanner, h, mountShelf, mountStorageView, 
 import { isMusicXml, readMusicXml } from './musicxml';
 import { deviceOf, drumMapFor, setDevice } from './devices';
 import * as C from './editor/commands';
-import { AudioClock } from './audioclock';
 import { Player, soundingAt } from './player';
 import { PROJECT_EXTENSION, autosave, loadAutosave, makeProject, parseProject } from './project';
 
