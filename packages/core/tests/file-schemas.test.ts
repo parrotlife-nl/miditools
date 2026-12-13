@@ -29,3 +29,31 @@ describe('mtprogress.schema.json', () => {
     expect((err as ProfileError).problems.map((p) => p.path)).toEqual(['settings[0].strictness']);
   });
 });
+
+const exercise = { file: 'C major.mid', title: 'C major, two octaves', key: { tonic: 'C', mode: 'major' }, difficulty: 1, tempo: { min: 60, max: 120, start: 80 }, mode: 'notes', part: { track: 1, channel: 0 }, tags: ['scale'] };
+const pack = (exercises: unknown[] = [exercise]) => ({ app: 'miditools', kind: 'pack', schemaVersion: 1, created: '2026-12-14', id: 'keys', title: 'Keys', description: 'Scales.', licence: 'CC0-1.0', exercises });
+const checkPack = (v: unknown) => validateFile(v, 'mtpack.schema.json', ['pack'], 'Practice pack');
+
+describe('mtpack.schema.json', () => {
+  test('a pack with a keyed exercise and a drum exercise without a key is valid', () => {
+    const drums = { ...exercise, file: 'drums/rock 1.mid', key: null, mode: 'timing', part: { track: 0, channel: 9 }, tags: [] };
+    const p = pack([exercise, drums]);
+    expect(checkPack(p)).toEqual(p);
+  });
+
+  test('another kind or schema version is refused before the schema is read', () => {
+    expect(() => checkPack({ ...pack(), kind: 'practice-progress' })).toThrow(/Practice pack is a practice-progress file, expected pack/);
+    expect(() => checkPack({ ...pack(), schemaVersion: 2 })).toThrow(/pack schema version 2; this version of Miditools reads version 1 only/);
+  });
+
+  test('a file path out of the pack folder and a difficulty of 6 are refused with their paths', () => {
+    let err: unknown;
+    try {
+      checkPack(pack([{ ...exercise, file: '../other/C major.mid' }, { ...exercise, difficulty: 6 }]));
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(ProfileError);
+    expect((err as ProfileError).problems.map((p) => p.path)).toEqual(['exercises[0].file', 'exercises[1].difficulty']);
+  });
+});
