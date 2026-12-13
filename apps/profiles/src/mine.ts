@@ -6,6 +6,7 @@
  * carry a schema version; another version is refused with a notice, never migrated.
  */
 import {
+  ATTRIBUTION_NOTE,
   EXTENSIONS_ATTRIBUTION,
   extensionFromProfile,
   generalMidi,
@@ -344,11 +345,6 @@ export interface ImportProblem {
   message: string;
 }
 
-/**
- * The notes line a bare `.mtdevice` export carries its credits in, as JSON after this prefix; read back and dropped
- * when the file is imported.
- */
-export const ATTRIBUTION_NOTE = 'Attribution: ';
 /** The end of a contribution's machine-readable credits file name, next to ATTRIBUTION.txt. */
 export const CREDITS_FILE = 'ATTRIBUTION.json';
 

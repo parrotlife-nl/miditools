@@ -1,8 +1,8 @@
 /** The Contribute section of a device page (Profiles proposal §7): exports, attribution, what's missing. */
-import { attributionText, controlsCsvOf, download, triggersCsvOf } from '@miditools/core';
-import type { DeviceExtension, DeviceProfile } from '@miditools/core';
+import { attributionText, controlsCsvOf, download, loadUpstreamTodo, triggersCsvOf } from '@miditools/core';
+import type { DeviceExtension, DeviceProfile, UpstreamTodo } from '@miditools/core';
 import { h } from '@miditools/ui';
-import { contributionFiles, contributionNames, contributionZip, missingFacts, mtdeviceText, needsNotice, todoText, upstreamCorrections, type FetchText } from './contribute';
+import { chartText, contributionFiles, contributionNames, contributionZip, missingFacts, mtdeviceText, needsNotice, todoText, upstreamCorrections, type FetchText } from './contribute';
 import { sectionId } from './device';
 
 export interface ContributeOptions {
@@ -15,6 +15,47 @@ export interface ContributeOptions {
   save?: (data: Blob | string, name: string, type: string) => void;
   /** Loads the MIDI Guide licence text for the ZIP; tests pass their own. */
   fetchText?: FetchText;
+  /** Loads the published list of devices not in MIDI Guide yet; tests pass their own. */
+  upstreamTodo?: () => Promise<UpstreamTodo>;
+}
+
+const NOT_IN_GUIDE = 'Not in MIDI Guide yet';
+
+/**
+ * The devices MIDI Guide has no file for yet, filled in when the list arrives. A failed load is a quiet line with
+ * Try again: the rest of Contribute works without it.
+ */
+function notInGuide(load: () => Promise<UpstreamTodo>): HTMLElement {
+  const body = h('div', { 'aria-live': 'polite' });
+  const show = async () => {
+    body.replaceChildren(h('p', { class: 'dim' }, 'Loading the list…'));
+    let list: UpstreamTodo;
+    try {
+      list = await load();
+    } catch {
+      body.replaceChildren(
+        h('p', { class: 'dim', 'data-state': 'failed' }, 'The list could not be loaded. ', h('button', { type: 'button', class: 'link', onclick: () => void show() }, 'Try again')),
+      );
+      return;
+    }
+    body.replaceChildren(
+      list.devices.length
+        ? h(
+            'ul',
+            { class: 'notes', 'aria-label': NOT_IN_GUIDE },
+            ...list.devices.map((d) => h('li', {}, `${d.manufacturer} ${d.model}`, h('span', { class: 'dim' }, ` (${chartText(d.chart)})`))),
+          )
+        : h('p', { class: 'dim' }, 'None: every device on the list has a MIDI Guide file now.'),
+    );
+  };
+  void show();
+  return h(
+    'div',
+    { class: 'group' },
+    h('h3', {}, NOT_IN_GUIDE),
+    h('p', { class: 'dim' }, 'MIDI Guide has no file for these devices. Anyone with the manual can write the CSV from its MIDI chart and send it upstream to MIDI Guide; each entry says where the chart is.'),
+    body,
+  );
 }
 
 const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
@@ -105,5 +146,6 @@ export function contributePanel(p: DeviceProfile, ext: DeviceExtension, opts: Co
         ? h('ul', { class: 'notes', 'aria-label': 'Known upstream corrections' }, ...upstream.map((t) => h('li', {}, todoText(t.text), h('span', { class: 'dim' }, ` (${t.where})`))))
         : h('p', { class: 'dim' }, 'None: no line of this profile is marked TODO(upstream):.'),
     ),
+    notInGuide(opts.upstreamTodo ?? (() => loadUpstreamTodo())),
   );
 }
