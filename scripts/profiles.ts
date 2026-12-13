@@ -4,7 +4,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { EXTENSIONS_ATTRIBUTION, generalMidi, MIDI_GUIDE_NOTICE, PROFILES_VERSION, resolveProfile } from '../packages/core/src/profiles/index';
+import { EXTENSIONS_ATTRIBUTION, generalMidi, MIDI_GUIDE_NOTICE, PROFILES_VERSION, resolveProfile, UPSTREAM_TODO_FILE, validateUpstreamTodo } from '../packages/core/src/profiles/index';
 export { PROFILES_PATH } from '../packages/core/src/profiles/index';
 import type { DeviceProfile, MidiGuidePin, ProfileIndex, VerificationStatus } from '../packages/core/src/profiles/index';
 
@@ -100,5 +100,7 @@ export function publishedFiles(root: string): Map<string, string> {
   for (const p of profiles) files.set(`${p.id}.json`, JSON.stringify(p));
   files.set('index.json', JSON.stringify(profileIndex(profiles)));
   files.set(MIDI_GUIDE_NOTICE, read(join(root, 'midi-guide', 'LICENSE')));
+  // Validated here so a bad list fails the build rather than Contribute in the browser.
+  files.set(UPSTREAM_TODO_FILE, JSON.stringify(validateUpstreamTodo(json(join(root, UPSTREAM_TODO_FILE)), `profiles/${UPSTREAM_TODO_FILE}`)));
   return files;
 }
