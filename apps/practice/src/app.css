@@ -1,0 +1,84 @@
+/* Practice: dark studio variant (DESIGN.md). Colours, spacing and radii only from the tokens. */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--frame-0); color: var(--text); font: 400 var(--fs-body)/1.4 var(--font-ui); }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.dim { color: var(--text-dim); }
+.small { font-size: var(--fs-label); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+h2 { font-size: var(--fs-title); font-weight: 600; margin: 0 0 var(--s2); }
+h3 { font-size: var(--fs-label); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); margin: var(--s5) 0 var(--s2); }
+p { margin: 0 0 var(--s2); }
+[hidden] { display: none !important; }
+
+#app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto minmax(0, 1fr); height: 100vh; }
+#app.with-take { grid-template-columns: minmax(0, 1fr) 320px; }
+#app > :not(#main):not(#take) { grid-column: 1 / -1; }
+
+/* top bar */
+.top { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); background: var(--frame-1); border-bottom: 1px solid var(--line); min-height: 52px; flex-wrap: wrap; }
+.brand { color: var(--text-dim); text-decoration: none; font-size: var(--fs-label); }
+.brand:hover { color: var(--text); }
+.tool { font-size: var(--fs-title); font-weight: 600; margin: 0; }
+.sep { width: 1px; align-self: stretch; background: var(--line); }
+.spacer { flex: 1; }
+.field { display: flex; align-items: center; gap: var(--s2); }
+.field label { font-size: var(--fs-label); color: var(--text-dim); }
+.check { display: flex; align-items: center; gap: var(--s1); font-size: var(--fs-label); color: var(--text-dim); }
+.btn { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: var(--s1) var(--s3); cursor: pointer; min-height: 28px; white-space: nowrap; }
+.btn:hover:not(:disabled) { border-color: var(--text-dim); }
+.btn:disabled { opacity: 0.4; cursor: default; }
+.btn.primary { border-color: var(--text); }
+.btn.big { min-height: 32px; padding: var(--s1) var(--s5); font-weight: 600; min-width: 80px; }
+select { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; max-width: 180px; }
+select:disabled, input:disabled { opacity: 0.5; }
+input[type='checkbox'], input[type='radio'] { accent-color: var(--text-dim); margin: 0; }
+.badge { font-size: var(--fs-label); padding: 2px var(--s2); border: 1px solid var(--line); border-radius: var(--r); white-space: nowrap; }
+.badge.warn { border-color: var(--accent); }
+
+/* designed states */
+#notice { display: grid; gap: var(--s1); padding: var(--s2) var(--s3); background: var(--frame-1); border-bottom: 1px solid var(--line); }
+.note { border-left: 2px solid var(--line); padding-left: var(--s2); }
+.note.warn { border-left-color: var(--accent); }
+
+/* overview strip: bars in miniature; after a take, lightness of the data colour per bar, a mark for misses */
+#overview { display: flex; gap: 1px; height: 24px; padding: 0 var(--s3); background: var(--frame-0); border-bottom: 1px solid var(--line); }
+.ov-bar { flex: 1; position: relative; background: var(--frame-1); min-width: 2px; }
+.ov-bar.judged { background: color-mix(in srgb, var(--data), var(--text) calc((100% - var(--q) * 1%) * 0.7)); }
+.ov-bar[data-missed='yes']::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--accent); }
+.ov-num { position: absolute; left: 2px; top: 2px; font: 400 10px/1 var(--font-num); color: var(--text-dim); }
+.ov-bar.judged .ov-num { color: var(--frame-0); }
+
+/* part bar */
+#partbar { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); align-items: center; padding: var(--s2) var(--s3); background: var(--frame-1); border-bottom: 1px solid var(--line); }
+.pfile { display: flex; flex-direction: column; }
+.ptitle { font-weight: 600; }
+.prow { display: flex; align-items: center; gap: var(--s2); }
+.pname { font-weight: 600; }
+.seg { display: inline-flex; align-items: center; gap: var(--s1); font-size: var(--fs-label); padding: 2px var(--s2); border: 1px solid var(--line); border-radius: var(--r); cursor: pointer; }
+.seg:has(input:checked) { border-color: var(--text); background: var(--frame-2); }
+.seg:has(input:focus-visible) { outline: 2px solid var(--focus); }
+.seg input { position: absolute; opacity: 0; width: 0; height: 0; }
+
+/* main view */
+#main { position: relative; overflow: hidden; min-height: 200px; }
+#falling { display: block; position: absolute; inset: 0; }
+#view-state { position: absolute; left: 50%; top: 35%; transform: translate(-50%, -50%); max-width: 460px; padding: var(--s4) var(--s5); background: var(--frame-1); border: 1px solid var(--line); }
+.look { position: absolute; right: var(--s3); top: var(--s2); display: flex; align-items: center; gap: var(--s2); background: var(--frame-1); padding: var(--s1) var(--s2); border: 1px solid var(--line); border-radius: var(--r); }
+.look input { width: 100px; accent-color: var(--text-dim); }
+
+/* take panel */
+#take { background: var(--frame-1); border-left: 1px solid var(--line); overflow-y: auto; padding: var(--s4); }
+.score { display: flex; align-items: baseline; gap: var(--s3); }
+.readout { font-size: var(--fs-readout); font-weight: 600; line-height: 1.1; }
+.kv { display: grid; grid-template-columns: 80px 1fr; gap: var(--s2) var(--s3); margin: var(--s3) 0; }
+.kv dt { font-size: var(--fs-label); color: var(--text-dim); }
+.kv dd { margin: 0; }
+[data-verdict='loose'] { color: var(--accent); }
+.worst { margin: 0; padding-left: var(--s4); }
+.worst li { margin: var(--s1) 0; }
+table.data { border-collapse: collapse; width: 100%; margin-top: var(--s4); font-size: var(--fs-label); }
+table.data caption { text-align: left; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); padding-bottom: var(--s2); }
+table.data th, table.data td { text-align: left; padding: var(--s1) var(--s2) var(--s1) 0; border-bottom: 1px solid var(--line); }
+table.data thead th { color: var(--text-dim); font-weight: 400; }
