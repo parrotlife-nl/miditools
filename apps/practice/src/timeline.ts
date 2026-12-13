@@ -37,7 +37,8 @@ export function pieceAt(segs: readonly Segment[], t: number): number {
 /** Something to play at a piece time. */
 export interface PieceEvent {
   s: number;
-  call: (t: number) => void;
+  /** `rate` is the segment's (tempo % ÷ 100), so a length in piece time can be played at the tempo. */
+  call: (t: number, rate: number) => void;
 }
 
 /** A stream of piece events in time order, starting at or after `from`. */
@@ -105,7 +106,8 @@ export class SegmentFeed implements EventSource {
         if (e.s >= seg.to) break;
         const t = clockOf(seg, e.s);
         if (t >= horizon) return out;
-        out.push({ t, call: (at) => e.call(at) });
+        const rate = seg.rate;
+        out.push({ t, call: (at) => e.call(at, rate) });
         this.next = this.it.next();
       }
       const following = this.segs[this.i + 1];

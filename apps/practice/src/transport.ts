@@ -9,9 +9,10 @@
  * or the loop's first bar), so windows stay in ms at every tempo (§9.4); the view draws in piece time (ms at 100 %).
  */
 import {
+  MidiClock,
+  PPQ,
   barSeries,
   tickToMs,
-  type MidiClock,
   type MidiInputPort,
   type MidiMessage,
   type MidiOutputPort,
@@ -157,6 +158,8 @@ interface Pass {
   to: number;
   live: LiveJudge;
   result: TakeResult | null;
+  /** Over with no note played in its window: not a take (§13), not reported. */
+  silent: boolean;
 }
 
 const FOUR_FOUR = { count: 4, unit: 4 };
@@ -185,9 +188,15 @@ export class Transport {
   private stopListening: (() => void) | null = null;
   private sound: Sound | null = null;
   private tempo: TempoMap = [];
+  /** Tick of the take's first bar (a loop's start), for Song Position at each jump back. */
+  private startTick = 0;
+  /** MIDI clock pulses are handed over only up to here: the end of the last pass planned, so a jump comes first. */
+  private clockUntil = Infinity;
   onEnd: (end: TakeEnd) => void = () => {};
   /** A loop pass is over and judged. */
   onPass: (pass: PassReport) => void = () => {};
+  /** A loop pass is over with nothing played in it (1-based): not a take, so not reported or scored. */
+  onSilent: (n: number) => void = () => {};
   /** A played note-on or note-off, for redrawing between frames. */
   onInput: () => void = () => {};
 
@@ -242,6 +251,7 @@ export class Transport {
       first = { start: bar.start, length: bar.length, beats: bar.meter.count };
       break;
     }
+    this.startTick = first.start;
     const startMs = tickToMs(first.start, tempo);
     const beatMs = (tickToMs(first.start + first.length, tempo) - startMs) / first.beats / rate;
     const countBeats = Math.max(0, Math.round(setup.countInBars)) * first.beats;
@@ -270,9 +280,13 @@ export class Transport {
     if (song && setup.sound) this.handles.push(this.scheduler.add(new SegmentFeed(this.segs, listStream(backing(song, setup.roles, setup.sound)))));
     if (setup.clockOutput && !setup.wait) {
       this.clockGuard = new GuardedOutput(setup.clockOutput, () => this.clock.now());
-      this.midiClock = this.scheduler.midiClock(this.clockGuard, { bpm: this.bpmAt(this.segs[0].from) * rate });
+      const mc = new MidiClock([this.clockGuard], { bpm: this.bpmAt(this.segs[0].from) * rate }, () => this.clock.now(), () => this.scheduler.refill());
+      this.midiClock = mc;
+      this.clockUntil = setup.loop ? clockOf(this.segs[0], this.segs[0].to) : Infinity;
+      // Gated at the last planned pass's end: the next pass's Stop, Song Position and Continue go before its pulses.
+      this.handles.push(this.scheduler.add({ get done() { return mc.done; }, pull: (before: number) => mc.pull(Math.min(before, this.clockUntil)) }));
       this.clockTempos(this.segs[0]);
-      this.midiClock.start(origin);
+      mc.start(origin);
     }
     if (setup.input) this.stopListening = setup.input.addListener((m) => this.receive(m));
     setup.player?.port.play(setup.player.events, origin);
@@ -346,6 +360,7 @@ export class Transport {
       to,
       live: new LiveJudge(plan.expected, { strictness: s.strictness, latencyMs: s.latencyMs }),
       result: null,
+      silent: false,
     };
   }
 
@@ -362,19 +377,32 @@ export class Transport {
     this.passes.push(p);
     if (prev) {
       this.clockTempos(seg);
+      // The piece jumps back: a sequencer following the clock jumps with it (Stop, Song Position, Continue).
+      const mc = this.midiClock;
+      if (mc) {
+        mc.stop(seg.at);
+        mc.songPosition(this.startTick / (PPQ / 4), seg.at);
+        mc.continue(seg.at);
+      }
       // Hand the new pass's first events over now rather than at the next refill.
       this.scheduler.refill();
     }
+    if (this.midiClock) this.clockUntil = clockOf(seg, seg.to);
     // The next tempo needs this pass's score; it is settled before the pass ends even when the cutoff is later.
     const decideAt = this.origin + Math.min(cutoff + PASS_GRACE_MS, plan.end - PASS_LEAD_MS);
     const closeAt = Math.max(decideAt, this.origin + cutoff + PASS_GRACE_MS);
     this.timers.push(
       this.clock.at(decideAt, () => {
         if (!this.running) return;
-        this.addPass(loop, loop.nextTempo(this.judgePass(p).summary.score));
+        this.addPass(loop, loop.nextTempo(this.decision(p, decideAt)));
       }),
       this.clock.at(closeAt, () => {
         if (!this.running) return;
+        if (!this.passTake(p).notes.length) {
+          p.silent = true;
+          this.onSilent(p.n);
+          return;
+        }
         p.result = this.judgePass(p);
         this.setFinal(p.result);
         this.onPass({ n: p.n, tempoPct: p.tempoPct, result: p.result });
@@ -382,10 +410,32 @@ export class Transport {
     );
   }
 
+  /** The pass's played notes (as arrived so far), calibrated, within its window. */
+  private passTake(p: Pass) {
+    return sliceTake(calibrate(this.played.slice(), this.setup!.latencyMs), p.from, p.to);
+  }
+
   private judgePass(p: Pass): TakeResult {
     const s = this.setup!;
-    const take = sliceTake(calibrate(this.played.slice(), s.latencyMs), p.from, p.to);
-    return judge(p.plan.expected, take, { strictness: s.strictness, precisionFloorMs: s.precisionFloorMs, barStarts: p.barStarts });
+    return judge(p.plan.expected, this.passTake(p), { strictness: s.strictness, precisionFloorMs: s.precisionFloorMs, barStarts: p.barStarts });
+  }
+
+  /**
+   * The score the speed trainer goes by, at clock time `at`. Once the whole pass can be judged (its cutoff and the
+   * arrival margin have passed) it is the pass's score. Before that only its settled part counts: expected notes
+   * whose Off window closed by `at` − latency − margin, and every played note that has arrived; a note not yet
+   * settled counts neither as missed nor as extra. Null when nothing was played, or nothing is settled yet.
+   */
+  private decision(p: Pass, at: number): number | null {
+    if (!this.passTake(p).notes.length) return null;
+    const r = this.judgePass(p);
+    const s = this.setup!;
+    if (at >= this.origin + p.to + PASS_GRACE_MS) return r.summary.score;
+    const settledBy = at - this.origin - s.latencyMs - PASS_GRACE_MS;
+    const off = offWindowMs(s.strictness);
+    const settled = r.notes.filter((n) => n.expected.t + off <= settledBy);
+    const denom = settled.length + r.extras.length;
+    return denom ? (100 * settled.reduce((c, n) => c + n.credit, 0)) / denom : null;
   }
 
   private lastPass(): Pass | null {
@@ -611,7 +661,8 @@ function backing(song: Song, roles: Readonly<Record<string, Role>>, sound: Sound
   const events: PieceEvent[] = [];
   for (const n of song.notes) {
     if (roles[n.row] !== 'backing') continue;
-    events.push({ s: n.t, call: (t) => sound.note(n.key, n.velocity, t, n.end - n.t, n.channel) });
+    // Lengths are ms of the piece at 100 %: at the tempo % a note lasts length ÷ rate of the clock.
+    events.push({ s: n.t, call: (t, rate) => sound.note(n.key, n.velocity, t, (n.end - n.t) / rate, n.channel) });
   }
   for (const m of song.messages) {
     if (roles[m.row] !== 'backing') continue;

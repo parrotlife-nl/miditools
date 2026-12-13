@@ -237,11 +237,18 @@ test('a two-bar loop of loop-speed-trainer with the speed trainer: each pass jud
     mkdirSync(SHOTS, { recursive: true });
     await page.screenshot({ path: `${SHOTS}/practice-aids.png` });
   }
+  // The take ends after four passes: the fifth, at 95 %, has nothing played. It is named, not scored, and the
+  // fourth stays on screen; with no score the tempo stays.
+  await expect(panel.locator('#take-silent')).toHaveText('Nothing played in pass 5.');
+  await expect(panel.locator('h2')).toHaveText('Pass 4');
   await page.keyboard.press('Space');
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
-  // After the loop the panel keeps the last finished pass, with its tempo; the strip keeps its colours.
-  await expect(panel.locator('h2')).toHaveText(/^Pass \d+$/);
-  await expect(panel.locator('#take-tempo')).toHaveText(/^(90|95)%$/);
+  expect(await hook(page, (h) => h.passes().length)).toBe(4);
+  await expect(rows).toHaveCount(4);
+  // After the loop the panel keeps the last pass played, at its tempo; the strip keeps its colours.
+  await expect(panel.locator('h2')).toHaveText('Pass 4');
+  await expect(panel.locator('#take-tempo')).toHaveText('90%');
+  await expect(page.locator('#tempo')).toHaveValue('95');
   await expect(page.locator('.ov-bar.judged')).toHaveCount(2);
   await expect(page.locator('.ov-head')).toBeHidden();
   expect(errors).toEqual([]);
@@ -256,6 +263,14 @@ test('the strip chooses bars with the keyboard, and Loop these bars loops a wors
   await page.keyboard.press('Shift+ArrowRight');
   await expect(page.locator('#loop-range')).toHaveText('bars 1–2');
   await expect(page.locator('#overview')).toBeFocused();
+  // The anchor the range grows from is marked on bar 1, and named.
+  await expect(page.locator('.ov-bar[data-bar="1"] .ov-anchor')).toHaveCount(1);
+  await expect(page.locator('#overview')).toHaveAttribute('aria-label', /Looping: bars 1–2\. Shift extends from bar 1\./);
+  // L off: the bars stay chosen, not looping.
+  await page.keyboard.press('l');
+  await expect(page.locator('#overview')).not.toHaveClass(/looping/);
+  await expect(page.locator('#overview')).toHaveAttribute('aria-label', /Chosen, not looping: bars 1–2\./);
+  await page.keyboard.press('l');
   await page.keyboard.press('Escape');
   await expect(page.locator('#loop')).not.toBeChecked();
 
@@ -285,6 +300,17 @@ test('a wait-mode take of wait-mode scores notes only, as expected.json', async 
   await expect(page.locator('#wait-why')).toBeVisible();
   await page.getByLabel('Mode').selectOption('notes');
   await expect(page.locator('#wait-why')).toBeHidden();
+  // With backing on a MIDI output, the Clock box says as text why it is off in wait mode.
+  await page.evaluate(() => (window as unknown as { __practice: { addOutput(): void } }).__practice.addOutput());
+  await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Receiver (simulated)' });
+  await expect(page.locator('#send-clock')).toBeEnabled();
+  await page.locator('#wait').check();
+  await expect(page.locator('#send-clock')).toBeDisabled();
+  await expect(page.locator('#clock-why')).toHaveText('No clock in wait mode: playback waits for you.');
+  await expect(page.locator('#send-clock')).toHaveAttribute('aria-describedby', 'clock-why');
+  await page.locator('#wait').uncheck();
+  await expect(page.locator('#clock-why')).toHaveCount(0);
+  await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Browser sound' });
   await useTake(page, 'wait-mode.take.mid');
   await page.locator('#main').click();
   await page.keyboard.press('w');

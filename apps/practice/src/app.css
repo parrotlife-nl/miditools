@@ -100,14 +100,15 @@ table.data thead th { color: var(--text-dim); font-weight: 400; }
 /* the strip: focusable, a range chosen by dragging or the keys, a playhead during a take */
 #overview:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .ov-bars { position: relative; display: flex; gap: 1px; flex: 1; cursor: col-resize; touch-action: none; }
-.ov-bar[data-loop]::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--text-dim); }
+.ov-bar[data-loop]::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 3px; }
+/* chosen but not looping: a dashed line over the bars; looping: a solid bar with closed ends, so the two differ in shape */
+#overview:not(.looping) .ov-bar[data-loop]::before { background: repeating-linear-gradient(90deg, var(--text-dim) 0 6px, transparent 6px 10px); }
 #overview.looping .ov-bar[data-loop]::before { background: var(--text); }
-.ov-bar[data-loop='first'], .ov-bar[data-loop='only'] { box-shadow: inset 2px 0 0 var(--text-dim); }
-.ov-bar[data-loop='last'], .ov-bar[data-loop='only'] { box-shadow: inset -2px 0 0 var(--text-dim); }
-.ov-bar[data-loop='only'] { box-shadow: inset 2px 0 0 var(--text-dim), inset -2px 0 0 var(--text-dim); }
 #overview.looping .ov-bar[data-loop='first'] { box-shadow: inset 2px 0 0 var(--text); }
 #overview.looping .ov-bar[data-loop='last'] { box-shadow: inset -2px 0 0 var(--text); }
 #overview.looping .ov-bar[data-loop='only'] { box-shadow: inset 2px 0 0 var(--text), inset -2px 0 0 var(--text); }
+/* the anchor a Shift-extended range grows from: a notch pointing down into the bar */
+.ov-anchor { position: absolute; left: 50%; top: 3px; margin-left: -5px; width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid var(--text); }
 .ov-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; }
 
 /* a note still to play: a dim block with a bright edge where it is hit (view/falling.ts NOTE_STYLE) */

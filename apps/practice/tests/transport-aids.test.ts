@@ -2,7 +2,7 @@
  * The practice aids on the transport, on a virtual clock (proposal §8, §9.4): tempo % over the whole timeline, loop
  * passes judged one by one with the speed trainer, and wait mode holding the timeline at each chord.
  */
-import { SimulatedOutput, VirtualClock, createPlayer, createScheduler } from '@miditools/core';
+import { SimulatedOutput, VirtualClock, createPlayer, createReceiver, createScheduler } from '@miditools/core';
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { takeEvents } from '../src/files';
@@ -26,8 +26,10 @@ function rig(song: Song) {
   const roles = defaultRoles(song.rows);
   const expected = partNotes(song, roles);
   const clicks: [number, boolean][] = [];
-  const notes: [number, number][] = [];
-  const sound: Sound = { note: (key, _v, t) => notes.push([key, t]), message() {}, click: (t, a) => clicks.push([t, a]), silence() {} };
+  const notes: [key: number, t: number, durMs: number][] = [];
+  const silent: number[] = [];
+  transport.onSilent = (n) => silent.push(n);
+  const sound: Sound = { note: (key, _v, t, durMs) => notes.push([key, t, durMs]), message() {}, click: (t, a) => clicks.push([t, a]), silence() {} };
   const player = createPlayer({ clock });
   const base: TakeSetup = {
     song,
@@ -48,7 +50,7 @@ function rig(song: Song) {
     player: null,
   };
   const view = expected.map((e) => ({ id: e.id, t: e.t, end: e.t + 200, key: Number(e.key), track: 0 }));
-  return { clock, transport, ends, passes, base, view, player, clicks, notes };
+  return { clock, transport, ends, passes, base, view, player, clicks, notes, silent };
 }
 
 describe('tempo %: the whole timeline slows, the windows stay in ms', () => {
@@ -84,10 +86,11 @@ describe('tempo %: the whole timeline slows, the windows stay in ms', () => {
       [o, true],
       [o + 960, false],
     ]);
+    // Each backing note is 30 ms long at 100 %: 60 ms of the clock at 50 %.
     expect(r.notes).toEqual([
-      [36, o],
-      [38, o + 960],
-      [36, o + 1920],
+      [36, o, 60],
+      [38, o + 960, 60],
+      [36, o + 1920, 60],
     ]);
     // 62.5 BPM, 24 pulses a quarter: one every 40 ms from Start.
     expect(sent.slice(0, 3)).toEqual([
@@ -253,5 +256,94 @@ describe('wait mode: wait-mode', () => {
     expect(end.result.advanced).toBe(3);
     expect(end.result.wrong).toBe(1);
     expect(end.result.score).toBeCloseTo(80, 9);
+  });
+});
+
+describe('loop passes near the loop’s end, silent passes and the MIDI clock at the jump', () => {
+  // 125 BPM, one 4/4 bar of 1920 ms: notes on 0, 480, 960, 1440 and 1800 (a 16th before the bar's end).
+  const song = readSong(smf([conductor(), [[0, { meta: true, type: 'trackName', text: 'Piano' }], ...[0, 480, 960, 1440, 1800].flatMap((t) => note(t, 60, 60))]]), 'near-end.mid');
+  const k = 100 / 90;
+  const on = (t: number, key = 60) => [
+    { t, data: [0x90, key, 90] },
+    { t: t + 50, data: [0x80, key, 0] },
+  ];
+
+  function loop90(events: { t: number; data: number[] }[]) {
+    const r = rig(song);
+    let pct = 90;
+    const scores: (number | null)[] = [];
+    r.transport.start(
+      {
+        ...r.base,
+        tempoPct: 90,
+        latencyMs: 40,
+        loop: {
+          range: { from: 0, to: 0 },
+          start: 0,
+          end: 1920,
+          nextTempo: (score) => {
+            scores.push(score);
+            return (pct = nextTempoPct(pct, score));
+          },
+        },
+        player: { port: r.player, events },
+      },
+      r.view,
+    );
+    return { ...r, scores, pct: () => pct };
+  }
+
+  test('the trainer decides on the settled part of the pass: every note on time with 40 ms latency raises 90 to 95', () => {
+    // At 90 % the notes are due at 0, 533.3, 1066.7, 1600 and 2000; the pass ends at 2133.3. Played 40 ms late on
+    // the raw clock (the calibrated latency), so every one is On. The tempo is settled at 2133.3 − 100 = 2033.3, when
+    // the last note (raw 2040) has not arrived: it is not settled (2000 + 90 Off window > 2033.3 − 40 − 50), so it
+    // counts neither way, and the four settled notes score 100.
+    const r = loop90([0, 480, 960, 1440, 1800].flatMap((t) => on(t * k + 40)));
+    r.clock.advanceTo(r.transport.origin + 2133.3 + 300);
+    expect(r.scores[0]).toBe(100);
+    expect(r.pct()).toBe(95);
+    // The panel has the whole pass: 5 On.
+    expect(r.passes[0].result.summary.grades.on).toBe(5);
+    expect(r.passes[0].result.summary.score).toBe(100);
+  });
+
+  test('an extra note that has arrived counts, so it keeps the tempo even near the pass’s end', () => {
+    // As above, plus a wrong 61 at raw 1990 (calibrated 1950), in by 2033.3: settled 4 On over 4 + 1 extra = 80.
+    const r = loop90([...[0, 480, 960, 1440, 1800].flatMap((t) => on(t * k + 40)), ...on(1990, 61)]);
+    r.clock.advanceTo(r.transport.origin + 2133.3 + 300);
+    expect(r.scores[0]).toBe(80);
+    expect(r.pct()).toBe(90);
+    // The whole pass: 5 On over 5 + 1 = 83.33.
+    expect(r.passes[0].result.summary.score).toBeCloseTo(500 / 6, 9);
+  });
+
+  test('a pass with nothing played is not a take: not reported, the trainer gets no score', () => {
+    const r = loop90([]);
+    // Three passes of 2133.3 ms.
+    r.clock.advanceTo(r.transport.origin + 3 * 2133.3 + 300);
+    expect(r.passes).toEqual([]);
+    expect(r.silent).toEqual([1, 2, 3]);
+    expect(r.scores.slice(0, 3)).toEqual([null, null, null]);
+    expect(r.pct()).toBe(90);
+    r.transport.stop();
+    expect(r.ends).toEqual([{ kind: 'loop', passes: 0 }]);
+  });
+
+  test('at the jump back the MIDI clock sends Stop, Song Position (the loop’s start) and Continue, then pulses on', () => {
+    // Loop bar 2 (from 1920) at 100 %: a pass is 1920 ms, a pulse every 20 ms at 125 BPM.
+    const two = readSong(smf([conductor(), [[0, { meta: true, type: 'trackName', text: 'Piano' }], ...[0, 1920].flatMap((t) => note(t, 60, 60))]]), 'two.mid');
+    const r = rig(two);
+    const receiver = createReceiver({ clock: r.clock });
+    r.transport.start({ ...r.base, input: null, clockOutput: receiver.output, loop: { range: { from: 1, to: 1 }, start: 1920, end: 3840, nextTempo: () => 100 } }, r.view);
+    const o = r.transport.origin;
+    r.clock.advanceTo(o + 1920 + 100);
+    const at = (t: number) => receiver.received.filter((m) => Math.abs(m.t - t) < 1e-6).map((m) => m.data);
+    // Bar 2 starts one 4/4 bar in, 16 sixteenths: Song Position 16 (LSB 16, MSB 0).
+    expect(at(o)).toEqual([[0xfa], [0xf8]]);
+    expect(at(o + 1900)).toEqual([[0xf8]]);
+    expect(at(o + 1920)).toEqual([[0xfc], [0xf2, 16, 0], [0xfb], [0xf8]]);
+    expect(at(o + 1940)).toEqual([[0xf8]]);
+    // One pulse each 20 ms of the pass, none doubled at the jump.
+    expect(receiver.received.filter((m) => m.data[0] === 0xf8 && m.t < o + 1920).length).toBe(96);
   });
 });

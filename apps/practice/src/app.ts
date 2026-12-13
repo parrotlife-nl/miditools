@@ -96,6 +96,8 @@ export class App {
     | { kind: 'wait'; result: WaitResult; partial: boolean; tempoPct: number }
     | null = null;
   private passes: PassReport[] = [];
+  /** The last loop pass that ended with nothing played (1-based), while no later pass was played. */
+  private silentPass: number | null = null;
   private problem: { kind: 'unplugged'; name: string } | { kind: 'file'; text: string } | null = null;
   private columns: Column[] = [];
   private columnsWidth = 0;
@@ -125,6 +127,10 @@ export class App {
     this.transport = new Transport(createScheduler(this.clock), this.clock);
     this.transport.onEnd = (e) => this.ended(e);
     this.transport.onPass = (p) => this.passed(p);
+    this.transport.onSilent = (n) => {
+      this.silentPass = n;
+      this.render();
+    };
     this.transport.onInput = () => this.paint();
   }
 
@@ -348,6 +354,7 @@ export class App {
     this.problem = this.problem?.kind === 'file' ? this.problem : null;
     this.last = null;
     this.passes = [];
+    this.silentPass = null;
     this.transport.start(
       {
         song,
@@ -398,6 +405,7 @@ export class App {
 
   /** A loop pass is over: it is a take of its own (§9.4), shown at once while the loop goes on. */
   private passed(p: PassReport) {
+    this.silentPass = null;
     this.last = { kind: 'take', result: p.result, partial: false, tempoPct: p.tempoPct, pass: p.n };
     this.passes = this.transport.passReports();
     this.render();
@@ -577,6 +585,9 @@ export class App {
   private renderTop() {
     const running = this.transport.running;
     const waitOn = !!this.song && this.wait && this.mode === 'notes';
+    // Wait mode holds the timeline for as long as you take: there is no steady clock to send. Said as text, so the
+    // reason reaches the keyboard and screen readers, not only a mouse hovering.
+    const clockWhy = waitOn && this.outputId !== BROWSER ? h('span', { class: 'small dim', id: 'clock-why' }, 'No clock in wait mode: playback waits for you.') : null;
     const hw = this.inputs().filter((p) => p.kind !== 'simulated');
     if (!this.inputChosen || !this.hub.input(this.inputId)) this.inputId = (hw[0] ?? this.player).id;
     const outputs = this.hub.outputs().filter((p) => p.state === 'connected');
@@ -629,14 +640,17 @@ export class App {
       field('Output', 'output', outputSel),
       h(
         'label',
-        {
-          class: 'check',
-          // Wait mode holds the timeline for as long as you take: there is no steady clock to send.
-          title: waitOn ? 'No MIDI clock in wait mode: playback waits for you, so there is no steady tempo to send' : 'Send MIDI clock and Start/Stop on the output, so a drum machine or sequencer follows',
-        },
-        h('input', { type: 'checkbox', id: 'send-clock', checked: this.sendClock && !waitOn, disabled: running || this.outputId === BROWSER || waitOn, onchange:(ev: Event) => (this.sendClock = (ev.target as HTMLInputElement).checked) }),
+        { class: 'check', title: 'Send MIDI clock and Start/Stop on the output, so a drum machine or sequencer follows' },
+        h('input', {
+          type: 'checkbox',
+          id: 'send-clock',
+          checked: this.sendClock && !waitOn,
+          disabled: running || this.outputId === BROWSER || waitOn,
+          'aria-describedby': clockWhy ? 'clock-why' : undefined,
+          onchange:(ev: Event) => (this.sendClock = (ev.target as HTMLInputElement).checked) }),
         'Clock',
       ),
+      clockWhy,
       h('span', { class: 'sep' }),
       field(
         'Mode',
@@ -825,9 +839,11 @@ export class App {
     const shades = this.last?.kind === 'take' && !this.grid ? barShades(this.last.result, count) : null;
     const sel = this.loopSel ? rangeOf(this.loopSel) : null;
     const loop = this.loopOn ? this.loopRange() : sel;
+    // The bar a Shift-extended range grows from, marked so it is visible which end moves.
+    const anchor = this.loopSel && this.loopSel.anchor !== this.loopSel.cursor ? this.loopSel.anchor : null;
     strip.setAttribute(
       'aria-label',
-      `Overview of ${count} bars. ${loop ? `${this.loopOn ? 'Looping' : 'Chosen'}: ${rangeText(loop)}. ` : ''}Drag across bars or use the arrow keys (Shift to extend) to choose bars to loop; Escape clears.`,
+      `Overview of ${count} bars. ${loop ? `${this.loopOn ? 'Looping' : 'Chosen, not looping'}: ${rangeText(loop)}. ` : ''}${anchor !== null ? `Shift extends from bar ${anchor + 1}. ` : ''}Drag across bars or use the arrow keys (Shift to extend) to choose bars to loop; Escape clears.`,
     );
     strip.classList.toggle('looping', this.loopOn);
     this.els.bars.replaceChildren(
@@ -846,6 +862,7 @@ export class App {
             'data-loop': inLoop ? (i === loop!.from && i === loop!.to ? 'only' : i === loop!.from ? 'first' : i === loop!.to ? 'last' : 'in') : undefined,
           },
           i % 4 === 0 ? h('span', { class: 'ov-num' }, String(i + 1)) : null,
+          i === anchor ? h('span', { class: 'ov-anchor', 'aria-hidden': 'true' }) : null,
         );
         if (s && s.score !== null) el.style.setProperty('--q', String(Math.round(s.score)));
         if (s && s.score !== null) el.classList.add('judged');
@@ -917,7 +934,9 @@ export class App {
     const last = this.last;
     const el = this.els.take;
     // A loop shows each pass as it ends; a plain take waits until it is over (§13: numbers come after the take).
-    if (!last || (this.transport.running && !this.transport.setup?.loop)) {
+    // A silent pass is not a take (§13): it is named, and the last pass played stays on screen.
+    const silent = this.silentPass !== null && this.transport.setup?.loop ? h('p', { class: 'note', id: 'take-silent' }, `Nothing played in pass ${this.silentPass}.`) : null;
+    if ((!last && !silent) || (this.transport.running && !this.transport.setup?.loop)) {
       el.hidden = true;
       el.replaceChildren();
       this.els.app.classList.remove('with-take');
@@ -925,6 +944,10 @@ export class App {
     }
     el.hidden = false;
     this.els.app.classList.add('with-take');
+    if (!last) {
+      el.replaceChildren(h('h2', {}, 'Loop'), silent!);
+      return;
+    }
     if (last.kind === 'wait') {
       this.renderWaitTake(last.result, last.partial, last.tempoPct);
       return;
@@ -962,6 +985,7 @@ export class App {
         : null;
     el.replaceChildren(...nodes(
       h('h2', {}, last.pass !== null ? `Pass ${last.pass}` : last.partial ? 'Take (stopped early)' : 'Take'),
+      silent,
       h('div', { class: 'score' }, h('span', { class: 'readout num', id: 'take-score' }, rep.score), h('span', { class: 'dim' }, 'Score')),
       h('p', { class: 'small dim', id: 'take-score-why' }, EXPLAIN.score),
       h('p', { class: 'small dim' }, `${s.grades.on} On · ${s.grades.close} Close · ${s.grades.off} Off · ${s.grades.missed} missed · ${s.extras} extra`),
