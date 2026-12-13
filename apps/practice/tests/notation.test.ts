@@ -42,6 +42,33 @@ describe('placing played notes on the written score', () => {
     expect(placeNotes([{ tick: 0, key: 72 }, { tick: 60, key: 72 }], { ...keys, notes: [sn('t', 0, 72)] })).toEqual(['t', 't']);
   });
 
+  test('a snare fill opening with a flam: the flam shares the first snare, every later snare keeps its own', () => {
+    // Bar 1: kicks k0–k3 on the beats; bar 2: sixteen snare 16ths s0–s15 at 1920 + 120·i; the flam's grace 20 ticks
+    // before the first snare.
+    const notes = [...[0, 1, 2, 3].map((i) => sn(`k${i}`, 480 * i, 36)), ...Array.from({ length: 16 }, (_, i) => sn(`s${i}`, 1920 + 120 * i, 38))];
+    const part = [...[0, 1, 2, 3].map((i) => ({ tick: 480 * i, key: 36 })), { tick: 1900, key: 38 }, ...Array.from({ length: 16 }, (_, i) => ({ tick: 1920 + 120 * i, key: 38 }))];
+    expect(placeNotes(part, { drum: true, drumMap: defaultDrumMap(), notes })).toEqual([
+      'k0', 'k1', 'k2', 'k3',
+      's0',
+      's0', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10', 's11', 's12', 's13', 's14', 's15',
+    ]);
+  });
+
+  test('a unison duplicate shares its written note; the notes after it keep theirs', () => {
+    // C4 eighths a, b, c; the first played twice at once (two rows playing the same note).
+    const notes = [sn('a', 0, 60), sn('b', 240, 60), sn('c', 480, 60)];
+    const part = [{ tick: 0, key: 60 }, { tick: 0, key: 60 }, { tick: 240, key: 60 }, { tick: 480, key: 60 }];
+    expect(placeNotes(part, { ...keys, notes })).toEqual(['a', 'a', 'b', 'c']);
+  });
+
+  test('fast repeats written with fewer notes: each pair shares one, and the notes after them keep theirs', () => {
+    // Eight C4 32nds (0–420, every 60) written as four 16ths w0–w3, then four 16ths w4–w7 played as written. A 32nd
+    // between two 16ths is as near to both: it sits on the earlier.
+    const notes = Array.from({ length: 8 }, (_, i) => sn(`w${i}`, 120 * i, 60));
+    const part = [...Array.from({ length: 8 }, (_, i) => ({ tick: 60 * i, key: 60 })), ...[480, 600, 720, 840].map((tick) => ({ tick, key: 60 }))];
+    expect(placeNotes(part, { ...keys, notes })).toEqual(['w0', 'w0', 'w1', 'w1', 'w2', 'w2', 'w3', 'w3', 'w4', 'w5', 'w6', 'w7']);
+  });
+
   test('drums: keys of one drum-map voice share its written note; other voices do not', () => {
     // General MIDI map: 42 and 44 are both the hi-hat; 38 is the snare.
     const layout = { drum: true, drumMap: defaultDrumMap(), notes: [sn('h', 0, 42)] };
@@ -121,6 +148,20 @@ describe('the score of the part', () => {
     expect(part).toHaveLength(26);
     expect(placeNotes(part, layout).filter((x) => x !== null)).toHaveLength(26);
   });
+
+  test('an engraved snare fill opening with a flam: the flam and the first snare on 1920, snare i on 1920 + 120·i', () => {
+    // Bar 1: kick on each beat; bar 2: sixteen snare 16ths, a soft flam grace 20 ticks before the first.
+    const hits = [...[0, 480, 960, 1440].map((t) => note(t, 60, 36, 100, 9)), note(1900, 60, 38, 50, 9), ...Array.from({ length: 16 }, (_, i) => note(1920 + 120 * i, 60, 38, 100, 9))];
+    const song = readSong(smf([conductor(), hits.flat()]), 'fill.mid');
+    const roles = defaultRoles(song.rows);
+    const layout = scoreLayout(partScore(song, roles, true), song.tempo);
+    const at = new Map(layout.notes.map((n) => [n.id, n.tick]));
+    const part = partNotes(song, roles).map((n) => ({ tick: Math.round(msToTick(n.t, song.tempo)), key: Number(n.key) }));
+    const ids = placeNotes(part, layout);
+    const snares = part.map((p, i) => ({ p, w: ids[i] === null ? null : at.get(ids[i]!) })).filter((x) => x.p.key === 38);
+    expect(snares.map((s) => s.p.tick)).toEqual([1900, ...Array.from({ length: 16 }, (_, i) => 1920 + 120 * i)]);
+    expect(snares.map((s) => s.w)).toEqual([1920, ...Array.from({ length: 16 }, (_, i) => 1920 + 120 * i)]);
+  });
 });
 
 describe('cursor and scroll', () => {
@@ -183,8 +224,10 @@ describe('falling back to falling notes', () => {
   test('a reason when there is no file, too many notes, an engraving error or too few notes placed', () => {
     expect(notationFallback({ song: true, notes: 16, placed: 16 })).toBeNull();
     expect(notationFallback({ song: false, notes: 0 })).toMatch(/MIDI file/);
-    expect(notationFallback({ song: true, notes: NOTATION_MAX_NOTES })).toBeNull();
-    expect(notationFallback({ song: true, notes: 3001 })).toContain('3001 notes');
+    // Up to 2000 notes (engraving a dense 2000-note keys part took 1.3 s; 2500 took 2 s).
+    expect(NOTATION_MAX_NOTES).toBe(2000);
+    expect(notationFallback({ song: true, notes: 2000 })).toBeNull();
+    expect(notationFallback({ song: true, notes: 2001 })).toContain('2001 notes');
     expect(notationFallback({ song: true, notes: 16, error: 'bad MEI' })).toContain('bad MEI');
     // 90 % must be placed: 9 of 10 is enough, 8 of 10 is not.
     expect(notationFallback({ song: true, notes: 10, placed: 9 })).toBeNull();

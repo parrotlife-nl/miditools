@@ -255,6 +255,7 @@ export class App {
     const e = this.els;
     this.notation.el.hidden = true;
     this.notation.onChange = () => this.render();
+    this.notation.busy = () => this.transport.running;
     e.main.append(canvas, this.notation.el, e.why, e.state, e.panel);
     e.strip.append(e.bars);
     this.stripEvents();
@@ -416,7 +417,7 @@ export class App {
   private setMainView(v: MainView) {
     if (v === this.mainView) return;
     this.mainView = v;
-    if (v === 'notation' && this.notation.empty) this.prepareNotation();
+    if (v === 'notation' && (this.notation.empty || this.notation.waiting)) this.prepareNotation();
     this.notation.relayout();
     this.saveSettings();
     this.render();
@@ -542,6 +543,8 @@ export class App {
   }
 
   private ended(e: TakeEnd) {
+    // Notation chosen during the take is engraved now that the main thread is free of it.
+    if (this.mainView === 'notation' && this.notation.waiting) this.prepareNotation();
     const tempoPct = this.transport.setup?.tempoPct ?? 100;
     if (e.kind === 'judged') {
       this.last = { kind: 'take', result: e.result, partial: e.until !== null, tempoPct, pass: null };
@@ -1617,14 +1620,14 @@ export class App {
     this.els.main.querySelector('.legend')?.remove();
     const score = this.mainView === 'notation' && this.notation.ready;
     // In notation the fallback (or the engraving under way) is said in plain words over the falling notes (§16).
-    const why = this.mainView !== 'notation' ? null : this.notation.loading ? 'Writing out the score…' : this.notation.fallback ? `Notation can’t show this part. ${this.notation.fallback} Falling notes show it instead.` : null;
+    const why = this.mainView !== 'notation' ? null : this.notation.waiting ? 'The score is written out when you stop; falling notes show until then.' : this.notation.loading ? 'Writing out the score…' : this.notation.fallback ? `Notation can’t show this part. ${this.notation.fallback} Falling notes show it instead.` : null;
     this.els.why.textContent = why ?? '';
     this.els.why.hidden = !why || !!msg;
     this.els.main.append(
       ...(score ? [] : [h('div', { class: 'look' }, h('label', { for: 'look-ahead', class: 'small dim' }, 'Look-ahead'), look, out)]),
       h(
         'div',
-        { class: 'legend small', 'aria-label': 'Grades' },
+        { class: score ? 'legend small on-paper' : 'legend small', 'aria-label': 'Grades' },
         ...(score ? (['on', 'close', 'off', 'missed'] as const) : (['pending', 'on', 'close', 'off', 'missed'] as const)).map((g) =>
           h('span', { class: 'lg-item' }, h('span', { class: score ? `lg lg-nt lg-nt-${NOTATION_MARK[g]}` : `lg lg-${g}`, 'aria-hidden': 'true' }), GRADE_NAMES[g]),
         ),

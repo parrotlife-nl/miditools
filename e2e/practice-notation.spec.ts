@@ -107,6 +107,35 @@ test('drums get a drum staff; the take shows its miss and its wrong note', async
   await expect(graded(page, 'missed')).toHaveCount(1);
   await expect(graded(page, 'on')).toHaveCount(23);
   await expect(nt.locator('.nt-extra')).toHaveCount(1);
+
+  // Another file: its score carries no wrong-note heads from the take before.
+  await open(page, 'scale-perfect.mid');
+  if ((await page.locator('#view-toggle').getAttribute('aria-pressed')) !== 'true') await page.locator('#view-toggle').click();
+  await expect(nt).toHaveAttribute('data-staff', 'single');
+  await expect(nt.locator('.nt-mark')).toHaveCount(16);
+  await expect(nt.locator('.nt-extra')).toHaveCount(0);
+});
+
+test('notation chosen during a take is written out when the take stops; falling notes show until then', async ({ page }) => {
+  // 400 eighths at 120 BPM (100 s of piece): the take runs until Stop.
+  const notes: N[] = Array.from({ length: 400 }, (_, i) => ({ ch: 0, p: 60 + (i % 8), on: i * 240, len: 200 }));
+  await page.goto(URL);
+  await page.locator('#file').setInputFiles({ name: 'long-take.mid', mimeType: 'audio/midi', buffer: Buffer.from(smf(notes)) });
+  await expect(page.locator('.ptitle')).toHaveText('long-take.mid');
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  await expect(page.locator('#play')).toHaveText('Stop');
+  await page.keyboard.press('v');
+  await expect(page.locator('#view-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#notation-why')).toHaveText('The score is written out when you stop; falling notes show until then.');
+  await expect(page.locator('#falling')).toBeVisible();
+  await expect(page.locator('#notation')).toBeHidden();
+  await expect(page.locator('#notation svg.nt-score')).toHaveCount(0);
+  await page.keyboard.press('Space');
+  await expect(page.locator('#play')).toHaveText('Play');
+  await expect(page.locator('#notation')).toBeVisible();
+  await expect(page.locator('#notation .nt-mark')).toHaveCount(400);
+  await expect(page.locator('#notation-why')).toBeHidden();
 });
 
 test('the view is remembered with the piece', async ({ page }) => {
@@ -122,14 +151,14 @@ test('the view is remembered with the piece', async ({ page }) => {
 });
 
 test('a part too large to write out falls back to falling notes and says why', async ({ page }) => {
-  // 3001 sixteenths: one more than the notation view writes out.
-  const notes: N[] = Array.from({ length: 3001 }, (_, i) => ({ ch: 0, p: 60 + (i % 12), on: i * 120, len: 100 }));
+  // 2001 sixteenths: one more than the notation view writes out.
+  const notes: N[] = Array.from({ length: 2001 }, (_, i) => ({ ch: 0, p: 60 + (i % 12), on: i * 120, len: 100 }));
   await page.goto(URL);
   await page.locator('#file').setInputFiles({ name: 'long.mid', mimeType: 'audio/midi', buffer: Buffer.from(smf(notes)) });
   await expect(page.locator('.ptitle')).toHaveText('long.mid');
   await page.locator('#main').click();
   await page.keyboard.press('v');
-  await expect(page.locator('#notation-why')).toHaveText('Notation can’t show this part. This part has 3001 notes; the notation view writes out parts of up to 3000. Falling notes show it instead.');
+  await expect(page.locator('#notation-why')).toHaveText('Notation can’t show this part. This part has 2001 notes; the notation view writes out parts of up to 2000. Falling notes show it instead.');
   await expect(page.locator('#falling')).toBeVisible();
   await expect(page.locator('#notation')).toBeHidden();
   await expect(page.locator('#view-toggle')).toHaveAttribute('aria-pressed', 'true');

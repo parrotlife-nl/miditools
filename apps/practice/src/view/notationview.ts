@@ -31,6 +31,8 @@ const MARK_ROW_PX = 24;
 
 type State =
   | { kind: 'empty' }
+  /** Not engraved because a take runs: engraving blocks the main thread the take's timing runs on. */
+  | { kind: 'waiting' }
   | { kind: 'loading' }
   | { kind: 'fallback'; reason: string }
   | { kind: 'ready' };
@@ -52,6 +54,9 @@ interface Geometry {
   staves: { bottom: number; space: number }[];
   /** Per written note id: centre x and top y of its notehead. */
   heads: Map<string, { x: number; top: number }>;
+  /** The scroller's visible and full width, px: read once per layout, as reading them after drawing forces one. */
+  viewWidth: number;
+  contentWidth: number;
 }
 
 const svg = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}) => {
@@ -78,6 +83,8 @@ export class NotationView {
   private build = 0;
   /** Called when an engraving finishes (or fails), so the page can paint again. */
   onChange: () => void = () => {};
+  /** Whether a take runs: then nothing is engraved (it waits, `waiting`) until `prepare` is called again. */
+  busy: () => boolean = () => false;
 
   constructor() {
     this.overlay = svg('svg', { class: 'nt-overlay', 'aria-hidden': 'true' });
@@ -110,6 +117,11 @@ export class NotationView {
     return this.state.kind === 'loading';
   }
 
+  /** Engraving waits for the take to end. */
+  get waiting(): boolean {
+    return this.state.kind === 'waiting';
+  }
+
   /** Forget the engraved part (another file or other rows played). */
   clear() {
     this.build++;
@@ -119,6 +131,8 @@ export class NotationView {
     this.placed.clear();
     this.geo = null;
     this.extrasSig = '';
+    this.extrasG.replaceChildren();
+    this.marks.replaceChildren();
     this.paper.replaceChildren();
     this.el.dataset.staff = '';
   }
@@ -134,6 +148,7 @@ export class NotationView {
     const notes = part.filter((n) => n.id !== null).length;
     const early = notationFallback({ song: !!song, notes });
     if (early || !song) return this.fail(early ?? '');
+    if (this.busy()) return this.wait();
     this.state = { kind: 'loading' };
     this.onChange();
     let score: ScoreModel;
@@ -141,6 +156,8 @@ export class NotationView {
     try {
       const engraver = await loadEngraver();
       if (build !== this.build) return;
+      // A take may have started while the engraver loaded.
+      if (this.busy()) return this.wait();
       score = partScore(song, roles, drums);
       page = engraver.render(score, { pageSize: 'A4', view: 'scroll' }).pages[0] ?? '';
       if (!page) throw new Error('the engraver returned no page.');
@@ -175,6 +192,11 @@ export class NotationView {
     });
     this.el.dataset.staff = layout.drum ? 'drum' : layout.clefs.length > 1 ? 'grand' : 'single';
     this.state = { kind: 'ready' };
+    this.onChange();
+  }
+
+  private wait() {
+    this.state = { kind: 'waiting' };
     this.onChange();
   }
 
@@ -222,7 +244,7 @@ export class NotationView {
       heads.set(p.id, { x: (r.left + r.right) / 2, top: r.top });
     }
     const rr = rel(root.getBoundingClientRect());
-    return { anchors: anchorsFrom(points), width: rr.right, height: rr.bottom, staves, heads };
+    return { anchors: anchorsFrom(points), width: rr.right, height: rr.bottom, staves, heads, viewWidth: 0, contentWidth: 0 };
   }
 
   /** Draw a frame: grades, ticks, wrong notes and the cursor; scroll so the cursor sits a third from the left. */
@@ -234,8 +256,11 @@ export class NotationView {
       const g = this.geo;
       this.overlay.setAttribute('width', String(g.width));
       this.overlay.setAttribute('height', String(g.height + MARK_ROW_PX));
+      g.viewWidth = this.scroller.clientWidth;
+      g.contentWidth = this.scroller.scrollWidth;
       this.marks.replaceChildren();
       for (const p of this.placed.values()) p.mark = null;
+      this.extrasG.replaceChildren();
       this.extrasSig = '';
       for (const p of this.placed.values()) this.show(p, true);
     }
@@ -276,7 +301,7 @@ export class NotationView {
     this.cursor.setAttribute('x2', x.toFixed(1));
     this.cursor.setAttribute('y1', '0');
     this.cursor.setAttribute('y2', String(g.height));
-    if (follow) this.scroller.scrollLeft = scrollFor(x, this.scroller.clientWidth, this.scroller.scrollWidth);
+    if (follow) this.scroller.scrollLeft = scrollFor(x, g.viewWidth, g.contentWidth);
   }
 
   /** A written note's colour class, its mark below the system and its early/late tick above. */

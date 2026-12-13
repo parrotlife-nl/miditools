@@ -30,9 +30,16 @@ import {
 import type { LiveStatus } from '../transport';
 import { DRUM_CHANNEL, type Role, type Song } from '../song';
 
-/** Parts with more notes than this are not written out: engraving them would stall the page (§16). */
-export const NOTATION_MAX_NOTES = 3000;
-/** Below this share of the part's notes placed on the score, the score would not follow what you play (§16). */
+/**
+ * Parts with more notes than this are not written out: engraving stalls the page and grows faster than the part
+ * (a dense two-staff keys part, measured in Chromium: 1000 notes 0.4–0.5 s, 2000 1.3 s, 2500 2.0–2.1 s, 3000 3.4–3.9 s,
+ * 6000 14–16 s), so the limit is the largest size that stayed under 2 s (§16).
+ */
+export const NOTATION_MAX_NOTES = 2000;
+/**
+ * Below this share of the part's notes placed on the score, the score would not follow what you play (§16): a note
+ * without a place shows no grade on the score, and past one in ten the score no longer tells how the take went.
+ */
 export const MIN_PLACED_SHARE = 0.9;
 /** A played note pairs with a written note of its pitch at most an eighth away (quantising and swing move notes). */
 export const PLACE_TOLERANCE_TICKS = PPQ / 2;
@@ -152,35 +159,47 @@ export function sameNote(layout: Pick<ScoreLayout, 'drum' | 'drumMap'>, key: num
 }
 
 /**
- * The written note each part note sits on (its `data-id`), or null when none is near: in time order, each takes the
- * nearest written note of its pitch within the tolerance, a free one before one already taken (a trill written as
- * one note, two drum keys written as one voice).
+ * The written note each part note sits on (its `data-id`), or null when none is near. Closest pairs first: of all
+ * (part note, written note of its pitch within the tolerance) pairs, nearest first (ties: earlier part note, then
+ * lower key), each written note takes its closest free part note, one to one. A part note left over (a flam's grace,
+ * a unison duplicate, a trill written as one note) then sits on its nearest written note even though it is taken.
+ * Pairing in time order instead would let one extra played note push every later one onto the next written note.
  */
 export function placeNotes(
   part: readonly { tick: number; key: number }[],
   layout: Pick<ScoreLayout, 'notes' | 'drum' | 'drumMap'>,
   toleranceTicks = PLACE_TOLERANCE_TICKS,
 ): (string | null)[] {
-  const taken = new Set<ScoreNote>();
-  const order = part.map((_, i) => i).sort((a, b) => part[a].tick - part[b].tick || part[a].key - part[b].key);
+  const written = [...layout.notes].sort((a, b) => a.tick - b.tick);
+  const pairs: { d: number; i: number; s: number }[] = [];
+  const nearest: number[] = part.map(() => -1);
+  part.forEach((n, i) => {
+    let lo = 0;
+    let hi = written.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (written[mid].tick < n.tick - toleranceTicks) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let s = lo; s < written.length && written[s].tick <= n.tick + toleranceTicks; s++) {
+      if (!sameNote(layout, n.key, written[s].pitch)) continue;
+      const d = Math.abs(written[s].tick - n.tick);
+      pairs.push({ d, i, s });
+      // Scanning in tick order, a strictly nearer one replaces: of two equally near, the earlier written note.
+      if (nearest[i] < 0 || d < Math.abs(written[nearest[i]].tick - n.tick)) nearest[i] = s;
+    }
+  });
+  pairs.sort((a, b) => a.d - b.d || part[a.i].tick - part[b.i].tick || part[a.i].key - part[b.i].key || a.s - b.s || a.i - b.i);
   const out: (string | null)[] = part.map(() => null);
-  for (const i of order) {
-    const n = part[i];
-    let free: ScoreNote | null = null;
-    let used: ScoreNote | null = null;
-    for (const s of layout.notes) {
-      const d = Math.abs(s.tick - n.tick);
-      if (d > toleranceTicks || !sameNote(layout, n.key, s.pitch)) continue;
-      if (!taken.has(s)) {
-        if (!free || d < Math.abs(free.tick - n.tick)) free = s;
-      } else if (!used || d < Math.abs(used.tick - n.tick)) used = s;
-    }
-    const s = free ?? used;
-    if (s) {
-      taken.add(s);
-      out[i] = s.id;
-    }
+  const taken = new Set<number>();
+  for (const { i, s } of pairs) {
+    if (out[i] !== null || taken.has(s)) continue;
+    taken.add(s);
+    out[i] = written[s].id;
   }
+  part.forEach((_, i) => {
+    if (out[i] === null && nearest[i] >= 0) out[i] = written[nearest[i]].id;
+  });
   return out;
 }
 
