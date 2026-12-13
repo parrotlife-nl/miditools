@@ -50,6 +50,13 @@ export const midiGuideAttribution = (pin: MidiGuidePin): Attribution => ({
   notice: MIDI_GUIDE_NOTICE,
 });
 
+/**
+ * The notes line a bare `.mtdevice` export carries its credits in, as JSON after this prefix: a file shared alone must
+ * carry its CC BY-SA credit. Reserved for exports; the repository's own extensions and overrides may not use it,
+ * because their credit is derived when they are resolved.
+ */
+export const ATTRIBUTION_NOTE = 'Attribution: ';
+
 export const EXTENSIONS_ATTRIBUTION: Attribution = {
   work: 'Miditools device extensions',
   creator: 'Miditools contributors',
