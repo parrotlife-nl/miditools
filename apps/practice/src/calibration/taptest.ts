@@ -6,6 +6,8 @@
 import type { MidiInputPort, TimerClock } from '@miditools/core';
 
 export const TAP_CLICKS = 16;
+/** Fewer taps than this measure the player's luck, not the output: nothing is saved. */
+export const TAP_MIN_TAPS = 8;
 /** Click rate of the test. A click every 600 ms leaves room for a late Bluetooth output and an early tap. */
 export const TAP_BPM = 100;
 export const TAP_INTERVAL_MS = 60000 / TAP_BPM;
@@ -47,14 +49,24 @@ export interface TapResult {
   offsets: (number | null)[];
   /** Clicks that got a tap. */
   tapped: number;
-  /** The median offset, ms: the latency to save. Null when no click got a tap. */
+  /** The median offset, ms: the latency to save. Null when refused. */
   latencyMs: number | null;
+  /** Why nothing is saved, in plain words; null when the latency can be saved. */
+  refused: string | null;
 }
 
 export function tapResult(clicks: readonly number[], taps: readonly number[]): TapResult {
   const offsets = tapOffsets(clicks, taps);
   const got = offsets.filter((o): o is number => o !== null);
-  return { offsets, tapped: got.length, latencyMs: median(got) };
+  if (got.length < TAP_MIN_TAPS) {
+    return { offsets, tapped: got.length, latencyMs: null, refused: `Only ${got.length} of ${clicks.length} clicks got a tap; at least ${TAP_MIN_TAPS} are needed. Nothing was saved: tap along again.` };
+  }
+  const m = median(got)!;
+  // An output can't play a click before it is sent: a median before the clicks means taps on the wrong click.
+  if (m < 0) {
+    return { offsets, tapped: got.length, latencyMs: null, refused: `Your taps came ${Math.round(-m)} ms before the clicks: more likely taps on the wrong click than a delay. Nothing was saved: tap on each click as you hear it.` };
+  }
+  return { offsets, tapped: got.length, latencyMs: m, refused: null };
 }
 
 /** Click times of a test starting at `start`. */

@@ -1,0 +1,222 @@
+/**
+ * Edges of kept takes and their history: loop passes and count-in notes in the MIDI file, the replay's start,
+ * unreadable settings, the tap test's refusals, duplicate ids in an imported file, best per tempo by mode, and writes
+ * that arrive together. Expected values are worked out by hand from the inputs written here.
+ */
+import { readMidiFile, storeGet, storePut } from '@miditools/core';
+import { beforeEach, describe, expect, test } from 'vitest';
+import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
+import { TAP_MIN_TAPS, clickTimes, tapResult } from '../src/calibration/taptest';
+import { parseProgress, progressFile, takeBars, takeMidi } from '../src/progress/exports';
+import { bestPerTempo } from '../src/progress/line';
+import type { FullTake, TakeMeta, TakeSummary } from '../src/progress/record';
+import { loadFullTakes, loadHistory, mergeAll, saveSettings, saveTake } from '../src/progress/store';
+import { replaySize } from '../src/view/replay';
+
+const META: TakeMeta = { id: 't1', date: '2026-12-01T10:00:00.000Z', mode: 'notes', wait: false, strictness: 'normal', tempoPct: 60, pass: 1, partial: false };
+
+type Ev = { tick: number; ev: { type: string; noteNumber?: number; microsecondsPerBeat?: number; text?: string; numerator?: number; denominator?: number } };
+const track = (f: Uint8Array, i: number) => readMidiFile(f).file.tracks[i].events as unknown as Ev[];
+const notes = (f: Uint8Array) => track(f, 1).filter((e) => e.ev.type === 'noteOn' || e.ev.type === 'noteOff').map((e) => [e.tick, e.ev.type, e.ev.noteNumber]);
+const tempos = (f: Uint8Array) => track(f, 0).filter((e) => e.ev.type === 'setTempo').map((e) => [e.tick, e.ev.microsecondsPerBeat]);
+const markers = (f: Uint8Array) => track(f, 0).filter((e) => e.ev.type === 'marker').map((e) => [e.tick, e.ev.text]);
+const meters = (f: Uint8Array) => track(f, 0).filter((e) => e.ev.type === 'timeSignature').map((e) => [e.tick, `${e.ev.numerator}/${e.ev.denominator}`]);
+
+const played = (...xs: [t: number, key: number, off: number][]) => ({
+  played: xs.map(([t, key]) => ({ t, key, velocity: 100 })),
+  releases: xs.map(([, key, off]) => ({ t: off, key })),
+});
+
+describe('a loop pass in the MIDI file keeps its real bars', () => {
+  // At 60 % of 125 BPM a quarter lasts 800 ms (480 ticks): a 4/4 bar is 3200 ms.
+  test('pass 1 of a two-bar loop from bar 1: 800 ms a quarter, notes on their beats', () => {
+    const take: FullTake = {
+      ...META,
+      drums: false,
+      meters: [[4, 4], [4, 4]],
+      data: {
+        input: { kind: 'part', expected: [], barStarts: [-Infinity, 3200], from: -Infinity, to: 6400, until: null },
+        bars: { first: 1, starts: [0, 3200], end: 6400 },
+        ...played([0, 60, 400], [800, 62, 1200], [3200, 64, 3600]),
+        latencyMs: 0,
+        precisionFloorMs: 0,
+      },
+    };
+    const f = takeMidi(take, 'x');
+    expect(new Set(tempos(f).map(([, us]) => us))).toEqual(new Set([800000]));
+    expect(notes(f)).toEqual([
+      [0, 'noteOn', 60],
+      [240, 'noteOff', 60],
+      [480, 'noteOn', 62],
+      [720, 'noteOff', 62],
+      [1920, 'noteOn', 64],
+      [2160, 'noteOff', 64],
+    ]);
+  });
+
+  test('pass 3 of a one-bar loop, 6400 ms into the take: the bar starts at tick 0, its tempo from the loop’s end', () => {
+    const take: FullTake = {
+      ...META,
+      pass: 3,
+      drums: false,
+      meters: [[4, 4]],
+      data: {
+        input: { kind: 'part', expected: [], barStarts: [-Infinity], from: 6400, to: 9600, until: null },
+        bars: { first: 1, starts: [6400], end: 9600 },
+        ...played([6400, 60, 6800]),
+        latencyMs: 0,
+        precisionFloorMs: 0,
+      },
+    };
+    const f = takeMidi(take, 'x');
+    expect(tempos(f)).toEqual([[0, 800000]]);
+    expect(notes(f)).toEqual([
+      [0, 'noteOn', 60],
+      [240, 'noteOff', 60],
+    ]);
+  });
+
+  test('a loop of bars 2–3 in 3/4: the file starts at bar 2, says so, and is in 3/4', () => {
+    const take: FullTake = {
+      ...META,
+      drums: false,
+      meters: [[4, 4], [3, 4], [3, 4]],
+      data: {
+        input: { kind: 'part', expected: [], barStarts: [-Infinity, -Infinity, 2400], from: -Infinity, to: 4800, until: null },
+        bars: { first: 2, starts: [0, 2400], end: 4800 },
+        ...played([0, 60, 400], [2400, 62, 2800]),
+        latencyMs: 0,
+        precisionFloorMs: 0,
+      },
+    };
+    expect(takeBars(take, 2800).map((b) => [b.bar, b.tick, b.ms])).toEqual([
+      [2, 0, 0],
+      [3, 1440, 2400],
+      [4, 2880, 4800],
+    ]);
+    const f = takeMidi(take, 'x');
+    expect(markers(f)).toEqual([[0, 'Bar 2']]);
+    expect(meters(f)).toEqual([[0, '3/4']]);
+    expect(notes(f).filter((n) => n[1] === 'noteOn')).toEqual([
+      [0, 'noteOn', 60],
+      [1440, 'noteOn', 62],
+    ]);
+  });
+});
+
+describe('notes before the first bar', () => {
+  // 120 BPM in 4/4: 500 ms a quarter, a bar 2000 ms (1920 ticks).
+  test('a note in the count-in keeps its timing in a lead-in bar; bar 1 starts after it', () => {
+    const take: FullTake = {
+      ...META,
+      pass: null,
+      tempoPct: 100,
+      drums: false,
+      meters: [[4, 4], [4, 4]],
+      data: {
+        input: { kind: 'part', expected: [], barStarts: [0, 2000], from: -Infinity, to: Infinity, until: null },
+        bars: { first: 1, starts: [0, 2000], end: null },
+        ...played([-300, 60, -200], [0, 62, 400]),
+        latencyMs: 0,
+        precisionFloorMs: 0,
+      },
+    };
+    const f = takeMidi(take, 'x');
+    // −300 ms is 288 ticks before bar 1 (at 1920); −200 is 192 before; 400 ms is 384 after.
+    expect(notes(f)).toEqual([
+      [1632, 'noteOn', 60],
+      [1728, 'noteOff', 60],
+      [1920, 'noteOn', 62],
+      [2304, 'noteOff', 62],
+    ]);
+    expect(markers(f)).toEqual([[1920, 'Bar 1']]);
+  });
+
+  test('no note-off ever comes before its note-on', () => {
+    const take: FullTake = {
+      ...META,
+      pass: null,
+      tempoPct: 100,
+      drums: false,
+      meters: [[4, 4]],
+      data: { input: { kind: 'grid', subdivision: '16th', bpm: 120 }, bars: null, ...played([-5, 60, -5], [10, 62, 10]), latencyMs: 0, precisionFloorMs: 0 },
+    };
+    const ns = notes(takeMidi(take, 'x'));
+    for (const key of [60, 62]) {
+      const on = ns.find((n) => n[1] === 'noteOn' && n[2] === key)![0] as number;
+      const off = ns.find((n) => n[1] === 'noteOff' && n[2] === key)![0] as number;
+      expect(off).toBeGreaterThan(on);
+    }
+  });
+});
+
+test('the replay starts at the take’s first note, not at 0', () => {
+  // A note 5000–5100 ms into the take: the canvas starts 100 ms before it and ends 120 ms (an expected note's width)
+  // after its start or at its end, whichever is later: 4900…5220 ms is 320 ms, 48 px, plus the 56 px labels and 24 px.
+  const s = replaySize({ notes: [], extras: [], played: [{ key: 60, velocity: 100, t: 5000, end: 5100 }], bars: [{ bar: 1, tick: 0, ms: 0, count: 4, unit: 4 }], nameOf: String });
+  expect(s.t0).toBe(4900);
+  expect(s.width).toBe(128);
+});
+
+describe('the tap test refuses what it can’t trust', () => {
+  const c = clickTimes(0);
+  test(`at least ${8} of 16 clicks need a tap`, () => {
+    expect(TAP_MIN_TAPS).toBe(8);
+    // One stray tap 400 ms after click 6: not a latency.
+    const one = tapResult(c, [c[5] + 400]);
+    expect(one.latencyMs).toBeNull();
+    expect(one.tapped).toBe(1);
+    expect(one.refused).toBe('Only 1 of 16 clicks got a tap; at least 8 are needed. Nothing was saved: tap along again.');
+    expect(tapResult(c, c.slice(0, 7).map((t) => t + 20)).latencyMs).toBeNull();
+    expect(tapResult(c, c.slice(0, 8).map((t) => t + 20))).toMatchObject({ latencyMs: 20, tapped: 8, refused: null });
+  });
+
+  test('a median before the clicks is refused', () => {
+    const r = tapResult(c, c.map((t) => t - 100));
+    expect(r.latencyMs).toBeNull();
+    expect(r.refused).toBe('Your taps came 100 ms before the clicks: more likely taps on the wrong click than a delay. Nothing was saved: tap on each click as you hear it.');
+  });
+});
+
+describe('storage edges', () => {
+  beforeEach(() => installFakeIndexedDB());
+  const date = (i: number) => `2026-12-01T10:${String(i).padStart(2, '0')}:00.000Z`;
+  const sum = (id: string, d: string, over: Partial<TakeSummary> = {}): TakeSummary => ({
+    ...META, id, date: d, pass: null, score: 50, notesPct: 100, pushPullMs: 0, spreadMs: 0, verdict: null, bars: [], groupBy: 'track', groups: [], ...over,
+  });
+  const full = (id: string, d: string): FullTake => ({
+    ...META, id, date: d, pass: null, drums: false, meters: [], data: { input: { kind: 'grid', subdivision: '16th', bpm: 120 }, bars: null, played: [], releases: [], latencyMs: 0, precisionFloorMs: 0 },
+  });
+
+  test('takes saved together all land in the piece’s history', async () => {
+    await Promise.all(Array.from({ length: 6 }, (_, i) => saveTake('k', 'n', sum(`a${i}`, date(i)), full(`a${i}`, date(i)))));
+    expect((await loadHistory('k'))!.takes.map((t) => t.id).sort()).toEqual(['a0', 'a1', 'a2', 'a3', 'a4', 'a5']);
+    expect(await loadFullTakes('k')).toHaveLength(6);
+  });
+
+  test('settings of another version are refused and never overwritten', async () => {
+    const other = JSON.stringify({ schemaVersion: 2, file: 'h', roles: {}, view: 'falling', strictness: 'normal' });
+    await storePut('practice', 'settings:h', other);
+    await expect(saveSettings({ file: 'h', roles: { '0:0': 'play' }, view: 'falling', strictness: 'strict' })).rejects.toThrow('practice schema version 2');
+    expect(await storeGet('practice', 'settings:h')).toBe(other);
+  });
+
+  test('a take twice in one imported file is added once', async () => {
+    const takes = Array.from({ length: 3 }, (_, i) => sum(`b${i}`, date(i)));
+    const data = { pieces: [{ key: 'k', name: 'n', takes: [...takes, takes[0]] }], takes: takes.map((t) => ({ piece: 'k', take: full(t.id, t.date) })), settings: [] };
+    expect(await mergeAll(parseProgress(progressFile(data)))).toEqual({ pieces: 1, takes: 3 });
+    expect((await loadHistory('k'))!.takes.map((t) => t.id)).toEqual(['b0', 'b1', 'b2']);
+  });
+
+  test.todo('a take’s summary and its full record are written in one transaction, so two tabs or an interruption can’t leave one without the other: core storage offers single-key writes only (storePut, storeDelete), no multi-key transaction');
+});
+
+test('best take per tempo keeps the modes apart, as the line does', () => {
+  const s = (id: string, mode: TakeMeta['mode'], score: number): TakeSummary => ({
+    ...META, id, mode, tempoPct: 100, pass: null, score, notesPct: 100, pushPullMs: 0, spreadMs: 0, verdict: null, bars: [], groupBy: 'track', groups: [],
+  });
+  expect(bestPerTempo([s('a', 'notes', 70), s('b', 'timing', 90), s('c', 'notes', 80)]).map((b) => [b.mode, b.best.id, b.takes])).toEqual([
+    ['notes', 'c', 2],
+    ['timing', 'b', 1],
+  ]);
+});

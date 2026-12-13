@@ -39,6 +39,7 @@ import {
   loopPass,
   offWindowMs,
   passCutoff,
+  percent,
   sliceTake,
   startWait,
   waitStep,
@@ -54,6 +55,7 @@ import {
 } from './judge';
 import { loopPart, passBarStarts, type BarRange } from './loop';
 import type { Role, Song } from './song';
+import { demoStream, demoTake } from './sim/demotake';
 import { GuardedOutput } from './sound/guard';
 import type { Sound } from './sound/sound';
 import { SegmentFeed, beatsFrom, clockOf, listStream, pieceAt, segmentAt, type PieceEvent, type Segment } from './timeline';
@@ -105,8 +107,8 @@ export interface TakeSetup {
   sound: Sound | null;
   /** MIDI clock and Start/Stop go here when set (not in wait mode). */
   clockOutput: MidiOutputPort | null;
-  /** The simulated player and the take it plays, from the take's start. */
-  player: { port: SimulatedPlayer; events: readonly PlayerEvent[] } | null;
+  /** The simulated player and what it plays. */
+  player: (PlayerTake & { port: SimulatedPlayer }) | null;
 }
 
 /** A key let go, ms of the take (before calibration): the end of the played note before it on that key. */
@@ -123,8 +125,21 @@ export type JudgeInput =
   /** Wait mode: the part's notes at 100 % and how many of its chords were judged. */
   | { kind: 'wait'; expected: ExpectedNote[]; chords: number };
 
+/**
+ * Where the take's bars are on its timeline, for the replay and the MIDI file: the start of each bar from bar `first`
+ * (1-based, the piece's own numbering), ms of the take, and the end of the last one when known (a loop pass's end).
+ * Judging keeps its own bar starts, where bars before a loop start at −∞.
+ */
+export interface TakeBars {
+  first: number;
+  starts: number[];
+  end: number | null;
+}
+
 export interface TakeData {
   input: JudgeInput;
+  /** Null against the grid (its bars follow from the BPM) and in wait mode (playback waited: no steady timeline). */
+  bars: TakeBars | null;
   /** Played notes as received (before calibration), ms of the take. */
   played: PlayedNote[];
   releases: Release[];
@@ -135,6 +150,9 @@ export interface TakeData {
 
 /** Releases kept after a loop pass's window, so its last notes keep their length. */
 const RELEASE_TAIL_MS = 5000;
+
+/** What the simulated player plays: a take (times ms from the take's start), or the demo of the part. */
+export type PlayerTake = { events: readonly PlayerEvent[] } | { demo: { drums: boolean } };
 
 export type TakeEnd =
   | { kind: 'judged'; result: TakeResult; played: PlayedNote[]; /** ms of the take it was judged up to, when stopped early. */ until: number | null; data: TakeData }
@@ -329,7 +347,7 @@ export class Transport {
       } else mc.start(origin);
     }
     if (setup.input) this.stopListening = setup.input.addListener((m) => this.receive(m));
-    setup.player?.port.play(setup.player.events, origin);
+    this.startPlayer(setup, origin);
 
     if (setup.loop) this.addPass(setup.loop, rate * 100);
     else if (song && !setup.wait) {
@@ -338,6 +356,24 @@ export class Transport {
       const last = expected.length ? expected[expected.length - 1].t : 0;
       const endAt = origin + Math.max(song.durationMs / rate, last + offWindowMs(setup.strictness)) + END_TAIL_MS;
       this.timers.push(this.clock.at(endAt, () => this.finish(endAt, false)));
+    }
+  }
+
+  /**
+   * A take file plays as recorded. The demo follows the timeline like backing, so a loop pass at a new tempo is
+   * played at that tempo; the player gets each note as its segment is planned (emitAt adds to what is queued, where
+   * play() would drop the previous pass's notes still pending). In wait mode the segments hold at each chord until it
+   * is played, so a demo fed through them would never reach it: there the demo plays the part as a fixed take at 100 %.
+   */
+  private startPlayer(setup: TakeSetup, origin: number) {
+    const pl = setup.player;
+    if (!pl) return;
+    if ('events' in pl) pl.port.play(pl.events, origin);
+    else if (setup.wait) pl.port.play(demoTake(setup.expected, pl.demo.drums), origin);
+    else {
+      pl.port.stop();
+      const send = (e: PlayerEvent) => pl.port.emitAt(e.t, e.data);
+      this.handles.push(this.scheduler.add(new SegmentFeed(this.segs, demoStream(setup.expected, pl.demo.drums, send, origin))));
     }
   }
 
@@ -474,6 +510,7 @@ export class Transport {
     const hi = p.to + s.latencyMs;
     return {
       input: { kind: 'part', expected: [...p.plan.expected], barStarts: [...p.barStarts], from: p.from, to: p.to, until: null },
+      bars: { first: (s.loop?.range.from ?? 0) + 1, starts: [...p.plan.barStarts], end: s.loop ? p.plan.end : null },
       played: this.played.filter((n) => n.t >= lo && n.t < hi),
       releases: this.releases.filter((r) => r.t >= lo && r.t < hi + RELEASE_TAIL_MS),
       latencyMs: s.latencyMs,
@@ -505,7 +542,7 @@ export class Transport {
     const open = r.notes.length - settled.length;
     const denom = r.notes.length + r.extras.length;
     if (!denom) return null;
-    const high = (100 * (settled.reduce((c, n) => c + n.credit, 0) + open)) / denom;
+    const high = percent(settled.reduce((c, n) => c + n.credit, 0) + open, denom);
     if (high < SPEED_TRAINER_PASS_SCORE) return high;
     return undefined;
   }
@@ -617,7 +654,7 @@ export class Transport {
         this.onEnd({ kind: 'aborted', reason: 'nothing-played' });
         return;
       }
-      const data: TakeData = { input: { kind: 'wait', expected: [...s.expected], chords: chords.length }, played: this.played.slice(), releases: this.releases.slice(), latencyMs: s.latencyMs, precisionFloorMs: s.precisionFloorMs };
+      const data: TakeData = { input: { kind: 'wait', expected: [...s.expected], chords: chords.length }, bars: null, played: this.played.slice(), releases: this.releases.slice(), latencyMs: s.latencyMs, precisionFloorMs: s.precisionFloorMs };
       this.onEnd({ kind: 'wait', result: judgeWait(chords, this.played), partial: !done, data });
       return;
     }
@@ -633,7 +670,8 @@ export class Transport {
     const input: JudgeInput = s.grid
       ? { kind: 'grid', subdivision: s.grid.subdivision, bpm: s.grid.bpm }
       : { kind: 'part', expected: [...p.plan.expected], barStarts: [...p.barStarts], from: -Infinity, to: Infinity, until };
-    const data: TakeData = { input, played: this.played.slice(), releases: this.releases.slice(), latencyMs: s.latencyMs, precisionFloorMs: s.precisionFloorMs };
+    const bars = s.grid ? null : { first: 1, starts: [...p.plan.barStarts], end: null };
+    const data: TakeData = { input, bars, played: this.played.slice(), releases: this.releases.slice(), latencyMs: s.latencyMs, precisionFloorMs: s.precisionFloorMs };
     this.onEnd({ kind: 'judged', result, played: this.played.slice(), until, data });
   }
 

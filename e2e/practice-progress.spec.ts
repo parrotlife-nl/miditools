@@ -68,6 +68,13 @@ test('two takes give progress with two points and the line; exported, cleared an
   await expect(page.locator('#progress-best tbody tr')).toContainText('100');
   await expect(page.locator('#progress-kept li')).toHaveCount(2);
 
+  // Kept in this browser: after a reload the same file shows the same progress.
+  await page.reload();
+  await page.locator('#file').setInputFiles(`${FIX}/scale-late.mid`);
+  await page.getByRole('button', { name: 'Progress', exact: true }).click();
+  await expect(page.locator('#progress-chart .pc-point')).toHaveCount(2);
+  await expect(page.locator('#progress-line')).toHaveText(line);
+
   if (SHOTS) {
     mkdirSync(SHOTS, { recursive: true });
     await page.screenshot({ path: `${SHOTS}/practice-progress.png` });

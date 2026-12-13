@@ -82,25 +82,29 @@ export function progressLine(takes: readonly TakeSummary[]): string {
 }
 
 export interface BestAtTempo {
+  mode: TakeSummary['mode'];
   tempoPct: number;
   wait: boolean;
   takes: number;
   best: TakeSummary;
 }
 
-/** The best take per tempo % (wait-mode takes apart), fastest first; takes without a score are counted, never best. */
+/**
+ * The best take per tempo %, modes apart as in seriesOf (Notes + timing, Timing, wait mode), fastest first; takes
+ * without a score are counted, never best.
+ */
 export function bestPerTempo(takes: readonly TakeSummary[]): BestAtTempo[] {
-  const by = new Map<string, { tempoPct: number; wait: boolean; takes: number; best: TakeSummary | null }>();
+  const by = new Map<string, { mode: TakeSummary['mode']; tempoPct: number; wait: boolean; takes: number; best: TakeSummary | null }>();
   for (const t of takes) {
-    const k = `${t.tempoPct}|${t.wait}`;
-    const e = by.get(k) ?? { tempoPct: t.tempoPct, wait: t.wait, takes: 0, best: null };
+    const k = `${t.mode}|${t.tempoPct}|${t.wait}`;
+    const e = by.get(k) ?? { mode: t.mode, tempoPct: t.tempoPct, wait: t.wait, takes: 0, best: null };
     e.takes++;
     if (t.score !== null && (!e.best || t.score > e.best.score!)) e.best = t;
     by.set(k, e);
   }
   return [...by.values()]
     .filter((e): e is BestAtTempo => e.best !== null)
-    .sort((a, b) => b.tempoPct - a.tempoPct || Number(a.wait) - Number(b.wait));
+    .sort((a, b) => b.tempoPct - a.tempoPct || Number(a.wait) - Number(b.wait) || a.mode.localeCompare(b.mode));
 }
 
 /**

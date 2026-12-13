@@ -102,7 +102,7 @@ function bestTable(takes: readonly TakeSummary[]): HTMLElement {
       'tbody',
       {},
       ...bestPerTempo(takes).map((b) =>
-        h('tr', {}, h('th', { scope: 'row', class: 'num' }, `${b.tempoPct}%${b.wait ? ' wait' : ''}`), h('td', { class: 'num' }, score(b.best.score)), h('td', {}, `${takeName(index.get(b.best)!, b.best)}, ${when(b.best.date)}`), h('td', { class: 'num' }, String(b.takes))),
+        h('tr', {}, h('th', { scope: 'row', class: 'num' }, `${b.tempoPct}%${b.mode === 'timing' ? ' timing' : ''}${b.wait ? ' wait' : ''}`), h('td', { class: 'num' }, score(b.best.score)), h('td', {}, `${takeName(index.get(b.best)!, b.best)}, ${when(b.best.date)}`), h('td', { class: 'num' }, String(b.takes))),
       ),
     ),
   );

@@ -95,8 +95,12 @@ export async function loadSettings(hash: string): Promise<PieceSettings | null> 
   return { file: hash, roles: rec.roles, view: rec.view, strictness: rec.strictness };
 }
 
+/** Refuses (with the reason) when the file's saved settings can't be read, so they are never overwritten unseen. */
 export function saveSettings(s: PieceSettings): Promise<void> {
-  return serial(() => write(settingsRec(s.file), s));
+  return serial(async () => {
+    await loadSettings(s.file);
+    await write(settingsRec(s.file), s);
+  });
 }
 
 /** Everything in the namespace, for the `.mtprogress` export. Refuses when any record is of another version. */
@@ -131,14 +135,18 @@ export function mergeAll(data: { pieces: PieceHistory[]; takes: { piece: string;
     for (const p of data.pieces) {
       const here = await loadHistory(p.key);
       const ids = new Set(here?.takes.map((t) => t.id) ?? []);
-      const merged = [...(here?.takes ?? []), ...p.takes.filter((t) => !ids.has(t.id))].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+      // A take listed twice (in the file, or already here) is added once.
+      const fresh = p.takes.filter((t) => !ids.has(t.id) && (ids.add(t.id), true));
+      const merged = [...(here?.takes ?? []), ...fresh].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
       added += merged.length - (here?.takes.length ?? 0);
       await write(pieceRec(p.key), { key: p.key, name: here?.name ?? p.name, takes: merged });
     }
     const haveFull = new Set((await storeKeys(NS)).filter((k) => k.startsWith('take:')));
     for (const t of data.takes) {
       const k = `${takePrefix(t.piece)}${t.take.id}`;
-      if (!haveFull.has(k)) await write(k, { piece: t.piece, take: t.take });
+      if (haveFull.has(k)) continue;
+      haveFull.add(k);
+      await write(k, { piece: t.piece, take: t.take });
     }
     for (const key of new Set(data.takes.map((t) => t.piece))) await prune(key);
     for (const s of data.settings) if (!(await storeGet(NS, settingsRec(s.file)))) await write(settingsRec(s.file), s);

@@ -24,13 +24,16 @@ const LABEL_W = 56;
 const RULER_H = 16;
 /** An expected note is drawn this long: the part's own lengths are not kept with the take. */
 const EXPECTED_MS = 120;
+/** Room before the take's first note. */
+const LEAD_MS = 100;
 
 export function replaySize(r: ReplayInput): { width: number; height: number; t0: number; rows: number[] } {
   const keys = new Set<number>([...r.notes.map((n) => Number(n.expected.key)), ...r.played.map((p) => p.key)]);
   const rows = [...keys].sort((a, b) => b - a);
   const times = [...r.notes.map((n) => n.expected.t), ...r.played.flatMap((p) => [p.t, p.end])];
-  const t0 = Math.min(0, ...times, r.bars[0]?.ms ?? 0);
-  const t1 = Math.max(0, ...times.map((t) => t + EXPECTED_MS));
+  // From the first note, not from 0: a loop pass may start minutes into the take.
+  const t0 = times.length ? Math.min(...times) - LEAD_MS : 0;
+  const t1 = times.length ? Math.max(...times.map((t) => t + EXPECTED_MS)) : 0;
   return { width: Math.ceil(LABEL_W + (t1 - t0) * PX_PER_MS + 24), height: RULER_H + Math.max(1, rows.length) * ROW_H + 4, t0, rows };
 }
 

@@ -234,6 +234,7 @@ const TAKE: FullTake = {
   ],
   data: {
     input: { kind: 'part', expected: EXPECTED, barStarts: [0, 2000], from: -Infinity, to: Infinity, until: null },
+    bars: { first: 1, starts: [0, 2000], end: null },
     played: [
       { t: 30, key: 60, velocity: 100 },
       { t: 520, key: 62, velocity: 90 },

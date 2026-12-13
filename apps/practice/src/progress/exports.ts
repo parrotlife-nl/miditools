@@ -31,22 +31,26 @@ export interface TakeBar {
 const barLen = (count: number, unit: number) => Math.round((count * 4 * PPQ_OUT) / unit);
 
 /**
- * The take's bars with a tick and an ms each, from the bar starts it was judged with: a loop pass's bars before the
- * loop have no time (−∞) and are left out, so its first bar is the first one with a known start. Against the grid the
- * bars follow its tempo in 4/4; a wait-mode take has no steady timeline and is laid out at 120 BPM from 0.
+ * The take's bars with a tick and an ms each, ticks from the take's first bar: a part's bars as it was played (a loop
+ * pass from the loop's first bar, with the bar after its end), so tempo and bar lines come from real bar lengths.
+ * Against the grid the bars follow its tempo in 4/4; a wait-mode take has no steady timeline and is laid out at
+ * 120 BPM from 0.
  */
 export function takeBars(take: FullTake, endMs: number): TakeBar[] {
-  const i = take.data.input;
+  const tb = take.data.bars;
   const out: TakeBar[] = [];
-  if (i.kind === 'part') {
+  if (tb && tb.starts.length) {
     let tick = 0;
-    i.barStarts.forEach((ms, k) => {
-      const [count, unit] = take.meters[k] ?? [4, 4];
-      if (Number.isFinite(ms)) out.push({ bar: k + 1, tick, ms, count, unit });
+    tb.starts.forEach((ms, k) => {
+      const [count, unit] = take.meters[tb.first - 1 + k] ?? [4, 4];
+      out.push({ bar: tb.first + k, tick, ms, count, unit });
       tick += barLen(count, unit);
     });
-    return out.length ? out : [{ bar: 1, tick: 0, ms: 0, count: 4, unit: 4 }];
+    const last = out[out.length - 1];
+    if (tb.end !== null) out.push({ bar: last.bar + 1, tick, ms: tb.end, count: last.count, unit: last.unit });
+    return out;
   }
+  const i = take.data.input;
   const bpm = i.kind === 'grid' ? i.bpm : PLAIN_BPM;
   const barMs = (4 * 60000) / bpm;
   const n = Math.max(1, Math.ceil(endMs / barMs) + 1);
@@ -89,23 +93,44 @@ export function playedNotes(take: FullTake): TakeNote[] {
   });
 }
 
-/** The take as a type 1 MIDI file: a tempo track that keeps the take's real timing and bar lines, and the played notes. */
+/**
+ * The take as a type 1 MIDI file: a tempo track that keeps the take's real timing and bar lines, and the played notes.
+ * Notes played before the take's first bar (in the count-in) keep their timing in lead-in bars of the first bar's
+ * meter and tempo; a marker names the take's first bar when it is not the file's bar 1.
+ */
 export function takeMidi(take: FullTake, pieceName: string): Uint8Array {
   const notes = playedNotes(take);
   const bars = takeBars(take, notes.reduce((m, n) => Math.max(m, n.end), 0));
+  const first = bars[0];
+  const firstBarTicks = barLen(first.count, first.unit);
+  const firstBarMs = (firstBarTicks / PPQ_OUT) * quarterMs(bars, 0);
+  const earliest = notes.reduce((m, n) => Math.min(m, n.t), first.ms);
+  const leadBars = earliest < first.ms ? Math.ceil((first.ms - earliest) / firstBarMs - 1e-9) : 0;
+  const lead = leadBars * firstBarTicks;
+  const at = (ms: number) => lead + msToTick(bars, ms);
   const ch = take.drums ? 9 : 0;
   const tempo: { t: number; e: EventData }[] = [{ t: 0, e: { meta: true, type: 'trackName', text: pieceName } }];
+  let us = 0;
   let meter = '';
   bars.forEach((b, k) => {
-    // Before the first known bar the file runs at the first bar's tempo.
-    const at = k === 0 ? 0 : b.tick;
-    if (k < bars.length - 1 || k === 0) tempo.push({ t: at, e: { meta: true, type: 'setTempo', microsecondsPerBeat: Math.round(quarterMs(bars, k) * 1000) } });
+    // Lead-in bars run at the first bar's tempo and meter.
+    const t = k === 0 ? 0 : lead + b.tick;
+    const q = Math.round(quarterMs(bars, k) * 1000);
+    if (q !== us) {
+      us = q;
+      tempo.push({ t, e: { meta: true, type: 'setTempo', microsecondsPerBeat: q } });
+    }
     if (`${b.count}/${b.unit}` !== meter) {
       meter = `${b.count}/${b.unit}`;
-      tempo.push({ t: at, e: { meta: true, type: 'timeSignature', numerator: b.count, denominator: b.unit, metronome: 24, thirtyseconds: 8 } });
+      tempo.push({ t, e: { meta: true, type: 'timeSignature', numerator: b.count, denominator: b.unit, metronome: 24, thirtyseconds: 8 } });
     }
   });
-  const smf = notes.map((n) => ({ ch, pitch: n.key, vel: n.velocity, start: msToTick(bars, n.t), end: msToTick(bars, n.end) }));
+  if (lead > 0 || first.bar !== 1) tempo.push({ t: lead, e: { meta: true, type: 'marker', text: `Bar ${first.bar}` } });
+  // Whole ticks here, so a note-off never lands on or before its note-on once rounded.
+  const smf = notes.map((n) => {
+    const start = Math.max(0, Math.round(at(n.t)));
+    return { ch, pitch: n.key, vel: n.velocity, start, end: Math.max(start + 1, Math.round(at(n.end))) };
+  });
   const tracks: Track[] = [toTrack(tempo), ...noteTracks(smf, [{ ch, name: 'Played' }])];
   return writeSmf(tracks);
 }

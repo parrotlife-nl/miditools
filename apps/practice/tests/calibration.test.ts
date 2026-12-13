@@ -30,9 +30,10 @@ describe('median and pairing', () => {
   });
 
   test('the result is the median of the clicks that got a tap', () => {
-    const r = tapResult([0, 600, 1200], [30, 620, 1240]);
-    expect(r).toEqual({ offsets: [30, 20, 40], tapped: 3, latencyMs: 30 });
-    expect(tapResult([0, 600], []).latencyMs).toBeNull();
+    // Ten clicks; nine taps 20, 30 or 40 ms late (none on the last): sorted 20 20 20 30 30 30 40 40 40, median 30.
+    const clicks = Array.from({ length: 10 }, (_, i) => i * 600);
+    const r = tapResult(clicks, clicks.slice(0, 9).map((c, i) => c + [30, 20, 40][i % 3]));
+    expect(r).toEqual({ offsets: [30, 20, 40, 30, 20, 40, 30, 20, 40, null], tapped: 9, latencyMs: 30, refused: null });
   });
 });
 
@@ -67,7 +68,8 @@ describe('the tap test with a simulated player', () => {
     let result: TapResult | null = null;
     new TapTest({ clock, input: createPlayer({ clock }), click: () => {}, onDone: (r) => (result = r) });
     clock.advance(20_000);
-    expect(result).toEqual({ offsets: Array(16).fill(null), tapped: 0, latencyMs: null });
+    expect(result).toMatchObject({ offsets: Array(16).fill(null), tapped: 0, latencyMs: null });
+    expect(result!.refused).toContain('Only 0 of 16 clicks got a tap');
   });
 
   test('cancelled, it gives no result and stops listening', () => {
