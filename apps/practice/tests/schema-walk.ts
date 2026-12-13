@@ -1,6 +1,6 @@
 /**
- * Practice's own files against their schemas in profiles/schemas/. Core's schema checker doesn't know these schemas,
- * so this walks them here: types, const and enum, numbers' bounds, string patterns and lengths, list lengths, required
+ * Practice's pack files against their schema in profiles/schemas/. Core's schema checker doesn't know the .mtpack schema
+ * yet, so this walks it here: types, const and enum, numbers' bounds, string patterns and lengths, list lengths, required
  * keys, every key a closed object (additionalProperties: false) doesn't list, anyOf and local $refs. A keyword outside
  * that set throws, so no part of a schema goes unchecked.
  */

@@ -192,3 +192,29 @@ test('Done closes the panel and gives the keyboard back to Open pack', async ({ 
   await expect(page.locator('#panel')).toBeHidden();
   await expect(page.locator('#packs-btn')).toBeFocused();
 });
+
+test('at 1024x768 the Packs panel uses the free height: at least 8 exercise rows are visible', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto(URL);
+  await page.getByRole('button', { name: 'Open pack…' }).click();
+  await expect(page.locator('#pack-exercises tbody tr').first()).toBeVisible();
+  // A row counts when its whole box lies inside the panel's visible area, whichever element scrolls.
+  const visible = await page.evaluate(() => {
+    const panel = document.querySelector('#panel')!.getBoundingClientRect();
+    let top = panel.top;
+    let bottom = panel.bottom;
+    for (let el: Element | null = document.querySelector('#pack-exercises'); el && el.id !== 'panel'; el = el.parentElement) {
+      const o = getComputedStyle(el).overflowY;
+      if (o === 'auto' || o === 'scroll') {
+        const r = el.getBoundingClientRect();
+        top = Math.max(top, r.top);
+        bottom = Math.min(bottom, r.bottom);
+      }
+    }
+    return [...document.querySelectorAll('#pack-exercises tbody tr')].filter((tr) => {
+      const r = tr.getBoundingClientRect();
+      return r.top >= top - 0.5 && r.bottom <= bottom + 0.5;
+    }).length;
+  });
+  expect(visible).toBeGreaterThanOrEqual(8);
+});

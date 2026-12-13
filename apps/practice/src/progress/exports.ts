@@ -2,7 +2,7 @@
  * Exports of Practice (proposal §12; Core spec §5.2, §9): a take as a MIDI file, take results as CSV and JSON (plain,
  * without the envelope), and all progress as `.mtprogress` in the shared envelope, read back on another machine.
  */
-import { noteTracks, toTrack, writeSmf, type EventData, type Strictness, type Track } from '@miditools/core';
+import { ProfileError, noteTracks, toTrack, validateFile, writeSmf, type EventData, type Track } from '@miditools/core';
 import { calibrate } from '../judge/calibrate';
 import type { TakeResult } from '../judge/types';
 import type { WaitResult } from '../judge/wait';
@@ -199,53 +199,9 @@ export function progressFile(data: ProgressData, created = new Date().toISOStrin
   return JSON.stringify({ app: 'miditools', kind: PROGRESS_KIND, schemaVersion: PRACTICE_SCHEMA_VERSION, created, ...data });
 }
 
-const MODES = ['notes', 'timing'];
-const STRICT: Strictness[] = ['relaxed', 'normal', 'strict'];
-const INPUTS = ['part', 'grid', 'wait'];
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** A take's bars: null, or the first bar's number, the start of each and the end of the last (or null). */
-const barsOk = (b: unknown) =>
-  b === null ||
-  (isObj(b) &&
-    Number.isInteger(b.first) &&
-    (b.first as number) >= 1 &&
-    Array.isArray(b.starts) &&
-    b.starts.every((t) => typeof t === 'number') &&
-    (b.end === null || typeof b.end === 'number'));
-
-/** What is wrong with the content of a progress file, as in profiles/schemas/mtprogress.schema.json; empty when fine. */
-export function progressProblems(v: Record<string, unknown>): string[] {
-  const out: string[] = [];
-  const need = (ok: boolean, what: string) => ok || out.push(what);
-  if (!Array.isArray(v.pieces) || !Array.isArray(v.takes) || !Array.isArray(v.settings)) return ['pieces, takes and settings must be lists'];
-  const meta = (t: unknown, at: string) => {
-    if (!isObj(t)) return void out.push(`${at} is not a take`);
-    need(typeof t.id === 'string' && typeof t.date === 'string', `${at} has no id or date`);
-    need(MODES.includes(t.mode as string), `${at}: unknown mode ${String(t.mode)}`);
-    need(STRICT.includes(t.strictness as Strictness), `${at}: unknown strictness ${String(t.strictness)}`);
-    need(typeof t.tempoPct === 'number' && typeof t.wait === 'boolean' && typeof t.partial === 'boolean', `${at}: tempo, wait or partial missing`);
-  };
-  v.pieces.forEach((p, i) => {
-    if (!isObj(p) || typeof p.key !== 'string' || typeof p.name !== 'string' || !Array.isArray(p.takes)) return void out.push(`pieces[${i}] is not a piece`);
-    p.takes.forEach((t, j) => meta(t, `pieces[${i}].takes[${j}]`));
-  });
-  v.takes.forEach((x, i) => {
-    if (!isObj(x) || typeof x.piece !== 'string' || !isObj(x.take)) return void out.push(`takes[${i}] is not a take`);
-    meta(x.take, `takes[${i}]`);
-    const d = x.take.data;
-    if (!isObj(d) || !isObj(d.input) || !INPUTS.includes(d.input.kind as string) || !Array.isArray(d.played) || !Array.isArray(d.releases) || typeof d.latencyMs !== 'number')
-      out.push(`takes[${i}] has no played notes or judge input`);
-    else if (!(d.played as unknown[]).every((p) => isObj(p) && typeof p.t === 'number' && typeof p.velocity === 'number')) out.push(`takes[${i}] has a damaged played note`);
-    else if (!barsOk(d.bars)) out.push(`takes[${i}] has damaged bars`);
-  });
-  v.settings.forEach((s, i) => {
-    if (!isObj(s) || typeof s.file !== 'string' || !isObj(s.roles) || !STRICT.includes(s.strictness as Strictness) || (s.view !== 'falling' && s.view !== 'notation')) out.push(`settings[${i}] is damaged`);
-  });
-  return out;
-}
-
-/** Reads a `.mtprogress` file; refuses other apps, kinds and versions, and damaged content, with a plain message. */
+/** Reads a `.mtprogress` file; refuses other apps, kinds and versions, and content that breaks mtprogress.schema.json, with a plain message. */
 export function parseProgress(text: string): ProgressData {
   let v: unknown;
   try {
@@ -256,7 +212,12 @@ export function parseProgress(text: string): ProgressData {
   if (!isObj(v) || v.app !== 'miditools') throw new ProgressError('This file is not a Miditools file.');
   if (v.kind !== PROGRESS_KIND) throw new ProgressError(`This is a Miditools file of another kind (${String(v.kind)}), not practice progress (.mtprogress).`);
   if (v.schemaVersion !== PRACTICE_SCHEMA_VERSION) throw new ProgressError(versionMessage('This progress file', v.schemaVersion).replace(/ Delete .*$/, ''));
-  const problems = progressProblems(v);
-  if (problems.length) throw new ProgressError(`This progress file is damaged: ${problems.slice(0, 3).join('; ')}.`);
+  try {
+    validateFile(v, 'mtprogress.schema.json', [PROGRESS_KIND], 'This progress file');
+  } catch (e) {
+    if (!(e instanceof ProfileError)) throw e;
+    const found = e.problems.map((p) => p.message);
+    throw new ProgressError(`This progress file is damaged: ${found.slice(0, 3).join('; ')}${found.length > 3 ? ` (and ${found.length - 3} more)` : ''}.`);
+  }
   return { pieces: v.pieces as PieceHistory[], takes: v.takes as ProgressData['takes'], settings: v.settings as PieceSettings[] };
 }
