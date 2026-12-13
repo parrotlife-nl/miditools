@@ -181,10 +181,10 @@ function programs(p: DeviceProfile): HTMLElement {
 
 /** What a note's velocity does on the device, in musician words. */
 const VELOCITY: Record<NonNullable<ProfileEngine['velocity_response']>, string> = {
-  loudness: 'Sets how loud the note plays',
-  accent: 'Plays an accent at or above the accent velocity, no other change',
-  program: 'Depends on the sound (program settings)',
-  none: 'Ignored: every note plays the same',
+  loudness: 'Loudness',
+  accent: 'Accent',
+  program: 'Set by the program',
+  none: 'No effect',
 };
 
 const CLOCK = (v: boolean) => (v ? 'Follows MIDI clock' : 'Does not follow MIDI clock');

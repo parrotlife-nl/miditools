@@ -66,7 +66,7 @@ describe('device page', () => {
 
   test('velocity response in words', () => {
     const engine = devicePage(profile()).querySelector('#sec-engine')!;
-    expect(engine.textContent).toContain('Sets how loud the note plays');
+    expect(engine.textContent).toContain('Loudness');
   });
 
   test('the MIDI Guide link points at the device CSV at the pinned commit', () => {
