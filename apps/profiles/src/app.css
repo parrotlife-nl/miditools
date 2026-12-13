@@ -125,3 +125,6 @@ table.hex { border-collapse: collapse; font-size: var(--fs-body); }
 .hex mark.miss { background: none; color: var(--text); outline: 1px dashed var(--text); text-decoration: underline; }
 .switch { display: inline-flex; align-items: center; gap: var(--s2); }
 .switch input:disabled { cursor: not-allowed; }
+.sbx-summary:empty { display: none; }
+.sbx-summary { margin: var(--s3) 0 var(--s2); }
+.sandbox [hidden] { display: none; }

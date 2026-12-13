@@ -6,7 +6,8 @@
 import { describe, expect, test } from 'vitest';
 import { createSysexDevice, simulatedDeviceFor, VirtualClock } from '@miditools/core';
 import type { DeviceProfile, SysexStorageRecipe } from '@miditools/core';
-import { checkOk, checkProblems, itemSize, parseRaw, readableRecipes, readRecipe, replyGaps, sendRaw, simulatedItemData, simulatedItems } from '../src/sandbox';
+import { checkOk, checkProblems, hexRows, itemSize, matchStorageWrite, parseRaw, profileDeviceId, readableRecipes, readRecipe, replyGaps, screenRaw, sendRaw, simulatedItemData, simulatedItems, storageWriteHead } from '../src/sandbox';
+import { simulatedDevice } from '../src/tester';
 
 const flush = async () => {
   for (let i = 0; i < 8; i++) await Promise.resolve();
@@ -179,5 +180,83 @@ describe('raw mode', () => {
     expect(replyGaps(r[0].replies)).toEqual([5, 10]);
     // The second message went out once the first one's line was quiet: 15 ms + 1000 ms.
     expect(dev.requests.map((q) => q.t)).toEqual([0, 1015]);
+  });
+});
+
+/** The TB-3's Patch recipe, copied by hand from its profile (Roland TB-3 MIDI Implementation v1.10). */
+const TB3: SysexStorageRecipe = {
+  request: 'F0 41 {device} 00 00 7B 11 00 20 00 00 00 00 00 21 {checksum} F7',
+  response: 'F0 41 {device} 00 00 7B 12 00 20 00 00 {data} {checksum} F7',
+  length: 46,
+  checksum: { type: 'roland', from: 7 },
+  write: 'F0 41 {device} 00 00 7B 12 00 20 00 00 {data} {checksum} F7',
+};
+const hex = (t: string) => Uint8Array.from(t.split(' ').map((b) => parseInt(b, 16)));
+/** DT1 of the Patch block, 33 zero bytes: checksum 128 - 20H = 60H. */
+const TB3_DT1 = hex(`F0 41 10 00 00 7B 12 00 20 00 00 ${Array(33).fill('00').join(' ')} 60 F7`);
+/** DT1 to Patch Distortion (00 20 10 00), one zero byte: checksum 128 - (20H + 10H) = 50H. */
+const TB3_DT1_OTHER = hex('F0 41 10 00 00 7B 12 00 20 10 00 00 50 F7');
+/** RQ1 of the Patch block: checksum 128 - (20H + 21H) = 3FH. */
+const TB3_RQ1 = hex('F0 41 10 00 00 7B 11 00 20 00 00 00 00 00 21 3F F7');
+
+describe('writes are recognised and not sent from raw mode', () => {
+  test('matchStorageWrite reads a write like matchStorageResponse reads a response', () => {
+    expect(matchStorageWrite(TB3, TB3_DT1)).toBe(true);
+    expect(matchStorageWrite(TB3, TB3_DT1, { deviceId: 0x10 })).toBe(true);
+    expect(matchStorageWrite(TB3, TB3_DT1, { deviceId: 0x11 })).toBe(false);
+    expect(matchStorageWrite(TB3, TB3_RQ1)).toBe(false);
+    expect(matchStorageWrite(TB3, TB3_DT1_OTHER)).toBe(false);
+    expect(matchStorageWrite({ request: 'F0 7D 11 F7' }, TB3_DT1)).toBe(false);
+    // No {data}: the length is fixed. Slot 3 is 02.
+    expect(matchStorageWrite({ write: 'F0 7D 14 {slot} F7' }, hex('F0 7D 14 02 F7'), { slot: 2 })).toBe(true);
+    expect(matchStorageWrite({ write: 'F0 7D 14 {slot} F7' }, hex('F0 7D 14 02 00 F7'))).toBe(false);
+  });
+
+  test('storageWriteHead runs to the first token that differs from the request', () => {
+    expect(storageWriteHead(TB3)).toEqual([0xf0, 0x41, null, 0x00, 0x00, 0x7b, 0x12]);
+    expect(storageWriteHead(RECIPE)).toEqual([0xf0, 0x7d, null, 0x13]);
+    // Without a request: up to the first placeholder other than {device} and {channel}.
+    expect(storageWriteHead({ write: 'F0 7D {channel+0x30} 13 {slot} {data} F7' })).toEqual([0xf0, 0x7d, null, 0x13]);
+    expect(storageWriteHead({ request: 'F0 7D 11 F7' })).toBeNull();
+  });
+
+  test('a typed full DT1 and a DT1 to another address are refused; an RQ1 goes out; without recipes a DT1 goes out', () => {
+    const tb3 = profile(TB3);
+    expect(screenRaw(tb3, [TB3_DT1, TB3_DT1_OTHER, TB3_RQ1])).toEqual({ send: [TB3_RQ1], refused: [TB3_DT1, TB3_DT1_OTHER] });
+    // A dump of this profile's own response (sent back, it restores the item) is refused too.
+    expect(screenRaw(profile(), [Uint8Array.from(SLOT1_DUMP)]).refused).toHaveLength(1);
+    expect(screenRaw(profile(null), [TB3_DT1])).toEqual({ send: [TB3_DT1], refused: [] });
+  });
+});
+
+describe('device id, hex rows and odd profiles', () => {
+  test('the device id is byte 2 of the identity reply when it is a fixed byte', () => {
+    expect(profileDeviceId({ ...profile(), identity: { id: 'x', manufacturer: 'A', model: 'B', identity_reply: 'F0 7E 10 06 02 41 xx F7' } })).toBe(0x10);
+    expect(profileDeviceId({ ...profile(), identity: { id: 'x', manufacturer: 'A', model: 'B', identity_reply: 'F0 7E xx 06 02 41 xx F7' } })).toBeNull();
+    expect(profileDeviceId(profile())).toBeNull();
+  });
+
+  test('hex rows are views into the message, up to the limit', () => {
+    const bytes = new Uint8Array(40).map((_, i) => i);
+    const rows = hexRows(bytes, 16, 20);
+    expect(rows.map((r) => [r.offset, r.bytes.length])).toEqual([
+      [0, 16],
+      [16, 4],
+    ]);
+    expect(rows[1].bytes.buffer).toBe(bytes.buffer);
+    expect(rows[1].bytes[0]).toBe(16);
+  });
+
+  test('an item type whose first route is write only gets no simulated items, and the device is still built', () => {
+    const p = profile();
+    p.storage = {
+      routes: [
+        { type: 'receive_only', items: ['sound'], level: 'read', sysex_storage_recipes: { sound: { write: 'F0 7D {device} 13 {data} F7' } } },
+        { type: 'sysex', items: ['sound'], level: 'read', sysex_storage_recipes: { sound: RECIPE } },
+      ],
+    };
+    expect(simulatedItems(p)).toEqual({});
+    expect(readableRecipes(p).map((r) => r.key)).toEqual(['1:sound']);
+    expect(() => simulatedDevice(p)).not.toThrow();
   });
 });

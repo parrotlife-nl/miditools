@@ -141,8 +141,8 @@ test('SysEx sandbox: read the TB-3 Patch block with its recipe, then send a raw 
   // RQ1 for address 00 20 00 00, size 00 00 00 21; Roland checksum over 00 20 00 00 00 00 00 21: 128 - 41H = 3FH.
   await expect(sbx.locator('#sbx-request')).toHaveText('F0 41 10 00 00 7B 11 00 20 00 00 00 00 00 21 3F F7');
   await sbx.getByRole('button', { name: 'Send request' }).click();
-  const answer = sbx.getByRole('status', { name: 'Recipe answer' });
-  await expect(answer).toContainText('Fits the recipe');
+  await expect(sbx.getByRole('status', { name: 'Recipe answer' })).toHaveText('Fits the recipe · 1 message · no problems');
+  const answer = sbx.locator('#sbx-recipe-answer');
   await expect(answer).toContainText('Checksum right');
   // The TB-3's Patch block is the sound being played: no slot in the request and no name in the address map.
   await expect(answer.locator('#sbx-name')).toHaveText('This recipe has no name location');
@@ -158,9 +158,13 @@ test('SysEx sandbox: read the TB-3 Patch block with its recipe, then send a raw 
 
   await sbx.getByLabel('Messages to send (hex)').fill('F0 7E 7F 06 01 F7');
   await sbx.getByRole('button', { name: 'Send', exact: true }).click();
-  const raw = sbx.getByRole('status', { name: 'Raw answer' });
-  await expect(raw).toContainText('F0 7E 10 06 02 41 00 02 00 00 00 00 00 00 F7');
-  await expect(raw).toContainText('1 reply');
+  await expect(sbx.getByRole('status', { name: 'Raw answer' })).toHaveText('1 message sent · 1 reply');
+  await expect(sbx.locator('#sbx-raw-answer')).toContainText('F0 7E 10 06 02 41 00 02 00 00 00 00 00 00 F7');
+
+  // A DT1 to Patch Distortion (00 20 10 00) starts like the recipe's write: refused, and Send has nothing to send.
+  await sbx.getByLabel('Messages to send (hex)').fill('F0 41 10 00 00 7B 12 00 20 10 00 00 50 F7');
+  await expect(sbx.getByText('Write message, not sent: F0 41 10 00 00 7B 12 00 20 10 00 00 50 F7')).toBeVisible();
+  await expect(sbx.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
   // No write message (DT1 is 12H at byte 6) ever reached the device.
   expect((await received(page)).filter((m) => m.startsWith('F0 41 10 00 00 7B 12'))).toEqual([]);
   expect(errors).toEqual([]);

@@ -9,19 +9,20 @@ import { h } from '@miditools/ui';
 import {
   checkOk,
   checkProblems,
-  DEFAULT_DEVICE_ID,
+  HEX_DRAW_LIMIT,
   hexRows,
   itemLayout,
   parseRaw,
+  profileDeviceId,
   readableRecipes,
   readRecipe,
   replyGaps,
+  screenRaw,
   sendRaw,
   SIMULATED_SLOTS,
   simulatedName,
   templateUses,
   type RawExchange,
-  type RawParse,
   type RecipeRead,
   type SandboxRecipe,
 } from './sandbox';
@@ -39,10 +40,13 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const ms = (v: number) => `${Math.round(v)} ms`;
 const hex2 = (b: number) => b.toString(16).toUpperCase().padStart(2, '0');
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** Why write mode can't be switched on (Profiles proposal §7). */
+/** Why write mode can't be switched on (Profiles proposal §7), and what raw mode does about writes meanwhile. */
 export const WRITE_OFF_REASON =
-  'Write mode can’t be switched on yet: before anything is written to a device, the Librarian first makes a backup of what it replaces, and the Librarian isn’t built yet. Nothing in this sandbox sends a write message.';
+  'Write mode can’t be switched on yet: before anything is written to a device, the Librarian first makes a backup of what it replaces, and the Librarian isn’t built yet. ' +
+  'Until then raw mode doesn’t send a message that matches a write or dump message of this profile’s storage recipes, or that starts like one of its write messages. ' +
+  'Raw mode can’t recognise a write that matches no recipe of this profile: such a message is sent like any other.';
 
 /** A byte that doesn't fit the recipe, to mark in the hex view. */
 interface Miss {
@@ -50,20 +54,23 @@ interface Miss {
   expected: string;
 }
 
-/** The bytes of one message in rows of 16, each row with the offset of its first byte; `miss` is marked. */
-export function hexTable(bytes: Uint8Array, miss?: Miss): HTMLElement {
-  const rows = hexRows(bytes);
+/**
+ * The first `limit` bytes of one message in rows of 16, each row with the offset of its first byte; `miss` is
+ * marked. `label` names the table for screen readers.
+ */
+export function hexTable(bytes: Uint8Array, label: string, miss?: Miss, limit = Infinity): HTMLElement {
+  const rows = hexRows(bytes, 16, limit);
+  const drawn = Math.min(bytes.length, limit);
   // A message that ends early: the missing byte gets a cell of its own.
-  if (miss && miss.at >= bytes.length) {
-    if (!rows.length || rows[rows.length - 1].bytes.length === 16) rows.push({ offset: bytes.length, bytes: [] });
-  }
+  const gone = !!miss && miss.at >= bytes.length && drawn === bytes.length;
+  if (gone && (!rows.length || rows[rows.length - 1].bytes.length === 16)) rows.push({ offset: bytes.length, bytes: new Uint8Array(0) });
   return h(
     'table',
-    { class: 'hex num', 'aria-label': 'Bytes' },
+    { class: 'hex num', 'aria-label': label },
     h(
       'tbody',
       {},
-      ...rows.map((r) =>
+      ...rows.map((r, n) =>
         h(
           'tr',
           {},
@@ -72,13 +79,13 @@ export function hexTable(bytes: Uint8Array, miss?: Miss): HTMLElement {
             'td',
             {},
             // Spaces between the bytes, so copied or read text keeps them apart.
-            ...r.bytes.flatMap((b, i) => [
+            ...Array.from(r.bytes).flatMap((b, i) => [
               i ? ' ' : '',
               miss && r.offset + i === miss.at
                 ? h('mark', { class: 'miss', 'data-offset': r.offset + i, title: `Byte ${miss.at}: expected ${miss.expected}` }, hex2(b))
                 : h('span', { class: 'b' }, hex2(b)),
             ]),
-            miss && miss.at >= bytes.length && r === rows[rows.length - 1]
+            gone && miss && n === rows.length - 1
               ? [r.bytes.length ? ' ' : '', h('mark', { class: 'miss gone', 'data-offset': miss.at, title: `Byte ${miss.at} is missing: expected ${miss.expected}` }, '··')]
               : null,
           ),
@@ -88,9 +95,26 @@ export function hexTable(bytes: Uint8Array, miss?: Miss): HTMLElement {
   );
 }
 
+/** Hex drawing budget for one answer: the first HEX_DRAW_LIMIT bytes over all its messages. */
+class Budget {
+  left = HEX_DRAW_LIMIT;
+  hidden = 0;
+  take(n: number): number {
+    const t = Math.min(n, this.left);
+    this.left -= t;
+    this.hidden += n - t;
+    return t;
+  }
+  /** Said in the answer when bytes were left out. */
+  note(): HTMLElement | null {
+    return this.hidden ? h('p', { class: 'dim sbx-hidden', 'data-hidden': this.hidden }, `Only the first ${HEX_DRAW_LIMIT} bytes of this answer are drawn; ${plural(this.hidden, 'more byte')} not drawn.`) : null;
+  }
+}
+
 /** One received message: its number, size, gap and bytes, with its checksum verdict when the recipe has one. */
-function messageBlock(i: number, reply: TimedSysex, gap: number, check?: StorageItemCheck['messages'][number]): HTMLElement {
+function messageBlock(i: number, of: number, reply: TimedSysex, gap: number, budget: Budget, check?: StorageItemCheck['messages'][number]): HTMLElement {
   const when = i === 0 ? `${ms(gap)} after the request` : `${ms(gap)} after message ${i}`;
+  const limit = budget.take(reply.data.length);
   return h(
     'div',
     { class: 'reply-msg', role: 'group', 'aria-label': `Message ${i + 1}` },
@@ -101,15 +125,33 @@ function messageBlock(i: number, reply: TimedSysex, gap: number, check?: Storage
       h('span', { class: 'dim num' }, `${reply.data.length} bytes · ${when}`),
       check ? h('span', { class: `status${check.match ? '' : ' weak'}`, 'data-match': check.match ? 'yes' : 'no' }, check.match ? 'Fits the response' : `Differs at byte ${check.mismatchAt}`) : null,
       check?.checksum !== undefined ? h('span', { class: `status${check.checksum ? '' : ' weak'}`, 'data-checksum': check.checksum ? 'ok' : 'wrong' }, check.checksum ? 'Checksum right' : 'Wrong checksum') : null,
+      limit < reply.data.length ? h('span', { class: 'dim' }, `first ${limit} bytes drawn`) : null,
     ),
-    hexTable(reply.data, check && !check.match ? { at: check.mismatchAt!, expected: check.expected! } : undefined),
+    hexTable(reply.data, `Message ${i + 1} of ${of}, ${reply.data.length} bytes`, check && !check.match ? { at: check.mismatchAt!, expected: check.expected! } : undefined, limit),
   );
 }
 
-const noAnswer = (lines: string) =>
-  h('div', { class: 'answer', 'data-state': 'none' }, h('h4', {}, 'No answer'), h('p', { class: 'dim' }, lines));
-
 const NO_ANSWER_LINES = 'Nothing came back within a second. Check the input port, the cable back from the device, and that the device answers SysEx (some need it switched on in a menu).';
+const noAnswer = () => h('div', { class: 'answer', 'data-state': 'none' }, h('h4', {}, 'No answer'), h('p', { class: 'dim' }, NO_ANSWER_LINES));
+
+/** One mode's answer: a one-line summary in a live region, and the details (hex tables) outside it. */
+class AnswerArea {
+  readonly summary: HTMLElement;
+  readonly detail: HTMLElement;
+  constructor(label: string, id: string) {
+    this.summary = h('p', { class: 'sbx-summary', role: 'status', 'aria-live': 'polite', 'aria-label': label });
+    this.detail = h('div', { class: 'sbx-result', id });
+  }
+  show(summary: string, ...detail: (HTMLElement | null)[]): void {
+    this.summary.textContent = summary;
+    this.detail.replaceChildren(...detail.filter((d): d is HTMLElement => d !== null));
+  }
+  clear(): void {
+    this.show('');
+  }
+}
+
+type Mode = 'recipe' | 'raw';
 
 export class SandboxPanel {
   readonly section: HTMLElement;
@@ -117,10 +159,11 @@ export class SandboxPanel {
   private key: string;
   private slot = '1';
   private bank = 0;
-  private device = hex2(DEFAULT_DEVICE_ID);
+  /** Starts at the profile's device id; empty when it gives none, and the request waits for one to be typed. */
+  private device: string;
   private raw = '';
-  /** The exchange in flight; aborted by a newer one, a port change or leaving the page. */
-  private ctl: AbortController | null = null;
+  /** The exchange in flight and its mode; aborted by Stop, a port change, a recipe change or leaving the page. */
+  private running: { mode: Mode; ctl: AbortController } | null = null;
   /** The last recipe read that fitted, to fill the write message shown (never sent). */
   private lastRead: { key: string; params: StorageParams; read: RecipeRead } | null = null;
   /** Ports the state line was last drawn for. */
@@ -131,11 +174,13 @@ export class SandboxPanel {
   private recipeFields = h('div', { class: 'fields' });
   private requestView = h('dd', { class: 'num', id: 'sbx-request' });
   private readBtn: HTMLButtonElement;
-  private recipeResult = h('div', { class: 'sbx-result', role: 'status', 'aria-live': 'polite', 'aria-label': 'Recipe answer' });
+  private readStop: HTMLButtonElement;
+  private recipeAnswer = new AnswerArea('Recipe answer', 'sbx-recipe-answer');
   private rawInput: HTMLTextAreaElement;
   private rawParse = h('div', { class: 'raw-parse', id: 'sbx-raw-parse' });
   private sendBtn: HTMLButtonElement;
-  private rawResult = h('div', { class: 'sbx-result', role: 'status', 'aria-live': 'polite', 'aria-label': 'Raw answer' });
+  private sendStop: HTMLButtonElement;
+  private rawAnswer = new AnswerArea('Raw answer', 'sbx-raw-answer');
   private writeView = h('div', { class: 'write-view' });
 
   constructor(
@@ -144,8 +189,12 @@ export class SandboxPanel {
   ) {
     this.recipes = readableRecipes(p);
     this.key = this.recipes[0]?.key ?? '';
+    const id = profileDeviceId(p);
+    this.device = id === null ? '' : hex2(id);
     this.readBtn = h('button', { id: 'sbx-read', class: 'btn send', type: 'button', onclick: () => void this.read() }, 'Send request');
+    this.readStop = h('button', { id: 'sbx-read-stop', class: 'btn', type: 'button', hidden: true, onclick: () => this.stop('Stopped.') }, 'Stop');
     this.sendBtn = h('button', { id: 'sbx-send', class: 'btn send', type: 'button', onclick: () => void this.sendRaw() }, 'Send');
+    this.sendStop = h('button', { id: 'sbx-send-stop', class: 'btn', type: 'button', hidden: true, onclick: () => this.stop('Stopped.') }, 'Stop');
     this.rawInput = h('textarea', {
       id: 'sbx-raw',
       class: 'num',
@@ -171,8 +220,9 @@ export class SandboxPanel {
         h('h3', {}, 'Raw SysEx'),
         h('div', { class: 'field wide' }, h('label', { for: 'sbx-raw' }, 'Messages to send (hex)'), this.rawInput),
         this.rawParse,
-        h('p', { class: 'actions' }, this.sendBtn),
-        this.rawResult,
+        h('p', { class: 'actions' }, this.sendBtn, this.sendStop),
+        this.rawAnswer.summary,
+        this.rawAnswer.detail,
       ),
       h('div', { class: 'group', role: 'group', 'aria-label': 'Write mode' }, h('h3', {}, 'Write mode'), ...this.writePart()),
     );
@@ -182,19 +232,14 @@ export class SandboxPanel {
     this.portsChanged();
   }
 
-  /** After Test on the device changes its ports or channel: aborts an exchange on old ports, redraws what changed. */
+  /** After Test on the device changes its ports or channel: stops an exchange on old ports, redraws what changed. */
   portsChanged(): void {
     if (this.disposed) return;
     const ports = this.options.ports();
     const key = ports ? `${ports.output.id}|${ports.input.id}` : '';
     if (key !== this.drawnPorts) {
       this.drawnPorts = key;
-      if (this.ctl) {
-        this.ctl.abort();
-        this.ctl = null;
-        this.recipeResult.replaceChildren();
-        this.rawResult.replaceChildren();
-      }
+      this.stop('Stopped: the ports changed.');
       this.portLine.replaceChildren(
         ports
           ? h(
@@ -208,7 +253,6 @@ export class SandboxPanel {
           : h('div', { class: 'midi-state', role: 'status' }, h('h3', {}, 'Choose the ports first'), h('p', { class: 'dim' }, 'Choose an output and an input for replies in Test on the device above; the sandbox sends and listens through them.')),
       );
     }
-    this.updateButtons();
     this.updateRequest();
   }
 
@@ -216,12 +260,44 @@ export class SandboxPanel {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.ctl?.abort();
-    this.ctl = null;
+    this.running?.ctl.abort();
+    this.running = null;
   }
 
   private current(): SandboxRecipe | undefined {
     return this.recipes.find((r) => r.key === this.key);
+  }
+
+  private area(mode: Mode): AnswerArea {
+    return mode === 'recipe' ? this.recipeAnswer : this.rawAnswer;
+  }
+
+  /** Stops the exchange in flight and says so where its answer would have been. */
+  private stop(why: string): void {
+    const r = this.running;
+    if (!r) return;
+    r.ctl.abort();
+    this.running = null;
+    this.area(r.mode).show(why);
+    this.updateButtons();
+  }
+
+  /** Starts an exchange in `mode`; both Send buttons stay disabled until it ends. */
+  private begin(mode: Mode): AbortController {
+    this.running?.ctl.abort();
+    const ctl = new AbortController();
+    this.running = { mode, ctl };
+    this.area(mode).show('Waiting for replies, until the line is quiet for a second…');
+    this.updateButtons();
+    return ctl;
+  }
+
+  /** Whether `ctl` is still the exchange in flight; ends it if so. */
+  private end(ctl: AbortController): boolean {
+    if (this.disposed || this.running?.ctl !== ctl) return false;
+    this.running = null;
+    this.updateButtons();
+    return true;
   }
 
   // ---- recipe mode ----
@@ -242,8 +318,9 @@ export class SandboxPanel {
     return [
       this.recipeFields,
       h('dl', { class: 'facts' }, h('dt', {}, 'Request'), this.requestView),
-      h('p', { class: 'actions' }, this.readBtn),
-      this.recipeResult,
+      h('p', { class: 'actions' }, this.readBtn, this.readStop),
+      this.recipeAnswer.summary,
+      this.recipeAnswer.detail,
     ];
   }
 
@@ -255,10 +332,11 @@ export class SandboxPanel {
     const recipeSel = h('select', { id: 'sbx-recipe' }, ...this.recipes.map((x) => h('option', { value: x.key }, x.label)));
     recipeSel.value = this.key;
     recipeSel.addEventListener('change', () => {
+      if (this.running?.mode === 'recipe') this.stop('Stopped: the recipe changed.');
+      else this.recipeAnswer.clear();
       this.key = recipeSel.value;
       this.slot = '1';
       this.bank = 0;
-      this.recipeResult.replaceChildren();
       this.drawRecipeFields();
       this.updateRequest();
     });
@@ -312,6 +390,7 @@ export class SandboxPanel {
       out.bank = this.bank;
     }
     if (uses('device')) {
+      if (!this.device.trim()) return 'Type the device id: this profile’s Identity Reply doesn’t give it. It is one byte in hex, 00 to 7F.';
       if (!/^[0-7][0-9a-f]$/i.test(this.device.trim())) return 'The device id is one byte in hex, 00 to 7F.';
       out.deviceId = parseInt(this.device.trim(), 16);
     }
@@ -332,87 +411,144 @@ export class SandboxPanel {
   }
 
   private updateRequest(): void {
-    if (!this.current()) return;
-    const req = this.request();
-    if (typeof req === 'string') {
-      this.requestView.replaceChildren(h('span', { class: 'problem' }, req));
-    } else this.requestView.replaceChildren(formatBytes(req.bytes));
-    const ch = document.getElementById('sbx-channel');
-    if (ch && this.section.contains(ch)) ch.textContent = `Channel ${this.options.channel()}, as chosen in Test on the device.`;
+    if (this.current()) {
+      const req = this.request();
+      if (typeof req === 'string') this.requestView.replaceChildren(h('span', { class: 'problem' }, req));
+      else this.requestView.replaceChildren(formatBytes(req.bytes));
+      const ch = document.getElementById('sbx-channel');
+      if (ch && this.section.contains(ch)) ch.textContent = `Channel ${this.options.channel()}, as chosen in Test on the device.`;
+      this.updateWrite();
+    }
     this.updateButtons();
-    this.updateWrite();
   }
 
   private updateButtons(): void {
     const ports = this.options.ports();
+    const busy = this.running !== null;
+    const noPorts = 'Choose an output and an input in Test on the device first';
+    const waiting = 'Waiting for replies: stop it first';
+    const set = (b: HTMLButtonElement, why: string) => {
+      b.disabled = !!why;
+      if (why) b.title = why;
+      else b.removeAttribute('title');
+    };
     const req = this.current() ? this.request() : 'No recipe.';
-    this.readBtn.disabled = !ports || typeof req === 'string';
-    this.readBtn.title = !ports ? 'Choose an output and an input in Test on the device first' : typeof req === 'string' ? req : '';
-    const parse = parseRaw(this.raw);
-    this.sendBtn.disabled = !ports || !!parse.error || parse.messages.length === 0;
-    this.sendBtn.title = !ports ? 'Choose an output and an input in Test on the device first' : parse.messages.length === 0 ? 'Type at least one whole SysEx message, F0 … F7' : '';
-    if (!this.readBtn.title) this.readBtn.removeAttribute('title');
-    if (!this.sendBtn.title) this.sendBtn.removeAttribute('title');
-  }
-
-  /** A new exchange: the one still waiting is cancelled. */
-  private begin(): AbortController {
-    this.ctl?.abort();
-    const ctl = new AbortController();
-    this.ctl = ctl;
-    return ctl;
+    set(this.readBtn, !ports ? noPorts : busy ? waiting : typeof req === 'string' ? req : '');
+    set(this.sendBtn, !ports ? noPorts : busy ? waiting : this.screened().length === 0 ? 'Type at least one whole SysEx message, F0 … F7, that isn’t a write' : '');
+    this.readStop.hidden = this.running?.mode !== 'recipe';
+    this.sendStop.hidden = this.running?.mode !== 'raw';
   }
 
   private async read(): Promise<void> {
     const r = this.current();
     const ports = this.options.ports();
     const req = this.request();
-    if (!r || !ports || typeof req === 'string') return;
-    const ctl = this.begin();
+    if (!r || !ports || typeof req === 'string' || this.running) return;
     this.lastRead = null;
     this.updateWrite();
-    this.recipeResult.replaceChildren(h('p', { class: 'dim' }, 'Waiting for replies, until the line is quiet for a second…'));
+    const ctl = this.begin('recipe');
     let read: RecipeRead;
     try {
       read = await readRecipe(ports, r.recipe, req.params, { clock: this.options.scheduler.clock, signal: ctl.signal });
     } catch (e) {
-      if (ctl.signal.aborted || isAbort(e) || this.disposed) return;
-      this.recipeResult.replaceChildren(h('p', { class: 'problem' }, `Could not send the request: ${message(e)}`));
-      if (this.ctl === ctl) this.ctl = null;
+      if (ctl.signal.aborted || isAbort(e) || !this.end(ctl)) return;
+      this.recipeAnswer.show(`Could not send the request: ${message(e)}`);
       return;
     }
-    if (this.ctl !== ctl || this.disposed) return;
-    this.ctl = null;
+    if (!this.end(ctl)) return;
     if (read.check && checkOk(read.check)) this.lastRead = { key: r.key, params: req.params, read };
-    this.recipeResult.replaceChildren(recipeAnswer(this.p, r, req.params, read));
+    this.showRecipeAnswer(r, req.params, read);
     this.updateWrite();
+  }
+
+  private showRecipeAnswer(r: SandboxRecipe, params: StorageParams, read: RecipeRead): void {
+    if (!read.check) {
+      this.recipeAnswer.show('No answer.', noAnswer());
+      return;
+    }
+    const c = read.check;
+    const ok = checkOk(c);
+    const { banks } = itemLayout(this.p, r.type);
+    const allMatch = c.messages.every((m) => m.match);
+    const name = c.name !== null ? c.name || '(empty)' : !r.recipe.name ? 'This recipe has no name location' : allMatch ? 'Not in the answer' : 'Not decoded: the answer doesn’t fit the recipe';
+    const problems = checkProblems(c, read.replies.map((x) => x.data));
+    const gaps = replyGaps(read.replies);
+    const budget = new Budget();
+    const blocks = read.replies.map((x, i) => messageBlock(i, read.replies.length, x, gaps[i], budget, c.messages[i]));
+    this.recipeAnswer.show(
+      `${ok ? 'Fits the recipe' : 'Doesn’t fit the recipe'} · ${plural(read.replies.length, 'message')} · ${problems.length ? plural(problems.length, 'problem') : 'no problems'}`,
+      h(
+        'div',
+        { class: 'answer', 'data-state': ok ? 'ok' : 'problem' },
+        h('p', {}, ok ? h('span', { class: 'status', 'data-verdict': 'ok' }, 'Fits the recipe') : h('span', { class: 'status weak', 'data-verdict': 'problem' }, 'Doesn’t fit the recipe')),
+        h(
+          'dl',
+          { class: 'facts' },
+          h('dt', {}, 'Slot'),
+          h('dd', { class: 'num', id: 'sbx-slot-read' }, templateUses(r.recipe.request, 'slot') ? String(params.slot + 1) : 'None in this request'),
+          ...(params.bank !== undefined ? [h('dt', {}, 'Bank'), h('dd', {}, banks?.[params.bank] ?? String(params.bank + 1))] : []),
+          h('dt', {}, 'Name'),
+          h('dd', { id: 'sbx-name', class: c.name !== null ? 'num' : 'dim' }, name),
+          h('dt', {}, 'Messages'),
+          h('dd', { class: 'num' }, `${read.replies.length} of ${r.recipe.messages ?? 1}`),
+        ),
+        problems.length ? h('ul', { class: 'problems', 'aria-label': 'Problems' }, ...problems.map((x) => h('li', {}, x))) : null,
+        budget.note(),
+        ...blocks,
+      ),
+    );
   }
 
   // ---- raw mode ----
 
+  /** The typed messages that may be sent: whole SysEx messages that aren't writes by this profile's recipes. */
+  private screened(): Uint8Array[] {
+    const parse = parseRaw(this.raw);
+    return parse.error ? [] : screenRaw(this.p, parse.messages).send;
+  }
+
   private updateRaw(): void {
-    this.rawParse.replaceChildren(...rawParseView(parseRaw(this.raw)));
+    const parse = parseRaw(this.raw);
+    const out: HTMLElement[] = [];
+    if (parse.error) out.push(h('p', { class: 'problem', role: 'alert' }, parse.error));
+    else {
+      const { send, refused } = screenRaw(this.p, parse.messages);
+      const n = send.length;
+      out.push(h('p', { class: 'dim' }, n ? `${plural(n, 'SysEx message')} to send, each waiting for its replies.` : 'Nothing to send yet: type whole SysEx messages, F0 … F7.'));
+      if (parse.stray.length)
+        out.push(
+          h(
+            'p',
+            { class: 'problem', id: 'sbx-stray' },
+            'Stray bytes, not sent: ',
+            h('span', { class: 'num' }, formatBytes(parse.stray)),
+            ` (${plural(parse.stray.length, 'byte')} outside a whole F0 … F7 message).`,
+          ),
+        );
+      for (const m of refused) out.push(h('p', { class: 'problem sbx-refused' }, 'Write message, not sent: ', h('span', { class: 'num' }, formatBytes(m)), ' (write mode is off).'));
+    }
+    this.rawParse.replaceChildren(...out);
     this.updateButtons();
   }
 
   private async sendRaw(): Promise<void> {
     const ports = this.options.ports();
-    const parse = parseRaw(this.raw);
-    if (!ports || parse.error || !parse.messages.length) return;
-    const ctl = this.begin();
-    this.rawResult.replaceChildren(h('p', { class: 'dim' }, 'Waiting for replies, until the line is quiet for a second…'));
+    const send = this.screened();
+    if (!ports || !send.length || this.running) return;
+    const ctl = this.begin('raw');
     let done: RawExchange[];
     try {
-      done = await sendRaw(ports, parse.messages, { clock: this.options.scheduler.clock, signal: ctl.signal });
+      done = await sendRaw(ports, send, { clock: this.options.scheduler.clock, signal: ctl.signal });
     } catch (e) {
-      if (ctl.signal.aborted || isAbort(e) || this.disposed) return;
-      this.rawResult.replaceChildren(h('p', { class: 'problem' }, `Could not send: ${message(e)}`));
-      if (this.ctl === ctl) this.ctl = null;
+      if (ctl.signal.aborted || isAbort(e) || !this.end(ctl)) return;
+      this.rawAnswer.show(`Could not send: ${message(e)}`);
       return;
     }
-    if (this.ctl !== ctl || this.disposed) return;
-    this.ctl = null;
-    this.rawResult.replaceChildren(...done.map((x, i) => rawAnswer(x, i, done.length)));
+    if (!this.end(ctl)) return;
+    const budget = new Budget();
+    const replies = done.reduce((n, x) => n + x.replies.length, 0);
+    const blocks = done.map((x, i) => rawAnswer(x, i, done.length, budget));
+    this.rawAnswer.show(`${plural(done.length, 'message')} sent · ${replies ? plural(replies, 'reply', 'replies') : 'no answer'}`, budget.note(), ...blocks);
   }
 
   // ---- write mode ----
@@ -454,61 +590,14 @@ export class SandboxPanel {
   }
 }
 
-function rawParseView(parse: RawParse): HTMLElement[] {
-  if (parse.error) return [h('p', { class: 'problem', role: 'alert' }, parse.error)];
-  const out: HTMLElement[] = [];
-  const n = parse.messages.length;
-  out.push(h('p', { class: 'dim' }, n ? `${n} SysEx message${n === 1 ? '' : 's'} to send, each waiting for its replies.` : 'Nothing to send yet: type whole SysEx messages, F0 … F7.'));
-  if (parse.stray.length)
-    out.push(
-      h(
-        'p',
-        { class: 'problem', id: 'sbx-stray' },
-        `Stray bytes, not sent: `,
-        h('span', { class: 'num' }, formatBytes(parse.stray)),
-        ` (${parse.stray.length} byte${parse.stray.length === 1 ? '' : 's'} outside a whole F0 … F7 message).`,
-      ),
-    );
-  return out;
-}
-
-function rawAnswer(x: RawExchange, i: number, of: number): HTMLElement {
+function rawAnswer(x: RawExchange, i: number, of: number, budget: Budget): HTMLElement {
   const gaps = replyGaps(x.replies);
   return h(
     'div',
     { class: 'answer', role: 'group', 'aria-label': of > 1 ? `Answer to message ${i + 1}` : 'Answer' },
     h('p', {}, h('span', { class: 'dim' }, 'Sent '), h('span', { class: 'num' }, formatBytes(x.sent))),
     x.replies.length
-      ? h('div', {}, h('h4', {}, `${x.replies.length} repl${x.replies.length === 1 ? 'y' : 'ies'}`), ...x.replies.map((r, j) => messageBlock(j, r, gaps[j])))
-      : noAnswer(NO_ANSWER_LINES),
-  );
-}
-
-function recipeAnswer(p: DeviceProfile, r: SandboxRecipe, params: StorageParams, read: RecipeRead): HTMLElement {
-  if (!read.check) return noAnswer(NO_ANSWER_LINES);
-  const c = read.check;
-  const ok = checkOk(c);
-  const { banks } = itemLayout(p, r.type);
-  const allMatch = c.messages.every((m) => m.match);
-  const name = c.name !== null ? c.name || '(empty)' : !r.recipe.name ? 'This recipe has no name location' : allMatch ? 'Not in the answer' : 'Not decoded: the answer doesn’t fit the recipe';
-  const problems = checkProblems(c, read.replies.map((x) => x.data));
-  const gaps = replyGaps(read.replies);
-  return h(
-    'div',
-    { class: 'answer', 'data-state': ok ? 'ok' : 'problem' },
-    h('p', {}, ok ? h('span', { class: 'status', 'data-verdict': 'ok' }, 'Fits the recipe') : h('span', { class: 'status weak', 'data-verdict': 'problem' }, 'Doesn’t fit the recipe')),
-    h(
-      'dl',
-      { class: 'facts' },
-      h('dt', {}, 'Slot'),
-      h('dd', { class: 'num' }, templateUses(r.recipe.request, 'slot') ? String(params.slot + 1) : 'None in this request'),
-      ...(params.bank !== undefined ? [h('dt', {}, 'Bank'), h('dd', {}, banks?.[params.bank] ?? String(params.bank + 1))] : []),
-      h('dt', {}, 'Name'),
-      h('dd', { id: 'sbx-name', class: c.name !== null ? 'num' : 'dim' }, name),
-      h('dt', {}, 'Messages'),
-      h('dd', { class: 'num' }, `${read.replies.length} of ${r.recipe.messages ?? 1}`),
-    ),
-    problems.length ? h('ul', { class: 'problems', 'aria-label': 'Problems' }, ...problems.map((x) => h('li', {}, x))) : null,
-    ...read.replies.map((x, i) => messageBlock(i, x, gaps[i], c.messages[i])),
+      ? h('div', {}, h('h4', {}, plural(x.replies.length, 'reply', 'replies')), ...x.replies.map((r, j) => messageBlock(j, x.replies.length, r, gaps[j], budget)))
+      : noAnswer(),
   );
 }

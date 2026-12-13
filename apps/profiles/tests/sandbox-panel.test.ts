@@ -98,7 +98,7 @@ describe('SysEx sandbox', () => {
 
     sec.querySelector<HTMLButtonElement>('#sbx-read')!.click();
     await settle(clock);
-    const answer = sec.querySelector('[aria-label="Recipe answer"]')!;
+    const answer = sec.querySelector('#sbx-recipe-answer')!;
     expect(answer.querySelector('[data-verdict]')!.getAttribute('data-verdict')).toBe('ok');
     expect(text(answer.querySelector('#sbx-name'))).toBe('INIT 01');
     expect(text(answer.querySelector('dd.num'))).toBe('1');
@@ -122,7 +122,7 @@ describe('SysEx sandbox', () => {
     const sandbox = alone({ output: dev.output, input: dev.input }, clock);
     sandbox.section.querySelector<HTMLButtonElement>('#sbx-read')!.click();
     await settle(clock);
-    const answer = sandbox.section.querySelector('[aria-label="Recipe answer"]')!;
+    const answer = sandbox.section.querySelector('#sbx-recipe-answer')!;
     expect(answer.querySelector('[data-verdict]')!.getAttribute('data-verdict')).toBe('problem');
     const marks = [...answer.querySelectorAll('mark.miss')];
     expect(marks.map((m) => [m.getAttribute('data-offset'), text(m), m.getAttribute('title')])).toEqual([['3', '13', 'Byte 3: expected 12']]);
@@ -141,7 +141,7 @@ describe('SysEx sandbox', () => {
     const sandbox = alone({ output: dev.output, input: dev.input }, clock, p);
     sandbox.section.querySelector<HTMLButtonElement>('#sbx-read')!.click();
     await settle(clock);
-    const answer = sandbox.section.querySelector('[aria-label="Recipe answer"]')!;
+    const answer = sandbox.section.querySelector('#sbx-recipe-answer')!;
     expect([...answer.querySelectorAll('[aria-label="Problems"] li')].map(text)).toEqual(['Count: expected 2 messages, got 1.', 'Message 1: wrong checksum.']);
     expect(answer.querySelector('[data-checksum]')!.getAttribute('data-checksum')).toBe('wrong');
     sandbox.dispose();
@@ -153,7 +153,7 @@ describe('SysEx sandbox', () => {
     const sandbox = alone({ output: dev.output, input: dev.input }, clock);
     sandbox.section.querySelector<HTMLButtonElement>('#sbx-read')!.click();
     await settle(clock);
-    expect(text(sandbox.section.querySelector('[aria-label="Recipe answer"] [data-state="none"] h4'))).toBe('No answer');
+    expect(text(sandbox.section.querySelector('#sbx-recipe-answer [data-state="none"] h4'))).toBe('No answer');
     sandbox.dispose();
   });
 
@@ -166,7 +166,7 @@ describe('SysEx sandbox', () => {
     sec.querySelector<HTMLButtonElement>('#sbx-send')!.click();
     await settle(clock);
     expect(test.sim.requests.map((r) => Array.from(r.data))).toEqual([[0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7]]);
-    const answer = sec.querySelector('[aria-label="Raw answer"]')!;
+    const answer = sec.querySelector('#sbx-raw-answer')!;
     // The profile's identity_reply with xx as 00.
     expect([...answer.querySelectorAll('.hex td span')].map(text).join(' ')).toBe('F0 7E 10 06 02 7D 00 F7');
     expect(text(answer.querySelector('.msg-head .dim'))).toBe('8 bytes · 5 ms after the request');
@@ -223,9 +223,109 @@ describe('SysEx sandbox', () => {
     ports = null;
     sandbox.portsChanged();
     await settle(clock);
-    // The reply arrived on the old port after the change: nothing is drawn for it.
-    expect(text(sandbox.section.querySelector('[aria-label="Recipe answer"]'))).toBe('');
+    // The reply arrived on the old port after the change: nothing is drawn for it, and the summary says why.
+    expect(text(sandbox.section.querySelector('[aria-label="Recipe answer"]'))).toBe('Stopped: the ports changed.');
+    expect(text(sandbox.section.querySelector('#sbx-recipe-answer'))).toBe('');
     expect(dev.requests).toHaveLength(1);
     sandbox.dispose();
+  });
+
+  test('the answer summary is one line in the live region; the hex tables sit outside it, labelled per message', async () => {
+    const { clock, test, sandbox, sec } = page();
+    sec.querySelector<HTMLButtonElement>('#sbx-read')!.click();
+    await settle(clock);
+    const summary = sec.querySelector('[aria-label="Recipe answer"]')!;
+    expect(text(summary)).toBe('Fits the recipe · 1 message · no problems');
+    expect(summary.querySelector('table')).toBeNull();
+    expect(sec.querySelector('#sbx-recipe-answer table')!.getAttribute('aria-label')).toBe('Message 1 of 1, 16 bytes');
+    sandbox.dispose();
+    test.dispose();
+  });
+
+  test('a typed write is refused in raw mode and only the rest is sent', async () => {
+    const { clock, test, sandbox, sec } = page();
+    const raw = sec.querySelector<HTMLTextAreaElement>('#sbx-raw')!;
+    // The slot 1 write (13) with the simulated item, then the slot 1 request.
+    raw.value = 'F0 7D 10 13 00 49 4E 49 54 20 30 31 20 00 2B F7 F0 7D 10 11 00 F7';
+    raw.dispatchEvent(new Event('input'));
+    expect([...sec.querySelectorAll('.sbx-refused')].map(text)).toEqual(['Write message, not sent: F0 7D 10 13 00 49 4E 49 54 20 30 31 20 00 2B F7 (write mode is off).']);
+    sec.querySelector<HTMLButtonElement>('#sbx-send')!.click();
+    await settle(clock);
+    expect(test.sim.requests.map((r) => Array.from(r.data))).toEqual([[0xf0, 0x7d, 0x10, 0x11, 0x00, 0xf7]]);
+    sandbox.dispose();
+    test.dispose();
+  });
+
+  test('without a device id in the profile the field starts empty and the request waits for one', () => {
+    const p = profile();
+    p.identity = { ...p.identity, identity_reply: 'F0 7E xx 06 02 7D xx F7' };
+    const { test, sandbox, sec } = page(p);
+    const dev = sec.querySelector<HTMLInputElement>('#sbx-device')!;
+    expect(dev.value).toBe('');
+    expect(sec.querySelector<HTMLButtonElement>('#sbx-read')!.disabled).toBe(true);
+    dev.value = '10';
+    dev.dispatchEvent(new Event('input'));
+    expect(text(sec.querySelector('#sbx-request'))).toBe('F0 7D 10 11 00 F7');
+    expect(sec.querySelector<HTMLButtonElement>('#sbx-read')!.disabled).toBe(false);
+    sandbox.dispose();
+    test.dispose();
+  });
+
+  test('a big answer draws its first 4096 bytes and says how many more there are', async () => {
+    const clock = new VirtualClock();
+    // F0, 4998 data bytes, F7: 5000 bytes, so 904 are not drawn.
+    const big = [0xf0, ...Array<number>(4998).fill(0x01), 0xf7];
+    const dev = createSysexDevice({ clock, sysex: true, rules: [{ match: 'F0 7D 01 F7', reply: [big] }] });
+    const sandbox = alone({ output: dev.output, input: dev.input }, clock);
+    const raw = sandbox.section.querySelector<HTMLTextAreaElement>('#sbx-raw')!;
+    raw.value = 'F0 7D 01 F7';
+    raw.dispatchEvent(new Event('input'));
+    sandbox.section.querySelector<HTMLButtonElement>('#sbx-send')!.click();
+    await settle(clock);
+    const answer = sandbox.section.querySelector('#sbx-raw-answer')!;
+    expect(answer.querySelectorAll('.hex td span').length).toBe(4096);
+    expect(text(answer.querySelector('.sbx-hidden'))).toBe('Only the first 4096 bytes of this answer are drawn; 904 more bytes not drawn.');
+    sandbox.dispose();
+  });
+
+  test('while an exchange runs both Send buttons are disabled; Stop ends it and the other mode can send', async () => {
+    const { clock, test, sandbox, sec } = page();
+    const read = sec.querySelector<HTMLButtonElement>('#sbx-read')!;
+    const send = sec.querySelector<HTMLButtonElement>('#sbx-send')!;
+    const raw = sec.querySelector<HTMLTextAreaElement>('#sbx-raw')!;
+    raw.value = 'F0 7E 7F 06 01 F7';
+    raw.dispatchEvent(new Event('input'));
+    read.click();
+    await step(clock, 0);
+    expect([read.disabled, send.disabled, sec.querySelector<HTMLButtonElement>('#sbx-read-stop')!.hidden]).toEqual([true, true, false]);
+    sec.querySelector<HTMLButtonElement>('#sbx-read-stop')!.click();
+    expect(text(sec.querySelector('[aria-label="Recipe answer"]'))).toBe('Stopped.');
+    expect([read.disabled, send.disabled]).toEqual([false, false]);
+    send.click();
+    await settle(clock);
+    // The stopped request had already gone out: its dump still arrives on the line, so raw mode shows it too.
+    expect(text(sec.querySelector('[aria-label="Raw answer"]'))).toBe('1 message sent · 2 replies');
+    // The stopped read never shows a late answer.
+    expect(text(sec.querySelector('[aria-label="Recipe answer"]'))).toBe('Stopped.');
+    sandbox.dispose();
+    test.dispose();
+  });
+
+  test('changing the recipe stops a read in flight', async () => {
+    const p = profile();
+    p.storage!.routes![0].sysex_storage_recipes!.kit = { ...RECIPE, request: 'F0 7D {device} 21 {slot} F7', response: 'F0 7D {device} 22 {slot} {data} {checksum} F7', write: undefined };
+    p.storage!.routes![0].items.push('kit');
+    const { clock, test, sandbox, sec } = page(p);
+    sec.querySelector<HTMLButtonElement>('#sbx-read')!.click();
+    await step(clock, 0);
+    const sel = sec.querySelector<HTMLSelectElement>('#sbx-recipe')!;
+    sel.value = '0:kit';
+    sel.dispatchEvent(new Event('change'));
+    await settle(clock);
+    expect(text(sec.querySelector('[aria-label="Recipe answer"]'))).toBe('Stopped: the recipe changed.');
+    expect(text(sec.querySelector('#sbx-recipe-answer'))).toBe('');
+    expect(text(sec.querySelector('#sbx-request'))).toBe('F0 7D 10 21 00 F7');
+    sandbox.dispose();
+    test.dispose();
   });
 });
