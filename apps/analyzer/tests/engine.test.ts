@@ -216,12 +216,13 @@ describe('file streaming', () => {
 
 describe('speed', () => {
   // Snapshots stay cheap over a long session because the figures over the whole session are recomputed once per
-  // bar, not on every snapshot. Counted here instead of timed, so a busy machine can't fail it; the wall-clock
-  // figure is the benchmark: npx vitest bench apps/analyzer/tests/speed.bench.ts
+  // bar, not on every snapshot. What a snapshot still does every time is one pass over histories that grow by one
+  // point per beat or per bar. Both are counted here instead of timed, so a busy machine can't fail it; the
+  // wall-clock figure is the opt-in test in speed.bench.test.ts (BENCH=1).
   test('a 60-minute dense session: the whole-session figures are recomputed at most once per bar', () => {
     const events = session60();
     const engine = new AnalysisEngine({ window: 'all' });
-    const inner = engine as unknown as { notesSection: (...a: unknown[]) => void; clockCache: unknown };
+    const inner = engine as unknown as { notesSection: (...a: unknown[]) => void; clockCache: unknown; tempoHistory: unknown[]; jitterHistory: unknown[] };
     const notesSection = inner.notesSection.bind(engine);
     let sections = 0;
     inner.notesSection = (...a) => {
@@ -250,6 +251,14 @@ describe('speed', () => {
     expect(snapshots).toBe(1201);
     expect(sections).toBeLessThanOrEqual(61);
     expect(clockFigures).toBeLessThanOrEqual(61);
+    // Not zero: a renamed private field or method would otherwise leave the counts at 0 and pass.
+    expect(sections).toBeGreaterThan(0);
+    expect(clockFigures).toBeGreaterThan(0);
+    // The histories every snapshot filters: one tempo point per beat (7200 beats) and one jitter point per bar.
+    expect(inner.tempoHistory.length).toBeGreaterThan(0);
+    expect(inner.tempoHistory.length).toBeLessThanOrEqual(7201);
+    expect(inner.jitterHistory.length).toBeGreaterThan(0);
+    expect(inner.jitterHistory.length).toBeLessThanOrEqual(1801);
     const last = engine.snapshot(END_MS);
     expect(last.activity.totals.notes).toBeGreaterThan(50000);
     expect(last.tempo.bpm!).toBeCloseTo(120, 3);
