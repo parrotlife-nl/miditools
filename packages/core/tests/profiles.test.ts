@@ -77,7 +77,15 @@ describe('profile files validate against their schemas', () => {
   test('every resolved profile is valid, ids are unique and short lower case', () => {
     for (const p of all) expect(schemaProblems(p, 'device-profile.schema.json'), p.id).toEqual([]);
     expect(new Set(all.map((p) => p.id)).size).toBe(all.length);
-    expect(all.map((p) => p.id).sort()).toEqual(['deluge', 'gm', 'mbase11', 'neutron', 'tb3', 'tr8', 'tr8s', 'virus', 'volcabass', 'volcabeats', 'volcafm', 'xd', 'zerocoast']);
+    for (const p of all) expect(p.id, p.id).toMatch(/^[a-z][a-z0-9]{0,15}$/);
+    expect(all.map((p) => p.id)).toContain('gm');
+  });
+
+  test('every extension in the repository becomes one resolved profile', () => {
+    const extIds = files(join(PROFILES, 'extensions'), (f) => f.endsWith('.mtdevice')).map((p) => JSON.parse(read(p)).identity.id as string);
+    expect(new Set(extIds).size).toBe(extIds.length);
+    const ids = new Set(all.map((p) => p.id));
+    for (const id of extIds) expect(ids.has(id), id).toBe(true);
   });
 
   test('a vocabulary of another schema version is refused', () => {
