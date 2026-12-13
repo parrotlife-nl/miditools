@@ -23,7 +23,6 @@ import {
   storeKeys,
   storePut,
   validateExtension,
-  validateProfile,
   writeMidiGuideControls,
   writeMidiGuideTriggers,
 } from '@miditools/core';
@@ -31,7 +30,7 @@ import type { Attribution, DeviceExtension, DeviceIdentity, DeviceProfile, Devic
 import { deviceName } from './model';
 
 export const MY_DEVICE_KIND = 'profiles-my-device';
-export const MY_DEVICE_VERSION = 1;
+export const MY_DEVICE_VERSION = 2;
 const NS = 'profiles';
 const PREFIX = 'mine:';
 
@@ -64,12 +63,14 @@ export interface MyDevice {
   label: string;
   created: string;
   modified: string;
-  /** When its rows or extension were last changed in My devices; null while they are as it started. */
+  /** When its extension was last changed in My devices; null while it is as it started. */
   changed: string | null;
+  /** When its CC or note rows were last changed in My devices; null while they are as they started. */
+  rowsChanged: string | null;
   /** How it was started, in words, for the list and the device page. */
   started: string;
   source: MyDeviceSource;
-  /** The MIDI Guide copy the rows come from; null for rows from no known copy. */
+  /** The MIDI Guide copy the rows started from; null for rows from no known copy. Once the rows are changed here they resolve as the user's own (`pin: null`), credited to this copy with the change. */
   pin: MidiGuidePin | null;
   /** MIDI Guide `<Device>.csv` text; '' when the device has no CC rows. */
   controlsCsv: string;
@@ -82,6 +83,8 @@ export interface MyDevice {
 export interface RefusedRecord {
   key: string;
   reason: string;
+  /** The record as stored, unconverted, to download and keep. */
+  text: string;
 }
 
 export class MyDeviceVersionError extends Error {
@@ -113,9 +116,11 @@ export function withRows<D extends Pick<MyDevice, 'extension' | 'controlsCsv' | 
   };
 }
 
-/** Whether two versions of a device differ in what makes its profile (rows or extension), not in name or times. */
-export const dataChanged = (a: Pick<MyDevice, 'controlsCsv' | 'triggersCsv' | 'extension'>, b: Pick<MyDevice, 'controlsCsv' | 'triggersCsv' | 'extension'>): boolean =>
-  a.controlsCsv !== b.controlsCsv || a.triggersCsv !== b.triggersCsv || JSON.stringify(a.extension) !== JSON.stringify(b.extension);
+type Data = Pick<MyDevice, 'controlsCsv' | 'triggersCsv' | 'extension'>;
+/** Whether two versions of a device differ in their CC or note rows. */
+export const rowsDiffer = (a: Data, b: Data): boolean => a.controlsCsv !== b.controlsCsv || a.triggersCsv !== b.triggersCsv;
+/** Whether two versions of a device differ in their extension. */
+export const extensionDiffers = (a: Data, b: Data): boolean => JSON.stringify(a.extension) !== JSON.stringify(b.extension);
 
 // ---- attribution ----
 
@@ -133,32 +138,56 @@ export function midiGuideSource(rows: { repository?: string; commit?: string }):
   return repo ? `${repo} (version unknown)` : 'version unknown';
 }
 
-/**
- * The works a My device credits: a copy of a list device credits what that profile credited (MIDI Guide, Miditools
- * device extensions); a similar device's extension credits Miditools device extensions, naming the device; imported
- * files credit what they carried, or else what the user said: MIDI Guide in the version given, Miditools device
- * extensions. General MIDI (CC0) and the user's own data credit nothing. Once the device is changed here, each work's
- * `changes` ends with the date.
- */
-export function myDeviceAttribution(d: Pick<MyDevice, 'source' | 'changed' | 'created'>): Attribution[] {
+type Credited = Pick<MyDevice, 'source' | 'changed' | 'rowsChanged' | 'created' | 'pin' | 'controlsCsv' | 'triggersCsv'>;
+
+const isGuide = (a: Attribution) => a.work === MIDI_GUIDE.work;
+
+/** The MIDI Guide credit of the device's rows as they started, or null when they owe MIDI Guide nothing. */
+function guideCredit(d: Credited): Attribution | null {
   const s = d.source;
-  const dated = (list: Attribution[]) => list.map((a) => ({ ...a, changes: withChange(a.changes, d.changed) }));
+  if (s.kind === 'built-in') return s.attribution.find(isGuide) ?? null;
+  if (s.kind !== 'files') return null;
+  if (s.credits) return s.credits.find(isGuide) ?? null;
+  if (s.rows.from !== 'midi-guide') return null;
+  return d.pin ? midiGuideAttribution(d.pin) : { ...MIDI_GUIDE, source: midiGuideSource(s.rows), changes: `Imported into My devices on ${day(d.created)}` };
+}
+
+/** The credits of the extension as it started: Miditools device extensions, when it comes from them. */
+function extensionCredits(d: Credited): Attribution[] {
+  const s = d.source;
   switch (s.kind) {
     case 'built-in':
-      return dated(s.attribution);
+      return s.attribution.filter((a) => !isGuide(a));
     case 'similar':
-      return dated([{ ...EXTENSIONS_ATTRIBUTION, changes: `Adapted from ${s.from}` }]);
-    case 'files': {
-      if (s.credits) return dated(s.credits);
-      const imported = `Imported into My devices on ${day(d.created)}`;
-      return dated([
-        ...(s.rows.from === 'midi-guide' ? [{ ...MIDI_GUIDE, source: midiGuideSource(s.rows), changes: imported }] : []),
-        ...(s.extension.from === 'miditools' ? [{ ...EXTENSIONS_ATTRIBUTION, changes: imported }] : []),
-      ]);
-    }
+      return [{ ...EXTENSIONS_ATTRIBUTION, changes: `Adapted from ${s.from}` }];
+    case 'files':
+      if (s.credits) return s.credits.filter((a) => !isGuide(a));
+      return s.extension.from === 'miditools' ? [{ ...EXTENSIONS_ATTRIBUTION, changes: `Imported into My devices on ${day(d.created)}` }] : [];
     case 'general-midi':
       return [];
   }
+}
+
+const sameCredit = (a: Attribution, b: Attribution) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
+
+/**
+ * What the device is resolved with: rows still as MIDI Guide's pinned copy has them go in with their `pin`, and core
+ * adds MIDI Guide's credit; rows changed here (or from a copy core can't credit as is) go in with `pin: null` and their
+ * MIDI Guide credit is in `attribution`, saying when they were changed. The extension's credits follow, dated when the
+ * extension was changed. General MIDI (CC0) and the user's own data credit nothing.
+ */
+export function myDeviceInputs(d: Credited): { pin: MidiGuidePin | null; attribution: Attribution[] } {
+  const ext = extensionCredits(d).map((a) => ({ ...a, changes: withChange(a.changes, d.changed) }));
+  const guide = guideCredit(d);
+  const rows = !!(d.controlsCsv || d.triggersCsv);
+  if (rows && d.pin && !d.rowsChanged && guide && sameCredit(guide, midiGuideAttribution(d.pin))) return { pin: d.pin, attribution: ext };
+  return { pin: null, attribution: [...(guide ? [{ ...guide, changes: withChange(guide.changes, d.rowsChanged) }] : []), ...ext] };
+}
+
+/** The works a My device credits, as its resolved profile lists them. */
+export function myDeviceAttribution(d: Credited): Attribution[] {
+  const { pin, attribution } = myDeviceInputs(d);
+  return [...(pin ? [midiGuideAttribution(pin)] : []), ...attribution];
 }
 
 const isCredit = (a: unknown): a is Attribution => {
@@ -181,35 +210,34 @@ export function parseCredits(text: string): Attribution[] | null {
 
 // ---- resolving ----
 
-/** The device resolved as every tool reads a profile, with its own attribution. Throws ProfileError listing every problem. */
-export function resolveMyDevice(d: Pick<MyDevice, 'pin' | 'controlsCsv' | 'triggersCsv' | 'extension' | 'source' | 'changed' | 'created'>): DeviceProfile {
-  const attribution = myDeviceAttribution(d);
-  const rows = d.controlsCsv || d.triggersCsv ? { controlsCsv: d.controlsCsv || undefined, triggersCsv: d.triggersCsv || undefined, pin: d.pin } : {};
-  const p = resolveProfile({ ...rows, extension: d.extension, attribution });
-  // The record's credits are the whole list: its MIDI Guide credit says when the rows were changed here, so it
-  // replaces the one the resolver adds from the pin.
-  return validateProfile({ ...p, attribution }, `Profile ${p.id}`);
+/** Where a My device's rows come from, for its page: a MIDI Guide copy (pinned or not), the user's own, or none yet. */
+export type RowsOrigin =
+  | { kind: 'midi-guide'; pin: MidiGuidePin; changed: string | null }
+  | { kind: 'midi-guide-unpinned'; source: string; changed: string | null }
+  | { kind: 'own' }
+  | { kind: 'none' };
+
+export function rowsOrigin(d: Credited): RowsOrigin {
+  const guide = guideCredit(d);
+  if (guide) return d.pin ? { kind: 'midi-guide', pin: d.pin, changed: d.rowsChanged } : { kind: 'midi-guide-unpinned', source: guide.source, changed: d.rowsChanged };
+  return d.controlsCsv || d.triggersCsv ? { kind: 'own' } : { kind: 'none' };
+}
+
+/** The device resolved as every tool reads a profile, with its own credits. Throws ProfileError listing every problem. */
+export function resolveMyDevice(d: Credited & Pick<MyDevice, 'extension'>): DeviceProfile {
+  const { pin, attribution } = myDeviceInputs(d);
+  const rows = d.controlsCsv || d.triggersCsv ? { controlsCsv: d.controlsCsv || undefined, triggersCsv: d.triggersCsv || undefined, pin } : {};
+  return resolveProfile({ ...rows, extension: d.extension, attribution });
 }
 
 export interface FieldProblem {
-  /** The form field it belongs to (`identity.id`, `controls.3.cc_msb`, `voices.kick`, `sources.1`, `engine.polyphony`), or null. */
+  /** The form field it belongs to (`identity.id`, `controls.3.cc_msb`, `voices.kick.trigger`, `sources.1.about`, `engine.polyphony`), or null. */
   field: string | null;
   message: string;
 }
 
-/** Which field a problem from core's validator or resolver speaks about. */
-export function problemField(m: string): string | null {
-  let r: RegExpExecArray | null;
-  if ((r = /^\/(controls|triggers)\[(\d+)\](?:\/(\w+))?/.exec(m))) return r[3] ? `${r[1]}.${r[2]}.${r[3]}` : `${r[1]}.${r[2]}`;
-  if ((r = /^\/identity(?:\/(\w+))?/.exec(m))) return r[1] ? `identity.${r[1]}` : 'identity';
-  if ((r = /^\/id\b/.exec(m))) return 'identity.id';
-  if ((r = /^voice ([a-z][a-z0-9_]*):/.exec(m)) || (r = /^\/voices\/([^/:\s]+)/.exec(m))) return `voices.${r[1]}`;
-  if ((r = /^\/?sources\[(\d+)\]/.exec(m))) return `sources.${r[1]}`;
-  if ((r = /^\/?engine[./](\w+)/.exec(m))) return `engine.${r[1]}`;
-  if (/^\/engine\b/.test(m)) return 'engine';
-  if (/^\/notes\b/.test(m)) return 'notes';
-  return null;
-}
+/** The form field of a problem's JSON path (core's ProfileError.problems): `controls[3].cc_msb` → `controls.3.cc_msb`. */
+export const fieldOf = (path: string | null): string | null => (path === null ? null : path.replace(/\[(\d+)\]/g, '.$1'));
 
 type Resolvable = Parameters<typeof resolveMyDevice>[0];
 
@@ -222,8 +250,7 @@ export function deviceProblems(d: Resolvable, isVoiceId: (id: string) => boolean
     resolveMyDevice(d);
   } catch (e) {
     if (!(e instanceof ProfileError)) throw e;
-    const lines = e.problems.map((p) => p.message);
-    out.push(...lines.map((message) => ({ field: problemField(message), message })));
+    out.push(...e.problems.map((p) => ({ field: fieldOf(p.path), message: p.message })));
   }
   return out;
 }
@@ -246,6 +273,7 @@ function record(opts: StartOptions, started: string, source: MyDeviceSource, pin
     created: at,
     modified: at,
     changed: null,
+    rowsChanged: null,
     started,
     source,
     pin,
@@ -465,6 +493,7 @@ export function fromFiles(files: readonly CsvFile[], answers: ImportAnswers, opt
     created: opts.now.toISOString(),
     modified: opts.now.toISOString(),
     changed: null,
+    rowsChanged: null,
     started,
     source: { kind: 'files', rows: parts.length ? from : { from: 'own' }, extension: extFrom, credits },
     pin,
@@ -479,16 +508,16 @@ export function fromFiles(files: readonly CsvFile[], answers: ImportAnswers, opt
     resolveMyDevice(out);
   } catch (e) {
     if (!(e instanceof ProfileError)) throw e;
-    const rowFile = (m: string) => (/^\/triggers/.test(m) ? triggers?.file : /^\/controls/.test(m) ? controls?.file : undefined) ?? null;
-    return { problems: e.problems.map((p) => p.message).map((message) => ({ file: rowFile(message), message: rowMessage(message) })) };
+    return {
+      problems: e.problems.map((p) => {
+        // A row problem is said as the CSV numbers it: the header is row 1.
+        const r = p.path === null ? null : /^(controls|triggers)\[(\d+)\](?:\.(\w+))?/.exec(p.path);
+        if (!r) return { file: null, message: p.message };
+        return { file: (r[1] === 'controls' ? controls?.file : triggers?.file) ?? null, message: `CSV row ${Number(r[2]) + 2}${r[3] ? `, ${r[3]}` : ''}: ${p.message.replace(/^\S+:\s*/, '')}` };
+      }),
+    };
   }
   return { device: out };
-}
-
-/** "/controls[2]/cc_msb: above 127" → "CSV row 4, cc_msb: above 127" (the header is row 1). */
-function rowMessage(m: string): string {
-  const r = /^\/(?:controls|triggers)\[(\d+)\](?:\/(\w+))?:\s*(.*)$/.exec(m);
-  return r ? `CSV row ${Number(r[1]) + 2}${r[2] ? `, ${r[2]}` : ''}: ${r[3]}` : m;
 }
 
 // ---- storage ----
@@ -550,7 +579,7 @@ export async function listMyDevices(): Promise<MyDeviceList> {
     try {
       out.devices.push(readRecord(key, text));
     } catch (e) {
-      out.refused.push({ key, reason: (e as Error).message });
+      out.refused.push({ key, reason: (e as Error).message, text });
     }
   }
   out.devices.sort((a, b) => b.modified.localeCompare(a.modified));
@@ -572,11 +601,12 @@ export async function saveMyDevice(d: MyDevice, now = new Date()): Promise<MyDev
 }
 
 /**
- * Saves an edit of a stored device: when its rows or extension differ from `before`, `changed` is set to now, so its
- * attribution says it was changed here.
+ * Saves an edit of a stored device: rows that differ from `before` set `rowsChanged`, an extension that differs sets
+ * `changed`, so the credits of just those works say they were changed here.
  */
 export function saveEdit(before: MyDevice, after: MyDevice, now = new Date()): Promise<MyDevice> {
-  return saveMyDevice({ ...after, changed: dataChanged(before, after) ? now.toISOString() : before.changed }, now);
+  const at = now.toISOString();
+  return saveMyDevice({ ...after, changed: extensionDiffers(before, after) ? at : before.changed, rowsChanged: rowsDiffer(before, after) ? at : before.rowsChanged }, now);
 }
 
 export const deleteMyDevice = (key: string): Promise<void> => storeDelete(NS, PREFIX + key);

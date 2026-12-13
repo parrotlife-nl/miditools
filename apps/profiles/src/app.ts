@@ -8,7 +8,7 @@ import { exportReminderBanner, h, mountStorageView } from '@miditools/ui';
 import { contributePanel } from './contribute-panel';
 import { devicePage, SECTION_NAV, sectionId, statusBadge, type MinePage } from './device';
 import { DeviceEditor } from './editor';
-import { deleteMyDevice, fromBuiltIn, listMyDevices, loadMyDevice, MyDeviceVersionError, newKey, renameMyDevice, resolveMyDevice, saveEdit, saveMyDevice, type MyDevice, type MyDeviceList } from './mine';
+import { deleteMyDevice, fromBuiltIn, listMyDevices, loadMyDevice, MyDeviceVersionError, newKey, renameMyDevice, resolveMyDevice, rowsOrigin, saveEdit, saveMyDevice, type MyDevice, type MyDeviceList } from './mine';
 import { allDevicesZip, minePage, type MineFocus, type MinePage as MinePageHandle } from './mine-page';
 import { browse, deviceName, deviceTypes, EMPTY_BROWSE, KNOWN_LABEL, KNOWN_ORDER, STATUS_LABEL, statusesPresent, TYPE_LABEL, type BrowseState } from './model';
 import { BROWSE_HREF, deviceHref, MINE_HREF, mineEditHref, mineHref, parseRoute, type Route } from './route';
@@ -457,7 +457,7 @@ export class App {
         document.title = `Not opened · ${TITLE}`;
         this.count.textContent = 'Saved by another version';
         this.el.main.replaceChildren(
-          this.state_('This device was saved by another version', [e.message, 'Nothing is converted between versions. Open it in the version of Miditools that saved it, or delete it in My devices.'], [h('a', { class: 'btn', href: MINE_HREF }, 'My devices')], 'alert'),
+          this.state_('This device was saved by another version', [e.message, 'Nothing is converted between versions, and this version can’t open it. In My devices you can download the saved record as it is stored, or delete it.'], [h('a', { class: 'btn', href: MINE_HREF }, 'My devices')], 'alert'),
         );
       } else this.storageUnavailable(e);
       return null;
@@ -492,7 +492,7 @@ export class App {
     }
     document.title = `${d.label} · My devices · ${TITLE}`;
     this.count.textContent = `My device: ${d.label}`;
-    this.showDevice(profile, back, d.extension, { mine: { label: d.label, started: d.started, editHref: mineEditHref(key) } });
+    this.showDevice(profile, back, d.extension, { mine: { label: d.label, started: d.started, editHref: mineEditHref(key), rows: rowsOrigin(d) } });
   }
 
   private async renderMineEdit(key: string): Promise<void> {

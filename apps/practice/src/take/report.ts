@@ -39,6 +39,8 @@ export interface TakeReport {
   pushPull: string;
   /** Up to three lines, worst first; empty when every bar was perfect. */
   worst: string[];
+  /** The bars of each line (1-based), for its "Loop these bars" button. */
+  worstRanges: { from: number; to: number }[];
   /** 'voice' for a drum part, 'track' otherwise. */
   groupBy: 'voice' | 'track';
   groups: GroupRow[];
@@ -80,6 +82,7 @@ export function takeReport(result: TakeResult, options: { drums: boolean; nameOf
   const bars = perBar(result).length;
   const v = s.verdict;
   const groups: GroupRow[] = [];
+  const worst = worstBars(result, rangeSize(bars), 3);
   const row = (name: string, offsets: number[]): GroupRow => {
     if (!offsets.length) return { name, notes: 0, tightness: '–', spread: '–', pushPull: '–' };
     const sp = performanceSpread(offsets);
@@ -106,7 +109,8 @@ export function takeReport(result: TakeResult, options: { drums: boolean; nameOf
       ? { word: v.verdict, label: VERDICT_LABELS[v.verdict], explanation: VERDICT_EXPLANATIONS[v.verdict], reason: v.reason }
       : { word: null, label: '–', explanation: 'No notes were matched, so there is no timing to judge.', reason: '' },
     pushPull: pushPullText(s.pushPullMs),
-    worst: worstBars(result, rangeSize(bars), 3).map((r) => rangeLine(result, r)),
+    worst: worst.map((r) => rangeLine(result, r)),
+    worstRanges: worst.map((r) => ({ from: r.from, to: r.to })),
     groupBy: options.drums ? 'voice' : 'track',
     groups,
   };

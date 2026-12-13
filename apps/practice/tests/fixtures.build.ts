@@ -88,8 +88,11 @@ const SNARES = [480, 1420, 1440, 2400, 3340, 3360];
 // Against the grid: 16 sixteenths (120 ms apart) with these offsets.
 const GRID = [0, 5, -5, 10, -10, 15, -15, 20, -20, 25, -25, 30, -30, 50, -50, 0];
 
-// Loop: 2 bars of eighths.
-const LOOP = [60, 62, 64, 65, 67, 69, 71, 72, 74, 72, 71, 69, 67, 65, 64, 62];
+// Loop: 2 bars of eighths with the last eighth a rest: 15 notes, the last at 3360, 480 ms before the loop's end at
+// 100 %. A pass's cutoff is then (3360 + 3840) / 2 = 3600 at 100 %, i.e. 240 ms before its end, 240 / r at tempo
+// rate r; the pass is judged in full (cutoff + 50) before the next tempo must be settled (end − 100) whenever
+// 240 / r ≥ 150, i.e. at every tempo up to 160 %, so the trainer always goes by the whole pass.
+const LOOP = [60, 62, 64, 65, 67, 69, 71, 72, 74, 72, 71, 69, 67, 65, 64];
 
 export const practiceCases: Record<string, PracticeCase> = {
   'scale-perfect': {
@@ -267,8 +270,8 @@ export const practiceCases: Record<string, PracticeCase> = {
   },
   'loop-speed-trainer': {
     description:
-      'A 2-bar loop played four times with the speed trainer from 80 %: perfect (→ 85), a miss and an extra (88.24, ' +
-      'stays 85), a miss (93.75 → 90), perfect (→ 95). The take carries each pass at its own tempo.',
+      'A 2-bar loop (15 eighths, a rest at the end) played four times with the speed trainer from 80 %: perfect (→ 85), ' +
+      'a miss and an extra (87.5, stays 85), a miss (93.33 → 90), perfect (→ 95). The take carries each pass at its own tempo.',
     input: () => smf(part('Keys', LOOP.flatMap((p, i) => note(240 * i, 200, p)))),
     take: () => {
       // Passes at 100, 106.25, 106.25, 112.5 BPM (80, 85, 85, 90 % of 125): µs per quarter rounded as SMF stores them.
@@ -283,10 +286,13 @@ export const practiceCases: Record<string, PracticeCase> = {
     expect: {
       tempo_pcts: [80, 85, 85, 90],
       next_tempo_pct: 95,
-      // 16 / 16; 15 / (16 + 1) = 88.2353; 15 / 16 = 93.75; 16 / 16 (every played note on time).
+      // Pass 1: 15 of 15 On = 100 (≥ 90: 80 → 85).
       score_pass1: t(100, 0.01),
-      score_pass2: t(88.2353, 0.01),
-      score_pass3: t(93.75, 0.01),
+      // Pass 2: 14 On, 1 missed, 1 extra (61): 100 × 14 / (15 + 1) = 87.5 (< 90: stays 85).
+      score_pass2: t(87.5, 0.01),
+      // Pass 3: 14 On, 1 missed: 100 × 14 / 15 = 93.3333 (≥ 90: 85 → 90).
+      score_pass3: t(93.3333, 0.01),
+      // Pass 4: 15 of 15 On = 100 (≥ 90: 90 → 95).
       score_pass4: t(100, 0.01),
       missed: 2,
       extras: 1,
