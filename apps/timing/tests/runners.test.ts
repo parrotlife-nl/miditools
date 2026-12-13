@@ -84,6 +84,32 @@ describe('runners on a VirtualClock', () => {
     expect(r.ownClock!.pulses).toBeGreaterThan(1400);
   });
 
+  test('self-test after a stall during the burst still runs its own clock for the full 30 s', async () => {
+    // A page frozen from 0.5 s to 60 s (an accelerated clock behind a stalled tab): every callback due then runs at
+    // 60 s, still in time order. The burst is back by then, but the run's planned end (~33 s) is already past.
+    const virtual = new VirtualClock();
+    const STALL_FROM = 500;
+    const STALL_TO = 60_000;
+    const stalled: TimerClock = {
+      now: () => virtual.now(),
+      at: (t, fn) => virtual.at(t >= STALL_FROM && t < STALL_TO ? STALL_TO + t / 1e6 : t, fn),
+    };
+    const l = createLoopback({ clock: stalled, delay: { kind: 'normal', mean: 2, sd: 0.1 } });
+    const handle = RUNNERS['self-test']({ clock: stalled, scheduler: createScheduler(stalled), settings: { length: 'default' }, input: l.input, output: l.output, floor: FINE_FLOOR });
+    let done = false;
+    void handle.done.then(() => (done = true));
+    while (!done && virtual.now() < 200_000) {
+      virtual.advance(500);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    const r = (await handle.done).result as SelfTestResult;
+    expect(r.input.eventSamples).toBe(64);
+    expect(r.output?.method).toBe('loopback');
+    // 30 s of pulses at 120 BPM is 1440.
+    expect(r.ownClock!.pulses).toBeGreaterThan(1400);
+  });
+
   test('self-test without a loopback ends after the burst window', async () => {
     const clock = new VirtualClock();
     const input = createClockSource({ clock, bpm: 120, autoStartMs: 50 });
