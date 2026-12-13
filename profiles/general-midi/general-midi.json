@@ -1685,8 +1685,8 @@
   },
   "sources": [
     {
-      "about": ["programs", "voices", "engine.polyphony", "engine.multitimbral_parts"],
-      "detail": "voices: the drum map",
+      "about": ["programs", "voices", "triggers", "engine.polyphony", "engine.multitimbral_parts"],
+      "detail": "voices and triggers: the drum map",
       "source": "General MIDI System Level 1 (MIDI Manufacturers Association)",
       "status": "documentation"
     },

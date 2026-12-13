@@ -3,7 +3,7 @@ import { drumVoices, GENERAL_MIDI_ID } from '@miditools/core';
 import type { DeviceProfile, FileStorageRecipe, MidiGuidePin, ProfileEngine, StorageRoute, SysexStorageRecipe, VerificationStatus } from '@miditools/core';
 import { h, noteName as pitchName } from '@miditools/ui';
 import { controlAddress, deviceName, controlGroups, controlRange, hexBytes, isWeakStatus, STATUS_LABEL, triggerGroups, triggerNotes, TYPE_LABEL } from './model';
-import { ORIGIN_LABEL, sectionHasData, sectionProvenance, type ProfileSection } from './provenance';
+import { ORIGIN_LABEL, sectionHasData, sectionProvenance, sourceAbout, type ProfileSection } from './provenance';
 
 type Child = Node | string | null | undefined | false;
 
@@ -33,7 +33,7 @@ export function provenanceLine(p: DeviceProfile, section: ProfileSection): HTMLE
       ? h(
           'ul',
           { class: 'srcs', 'aria-label': 'Sources for this section' },
-          ...pv.sources.map((x) => h('li', {}, h('span', { class: 'about' }, x.about), ': ', x.source, ' ', statusBadge(x.status))),
+          ...pv.sources.map((x) => h('li', {}, h('span', { class: 'about' }, sourceAbout(x)), ': ', x.source, ' ', statusBadge(x.status))),
         )
       : null,
   );
@@ -335,7 +335,7 @@ function sources(p: DeviceProfile): HTMLElement {
     { class: 'sec', id: sectionId('sources'), 'aria-labelledby': `${sectionId('sources')}-h` },
     h('h2', { id: `${sectionId('sources')}-h`, tabindex: -1 }, 'Sources'),
     p.sources.length
-      ? table(['About', 'Source', 'Status'], p.sources.map((s) => [s.about, s.source, statusBadge(s.status)]), 'Sources')
+      ? table(['About', 'Source', 'Status'], p.sources.map((s) => [sourceAbout(s), s.source, statusBadge(s.status)]), 'Sources')
       : h('p', { class: 'empty-sec' }, 'No sources listed: treat every fact on this page as untested.'),
     h(
       'div',

@@ -1,7 +1,7 @@
 /**
  * Where each part of a resolved profile comes from (Profiles proposal §4, §10): MIDI Guide, an extension, an override,
  * or the built-in General MIDI profile, and the verification status its sources give. A resolved profile keeps its
- * layers' sources as free text (`about`), so a source belongs to every section its text names.
+ * layers' sources, each naming the profile paths it speaks about (`about`); a source belongs to every section its paths start with.
  */
 import { EXTENSIONS_ATTRIBUTION, GENERAL_MIDI_ID, profileIdFor } from '@miditools/core';
 import type { DeviceProfile, ProfileSource, VerificationStatus } from '@miditools/core';
@@ -11,23 +11,12 @@ export type FactOrigin = 'general_midi' | 'midi_guide' | 'extension' | 'override
 
 const STATUS_ORDER: VerificationStatus[] = ['hardware', 'documentation', 'community', 'untested'];
 
-/** Words in a source's `about` that put it under a section; engine facts are often named on their own. */
-const ABOUT: Record<ProfileSection, RegExp> = {
-  identity: /\bidentity\b/i,
-  // General MIDI's drum map is both its note rows and its drum voices.
-  voices: /\bvoices\b|\bdrum map\b/i,
-  controls: /\bcontrols\b/i,
-  triggers: /\btriggers\b|\bdrum map\b/i,
-  programs: /\bprograms\b/i,
-  engine: /\bengine\b|\bpolyphony\b|\bmultitimbral\b|\bvelocity_response\b|\bcc_types\b/i,
-  sequencer: /\bsequencer\b/i,
-  storage: /\bstorage\b/i,
-  timing: /\btiming\b/i,
-};
+/** What a source speaks about, as shown: its paths, then its detail. */
+export const sourceAbout = (s: ProfileSource): string => s.about.join(', ') + (s.detail ? ` — ${s.detail}` : '');
 
 /** The profile's sources that speak about `section`. */
 export function profileSectionSources(p: DeviceProfile, section: ProfileSection): ProfileSource[] {
-  return p.sources.filter((s) => ABOUT[section].test(s.about));
+  return p.sources.filter((s) => s.about.some((path) => path.split('.')[0] === section));
 }
 
 /** Whether the profile has anything in `section`. */
@@ -85,7 +74,7 @@ export function sectionProvenance(p: DeviceProfile, section: ProfileSection): Se
   // MIDI Guide data is community data whatever else is said about it (as the index counts it, scripts/profiles.ts).
   if (origin === 'midi_guide') statuses.add('community');
   // Overrides replace MIDI Guide rows; another section is only said to be corrected when one of its sources says so.
-  const corrected = origin === 'midi_guide' || origin === 'override' ? ROW_SECTIONS.includes(section) : origin === 'extension' && sources.some((s) => /\boverride/i.test(`${s.about} ${s.source}`));
+  const corrected = origin === 'midi_guide' || origin === 'override' ? ROW_SECTIONS.includes(section) : origin === 'extension' && sources.some((s) => /\boverride/i.test(`${s.detail ?? ''} ${s.source}`));
   return {
     origin,
     overrides: corrected ? p.base.overrides : [],
