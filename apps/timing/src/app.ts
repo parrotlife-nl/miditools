@@ -149,6 +149,8 @@ export class App {
   private confirming: string | null = null;
   private olderThanDays = 30;
   private storageInfo: StorageInfo = {};
+  /** Counts local changes to the current setup, so a reload that read the list before one can tell it is stale. */
+  private setupEdits = 0;
   /** Result of the last import, shown above the centre view until the next action. */
   private flash: { text: string; warn: boolean } | null = null;
 
@@ -269,6 +271,7 @@ export class App {
    * stays. True once saved; false when storage is off or saving failed.
    */
   private async persistSetup(setup: Setup = this.setup, current = false): Promise<boolean> {
+    this.setupEdits++;
     if (this.storageOff) return false;
     try {
       const saved = await updateSetup(setup.id, timingEdits(setup));
@@ -302,12 +305,16 @@ export class App {
   /** The saved setups as they are now; the page keeps its own setup unless it was deleted elsewhere. */
   private async reloadSetups(): Promise<void> {
     if (this.storageOff || this.running) return;
+    const edits = this.setupEdits;
     let list: Awaited<ReturnType<typeof listSetups>>;
     try {
       list = await listSetups();
     } catch {
       return;
     }
+    // A local change since the read makes this list stale (it would undo a new setup or a field just typed); that
+    // change's own save announces again, and the reload it brings sees everything.
+    if (edits !== this.setupEdits || this.running) return;
     if (list.setups.length === 0) return;
     this.setups = list.setups;
     const mine = list.setups.find((s) => s.id === this.setup.id);
@@ -821,6 +828,7 @@ export class App {
     s.ports = { ...this.setup.ports, ...this.chosenPorts() };
     this.setups.push(s);
     this.setup = s;
+    this.setupEdits++;
     this.runIndex = [];
     this.shown = null;
     if (this.view === 'runs') await this.loadEntries();
@@ -836,6 +844,7 @@ export class App {
     const s = this.setups.find((x) => x.id === id);
     if (!s) return;
     this.setup = s;
+    this.setupEdits++;
     this.sel = { input: s.ports.input?.id, output: s.ports.output?.id, inputB: s.ports.inputB?.id };
     this.shown = null;
     await this.loadRuns();
@@ -1264,6 +1273,7 @@ export class App {
     };
     const change = runChange(run);
     change?.(this.setup);
+    if (change) this.setupEdits++;
     this.shown = run;
     this.runCache.set(run.id, run);
     this.runIndex = [...this.runIndex, store.summarise(run)];
