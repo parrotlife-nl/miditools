@@ -390,8 +390,9 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
       }
       const r = await saveAll(restore.devices, deps.save);
       if (r.error !== null) {
-        showProblems([{ file: null, message: r.said }], 'Not every device was restored');
-        if (r.done) deps.refresh();
+        // Devices saved before the failure are in the list now: draw it again and say there what happened.
+        if (r.done) deps.refresh({ kind: 'heading', said: `Not every device was restored: ${r.said}` });
+        else showProblems([{ file: null, message: r.said }], 'Not every device was restored');
         return null;
       }
       deps.refresh({ kind: 'heading', said: r.said });

@@ -291,13 +291,12 @@ export class DeviceEditor {
 
   // ---- problems ----
 
-  /** A problem as the form names things: "CC row 1, CC MSB: above 127" for "/controls[0]/cc_msb: above 127". */
+  /** A row problem as the form names things, from its field: "CC row 1, CC MSB: above 127" for controls.0.cc_msb. */
   private say(p: FieldProblem): string {
-    const m = /^\/(controls|triggers)\[(\d+)\](?:\/(\w+))?:\s*(.*)$/.exec(p.message);
-    if (m) return `${m[1] === 'controls' ? 'CC row' : 'Note row'} ${Number(m[2]) + 1}${m[3] ? `, ${LABEL[m[3]] ?? m[3]}` : ''}: ${m[4]}`;
-    const f = /^(\w+)\.(\d+)\.(\w+)$/.exec(p.field ?? '');
-    if (f && (f[1] === 'controls' || f[1] === 'triggers')) return `${f[1] === 'controls' ? 'CC row' : 'Note row'} ${Number(f[2]) + 1}, ${LABEL[f[3]] ?? f[3]}: ${p.message.replace(/^[\w.]+:\s*/, '')}`;
-    return p.message;
+    const f = /^(controls|triggers)\.(\d+)(?:\.(\w+))?$/.exec(p.field ?? '');
+    if (!f) return p.message;
+    // Core's message starts with where it is ("/controls[0]/cc_msb: …"); the field says that already.
+    return `${f[1] === 'controls' ? 'CC row' : 'Note row'} ${Number(f[2]) + 1}${f[3] ? `, ${LABEL[f[3]] ?? f[3]}` : ''}: ${p.message.replace(/^\S+:\s*/, '')}`;
   }
 
   /**
@@ -335,8 +334,9 @@ export class DeviceEditor {
     const loose: FieldProblem[] = [];
     list.forEach((p, n) => {
       let key = p.field;
-      // Voices are keyed by their id in core's messages, by their place in the form.
-      if (key?.startsWith('voices.')) key = voiceIndex.has(key.slice(7)) ? `voices.${voiceIndex.get(key.slice(7))}` : 'voices';
+      // Voices are keyed by their id in core's paths (voices.kick.trigger), by their place in the form.
+      const v = key ? /^voices\.([^.]+)(.*)$/.exec(key) : null;
+      if (v) key = voiceIndex.has(v[1]) ? `voices.${voiceIndex.get(v[1])}${v[2]}` : 'voices';
       const segs = key ? key.split('.') : [];
       let found: { el: HTMLElement; inputs: Inputs } | undefined;
       let rest = '';
@@ -350,7 +350,7 @@ export class DeviceEditor {
       }
       const msgId = `problem-${n}`;
       found.el.append(h('span', { class: 'problem', id: msgId }, this.say(p)));
-      for (const input of asList(found.inputs.get(rest) ?? found.inputs.get(''))) {
+      for (const input of asList(found.inputs.get(rest) ?? found.inputs.get(rest.split('.')[0]) ?? found.inputs.get(''))) {
         input.setAttribute('aria-invalid', 'true');
         input.setAttribute('aria-describedby', msgId);
       }
@@ -594,14 +594,18 @@ export class DeviceEditor {
             idSel.setAttribute('aria-label', `Voice id, voice ${n}`);
             const controls = h('textarea', { rows: 2, 'aria-label': `Controls, voice ${n}`, oninput: (e: Event) => (v.controls = (e.target as HTMLTextAreaElement).value) });
             controls.value = v.controls;
-            const inputs = new Map<string, HTMLElement>([['', idSel]]);
+            const name = this.input(v.name, `Name, voice ${n}`, (x) => (v.name = x));
+            const trigger = this.input(v.trigger, `Note row, voice ${n}`, (x) => (v.trigger = x), { list: 'e-sound-names' });
+            const note = this.input(v.note, `Note, voice ${n}`, (x) => (v.note = x), { inputmode: 'numeric', class: 'narrow' });
+            // Keys as core's paths name a voice's parts (voices.<id>.trigger, voices.<id>.controls[0]).
+            const inputs = new Map<string, HTMLElement>([['', idSel], ['name', name], ['trigger', trigger], ['note', note], ['controls', controls]]);
             return h(
               'tr',
               {},
               h('td', {}, idSel),
-              h('td', {}, this.input(v.name, `Name, voice ${n}`, (x) => (v.name = x))),
-              h('td', {}, this.input(v.trigger, `Note row, voice ${n}`, (x) => (v.trigger = x), { list: 'e-sound-names' })),
-              h('td', {}, this.input(v.note, `Note, voice ${n}`, (x) => (v.note = x), { inputmode: 'numeric', class: 'narrow' })),
+              h('td', {}, name),
+              h('td', {}, trigger),
+              h('td', {}, note),
               h('td', {}, controls),
               h('td', {}, h('button', { type: 'button', class: 'btn', 'aria-label': `Remove voice ${n}`, onclick: () => this.removeVoice(i) }, 'Remove')),
               h('td', {}, this.holder(`voices.${i}`, h('span', { class: 'field-problems' }), inputs)),
