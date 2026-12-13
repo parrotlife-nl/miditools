@@ -241,6 +241,8 @@ item.messages; item.data; item.name; item.problems;          // unpacked data; w
 matchStorageResponse(recipe, msg, { slot: 300, channel: 1 }); checkStorageLength(recipe, msgs);
 verifyStorageChecksum(recipe, msg); storageChecksum('roland', bytes);
 checkStorageItem(recipe, msgs, { slot: 300, channel: 1 });    // one verdict for a received item (below)
+matchStorageWrite(recipe, msg, { deviceId: 0x10 });          // is this message the recipe's write?
+storageWriteHead(recipe);                                     // fixed start of the write; null = any byte
 pack7bit(data, '7bit-msb-first'); unpack7bit(packed);         // also '7bit-msb-first-reversed', 'none'
 decodeStorageItem(recipe, msgs); decodeStorageName(recipe, data);
 buildStorageDump(recipe, params, data);                      // what the device sends (tests, the simulated device)

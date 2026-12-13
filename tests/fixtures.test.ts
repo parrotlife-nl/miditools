@@ -14,7 +14,7 @@ import type { TranscriptionSettings } from '@miditools/notation';
 const ROOT = decodeURIComponent(new URL('./fixtures', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1');
 const join = (...parts: string[]) => parts.join('/');
 /** Files in tests/fixtures/ that are not cases: helpers and docs. raw/ (top level only) holds live logs, which are JSON but not SMF cases. */
-const NOT_CASES = new Set(['build.ts', 'README.md', 'expected.schema.json']);
+const NOT_CASES = new Set(['build.ts', 'README.md', 'expected.schema.json', 'practice/CONVENTIONS.md']);
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>

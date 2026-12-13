@@ -1,0 +1,30 @@
+{
+  "case": "scale-spread",
+  "description": "The scale with known offsets of mean 0 (0, ±10, ±20, ±30 ms): spread √250 ms, just acceptable.",
+  "source": "generated",
+  "expect": {
+    "on": 14,
+    "close": 2,
+    "off": 0,
+    "missed": 0,
+    "extras": 0,
+    "filtered": 0,
+    "score": {
+      "value": 96.25,
+      "tolerance": 0.01
+    },
+    "notes_pct": {
+      "value": 100,
+      "tolerance": 0.01
+    },
+    "push_pull_ms": {
+      "value": 0,
+      "tolerance": 0.001
+    },
+    "spread_ms": {
+      "value": 15.8114,
+      "tolerance": 0.001
+    },
+    "verdict": "acceptable"
+  }
+}
