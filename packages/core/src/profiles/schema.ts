@@ -18,6 +18,7 @@ import shelfSchema from '../../../../profiles/schemas/shelf.schema.json';
 import setupsSchema from '../../../../profiles/schemas/setups.schema.json';
 import upstreamTodoSchema from '../../../../profiles/schemas/upstream-todo.schema.json';
 import mtprogressSchema from '../../../../profiles/schemas/mtprogress.schema.json';
+import mtpackSchema from '../../../../profiles/schemas/mtpack.schema.json';
 
 type Schema = Record<string, unknown>;
 
@@ -35,6 +36,7 @@ const SCHEMAS: Record<string, Schema> = {
   'shelf.schema.json': shelfSchema,
   'setups.schema.json': setupsSchema,
   'mtprogress.schema.json': mtprogressSchema,
+  'mtpack.schema.json': mtpackSchema,
   'upstream-todo.schema.json': upstreamTodoSchema,
 };
 

@@ -15,6 +15,9 @@ p { margin: 0 0 var(--s2); }
 #app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto minmax(0, 1fr); height: 100vh; }
 #app.with-take { grid-template-columns: minmax(0, 1fr) 320px; }
 #app > :not(#main):not(#take) { grid-column: 1 / -1; }
+/* The last row takes the free height whichever bars above it are hidden; auto-placement would put a hidden bar's row
+   in the main area's place and leave main at its minimum height. */
+#main, #take { grid-row: 5; }
 
 /* top bar */
 .top { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); background: var(--frame-1); border-bottom: 1px solid var(--line); min-height: 52px; flex-wrap: wrap; }
@@ -189,3 +192,9 @@ table.data thead th { color: var(--text-dim); font-weight: 400; }
 #replay-canvas { display: block; }
 .replay-table { max-height: 240px; overflow-y: auto; }
 .btn[aria-pressed='true'] { border-color: var(--text); background: var(--frame-0); }
+
+/* The Packs panel: each exercise's title opens it. */
+.pack-open { background: none; border: 0; padding: 0; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
+.pack-open:hover { text-decoration: underline; }
+.pack-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.pack-open:disabled { color: var(--text-dim); cursor: default; text-decoration: none; }
