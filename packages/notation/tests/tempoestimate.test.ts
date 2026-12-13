@@ -191,3 +191,106 @@ describe('tempo estimation without clock (§6.2, phase 3)', () => {
     expect(estimateTempo(take(random, 100, 0, 0), FOUR)).toBeNull();
   });
 });
+
+/**
+ * Swung eighths: per beat a beat note (bass and accent on beat 1 of the bar) and, where `hasOff`, an off-beat at
+ * long:short = `ratio`, i.e. at ratio / (ratio + 1) of the beat.
+ */
+const swung = (bars: number, ratio: number, perBar = 4, hasOff = (_beat: number) => true) =>
+  range(bars * perBar, (i) => [
+    { beat: i, p: i % perBar === 0 ? 40 : 64 + (i % 5), v: i % perBar === 0 ? 110 : 85 },
+    ...(hasOff(i) ? [{ beat: i + ratio / (ratio + 1), p: 62, v: 70 }] : []),
+  ]);
+type Estimate = ReturnType<typeof estimateTempo>;
+/** The tempo within `tol`, bar 1 at 1000 ms, and each of `alts` offered. */
+function expectSwing(e: Estimate, bpm: number, tol: number, alts: number[], exact = false) {
+  expect(e).not.toBeNull();
+  expect(Math.abs(e!.bpm - bpm)).toBeLessThan(tol);
+  expect(Math.abs(e!.origin - 1000)).toBeLessThan(20);
+  if (exact) {
+    expect(e!.alternatives).toHaveLength(alts.length);
+    alts.forEach((a, k) => expect(Math.abs(e!.alternatives[k] - a)).toBeLessThan(1));
+  } else for (const a of alts) expect(e!.alternatives.some((x) => Math.abs(x - a) < 1)).toBe(true);
+}
+
+describe('tempo estimation without clock on swung takes', () => {
+  test('01 straight eighths at 100: 100, with half, double and 2/3', () => {
+    expectSwing(estimateTempo(take(swung(8, 1), 100, 1000, 8), FOUR), 100, 1, [50, 200, 66.7], true);
+  });
+
+  test('02 light swing 1.5:1 at 100: 100', () => {
+    expectSwing(estimateTempo(take(swung(8, 1.5), 100, 1000, 8), FOUR), 100, 1, [50, 200]);
+  });
+
+  test('03 light swing 1.5:1 at 120: 120', () => {
+    expectSwing(estimateTempo(take(swung(8, 1.5), 120, 1000, 8), FOUR), 120, 1, [60, 240]);
+  });
+
+  test('04 light swing 1.5:1 at 90: 90', () => {
+    expectSwing(estimateTempo(take(swung(8, 1.5), 90, 1000, 8), FOUR), 90, 1, [45, 180]);
+  });
+
+  test('05 triplet swing 2:1 at 100: 100, with half, double and 3/2', () => {
+    expectSwing(estimateTempo(take(swung(8, 2), 100, 1000, 8), FOUR), 100, 1, [50, 200, 150], true);
+  });
+
+  test('06 hard swing 3:1 at 100: 100, with half, double and 2/3', () => {
+    expectSwing(estimateTempo(take(swung(8, 3), 100, 1000, 8), FOUR), 100, 1, [50, 200, 66.7], true);
+  });
+
+  test('07 light swing 1.5:1 at 100 with 10 ms jitter: 100', () => {
+    expectSwing(estimateTempo(take(swung(8, 1.5), 100, 1000, 10), FOUR), 100, 1.5, []);
+  });
+
+  test('08 light swing 1.5:1 at 100, off-beats on beats 2 and 4 only: 100', () => {
+    expectSwing(estimateTempo(take(swung(8, 1.5, 4, (i) => i % 2 === 1), 100, 1000, 8), FOUR), 100, 1, []);
+  });
+
+  test('09 swung 16ths 1.5:1 at 80: the beat is the quarter, 80', () => {
+    // Each eighth split 1.5:1: notes at 0, 0.3, 0.5 and 0.8 of the beat.
+    const notes = range(8 * 4, (i) =>
+      [0, 0.3, 0.5, 0.8].map((x, k) => ({ beat: i + x, p: i % 4 === 0 && k === 0 ? 40 : 62 + k, v: k === 0 ? (i % 4 === 0 ? 110 : 90) : 70 })),
+    );
+    expectSwing(estimateTempo(take(notes, 80, 1000, 6), FOUR), 80, 1, [40, 160]);
+  });
+
+  test('10 light swing 1.5:1 in 3/4 at 120: 120', () => {
+    expectSwing(estimateTempo(take(swung(12, 1.5, 3), 120, 1000, 8), { count: 3, unit: 4 }), 120, 1.5, [60, 240]);
+  });
+
+  test('11 swung rubato, each beat up to 20 % longer or shorter: no estimate', () => {
+    const r = jitter(0.2);
+    const times = [2000];
+    for (let b = 1; b <= 16 * 4 + 2; b++) times.push(times[b - 1] + 600 * (1 + r()));
+    const at = (b: number) => times[Math.floor(b)] + (b % 1) * (times[Math.floor(b) + 1] - times[Math.floor(b)]);
+    expect(estimateTempo(curve(swung(16, 1.5), at), FOUR)).toBeNull();
+  });
+
+  test('12 accented triplet eighths at 100: 100, with half, double and 3/2', () => {
+    const notes = range(12 * 12, (i) => ({ beat: i / 3, p: 60 + (i % 5), v: i % 3 === 0 ? 96 : 78 }));
+    expectSwing(estimateTempo(take(notes, 100, 1000, 6), FOUR), 100, 1, [50, 200, 150], true);
+  });
+
+  test('13 light swing 1.5:1 at 100 over a bass on every beat: 100, bar 1 on a beat', () => {
+    const notes = range(32, (i) => [
+      { beat: i, p: 40, v: 90 },
+      { beat: i, p: 64 + (i % 5), v: 85 },
+      { beat: i + 0.6, p: 62, v: 70 },
+    ]);
+    const e = estimateTempo(take(notes, 100, 1000, 8), FOUR)!;
+    expect(e).not.toBeNull();
+    expect(Math.abs(e.bpm - 100)).toBeLessThan(1.5);
+    // No bar cue: any beat may be bar 1.
+    const phase = (((e.origin - 1000) % 600) + 600) % 600;
+    expect(Math.min(phase, 600 - phase)).toBeLessThan(20);
+    for (const a of [50, 200]) expect(e.alternatives.some((x) => Math.abs(x - a) < 1)).toBe(true);
+  });
+
+  test('14 lightest swing 1.3:1 at 100: 100', () => {
+    expectSwing(estimateTempo(take(swung(8, 1.3), 100, 1000, 8), FOUR), 100, 1, []);
+  });
+
+  test('15 swing 2.5:1 at 100: 100', () => {
+    expectSwing(estimateTempo(take(swung(8, 2.5), 100, 1000, 8), FOUR), 100, 1, []);
+  });
+});
