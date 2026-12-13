@@ -1,0 +1,22 @@
+{
+  "app": "miditools",
+  "kind": "pack",
+  "schemaVersion": 1,
+  "created": "2026-12-13",
+  "id": "timing",
+  "title": "Timing drills",
+  "description": "8ths, off-beats, 16ths, triplets and accents against the click, for keys or for pads.",
+  "licence": "CC0-1.0",
+  "exercises": [
+    {"file":"keys/8ths.mid","title":"8ths against the click (keys)","key":null,"difficulty":1,"tempo":{"min":60,"max":160,"start":80},"mode":"timing","part":{"track":1,"channel":0},"tags":["drill","8ths","keys"]},
+    {"file":"pads/8ths.mid","title":"8ths against the click (pads)","key":null,"difficulty":1,"tempo":{"min":60,"max":160,"start":80},"mode":"timing","part":{"track":1,"channel":9},"tags":["drill","8ths","pads"]},
+    {"file":"keys/off-beats.mid","title":"Off-beat 8ths: only the \"and\" (keys)","key":null,"difficulty":2,"tempo":{"min":60,"max":150,"start":80},"mode":"timing","part":{"track":1,"channel":0},"tags":["drill","off-beats","8ths","keys"]},
+    {"file":"pads/off-beats.mid","title":"Off-beat 8ths: only the \"and\" (pads)","key":null,"difficulty":2,"tempo":{"min":60,"max":150,"start":80},"mode":"timing","part":{"track":1,"channel":9},"tags":["drill","off-beats","8ths","pads"]},
+    {"file":"keys/16ths.mid","title":"16ths against the click (keys)","key":null,"difficulty":3,"tempo":{"min":50,"max":130,"start":70},"mode":"timing","part":{"track":1,"channel":0},"tags":["drill","16ths","keys"]},
+    {"file":"pads/16ths.mid","title":"16ths against the click (pads)","key":null,"difficulty":3,"tempo":{"min":50,"max":130,"start":70},"mode":"timing","part":{"track":1,"channel":9},"tags":["drill","16ths","pads"]},
+    {"file":"keys/triplets.mid","title":"8th-note triplets against the click (keys)","key":null,"difficulty":3,"tempo":{"min":50,"max":140,"start":70},"mode":"timing","part":{"track":1,"channel":0},"tags":["drill","triplets","keys"]},
+    {"file":"pads/triplets.mid","title":"8th-note triplets against the click (pads)","key":null,"difficulty":3,"tempo":{"min":50,"max":140,"start":70},"mode":"timing","part":{"track":1,"channel":9},"tags":["drill","triplets","pads"]},
+    {"file":"keys/accents.mid","title":"16ths with an accent every third note (keys)","key":null,"difficulty":4,"tempo":{"min":50,"max":120,"start":66},"mode":"timing","part":{"track":1,"channel":0},"tags":["drill","16ths","accents","keys"]},
+    {"file":"pads/accents.mid","title":"16ths with an accent every third note (pads)","key":null,"difficulty":4,"tempo":{"min":50,"max":120,"start":66},"mode":"timing","part":{"track":1,"channel":9},"tags":["drill","16ths","accents","pads"]}
+  ]
+}

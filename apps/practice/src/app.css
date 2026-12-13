@@ -147,3 +147,9 @@ table.data thead th { color: var(--text-dim); font-weight: 400; }
 #replay-canvas { display: block; }
 .replay-table { max-height: 240px; overflow-y: auto; }
 .btn[aria-pressed='true'] { border-color: var(--text); background: var(--frame-0); }
+
+/* The Packs panel: each exercise's title opens it. */
+.pack-open { background: none; border: 0; padding: 0; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
+.pack-open:hover { text-decoration: underline; }
+.pack-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.pack-open:disabled { color: var(--text-dim); cursor: default; text-decoration: none; }

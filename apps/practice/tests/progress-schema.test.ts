@@ -1,59 +1,15 @@
 /**
- * The .mtprogress file against its schema (profiles/schemas/mtprogress.schema.json). Core's schema checker doesn't
- * know this schema yet, so this walks it here: types, const and enum, required keys, and every key a closed object
- * (additionalProperties: false) doesn't list. One exported file holds every kind of kept take: a plain take, a loop
- * pass, a take against the grid and a Wait take, each with the bars written as Practice writes them.
+ * The .mtprogress file against its schema (profiles/schemas/mtprogress.schema.json), walked by ./schema-walk. One
+ * exported file holds every kind of kept take: a plain take, a loop pass, a take against the grid and a Wait take,
+ * each with the bars written as Practice writes them.
  */
-import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import type { ExpectedNote } from '../src/judge';
 import { parseProgress, progressFile } from '../src/progress/exports';
 import type { FullTake, TakeMeta, TakeSummary } from '../src/progress/record';
+import { readSchema, schemaWalk as problems } from './schema-walk';
 
-type Schema = Record<string, unknown>;
-const SCHEMA_URL = new URL('../../../profiles/schemas/mtprogress.schema.json', import.meta.url);
-const SCHEMA = JSON.parse(readFileSync(decodeURIComponent(SCHEMA_URL.pathname).replace(/^\/([A-Za-z]:)/, '$1'), 'utf8')) as Schema;
-
-const typeOf = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : Number.isInteger(v) ? 'integer' : typeof v);
-const isType = (v: unknown, t: string) => typeOf(v) === t || (t === 'number' && typeOf(v) === 'integer');
-
-function resolve(ref: string): Schema {
-  if (!ref.startsWith('#/')) throw new Error(`only local refs: ${ref}`);
-  return ref
-    .slice(2)
-    .split('/')
-    .reduce<Schema>((s, k) => s[k] as Schema, SCHEMA);
-}
-
-/** Every place `v` breaks `s`, with its path. */
-function problems(v: unknown, s: Schema, at = '$'): string[] {
-  if (s.$ref) return problems(v, resolve(s.$ref as string), at);
-  const out: string[] = [];
-  if (s.type !== undefined) {
-    const types = ([] as string[]).concat(s.type as string | string[]);
-    if (!types.some((t) => isType(v, t))) return [`${at}: ${typeOf(v)} is not ${types.join(' or ')}`];
-  }
-  if ('const' in s && v !== s.const) out.push(`${at}: not ${JSON.stringify(s.const)}`);
-  if (s.enum && !(s.enum as unknown[]).includes(v)) out.push(`${at}: ${JSON.stringify(v)} is not one of ${JSON.stringify(s.enum)}`);
-  if (typeof v === 'number' && typeof s.minimum === 'number' && v < s.minimum) out.push(`${at}: ${v} < ${s.minimum}`);
-  if (typeof v === 'number' && typeof s.maximum === 'number' && v > s.maximum) out.push(`${at}: ${v} > ${s.maximum}`);
-  if (Array.isArray(v) && s.items) v.forEach((x, i) => out.push(...problems(x, s.items as Schema, `${at}[${i}]`)));
-  if (typeOf(v) === 'object') {
-    const o = v as Record<string, unknown>;
-    const props = (s.properties ?? {}) as Record<string, Schema>;
-    for (const k of (s.required ?? []) as string[]) if (!(k in o)) out.push(`${at}: missing ${k}`);
-    for (const [k, x] of Object.entries(o)) {
-      if (k in props) out.push(...problems(x, props[k], `${at}.${k}`));
-      else if (s.additionalProperties === false) out.push(`${at}: ${k} is not allowed`);
-      else if (typeof s.additionalProperties === 'object') out.push(...problems(x, s.additionalProperties as Schema, `${at}.${k}`));
-    }
-  }
-  if (s.anyOf) {
-    const each = (s.anyOf as Schema[]).map((b) => problems(v, b, at));
-    if (!each.some((p) => !p.length)) out.push(`${at}: matches none of anyOf (${each.map((p) => p.join(', ')).join(' | ')})`);
-  }
-  return out;
-}
+const SCHEMA = readSchema('mtprogress.schema.json');
 
 const META: TakeMeta = { id: 'plain', date: '2026-12-01T10:00:00.000Z', mode: 'notes', wait: false, strictness: 'normal', tempoPct: 100, pass: null, partial: false };
 const EXPECTED: ExpectedNote[] = [

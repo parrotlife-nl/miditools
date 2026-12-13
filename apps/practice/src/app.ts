@@ -44,6 +44,9 @@ import { progressSection, takeName } from './progress/view';
 import { drawReplay } from './view/replay';
 import { STRIP_KEYS, barAt, rangeMs, rangeOf, rangeText, stripKey, stripPosition, type BarRange, type StripKey, type StripSelection } from './loop';
 import { demoTake } from './sim/demotake';
+import { bundledPacks } from './packs/bundled';
+import { loadPacks, startTempoPct, type Exercise, type LoadedPacks } from './packs/pack';
+import { NO_FILTER, exerciseRoles, packsPanel, type Listed, type PackFilter } from './packs/view';
 import { ROLES, defaultRoles, drumLanes, partNotes, playsDrums, readSong, type Role, type Song } from './song';
 import { BrowserSound, MidiSound, type Sound } from './sound/sound';
 import { EXPLAIN, barShades, takeReport } from './take/report';
@@ -67,7 +70,7 @@ const SUBDIVISION_NAMES: Record<Subdivision, string> = { '8th': '8ths', '16th': 
 const STORAGE_NEARLY_FULL = 0.9;
 
 /** What the main area shows: the falling notes, or a panel in their place (DESIGN.md: states of one layout). */
-type View = 'play' | 'progress' | 'shelf' | 'calibrate';
+type View = 'play' | 'progress' | 'shelf' | 'packs' | 'calibrate';
 type TapState = { kind: 'idle' } | { kind: 'running'; taps: number } | { kind: 'done'; result: TapResult; saved: boolean } | { kind: 'error'; text: string };
 
 export interface PracticeTestHook {
@@ -144,6 +147,10 @@ export class App {
   private tapTest: TapTest | null = null;
   private tapState: TapState = { kind: 'idle' };
   private shelfView: ShelfView | null = null;
+  /** The bundled packs, read when the Packs panel first opens. */
+  private packs: LoadedPacks | null = null;
+  private packFilter: PackFilter = NO_FILTER;
+  private packMessage: string | null = null;
   private replay: FullTake | null = null;
   private say: { text: string; error: boolean } | null = null;
   private asZip = false;
@@ -304,14 +311,20 @@ export class App {
     await this.openBytes(new Uint8Array(await f.arrayBuffer()), f.name);
   }
 
-  /** A MIDI file as the part to practise: from a file, a drop or the shared shelf (§11.2). */
-  async openBytes(bytes: Uint8Array, name: string) {
+  /**
+   * A MIDI file as the part to practise: from a file, a drop, the shared shelf or a pack (§11.2). A pack exercise
+   * names its `part`: that row plays, the others back it; saved part choices for the file still win, as for any file.
+   */
+  async openBytes(bytes: Uint8Array, name: string, part?: Exercise['part']) {
     if (this.transport.running) this.transport.abort('restart');
     this.fileHash = null;
     this.settingsProblem = null;
     try {
-      this.song = readSong(bytes, name);
-      this.roles = defaultRoles(this.song.rows);
+      const song = readSong(bytes, name);
+      const roles = part ? exerciseRoles(song.rows, part) : defaultRoles(song.rows);
+      if (!roles) throw new RangeError(`its part (track ${part!.track}, channel ${part!.channel + 1}) has no notes.`);
+      this.song = song;
+      this.roles = roles;
       this.problem = null;
       this.loopSel = null;
       this.loopOn = false;
@@ -320,7 +333,7 @@ export class App {
     }
     this.last = null;
     this.replay = null;
-    if (this.view === 'shelf') this.showView('play');
+    if (this.view === 'shelf' || this.view === 'packs') this.showView('play');
     this.partChanged();
     const song = this.song;
     if (!song || this.problem) return;
@@ -724,8 +737,55 @@ export class App {
         );
         this.shelfView = mountShelf(list, { onOpen: (entry, data) => void this.openBytes(data, entry.name) });
       }
+    } else if (this.view === 'packs') {
+      this.packs ??= loadPacks(bundledPacks());
+      el.replaceChildren(
+        ...packsPanel({
+          loaded: this.packs,
+          filter: this.packFilter,
+          message: this.packMessage,
+          disabled: this.transport.running,
+          onFilter: (f) => {
+            this.packFilter = f;
+            this.renderPanel();
+          },
+          onOpen: (l) => void this.openExercise(l),
+          onClose: () => this.showView('play'),
+        }),
+      );
     } else el.replaceChildren();
     if (focused) document.getElementById(focused)?.focus();
+  }
+
+  /** Toggles the Packs panel; opened, the keyboard goes to its first filter. */
+  private togglePacks() {
+    if (this.view === 'packs') return this.showView('play');
+    this.packMessage = null;
+    this.showView('packs');
+    document.getElementById('pack-filter')?.focus();
+  }
+
+  /**
+   * A pack exercise as the part to practise: its MIDI file with its part playing, its mode, and the tempo % that
+   * plays it at its start tempo (100 % for the built-in packs, which are written at their start tempo).
+   */
+  private async openExercise({ pack, exercise }: Listed) {
+    let bytes: Uint8Array;
+    try {
+      bytes = await pack.midi(exercise.file);
+    } catch (err) {
+      this.packMessage = `Could not open ${exercise.title}: ${errText(err)}`;
+      this.renderPanel();
+      return;
+    }
+    await this.openBytes(bytes, exercise.title, exercise.part);
+    const song = this.song;
+    if (this.problem?.kind === 'file' || !song) return;
+    this.tempoPct = clampTempoPct(startTempoPct(exercise.tempo.start, song.tempo[0].bpm));
+    if (this.mode !== exercise.mode) {
+      this.mode = exercise.mode;
+      this.partChanged();
+    } else this.render();
   }
 
   // ------------------------------------------------------------------ calibration (§9.6)
@@ -1337,6 +1397,19 @@ export class App {
         'button',
         { class: 'btn', type: 'button', id: 'open-file', disabled: running, onclick: () => this.els.file.click() },
         'Open file…',
+      ),
+      h(
+        'button',
+        {
+          class: 'btn',
+          type: 'button',
+          id: 'packs-btn',
+          'aria-pressed': String(this.view === 'packs'),
+          disabled: running,
+          title: 'Exercises that come with Practice: scales, arpeggios, melodies, basslines, drum grooves and fills, timing drills',
+          onclick: () => this.togglePacks(),
+        },
+        'Open pack…',
       ),
       this.viewButton('shelf', 'Shelf', 'MIDI files other tools put on the shared shelf, to open as a part'),
       this.viewButton('progress', 'Progress', 'Score over takes for this piece, replay, export and import'),
