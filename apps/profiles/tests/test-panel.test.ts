@@ -1,0 +1,112 @@
+// @vitest-environment jsdom
+/**
+ * The Test on the device section on a device page: the no-Web-MIDI state (jsdom has no Web MIDI, like Safari), the
+ * Play buttons and sliders that appear once an output is chosen, and the clean-up when the page goes.
+ */
+import { describe, expect, test } from 'vitest';
+import { MidiHub, VirtualClock } from '@miditools/core';
+import type { DeviceProfile } from '@miditools/core';
+import { devicePage } from '../src/device';
+import { TestPanel } from '../src/test-panel';
+
+function profile(): DeviceProfile {
+  return {
+    app: 'miditools',
+    kind: 'device-profile',
+    schemaVersion: 1,
+    id: 'box',
+    manufacturer: 'Acme',
+    model: 'Box',
+    identity: { id: 'box', manufacturer: 'Acme', model: 'Box', identity_reply: 'F0 7E 10 06 02 7D xx F7' },
+    controls: [{ parameter_name: 'BD Tune', cc_msb: 20, cc_min_value: 0, cc_max_value: 127 }],
+    triggers: [{ sound_name: 'Rim shot', midi_channel: 10, note_number_default_value: 37 }],
+    voices: { kick: { name: 'Bass drum', note: 36, channel: 10, controls: [{ name: 'BD Tune', cc: 20 }] } },
+    sources: [],
+    notes: [],
+    base: { midi_guide: null, overrides: [] },
+    attribution: [],
+  };
+}
+
+const hex = (panel: TestPanel) => panel.sim.requests.map((r) => Array.from(r.data));
+
+function setup() {
+  const clock = new VirtualClock();
+  const hub = new MidiHub({ sysex: true });
+  const panel = new TestPanel(hub, profile(), { clock, ticks: clock.ticks() });
+  const page = devicePage(profile(), panel);
+  document.body.replaceChildren(page);
+  return { clock, hub, panel, page };
+}
+
+function choose(page: HTMLElement, id: string, value: string) {
+  const s = page.querySelector<HTMLSelectElement>(`#${id}`)!;
+  s.value = value;
+  s.dispatchEvent(new Event('change'));
+}
+
+describe('Test on the device', () => {
+  test('without Web MIDI it says which browsers can test, and the simulated device is still offered', () => {
+    const { panel, page } = setup();
+    const sec = page.querySelector('#sec-test')!;
+    expect(sec.querySelector('.midi-state h3')!.textContent).toBe('Testing on a device needs Chrome, Edge or Firefox');
+    expect([...sec.querySelectorAll('#test-out option')].map((o) => o.textContent)).toEqual(['Choose…', 'Simulated Box (no sound)']);
+    // The rest of the page is there as before.
+    expect(page.querySelector('#sec-voices h2')!.textContent).toBe('Voices');
+    panel.dispose();
+  });
+
+  test('play buttons and sliders show only once an output is chosen, on the profile’s channel', async () => {
+    const { clock, panel, page } = setup();
+    expect(page.hasAttribute('data-testing')).toBe(false);
+    expect((page.querySelector<HTMLSelectElement>('#test-ch'))!.value).toBe('10');
+    choose(page, 'test-out', panel.sim.output.id);
+    expect(page.hasAttribute('data-testing')).toBe(true);
+    // The simulated device's own input is picked for replies with it.
+    expect(page.querySelector<HTMLSelectElement>('#test-in')!.value).toBe(panel.sim.input.id);
+
+    page.querySelector<HTMLButtonElement>('button[aria-label="Play Bass drum"]')!.click();
+    page.querySelector<HTMLButtonElement>('button[aria-label="Play Rim shot"]')!.click();
+    const slider = page.querySelector<HTMLInputElement>('input[aria-label="BD Tune value"]')!;
+    slider.value = '80';
+    slider.dispatchEvent(new Event('input'));
+    clock.advance(0);
+    expect(hex(panel)).toEqual([
+      [0x99, 0x24, 0x64],
+      [0x99, 0x25, 0x64],
+      [0xb9, 0x14, 0x50],
+    ]);
+    expect(page.querySelector('[aria-label="Sent"] li')!.textContent).toContain('BD Tune · CC · channel 10 · value 80');
+    panel.dispose();
+  });
+
+  test('the Identity Reply is shown in hex with its match', async () => {
+    const { clock, panel, page } = setup();
+    choose(page, 'test-out', panel.sim.output.id);
+    [...page.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Send Identity Request')!.click();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    clock.advance(10);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    const result = page.querySelector('[aria-label="Identity Reply"]')!;
+    expect(result.querySelector('dd.num')!.textContent).toBe('F0 7E 10 06 02 7D 00 F7');
+    expect(result.querySelector('[data-match]')!.textContent).toBe('Matches this profile');
+    panel.dispose();
+  });
+
+  test('leaving the page ends the notes and takes the simulated device off the port list', () => {
+    const { clock, hub, panel, page } = setup();
+    choose(page, 'test-out', panel.sim.output.id);
+    page.querySelector<HTMLButtonElement>('button[aria-label="Play Bass drum"]')!.click();
+    clock.advance(10);
+    panel.dispose();
+    expect(hex(panel)).toEqual([
+      [0x99, 0x24, 0x64],
+      [0x89, 0x24, 0x00],
+    ]);
+    expect(hub.outputs()).toEqual([]);
+    expect(hub.inputs()).toEqual([]);
+    // Nothing more goes out once the page has gone.
+    clock.advance(1000);
+    expect(hex(panel)).toHaveLength(2);
+  });
+});

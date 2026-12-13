@@ -78,3 +78,25 @@ table.grid { border-collapse: collapse; width: 100%; }
 #status .msg { color: var(--text); }
 #status a { color: var(--text-dim); }
 .spacer { flex: 1; }
+
+/* Test on the device. Everything that sends to a device carries the accent colour (Profiles proposal §10). */
+.test .fields { display: flex; flex-wrap: wrap; gap: var(--s3); margin: var(--s3) 0; }
+.test .field { display: grid; gap: var(--s1); min-width: 200px; }
+.test .field label { font-size: var(--fs-label); color: var(--text-dim); }
+.test #test-ch { width: 72px; }
+.test .actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.midi-state { border: 1px dashed var(--line); padding: var(--s2) var(--s3); margin: var(--s3) 0; }
+.midi-state h3 { margin-top: 0; }
+.midi-state p { margin: 0 0 var(--s2); }
+.btn.send { border-color: var(--accent); }
+.btn.send:hover { background: var(--frame-1); }
+.btn.send:disabled { border-color: var(--line); color: var(--text-dim); cursor: not-allowed; }
+input[type='range'].send { accent-color: var(--accent); width: 140px; vertical-align: middle; }
+.slider { display: inline-flex; align-items: center; gap: var(--s2); white-space: nowrap; }
+.slider output { min-width: 3ch; text-align: right; }
+.sent { list-style: none; margin: 0; padding: 0; font-size: var(--fs-label); }
+.sent li { padding: 2px 0; border-bottom: 1px solid var(--line); }
+.test-result:not(:empty) { margin-top: var(--s3); }
+/* Play buttons and sliders only once an output is chosen; until then the tables read as before. */
+.device:not([data-testing]) .send-cell { display: none; }
+.send-cell { width: 1%; white-space: nowrap; }
