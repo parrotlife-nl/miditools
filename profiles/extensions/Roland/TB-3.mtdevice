@@ -57,12 +57,12 @@
   },
   "sequencer": { "pattern_steps": [1, 32], "step_resolutions": ["16th", "8th_triplet"], "patterns": 64, "tracks": 1 },
   "sources": [
-    { "about": "controls", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
-    { "about": "engine, voices", "source": "MIDAS device profile tb3.json, from the Roland TB-3 MIDI Implementation v1.10", "status": "documentation" },
-    { "about": "engine.clock_sync, timing.follow_clock, slide as legato", "source": "MIDAS, checked on the unit", "status": "hardware" },
-    { "about": "storage.routes level, files route", "source": "Librarian proposal §7.2", "status": "untested" },
-    { "about": "identity.sysex_model_id, identity.identity_reply, storage sysex_storage_recipes", "source": "Roland TB-3 MIDI Implementation, Version 1.10, Jul. 04, 2014, read 2026-12-13: p. 1 Identity Request, Data Request 1 RQ1 (11H), Data set 1 DT1 (12H), device ID 10H/7FH, model ID 00H 00H 7BH; p. 2 Identity Reply, Parameter Address Map 'Patch' (00 20 00 00, total size 00 00 00 21); p. 5 checksum calculation and its two worked examples", "status": "documentation" },
-    { "about": "sequencer", "source": "Roland TB-3 Owner's Manual (static.roland.com/assets/media/pdf/TB-3_OM.pdf, a two-page leaflet without printed page numbers), PDF p. 1: 'What is a pattern?' (64 patterns, 8 patterns x 8 banks), 'What is step?' (16 steps, changeable in the range 1-32), 'Selecting a triplet grid' (off: 16th note, on: 8th-note triplet)", "status": "documentation" }
+    { "about": ["controls"], "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": ["engine", "voices"], "source": "MIDAS device profile tb3.json, from the Roland TB-3 MIDI Implementation v1.10", "status": "documentation" },
+    { "about": ["engine.clock_sync", "timing.follow_clock", "notes"], "detail": "notes: slide as legato", "source": "MIDAS, checked on the unit", "status": "hardware" },
+    { "about": ["storage.routes.level", "storage.routes.type"], "detail": "the files route", "source": "Librarian proposal §7.2", "status": "untested" },
+    { "about": ["identity.sysex_model_id", "identity.identity_reply", "storage.routes.sysex_storage_recipes"], "source": "Roland TB-3 MIDI Implementation, Version 1.10, Jul. 04, 2014, read 2026-12-13: p. 1 Identity Request, Data Request 1 RQ1 (11H), Data set 1 DT1 (12H), device ID 10H/7FH, model ID 00H 00H 7BH; p. 2 Identity Reply, Parameter Address Map 'Patch' (00 20 00 00, total size 00 00 00 21); p. 5 checksum calculation and its two worked examples", "status": "documentation" },
+    { "about": ["sequencer"], "source": "Roland TB-3 Owner's Manual (static.roland.com/assets/media/pdf/TB-3_OM.pdf, a two-page leaflet without printed page numbers), PDF p. 1: 'What is a pattern?' (64 patterns, 8 patterns x 8 banks), 'What is step?' (16 steps, changeable in the range 1-32), 'Selecting a triplet grid' (off: 16th note, on: 8th-note triplet)", "status": "documentation" }
   ],
   "notes": [
     "Monophonic (mode 4, omni off, mono). It recognizes notes 12 to 108; note_range is the True Voice range C0 to C6, the pitches that really sound.",

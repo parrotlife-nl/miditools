@@ -3,11 +3,15 @@
  * for the repository's devices and in the browser for user-made ones, so it is pure: callers hand in file contents.
  */
 import { parseMidiGuideControls, parseMidiGuideTriggers } from './csv';
-import { ProfileError, schemaProblems, validateFile } from './schema';
+import { ProfileError, schemaProblems, sourcePathProblems, validateFile } from './schema';
 import { storageRecipeProblems } from './storage';
-import type { Attribution, DeviceExtension, DeviceProfile, ProfileIndex, MidiGuidePin, ProfileControl, ProfileTrigger, ResolvedVoice, RowOrigin } from './types';
+import type { Attribution, DeviceExtension, DeviceProfile, ProfileIndex, MidiGuidePin, ProfileControl, ProfileSource, ProfileTrigger, ResolvedVoice, RowOrigin } from './types';
 
 export const PROFILE_SCHEMA_VERSION = 1;
+
+/** Every `sources[].about` path that names no place in a profile. */
+const sourcesProblems = (sources: readonly ProfileSource[] | undefined) =>
+  (sources ?? []).flatMap((s, i) => s.about.flatMap((path) => sourcePathProblems(path).map((p) => `sources[${i}].about: ${p}`)));
 
 /** Checks a parsed `.mtdevice` file (extension or override) against its schema and the rules the schema can't express. */
 export function validateExtension(value: unknown, what = 'Device extension'): DeviceExtension {
@@ -20,7 +24,7 @@ export function validateExtension(value: unknown, what = 'Device extension'): De
   for (const [id, v] of Object.entries(ext.voices ?? {})) {
     if (v.trigger !== undefined && v.note !== undefined) problems.push(`voice ${id}: give trigger or note, not both`);
   }
-  problems.push(...storageRecipeProblems(ext.storage));
+  problems.push(...storageRecipeProblems(ext.storage), ...sourcesProblems(ext.sources));
   if (problems.length) throw new ProfileError(`${what} is refused`, problems);
   return ext;
 }
@@ -28,7 +32,7 @@ export function validateExtension(value: unknown, what = 'Device extension'): De
 /** Checks a resolved profile (a published file, General MIDI, or one resolved in the browser). */
 export function validateProfile(value: unknown, what = 'Device profile'): DeviceProfile {
   const profile = validateFile<DeviceProfile>(value, 'device-profile.schema.json', ['device-profile'], what);
-  const problems = storageRecipeProblems(profile.storage);
+  const problems = [...storageRecipeProblems(profile.storage), ...sourcesProblems(profile.sources)];
   if (problems.length) throw new ProfileError(`${what} is refused`, problems);
   return profile;
 }

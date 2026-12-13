@@ -3,6 +3,9 @@ export { SimulatedInput, SimulatedOutput, simulatedId, type SimulatedPortOptions
 export { DemoSequencer } from './demo';
 export { SimulatedClockSource, createClockSource, type ClockSourceOptions } from './clocksource';
 export { createLoopback, DIN_BYTE_MS, type Loopback, type LoopbackOptions } from './loopback';
-export { createSysexDevice, identityReply, IDENTITY_REQUEST, type SimulatedStorage, type SysexDevice, type SysexDeviceOptions, type SysexRule } from './sysex';
+export { createSysexDevice, identityReply, IDENTITY_REQUEST, profileIdentityReply, simulatedDeviceFor, type SimulatedStorage, type SysexDevice, type SysexDeviceOptions, type SysexRule } from './sysex';
 export { createFollower, type Follower, type FollowerOptions } from './follower';
 export { createFreeRunner, SimulatedFreeRunner, type FreeRunnerOptions } from './freerunner';
+export { createPlayer, SimulatedPlayer, CROSSTALK_GATE_MS, type PlayerCrosstalk, type PlayerEvent, type PlayerOptions } from './player';
+export { createTapper, TAP_GATE_MS, type Tapper, type TapperOptions } from './tapper';
+export { createReceiver, type Received, type Receiver } from './receiver';

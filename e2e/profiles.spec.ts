@@ -73,3 +73,58 @@ test('a broken escape in the device id still shows the unknown-device state', as
   await page.goto('/profiles/#/device/100%');
   await expect(page.getByRole('heading', { name: 'No device with this id' })).toBeVisible();
 });
+
+/** What the simulated device of the current or last device page received, as hex (the app's test hook). */
+const received = (page: import('@playwright/test').Page) => page.evaluate(() => (window as unknown as { miditools: { simulatedReceived(): string[] } }).miditools.simulatedReceived());
+
+test('test on the device: play a note, move a CC, send an Identity Request to the simulated device', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/profiles/#/device/tb3');
+  await expect(page.getByRole('heading', { level: 1, name: 'Roland TB-3' })).toBeVisible();
+  const sec = page.locator('#sec-test');
+  await expect(sec.getByRole('heading', { name: 'Test on the device' })).toBeVisible();
+  // No Play buttons or sliders until an output is chosen.
+  await expect(page.getByRole('button', { name: 'Play Bass (C4)' })).toBeHidden();
+
+  await sec.getByLabel('Output', { exact: true }).selectOption({ label: 'Simulated TB-3 (no sound)' });
+  await expect(sec.getByLabel('Input for replies')).toHaveValue(/sim-/);
+  await sec.getByLabel('Channel').selectOption('3');
+
+  // The bass voice is melodic: it plays middle C (60 = 3C) on channel 3, Note Off 300 ms later.
+  await page.getByRole('button', { name: 'Play Bass (C4)' }).click();
+  await expect.poll(() => received(page)).toEqual(['92 3C 64', '82 3C 00']);
+  await expect(sec.getByRole('list', { name: 'Sent' })).toContainText('Bass (C4) · channel 3 · velocity 100 · 300 ms');
+
+  // Cutoff is CC 74 (4A) on the TB-3; 100 = 64.
+  await page.locator('#sec-controls').getByRole('group', { name: 'Filter' }).getByRole('slider', { name: 'Cutoff value' }).fill('100');
+  await expect.poll(() => received(page)).toContain('B2 4A 64');
+
+  await sec.getByRole('button', { name: 'Send Identity Request' }).click();
+  const reply = sec.getByRole('status', { name: 'Identity Reply' });
+  await expect(reply).toContainText('F0 7E 10 06 02 41 00 02 00 00 00 00 00 00 F7');
+  await expect(reply).toContainText('Matches this profile');
+  expect(await received(page)).toContain('F0 7E 7F 06 01 F7');
+
+  await sec.getByRole('button', { name: 'All notes off' }).click();
+  await expect.poll(async () => (await received(page)).slice(-2)).toEqual(['B2 78 00', 'B2 7B 00']);
+
+  // Leaving while a note sounds still ends it: the Note Off reaches the device (the hook keeps the last page's device).
+  await page.getByRole('button', { name: 'Play Bass (C4)' }).click();
+  await page.getByRole('link', { name: '← All devices' }).click();
+  await expect(page.getByRole('searchbox', { name: 'Search' })).toBeVisible();
+  await expect.poll(async () => (await received(page)).slice(-2)).toEqual(['92 3C 64', '82 3C 00']);
+  expect(errors).toEqual([]);
+});
+
+test('test on the device: a drum machine starts on its MIDI Guide channel', async ({ page }) => {
+  await page.goto('/profiles/#/device/tr8s');
+  const sec = page.locator('#sec-test');
+  await expect(sec.getByLabel('Channel')).toHaveValue('10');
+  await sec.getByLabel('Output', { exact: true }).selectOption({ label: 'Simulated TR-8S (no sound)' });
+  await page.getByRole('table', { name: 'Voices' }).getByRole('button', { name: 'Play Bass drum', exact: true }).click();
+  await expect.poll(() => received(page)).toContain('99 24 64');
+  // The TR-8S profile has no Identity Reply yet: the reply is shown, without a verdict.
+  await sec.getByRole('button', { name: 'Send Identity Request' }).click();
+  await expect(sec.getByRole('status', { name: 'Identity Reply' })).toContainText('This profile has no Identity Reply to compare with');
+});

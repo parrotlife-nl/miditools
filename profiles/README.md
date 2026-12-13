@@ -29,6 +29,6 @@ Manufacturer and device names (folder and file names, `identity.manufacturer` an
 
 A Roland-style recipe adds `"checksum": { "type": "roland", "from": 7 }` and a `{checksum}` byte before F7; a files route has e.g. `"file_storage_recipes": { "pattern": { "folder": "BACKUP", "file": "PTN{slot+1:2}.PRM" } }`.
 
-**Facts and sources.** Every extension lists its `sources` with a verification status (`hardware`, `documentation`, `community`, `untested`). Data not yet sourced is not guessed: it is a `notes` line starting with `TODO`.
+**Facts and sources.** Every extension lists its `sources` with a verification status (`hardware`, `documentation`, `community`, `untested`). A source's `about` lists the dotted paths into the profile it speaks for (`["engine.polyphony", "timing"]`, `["storage.routes.level"]`, a map key as in `["engine.cc_types.VCO 1 wave"]`); the validator refuses a path the profile schema doesn't have. Page references and which part of a section go in `detail`. Data not yet sourced is not guessed: it is a `notes` line starting with `TODO`.
 
 **Rule:** if MIDI Guide has a column for it, it goes upstream to MIDI Guide (via an override until merged), never into an extension.

@@ -31,9 +31,9 @@
   },
   "sequencer": { "pattern_steps": [1, 16], "patterns": 8, "tracks": 10 },
   "sources": [
-    { "about": "controls", "source": "MIDI Guide commit 215c64e (profiles/midi-guide/source.json)", "status": "community" },
-    { "about": "voices (notes 36, 38, 39, 42, 43, 46, 50), timing (clock and short-message reception)", "source": "KORG volca beats MIDI Implementation Chart, Ver. 1.00 (2013-06-10), p. 1: Note Number (recognized 0-127, true voice 36-75), notes *1-*3", "status": "documentation" },
-    { "about": "engine, sequencer, timing (global parameters, MIDI channel, SYNC jacks)", "source": "KORG volca beats Owner's Manual, English section, PDF p. 1 (a folded sheet without printed page numbers): MIDI IN and SYNC IN/OUT jacks, step buttons (parts 1-10), MEMORY button (8 sequences), active step mode (steps 1-16), Specifying global parameter settings, Main Specifications", "status": "documentation" }
+    { "about": ["controls"], "source": "MIDI Guide commit 215c64e (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": ["voices", "timing"], "detail": "voices: notes 36, 38, 39, 42, 43, 46, 50; timing: clock and short-message reception", "source": "KORG volca beats MIDI Implementation Chart, Ver. 1.00 (2013-06-10), p. 1: Note Number (recognized 0-127, true voice 36-75), notes *1-*3", "status": "documentation" },
+    { "about": ["engine", "sequencer", "timing"], "detail": "timing: global parameters, MIDI channel, SYNC jacks", "source": "KORG volca beats Owner's Manual, English section, PDF p. 1 (a folded sheet without printed page numbers): MIDI IN and SYNC IN/OUT jacks, step buttons (parts 1-10), MEMORY button (8 sequences), active step mode (steps 1-16), Specifying global parameter settings, Main Specifications", "status": "documentation" }
   ],
   "notes": [
     "TODO: the shortest pattern: pattern_steps 1 is read from active step mode (steps switched off are skipped); neither manual states a minimum.",

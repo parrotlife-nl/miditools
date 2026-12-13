@@ -141,6 +141,58 @@ function check(v: unknown, s: Schema, root: Schema, path: string, out: string[])
   }
 }
 
+/** The object schemas `node` can be once `$ref`s are followed, `anyOf` branches opened and arrays entered into their items. */
+function objectForms(node: Schema, root: Schema): [Schema, Schema][] {
+  if (typeof node.$ref === 'string') {
+    const [target, base] = resolveRef(node.$ref, root);
+    return objectForms(target, base);
+  }
+  if (Array.isArray(node.anyOf)) return (node.anyOf as Schema[]).flatMap((sub) => objectForms(sub, root));
+  if (node.items && typeof node.items === 'object') return objectForms(node.items as Schema, root);
+  return node.properties || (node.additionalProperties && typeof node.additionalProperties === 'object') ? [[node, root]] : [];
+}
+
+// A leaf (a number, a string list) still exists as a place: it becomes an empty form that no further segment matches.
+const step = (node: Schema, root: Schema): [Schema, Schema][] => {
+  const forms = objectForms(node, root);
+  return forms.length ? forms : [[{}, root]];
+};
+
+/**
+ * Problems with one `sources[].about` path (empty when it names a place in device-profile.schema.json). Every segment
+ * must be a property at that point; under a map (an object with `additionalProperties`) a segment is a key, checked
+ * against `propertyNames`; a path goes on through an array into its items.
+ */
+export function sourcePathProblems(path: string): string[] {
+  const profile = SCHEMAS['device-profile.schema.json'];
+  let forms: [Schema, Schema][] = [[profile, profile]];
+  let walked = '';
+  for (const seg of path.split('.')) {
+    if (!seg) return [`"${path}": empty segment`];
+    const next: [Schema, Schema][] = [];
+    for (const [node, root] of forms) {
+      const props = node.properties as Record<string, Schema> | undefined;
+      if (props && seg in props) {
+        next.push(...step(props[seg], root));
+        continue;
+      }
+      const extra = node.additionalProperties;
+      if (extra && typeof extra === 'object') {
+        if (node.propertyNames) {
+          const bad: string[] = [];
+          check(seg, node.propertyNames as Schema, root, '', bad);
+          if (bad.length) continue;
+        }
+        next.push(...step(extra as Schema, root));
+      }
+    }
+    if (!next.length) return [`"${path}": ${walked ? walked : 'a profile'} has no ${walked ? 'property or key' : 'section'} ${seg}`];
+    forms = next;
+    walked = walked ? `${walked}.${seg}` : seg;
+  }
+  return [];
+}
+
 /** Thrown for any profile file that is refused; `problems` lists every reason. */
 export class ProfileError extends Error {
   constructor(message: string, readonly problems: string[] = []) {

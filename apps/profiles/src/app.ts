@@ -1,13 +1,14 @@
 /**
  * Profiles (Profiles proposal §7): Browse and Device. Reads only the published index and profiles through core's
- * loader, so it needs no Web MIDI and works in every browser.
+ * loader, so browsing needs no Web MIDI and works in every browser; only Test on the device asks for MIDI.
  */
-import { GENERAL_MIDI_ID, PROFILES_VERSION, profileLoader } from '@miditools/core';
+import { formatBytes, GENERAL_MIDI_ID, MidiHub, PROFILES_VERSION, profileLoader, Scheduler } from '@miditools/core';
 import type { DeviceProfile, DeviceType, ProfileIndex, ProfileLoader, VerificationStatus } from '@miditools/core';
 import { h } from '@miditools/ui';
 import { devicePage, SECTION_NAV, sectionId, statusBadge } from './device';
 import { browse, deviceName, deviceTypes, EMPTY_BROWSE, KNOWN_LABEL, KNOWN_ORDER, STATUS_LABEL, statusesPresent, TYPE_LABEL, type BrowseState } from './model';
 import { BROWSE_HREF, deviceHref, parseRoute, type Route } from './route';
+import { TestPanel } from './test-panel';
 
 const TITLE = 'Profiles · Miditools';
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -20,7 +21,6 @@ function focusSection(s: Parameters<typeof sectionId>[0]): void {
 }
 
 export class App {
-  private loader: ProfileLoader;
   private index: ProfileIndex | null = null;
   private indexError: string | null = null;
   private state: BrowseState = { ...EMPTY_BROWSE, known: [] };
@@ -37,11 +37,16 @@ export class App {
   private list: HTMLElement | null = null;
   private count: HTMLElement = h('span', { class: 'msg', role: 'status', 'aria-live': 'polite' });
   private readonly onHash = () => this.go(parseRoute(location.hash));
+  /** Made on the first device page, kept for the page's life: MIDI access is asked for once. SysEx for Identity Requests. */
+  private hub: MidiHub | null = null;
+  /** The current device page's Test on the device section; disposed when the page goes. */
+  private test: TestPanel | null = null;
+  /** The page's one scheduler (Core spec §4.2), made with the first device page; device pages share it. */
+  private scheduler: Scheduler | null = null;
+  /** The current or last device page's simulated device, for the test hook: it outlives the page that made it. */
+  private lastSim: TestPanel['sim'] | null = null;
 
-  /** A factory, not a loader: core's loader keeps a failed index request, so Try again needs a fresh one. */
-  constructor(private readonly makeLoader: () => ProfileLoader = () => profileLoader()) {
-    this.loader = makeLoader();
-  }
+  constructor(private readonly loader: ProfileLoader = profileLoader()) {}
 
   async init(root: HTMLElement): Promise<void> {
     const { app, top, side, main, status } = this.el;
@@ -57,10 +62,34 @@ export class App {
   /** Removes the page-lifetime listener (tests, or a host that tears the app down). */
   dispose(): void {
     window.removeEventListener('hashchange', this.onHash);
+    this.endTest();
+    this.scheduler?.stop();
+    this.scheduler = null;
+  }
+
+  /**
+   * Test hook (e2e): what the simulated device of the current or last device page received, as hex, oldest first,
+   * so a test can check what reached it as the page went.
+   */
+  simulatedReceived(): string[] {
+    return this.lastSim?.requests.map((r) => formatBytes(r.data)) ?? [];
+  }
+
+  private endTest(): void {
+    this.test?.dispose();
+    this.test = null;
+  }
+
+  private midiHub(): MidiHub {
+    if (!this.hub) {
+      this.hub = new MidiHub({ sysex: true });
+      // Without a prompt, and only where access was already given; never wait for it.
+      void this.hub.requestIfGranted();
+    }
+    return this.hub;
   }
 
   private async loadIndex(): Promise<void> {
-    if (this.indexError) this.loader = this.makeLoader();
     this.index = null;
     this.indexError = null;
     this.render();
@@ -73,6 +102,8 @@ export class App {
   }
 
   private go(route: Route): void {
+    // Leaving a device page (or reloading it) ends its notes and listeners first.
+    this.endTest();
     this.route = route;
     this.ticket++;
     this.render();
@@ -254,11 +285,15 @@ export class App {
       return;
     }
     if (ticket !== this.ticket) return;
+    this.endTest();
+    this.scheduler ??= new Scheduler();
+    this.test = new TestPanel(this.midiHub(), profile, { scheduler: this.scheduler });
+    this.lastSim = this.test.sim;
     this.el.side.replaceChildren(
       back,
       h('ul', { class: 'toc' }, ...SECTION_NAV.map(([s, label]) => h('li', {}, h('button', { class: 'link', onclick: () => focusSection(s) }, label)))),
     );
-    this.el.main.replaceChildren(devicePage(profile));
+    this.el.main.replaceChildren(devicePage(profile, this.test));
     this.el.main.scrollTop = 0;
     this.el.main.focus({ preventScroll: true });
   }

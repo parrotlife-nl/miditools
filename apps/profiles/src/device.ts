@@ -1,9 +1,11 @@
 /** The Device page (Profiles proposal §7): every section of one resolved profile, each with its origin and status. */
 import { drumVoices, GENERAL_MIDI_ID } from '@miditools/core';
-import type { DeviceProfile, FileStorageRecipe, MidiGuidePin, ProfileEngine, StorageRoute, SysexStorageRecipe, VerificationStatus } from '@miditools/core';
+import type { DeviceProfile, FileStorageRecipe, MidiGuideControl, MidiGuidePin, ProfileEngine, StorageRoute, SysexStorageRecipe, VerificationStatus } from '@miditools/core';
 import { h, noteName as pitchName } from '@miditools/ui';
 import { controlAddress, deviceName, controlGroups, controlRange, hexBytes, isWeakStatus, STATUS_LABEL, triggerGroups, triggerNotes, TYPE_LABEL } from './model';
-import { ORIGIN_LABEL, sectionHasData, sectionProvenance, type ProfileSection } from './provenance';
+import { ORIGIN_LABEL, sectionHasData, sectionProvenance, sourceAbout, type ProfileSection } from './provenance';
+import type { TestHooks } from './test-panel';
+import { controlSpec, melodicTestNote, triggerNote } from './tester';
 
 type Child = Node | string | null | undefined | false;
 
@@ -33,7 +35,7 @@ export function provenanceLine(p: DeviceProfile, section: ProfileSection): HTMLE
       ? h(
           'ul',
           { class: 'srcs', 'aria-label': 'Sources for this section' },
-          ...pv.sources.map((x) => h('li', {}, h('span', { class: 'about' }, x.about), ': ', x.source, ' ', statusBadge(x.status))),
+          ...pv.sources.map((x) => h('li', {}, h('span', { class: 'about' }, sourceAbout(x)), ': ', x.source, ' ', statusBadge(x.status))),
         )
       : null,
   );
@@ -65,7 +67,7 @@ const MISSING: Record<ProfileSection, string> = {
 };
 
 export const DEVICE_SECTIONS: ProfileSection[] = ['identity', 'voices', 'controls', 'triggers', 'programs', 'engine', 'sequencer', 'storage', 'timing'];
-export const sectionId = (s: ProfileSection | 'sources' | 'notes') => `sec-${s}`;
+export const sectionId = (s: ProfileSection | 'sources' | 'notes' | 'test') => `sec-${s}`;
 
 function section(p: DeviceProfile, s: ProfileSection, body: () => Child | Child[]): HTMLElement {
   const has = sectionHasData(p, s);
@@ -87,13 +89,45 @@ const num = (v: string | number) => h('span', { class: 'num' }, String(v));
 const note = (n: number) => h('span', { class: 'num' }, `${n} `, h('span', { class: 'dim' }, `(${pitchName(n)})`));
 const range = (r: [number, number]) => h('span', { class: 'num' }, `${r[0]}–${r[1]} `, h('span', { class: 'dim' }, `(${pitchName(r[0])}–${pitchName(r[1])})`));
 
-function table(head: string[], rows: Child[][], label: string): HTMLElement {
+/** With `test`, the last column holds Play buttons or sliders, shown only while an output is chosen. */
+function table(head: string[], rows: Child[][], label: string, test = false): HTMLElement {
+  const cls = (i: number, n: number) => (test && i === n - 1 ? 'send-cell' : null);
   return h(
     'table',
     { class: 'grid', 'aria-label': label },
-    h('thead', {}, h('tr', {}, ...head.map((c) => h('th', { scope: 'col' }, c)))),
-    h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((c) => h('td', {}, c))))),
+    h('thead', {}, h('tr', {}, ...head.map((c, i) => h('th', { scope: 'col', class: cls(i, head.length) }, c)))),
+    h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((c, i) => h('td', { class: cls(i, r.length) }, c))))),
   );
+}
+
+/** A button that plays one note on the device. */
+function playButton(test: TestHooks, note: number, label: string): HTMLElement {
+  return h('button', { class: 'btn send', type: 'button', 'aria-label': `Play ${label}`, onclick: () => test.play(note, label) }, 'Play');
+}
+
+/** A slider over a CC or NRPN row's range that sends as it moves, with its value next to it. */
+function controlSlider(test: TestHooks, row: MidiGuideControl): Child {
+  const spec = controlSpec(row);
+  if (!spec) return h('span', { class: 'dim' }, '—');
+  const out = h('output', { class: 'num' }, String(spec.initial));
+  let last = spec.initial;
+  const input = h('input', {
+    type: 'range',
+    class: 'send',
+    min: spec.min,
+    max: spec.max,
+    step: 1,
+    value: spec.initial,
+    'aria-label': `${row.parameter_name} value`,
+    oninput: () => {
+      const v = Number(input.value);
+      out.textContent = String(v);
+      if (v === last) return;
+      last = v;
+      test.control(row, v);
+    },
+  });
+  return h('span', { class: 'slider' }, input, out);
 }
 
 function identity(p: DeviceProfile): HTMLElement {
@@ -109,14 +143,15 @@ function identity(p: DeviceProfile): HTMLElement {
   ]);
 }
 
-function voices(p: DeviceProfile): HTMLElement {
+function voices(p: DeviceProfile, test?: TestHooks): HTMLElement {
   const drums = drumVoices(p).map(([id]) => id);
   const ids = [...drums, ...Object.keys(p.voices).filter((id) => !drums.includes(id))];
+  const melodic = melodicTestNote(p);
   return table(
-    ['Voice', 'Id', 'Note', 'Channel', 'Controls'],
+    ['Voice', 'Id', 'Note', 'Channel', 'Controls', ...(test ? ['Test'] : [])],
     ids.map((id) => {
       const v = p.voices[id];
-      return [
+      const row: Child[] = [
         v.name,
         h('span', { class: 'num dim' }, id),
         v.note === null ? h('span', { class: 'dim' }, 'Melodic') : note(v.note),
@@ -125,12 +160,15 @@ function voices(p: DeviceProfile): HTMLElement {
           ? h('span', { class: 'ctl-list' }, v.controls.map((c) => `${c.name}${c.cc !== undefined ? ` (CC ${c.cc})` : c.nrpn ? ` (NRPN ${c.nrpn.join('/')})` : ''}`).join(', '))
           : h('span', { class: 'dim' }, 'None mapped'),
       ];
+      if (test) row.push(v.note === null ? playButton(test, melodic, `${v.name} (${pitchName(melodic)})`) : playButton(test, v.note, v.name));
+      return row;
     }),
     'Voices',
+    !!test,
   );
 }
 
-function controls(p: DeviceProfile): HTMLElement {
+function controls(p: DeviceProfile, test?: TestHooks): HTMLElement {
   return h(
     'div',
     {},
@@ -141,22 +179,24 @@ function controls(p: DeviceProfile): HTMLElement {
         { class: 'group', role: 'group', 'aria-label': title },
         h('h3', {}, title, g.by === 'voice' ? h('span', { class: 'dim' }, ' · voice') : g.by === 'none' ? null : h('span', { class: 'dim' }, ' · section')),
         table(
-          ['Parameter', 'Message', 'Range', 'Voices', 'Notes'],
+          ['Parameter', 'Message', 'Range', 'Voices', 'Notes', ...(test ? ['Test'] : [])],
           g.rows.map(({ row, voices }) => [
             row.parameter_name,
             num(controlAddress(row)),
             num(controlRange(row)),
             voices.length ? voices.map((v) => p.voices[v].name).join(', ') : h('span', { class: 'dim' }, '—'),
             [row.parameter_description, row.notes, row.usage].filter(Boolean).join(' ') || h('span', { class: 'dim' }, '—'),
+            ...(test ? [controlSlider(test, row)] : []),
           ]),
           title,
+          !!test,
         ),
       );
     }),
   );
 }
 
-function triggers(p: DeviceProfile): HTMLElement {
+function triggers(p: DeviceProfile, test?: TestHooks): HTMLElement {
   return h(
     'div',
     {},
@@ -166,9 +206,19 @@ function triggers(p: DeviceProfile): HTMLElement {
         { class: 'group', role: 'group', 'aria-label': g.title ?? 'Note rows' },
         g.title ? h('h3', {}, g.title) : null,
         table(
-          ['Sound', 'Note', 'Channel', 'Comments'],
-          g.rows.map((t) => [t.sound_name, num(triggerNotes(t)), t.midi_channel !== undefined ? num(t.midi_channel) : h('span', { class: 'dim' }, '—'), [t.sound_description, t.comments, t.velocity_usage].filter(Boolean).join(' ') || h('span', { class: 'dim' }, '—')]),
+          ['Sound', 'Note', 'Channel', 'Comments', ...(test ? ['Test'] : [])],
+          g.rows.map((t) => {
+            const n = triggerNote(t);
+            return [
+              t.sound_name,
+              num(triggerNotes(t)),
+              t.midi_channel !== undefined ? num(t.midi_channel) : h('span', { class: 'dim' }, '—'),
+              [t.sound_description, t.comments, t.velocity_usage].filter(Boolean).join(' ') || h('span', { class: 'dim' }, '—'),
+              ...(test ? [n === undefined ? h('span', { class: 'dim' }, '—') : playButton(test, n, t.sound_name)] : []),
+            ];
+          }),
           g.title ?? 'Note rows',
+          !!test,
         ),
       ),
     ),
@@ -335,7 +385,7 @@ function sources(p: DeviceProfile): HTMLElement {
     { class: 'sec', id: sectionId('sources'), 'aria-labelledby': `${sectionId('sources')}-h` },
     h('h2', { id: `${sectionId('sources')}-h`, tabindex: -1 }, 'Sources'),
     p.sources.length
-      ? table(['About', 'Source', 'Status'], p.sources.map((s) => [s.about, s.source, statusBadge(s.status)]), 'Sources')
+      ? table(['About', 'Source', 'Status'], p.sources.map((s) => [sourceAbout(s), s.source, statusBadge(s.status)]), 'Sources')
       : h('p', { class: 'empty-sec' }, 'No sources listed: treat every fact on this page as untested.'),
     h(
       'div',
@@ -366,18 +416,26 @@ function notes(p: DeviceProfile): HTMLElement {
   );
 }
 
-const BODY: Record<ProfileSection, (p: DeviceProfile) => HTMLElement> = { identity, voices, controls, triggers, programs, engine, sequencer, storage, timing };
+const BODY: Record<ProfileSection, (p: DeviceProfile, test?: TestHooks) => HTMLElement> = { identity, voices, controls, triggers, programs, engine, sequencer, storage, timing };
 
-/** The whole device page body. */
-export function devicePage(p: DeviceProfile): HTMLElement {
-  return h(
+/** The whole device page body; with `test`, the Test on the device section and its Play buttons and sliders. */
+export function devicePage(p: DeviceProfile, test?: TestHooks): HTMLElement {
+  const page = h(
     'article',
     { class: 'device', 'aria-label': deviceName(p.manufacturer, p.model) },
     h('header', { class: 'dhead' }, h('h1', {}, deviceName(p.manufacturer, p.model)), p.engine?.device_type ? h('span', { class: 'dim' }, TYPE_LABEL[p.engine.device_type]) : null),
-    ...DEVICE_SECTIONS.map((s) => section(p, s, () => BODY[s](p))),
+    test ? test.section : null,
+    ...DEVICE_SECTIONS.map((s) => section(p, s, () => BODY[s](p, test))),
     sources(p),
     notes(p),
   );
+  test?.bind(page);
+  return page;
 }
 
-export const SECTION_NAV: [ProfileSection | 'sources' | 'notes', string][] = [...DEVICE_SECTIONS.map((s) => [s, SECTION_TITLE[s]] as [ProfileSection, string]), ['sources', 'Sources'], ['notes', 'Notes']];
+export const SECTION_NAV: [ProfileSection | 'sources' | 'notes' | 'test', string][] = [
+  ['test', 'Test on the device'],
+  ...DEVICE_SECTIONS.map((s) => [s, SECTION_TITLE[s]] as [ProfileSection, string]),
+  ['sources', 'Sources'],
+  ['notes', 'Notes'],
+];

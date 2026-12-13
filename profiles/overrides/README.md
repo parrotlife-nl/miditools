@@ -17,7 +17,7 @@ an upstream pull request has no place here.
   "identity": { "id": "<profile id>", "manufacturer": "<as in MIDI Guide>", "model": "<as in MIDI Guide>" },
   "controls": [{ "section": "<section>", "parameter_name": "<name>", "cc_msb": 0 }],
   "triggers": [{ "section": "<section>", "sound_name": "<name>", "note_number_default_value": 36 }],
-  "sources": [{ "about": "controls", "source": "<where the correction comes from>", "status": "hardware" }]
+  "sources": [{ "about": ["controls"], "source": "<where the correction comes from>", "status": "hardware" }]
 }
 ```
 

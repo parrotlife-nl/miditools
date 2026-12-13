@@ -40,11 +40,11 @@
   },
   "sequencer": { "pattern_steps": [1, 16], "step_resolutions": ["16th", "8th", "4th"], "patterns": 500, "tracks": 1 },
   "sources": [
-    { "about": "controls", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
-    { "about": "engine, timing", "source": "MIDAS device profile minilogue_xd.json, from the KORG minilogue xd MIDI Implementation rev 1.01 and Owner's Manual", "status": "documentation" },
-    { "about": "engine.cc_types VCO 1 wave positions", "source": "MIDAS, checked by ear on the unit", "status": "hardware" },
-    { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" },
-    { "about": "sequencer", "source": "KORG minilogue xd Owner's Manual (E8): p. 41 SEQ EDIT (Step Length, Step Resolution), Introduction (500 programs)", "status": "documentation" }
+    { "about": ["controls"], "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": ["engine", "timing"], "source": "MIDAS device profile minilogue_xd.json, from the KORG minilogue xd MIDI Implementation rev 1.01 and Owner's Manual", "status": "documentation" },
+    { "about": ["engine.cc_types.VCO 1 wave"], "detail": "positions", "source": "MIDAS, checked by ear on the unit", "status": "hardware" },
+    { "about": ["storage"], "source": "Librarian proposal §7.2", "status": "untested" },
+    { "about": ["sequencer"], "source": "KORG minilogue xd Owner's Manual (E8): p. 41 SEQ EDIT (Step Length, Step Resolution), Introduction (500 programs)", "status": "documentation" }
   ],
   "notes": [
     "Polyphony 4 is the POLY voice-mode maximum: DUO plays 2, UNISON is mono, CHORD plays a chord per note. Voice mode is per program, so the setup's polyphony override follows the program.",

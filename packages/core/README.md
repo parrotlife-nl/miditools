@@ -30,6 +30,16 @@ Use several inputs and outputs at once; a voice is a port plus a channel. Recogn
 `request` on `ports.output` and resolves with the `count` SysEx messages on `ports.input` that `accept(data, index)`
 takes (default 1, timeout 2000 ms from sending or the last part). Too slow: `SysexTimeoutError` with `received`.
 `paceMs` is the least time between two requests on the same output, kept across calls. Storage recipes read through it.
+Raw mode (`exchangeSysex(ports, request, { until: { quietMs, maxMs }, paceMs, clock, signal })`, for the SysEx sandbox)
+resolves with every SysEx message that arrives once the request is sent, no matching, as `{ t, data }[]` with `t` in ms
+after sending; other messages are ignored. It ends `quietMs` after the last message (or after sending, if none came)
+or at `maxMs` after sending, whichever is first; an empty list is an answer, not an error. It takes its turn in the
+output's queue like any exchange, and `signal` aborts it the same way. `quietMs` must be > 0 and `maxMs` >= `quietMs`.
+
+**Bytes** (`src/midi/bytes.ts`): `parseBytes('F0 7E 7F 06 01 F7')`, `formatBytes(bytes)`. `splitSysex(bytes)` splits a
+typed or pasted byte stream into `{ messages, stray }`: whole F0 … F7 messages, and every other byte in stream order.
+Realtime bytes (F8–FF) inside a message are stray and the message goes on; a message cut short by another F0 (which
+starts the next), by any other status byte, or by the end of the stream is stray, that status byte too.
 
 ### Scheduler (`src/scheduler/`)
 
@@ -69,6 +79,11 @@ Same interface as hardware, deterministic with a `seed`. Delays and jitter take 
 - `createLoopback({ delay, loss, byteMs, queueLimitBytes })`: `{ output, input, sent, lost, overflowed }`; what is
   sent comes back, respecting send timestamps. `byteMs: DIN_BYTE_MS` (0.32) makes it a DIN cable: messages queue on
   the wire, and with `queueLimitBytes` a message sent while more bytes wait is lost (`overflowed`, apart from `lost`).
+- `simulatedDeviceFor(profile, { sound: [{ slot, data }] }, options)`: a SysEx device for a profile, items keyed by
+  item type and answered through the profile's SysEx storage recipes (a type without one throws `StorageRecipeError`).
+  It answers the Identity Request with `profileIdentityReply(profile, deviceId)`: the `identity_reply` pattern with
+  `xx` as 00 (as `deviceId` in byte 2) and `..` as nothing, so `findByIdentity` recognises it; without a pattern a
+  Universal Identity Reply from `sysex_manufacturer_id` (family, model, version 00); without either no reply.
 - `createSysexDevice({ rules, replyDelay, gapMs, deviceId, channel, storage })`: answers requests from a table (hex
   text, `??` wildcards); Identity Reply by default. `storage: [{ recipe, items: [{ slot, bank?, data }] }]` makes it
   answer a storage recipe's dump requests with packed, checksummed dumps (`buildStorageDump`) of the unpacked `data`.
@@ -77,6 +92,17 @@ Same interface as hardware, deterministic with a `seed`. Delays and jitter take 
   inside a beat keep the old tempo for that many beats after a tempo change. `setPulsesPerNote(n)` changes the grid between runs.
 - `createFreeRunner({ bpm, tempoErrorPpm, jitter, startAt, channel, note })`: a device on its own clock, a note every
   beat from `start(t)` (or `startAt` once someone listens); no clock input. Two drift apart by their ppm difference.
+- `createPlayer({ crosstalk, seed })`: `play(events, origin)` delivers each `{ t, data }` with timeStamp exactly
+  `origin + t`; a new `play` replaces a running one. `stop()` drops what is queued and sends note-offs now for held
+  notes. `crosstalk: [{ from, to, minVelocity, afterMs, level, channel? }]`: a note-on on `from` at `minVelocity` or
+  more adds a hit on `to` `afterMs` later at round(velocity × `level`) (none if that rounds to 0), on the source's
+  channel unless `channel` is given, with a note-off `CROSSTALK_GATE_MS` (10) later whatever the source's gate.
+- `createTapper({ audioDelayMs, offset, note, channel, velocity, seed })`: `{ input, click }`; pass `click` to the
+  `Metronome` as its `ClickFn`; a click at `t` gives a tap at `t + audioDelayMs + offset`, note-off `TAP_GATE_MS` (20) later.
+  Default channel 10, note 37, velocity 100.
+- `createReceiver()`: `{ output, received, clear }`; `received` keeps every message sent, `{ t, data }`, with `t` the
+  timestamp the tool gave `send` (or the send time without one). A future-timestamped message appears once the clock
+  reaches it; `output.clear()` drops it before then.
 
 Every simulated port also takes `sysex` (default false: SysEx throws an `InvalidAccessError`, like Web MIDI without
 the permission; `hub.add(port)` sets it to the hub's `sysex`) and, for inputs, `timestampGridMs` (floors delivered
@@ -183,6 +209,13 @@ p.voices; p.engine; p.sequencer; p.storage; p.timing; p.controls; p.triggers; p.
 Voices are keyed by vocabulary ids (`kick`, `hihat_closed`, `bass`, `synth`; `kick_alt` for an alternate sound),
 each with `name`, `note` (null when melodic), MIDI Guide `channel` where given, and its `controls` (name, `cc` or `nrpn`).
 
+Each of `p.sources` has `about`, the dotted paths into the profile it speaks for (`["engine.polyphony", "timing"]`),
+an optional `detail` (page references, which part of a section), `source` and `status`. `validateExtension` and
+`validateProfile` refuse a path that names no place in `device-profile.schema.json`; `sourcePathProblems(path)` gives
+the reasons for one path. A segment under a map (`voices`, `engine.cc_types`, the storage recipes) is a key, checked
+against the map's key rule (`engine.cc_types.VCO 1 wave`); a path goes on through an array into its items
+(`storage.routes.level`).
+
 **Browse** (`searchProfiles(index or entries, query, filters)`): every word of the query must appear in maker plus
 model, case and punctuation ignored (`tr8s` finds TR-8S); filters `manufacturer` (exact), `device_type` (one or a
 list), `verification` (at least one fact at that status) and `known` (all listed). Index order is kept. An index
@@ -204,6 +237,7 @@ const item = await readStorageItem({ input, output }, recipe, 300, { channel: 1 
 item.messages; item.data; item.name; item.problems;          // unpacked data; wrong lengths and checksums listed
 matchStorageResponse(recipe, msg, { slot: 300, channel: 1 }); checkStorageLength(recipe, msgs);
 verifyStorageChecksum(recipe, msg); storageChecksum('roland', bytes);
+checkStorageItem(recipe, msgs, { slot: 300, channel: 1 });    // one verdict for a received item (below)
 pack7bit(data, '7bit-msb-first'); unpack7bit(packed);         // also '7bit-msb-first-reversed', 'none'
 decodeStorageItem(recipe, msgs); decodeStorageName(recipe, data);
 buildStorageDump(recipe, params, data);                      // what the device sends (tests, the simulated device)
@@ -218,6 +252,11 @@ item data (exactly once in a response, where it is the run of any length; at mos
 byte over `checksum.from` up to itself (`roland`, `sum7`, `xor7`); `xx` any byte in responses. A placeholder
 without a value matches any byte; a value that doesn't fit throws `StorageRecipeError`. File patterns are text with
 `{slot}`, `{bank}` (`+offset`, `:width` zero-padded digits), `{name}` and `*`, matched without regard to case.
+`checkStorageItem` is the verdict every tool shows: per message `match` (as `matchStorageResponse`, with
+`message: i`), else `mismatchAt` (first byte that doesn't fit; the message length when it ends early: the bytes
+after `{data}` are read from the end) and `expected` (two hex digits, or "any byte" for a missing byte), and
+`checksum` when the recipe has one; `length` (sizes against `length`), `count` (against `messages`, default 1, else
+null) and `name` (when every message matches and the recipe has a name location, else null).
 `validateExtension` and `validateProfile` also run `storageRecipeProblems` (route type, items, templates,
 checksum placement, per-message lengths). The byte pattern code of `identity_reply` is shared: `matchBytePattern`.
 
@@ -231,6 +270,7 @@ overrides }`, two booleans and the number of overrides applied (General MIDI: `{
 `validateProfile`, `validateProfileIndex` and `validateVocabulary` check the envelope first and refuse another `schemaVersion` with a clear
 message, then the JSON Schema in `profiles/schemas/`. `parseMidiGuideControls` / `writeMidiGuideControls` (and the
 `Triggers` pair) read and write MIDI Guide CSV unchanged, for imports and upstream contributions.
+`VELOCITY_RESPONSE` gives each `engine.velocity_response` value a label and one plain sentence, so every tool words it the same.
 
 **Vocabulary** (`vocabulary()`, bundled): `vocabularyMode('dorian')` (intervals, MusicXML name; `harmonic_minor`
 exports as `minor`), `modePitchClasses`, `parseNumeral('vii7b5')`, `parseChordSymbol('Am7')`, `swingPreset(58)`,
