@@ -1,9 +1,8 @@
 /** The loop range on the overview strip and the take's timeline of segments (proposal §5, §8, §9.4). */
-import { PPQ, type ScheduledEvent } from '@miditools/core';
+import { PPQ, SegmentFeed, beatsFrom, clockOf, listStream, pieceAt, type ScheduledEvent, type Segment } from '@miditools/core';
 import { describe, expect, test } from 'vitest';
 import { barOf } from '../src/judge';
 import { barAt, loopPart, passBarStarts, rangeMs, rangeOf, rangeText, stripKey, stripPosition, type StripSelection } from '../src/loop';
-import { SegmentFeed, beatsFrom, clockOf, listStream, pieceAt, type Segment } from '../src/timeline';
 
 const FOUR = { count: 4, unit: 4 };
 

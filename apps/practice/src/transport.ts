@@ -10,16 +10,23 @@
  */
 import {
   MidiClock,
+  Metronome,
   PPQ,
+  SegmentFeed,
   barSeries,
+  clockOf,
+  listStream,
+  pieceAt,
+  segmentAt,
   tickToMs,
   type MidiInputPort,
   type MidiMessage,
   type MidiOutputPort,
+  type PieceEvent,
   type PlayerEvent,
   type ScheduleHandle,
-  type ScheduledEvent,
   type Scheduler,
+  type Segment,
   type SimulatedPlayer,
   type Strictness,
   type TempoMap,
@@ -58,7 +65,6 @@ import type { Role, Song } from './song';
 import { demoStream, demoTake } from './sim/demotake';
 import { GuardedOutput } from './sound/guard';
 import type { Sound } from './sound/sound';
-import { SegmentFeed, beatsFrom, clockOf, listStream, pieceAt, segmentAt, type PieceEvent, type Segment } from './timeline';
 
 /** Time from pressing play to the first count-in click, ms of the page clock, so the first events are not late. */
 export const LEAD_MS = 300;
@@ -71,7 +77,7 @@ export const PASS_GRACE_MS = 50;
  * on time even when a main-thread timer runs late.
  */
 export const PASS_LEAD_MS = 100;
-/** A click this late is skipped rather than played out of time, ms (as core's Metronome). */
+/** A click this late is skipped rather than played out of time, ms. */
 const CLICK_MAX_LATE_MS = 15;
 
 export interface LoopSetup {
@@ -237,6 +243,7 @@ export class Transport {
   private wrongAt: { t: number; key: number }[] = [];
   private viewNotes: ViewNote[] = [];
   private handles: ScheduleHandle[] = [];
+  private metronome: Metronome | null = null;
   private timers: (() => void)[] = [];
   private midiClock: MidiClock | null = null;
   private clockGuard: GuardedOutput | null = null;
@@ -302,26 +309,17 @@ export class Transport {
 
     // The count-in runs at the tempo and meter of the bar the take starts in, at the tempo %.
     const startBar = setup.loop?.range.from ?? 0;
-    let first = { start: 0, length: 0, beats: 4 };
+    let first = { start: 0, length: 0 };
     for (const bar of barSeries(meter0, meterMap)) {
       if (bar.index < startBar) continue;
-      first = { start: bar.start, length: bar.length, beats: bar.meter.count };
+      first = { start: bar.start, length: bar.length };
       break;
     }
     this.startTick = first.start;
-    const startMs = tickToMs(first.start, tempo);
-    const beatMs = (tickToMs(first.start + first.length, tempo) - startMs) / first.beats / rate;
-    const countBeats = Math.max(0, Math.round(setup.countInBars)) * first.beats;
-    this.origin = this.clock.now() + LEAD_MS + countBeats * beatMs;
+    const barMs = (tickToMs(first.start + first.length, tempo) - tickToMs(first.start, tempo)) / rate;
+    this.origin = this.clock.now() + LEAD_MS + Math.max(0, Math.round(setup.countInBars)) * barMs;
     const origin = this.origin;
     this.running = true;
-
-    const click = (countIn: boolean, accent: boolean) => (at: number) => {
-      if (!countIn && !setup.metronome) return;
-      if (this.scheduler.now() - at > CLICK_MAX_LATE_MS) return;
-      this.sound?.click(at, accent);
-    };
-    const countIn: ScheduledEvent[] = Array.from({ length: countBeats }, (_, k) => ({ t: origin - (countBeats - k) * beatMs, call: click(true, k % first.beats === 0) }));
 
     if (setup.loop) this.segs.push({ at: origin, from: setup.loop.start, to: setup.loop.end, rate });
     else if (setup.wait) {
@@ -330,10 +328,12 @@ export class Transport {
       this.segs.push({ at: origin, from: 0, to: this.chords[0]?.t ?? song!.durationMs, rate });
     } else this.segs.push({ at: origin, from: 0, to: Infinity, rate });
 
-    const clicks = function* (from: number): Generator<PieceEvent> {
-      for (const b of beatsFrom(from, tempo, meterMap, meter0)) yield { s: b.s, call: click(false, b.accent) };
-    };
-    this.handles.push(this.scheduler.add(new SegmentFeed(this.segs, clicks, countIn)));
+    const sound = this.sound;
+    const metronome = new Metronome(this.scheduler, (t, accent) => sound?.click(t, accent));
+    metronome.enabled = setup.metronome;
+    metronome.maxLateMs = CLICK_MAX_LATE_MS;
+    metronome.start({ segments: this.segs, tempo, meterMap, countInBars: setup.countInBars });
+    this.metronome = metronome;
     if (song && setup.sound) this.handles.push(this.scheduler.add(new SegmentFeed(this.segs, listStream(backing(song, setup.roles, setup.sound)))));
     if (setup.clockOutput && !setup.wait) {
       this.clockGuard = new GuardedOutput(setup.clockOutput, () => this.clock.now());
@@ -682,6 +682,8 @@ export class Transport {
 
   private halt(at: number) {
     this.running = false;
+    this.metronome?.stop();
+    this.metronome = null;
     for (const cancel of this.timers) cancel();
     this.timers = [];
     for (const h of this.handles) h.cancel();

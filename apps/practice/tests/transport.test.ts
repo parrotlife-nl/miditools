@@ -185,3 +185,25 @@ describe('backing, MIDI clock and misses without input', () => {
     expect(end.result.summary.grades.missed).toBe(2);
   });
 });
+
+describe('the count-in counts the metronome beats', () => {
+  test('a 6/8 bar at 120 BPM counts two dotted quarters of 750 ms, accent on the first', () => {
+    // 120 BPM = 500,000 µs per quarter; 6/8 = 3 quarters = 1500 ms a bar, two beats of 750 ms.
+    const conduct = [
+      [0, { meta: true, type: 'trackName', text: 'Tempo' }],
+      [0, { meta: true, type: 'setTempo', microsecondsPerBeat: 500000 }],
+      [0, { meta: true, type: 'timeSignature', numerator: 6, denominator: 8, metronome: 36, thirtyseconds: 8 }],
+    ] as Parameters<typeof smf>[0][number];
+    const song = readSong(smf([conduct, [[0, { meta: true, type: 'trackName', text: 'Piano' }], ...note(0, 240, 60)]]), 'six-eight.mid');
+    const r = rig(song);
+    const rec = recorder();
+    r.transport.start({ ...r.base, sound: rec.sound, countInBars: 1 }, r.view);
+    const o = r.transport.origin;
+    expect(o).toBe(START + LEAD_MS + 1500);
+    r.clock.advance(5000);
+    expect(rec.calls.clicks).toEqual([
+      [o - 1500, true],
+      [o - 750, false],
+    ]);
+  });
+});
