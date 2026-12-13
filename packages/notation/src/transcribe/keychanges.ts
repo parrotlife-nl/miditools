@@ -1,6 +1,9 @@
 /**
  * Key changes (Score proposal §6.8, phase 3): key detection on sliding 8-bar windows, proposing a change only where a
- * new key signature lasts at least 8 bars. A pure function of the transcribed score, run after transcription.
+ * new key signature lasts at least 8 bars. A bar that fits the old signature better vetoes the change, unless the next 2
+ * sounding bars both fit the new one strictly better: one outlier (a dominant, a borrowed chord, a chromatic run) is part
+ * of the new key, a bar the music after doesn't confirm is not. A pure function of the transcribed score, run after
+ * transcription.
  */
 import { detectKey, type KeyCandidate, type KeySig } from '@miditools/core';
 import type { ScoreModel } from '../model/score';
@@ -88,28 +91,50 @@ export function detectKeyChanges(score: ScoreModel, opening: KeySig, windowBars 
       b = end;
       continue;
     }
-    // Place the bar line: the split near the run's start that leaves the fewest notes outside each side's scale.
+    // A single bar on the new side may fit the old signature better (a dominant of a minor key, a chromatic run, a
+    // borrowed chord) and still belong to the new key; it does when the next 2 sounding bars fit the new signature
+    // strictly better. Two such bars in a row, or a lone one that the music after doesn't confirm, still count.
+    const oldFits = (y: number) => outside(hists[y], current.fifths) < outside(hists[y], k.fifths);
+    const exempt = (y: number) => {
+      if (!oldFits(y)) return false;
+      let confirmed = 0;
+      for (let z = y + 1; z < n && confirmed < 2; z++) {
+        if (!sounds[z]) continue;
+        if (outside(hists[z], k.fifths) >= outside(hists[z], current.fifths)) return false;
+        confirmed++;
+      }
+      return confirmed === 2;
+    };
+    // Place the bar line: the split near the run's start that leaves the fewest notes outside each side's scale, an
+    // exempt bar on the new side costing nothing. Exemptions alone would let the old key's last bars slide into the
+    // new side, so a tie goes to the split with fewer outside notes before exemptions, then to the one nearest where
+    // the run starts.
     let at = b;
-    let bestCost = Infinity;
-    // On a tie, the split nearest where the run starts.
+    let best = [Infinity, Infinity];
     for (let x = Math.max(earliest, b - before - 1); x <= Math.min(n - windowBars, b + before + 1); x++) {
       let cost = 0;
-      for (let y = Math.max(0, b - windowBars); y < Math.min(n, b + windowBars); y++) cost += y < x ? outside(hists[y], current.fifths) : outside(hists[y], k.fifths);
-      if (cost < bestCost || (cost === bestCost && Math.abs(x - b) < Math.abs(at - b))) [at, bestCost] = [x, cost];
+      let raw = 0;
+      for (let y = Math.max(0, b - windowBars); y < Math.min(n, b + windowBars); y++) {
+        const out = y < x ? outside(hists[y], current.fifths) : outside(hists[y], k.fifths);
+        raw += out;
+        if (y < x || !exempt(y)) cost += out;
+      }
+      if (cost < best[0] || (cost === best[0] && (raw < best[1] || (raw === best[1] && Math.abs(x - b) < Math.abs(at - b)))))
+        [at, best] = [x, [cost, raw]];
     }
-    if (bestCost === Infinity) {
+    if (best[0] === Infinity) {
       b = end;
       continue;
     }
-    // Lasting 8 bars is judged on the bars themselves: the first 8 with notes from the change must not fit the old
-    // signature better than the new one. A short move to a neighbouring key, which windows over the old key's
-    // material already read as the new one, fails here, and so does a section that runs into silence.
+    // Lasting 8 bars is judged on the bars themselves: none of the first 8 with notes from the change may fit the old
+    // signature better than the new one unless exempt. A short move to a neighbouring key, which windows over the old
+    // key's material already read as the new one, fails here, and so does a section that runs into silence.
     let sounding = 0;
     let holds = true;
     for (let y = at; y < n && sounding < windowBars; y++) {
       if (!sounds[y]) continue;
       sounding++;
-      if (outside(hists[y], current.fifths) < outside(hists[y], k.fifths)) holds = false;
+      if (oldFits(y) && !exempt(y)) holds = false;
     }
     if (!holds || sounding < windowBars) {
       b = end;
