@@ -27,8 +27,8 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const sharedUpstreamTodo = onceUntilFailure(() => loadUpstreamTodo());
 
 /**
- * The devices MIDI Guide has no file for yet, filled in when the list arrives. Only a failure is announced: the list
- * itself would be read aloud on every device page. A failed load is a quiet line with Try again; the rest of
+ * The devices MIDI Guide has no file for yet, filled in when the list arrives. Only a failure and a retry the user asked for are
+ * announced: the list itself would be read aloud on every device page. A failed load is a quiet line with Try again; the rest of
  * Contribute works without it.
  */
 function notInGuide(load: () => Promise<UpstreamTodo>): HTMLElement {
@@ -39,9 +39,12 @@ function notInGuide(load: () => Promise<UpstreamTodo>): HTMLElement {
   const status = h('p', { role: 'status' });
   const retry = h('button', { type: 'button', class: 'btn', onclick: () => void show(true) }, 'Try again') as HTMLButtonElement;
   const failed = h('div', { 'data-state': 'failed' }, status, h('p', { class: 'actions' }, retry));
+  let loading = false;
   const show = async (again = false) => {
-    if (body.getAttribute('aria-busy') === 'true') return;
-    body.setAttribute('aria-busy', 'true');
+    if (loading) return;
+    loading = true;
+    // A retry is not marked busy: the status line inside must be announced while it loads.
+    if (!again) body.setAttribute('aria-busy', 'true');
     // Try again stays where it is (and keeps focus) while the list loads again.
     if (again) status.replaceChildren('Loading the list again…');
     else body.replaceChildren(h('p', { class: 'dim' }, 'Loading the list…'));
@@ -52,6 +55,7 @@ function notInGuide(load: () => Promise<UpstreamTodo>): HTMLElement {
       status.replaceChildren('The list could not be loaded. ', h('span', { class: 'dim' }, message(e)));
       if (!body.contains(failed)) body.replaceChildren(failed);
       body.removeAttribute('aria-busy');
+      loading = false;
       if (again) retry.focus();
       return;
     }
@@ -65,6 +69,7 @@ function notInGuide(load: () => Promise<UpstreamTodo>): HTMLElement {
         : h('p', { class: 'dim' }, 'None: every device on the list has a MIDI Guide file now.'),
     );
     body.removeAttribute('aria-busy');
+    loading = false;
     // Try again is gone with the failed line: focus goes to the section it loaded.
     if (again) heading.focus();
   };

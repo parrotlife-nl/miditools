@@ -106,6 +106,8 @@ describe('Contribute: not in MIDI Guide yet', () => {
     button(sec, 'Try again').click();
     expect(document.activeElement).toBe(button(sec, 'Try again'));
     expect(status.textContent).toBe('Loading the list again…');
+    // Not busy during a retry, so the status line is announced.
+    expect(sec.querySelector('[aria-busy]')).toBeNull();
     await flush();
     expect(sec.querySelectorAll('[role="status"]')).toHaveLength(1);
     expect(sec.querySelector('[role="status"]')).toBe(status);
