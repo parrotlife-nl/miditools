@@ -8,6 +8,7 @@ import { h } from '@miditools/ui';
 import { devicePage, SECTION_NAV, sectionId, statusBadge } from './device';
 import { browse, deviceName, deviceTypes, EMPTY_BROWSE, KNOWN_LABEL, KNOWN_ORDER, STATUS_LABEL, statusesPresent, TYPE_LABEL, type BrowseState } from './model';
 import { BROWSE_HREF, deviceHref, parseRoute, type Route } from './route';
+import { SandboxPanel } from './sandbox-panel';
 import { TestPanel } from './test-panel';
 
 const TITLE = 'Profiles · Miditools';
@@ -41,6 +42,8 @@ export class App {
   private hub: MidiHub | null = null;
   /** The current device page's Test on the device section; disposed when the page goes. */
   private test: TestPanel | null = null;
+  /** The current device page's SysEx sandbox; it sends through the Test on the device ports. */
+  private sandbox: SandboxPanel | null = null;
   /** The page's one scheduler (Core spec §4.2), made with the first device page; device pages share it. */
   private scheduler: Scheduler | null = null;
   /** The current or last device page's simulated device, for the test hook: it outlives the page that made it. */
@@ -76,6 +79,8 @@ export class App {
   }
 
   private endTest(): void {
+    this.sandbox?.dispose();
+    this.sandbox = null;
     this.test?.dispose();
     this.test = null;
   }
@@ -287,13 +292,15 @@ export class App {
     if (ticket !== this.ticket) return;
     this.endTest();
     this.scheduler ??= new Scheduler();
-    this.test = new TestPanel(this.midiHub(), profile, { scheduler: this.scheduler });
+    const test = new TestPanel(this.midiHub(), profile, { scheduler: this.scheduler, onChange: () => this.sandbox?.portsChanged() });
+    this.test = test;
+    this.sandbox = new SandboxPanel(profile, { scheduler: this.scheduler, ports: () => test.sysexPorts(), channel: () => test.midiChannel });
     this.lastSim = this.test.sim;
     this.el.side.replaceChildren(
       back,
       h('ul', { class: 'toc' }, ...SECTION_NAV.map(([s, label]) => h('li', {}, h('button', { class: 'link', onclick: () => focusSection(s) }, label)))),
     );
-    this.el.main.replaceChildren(devicePage(profile, this.test));
+    this.el.main.replaceChildren(devicePage(profile, this.test, this.sandbox));
     this.el.main.scrollTop = 0;
     this.el.main.focus({ preventScroll: true });
   }

@@ -94,6 +94,23 @@ describe('Test on the device', () => {
     panel.dispose();
   });
 
+  test('on the simulated device, a profile without identity bytes says why there is no reply', async () => {
+    const p = profile();
+    p.identity = { id: 'box', manufacturer: 'Acme', model: 'Box' };
+    const { clock, panel, page } = setup(p);
+    choose(page, 'test-out', panel.sim.output.id);
+    page.querySelector<HTMLButtonElement>('#test-identify')!.click();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    clock.advance(1100);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    const result = page.querySelector('[aria-label="Identity Reply"]')!;
+    expect(result.querySelector('h3')!.textContent).toBe('No reply');
+    expect(result.querySelector('p')!.textContent).toBe(
+      'This profile gives no Identity Reply pattern or SysEx manufacturer id, so the simulated device has nothing to answer with. A real device may still answer.',
+    );
+    panel.dispose();
+  });
+
   test('leaving the page ends the notes and takes the simulated device off the port list', () => {
     const { clock, hub, panel, page } = setup();
     choose(page, 'test-out', panel.sim.output.id);

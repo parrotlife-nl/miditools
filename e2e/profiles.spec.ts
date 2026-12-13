@@ -128,3 +128,52 @@ test('test on the device: a drum machine starts on its MIDI Guide channel', asyn
   await sec.getByRole('button', { name: 'Send Identity Request' }).click();
   await expect(sec.getByRole('status', { name: 'Identity Reply' })).toContainText('This profile has no Identity Reply to compare with');
 });
+
+test('SysEx sandbox: read the TB-3 Patch block with its recipe, then send a raw Identity Request', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/profiles/#/device/tb3');
+  await page.locator('#sec-test').getByLabel('Output', { exact: true }).selectOption({ label: 'Simulated TB-3 (no sound)' });
+  const sbx = page.locator('#sec-sandbox');
+  await expect(sbx.getByRole('heading', { name: 'SysEx sandbox' })).toBeVisible();
+  await expect(sbx).toContainText('Simulated data');
+
+  // RQ1 for address 00 20 00 00, size 00 00 00 21; Roland checksum over 00 20 00 00 00 00 00 21: 128 - 41H = 3FH.
+  await expect(sbx.locator('#sbx-request')).toHaveText('F0 41 10 00 00 7B 11 00 20 00 00 00 00 00 21 3F F7');
+  await sbx.getByRole('button', { name: 'Send request' }).click();
+  await expect(sbx.getByRole('status', { name: 'Recipe answer' })).toHaveText('Fits the recipe · 1 message · no problems');
+  const answer = sbx.locator('#sbx-recipe-answer');
+  await expect(answer).toContainText('Checksum right');
+  // The TB-3's Patch block is the sound being played: no slot in the request and no name in the address map.
+  await expect(answer.locator('#sbx-name')).toHaveText('This recipe has no name location');
+  // DT1 of 33 simulated zero bytes; checksum over 00 20 00 00 and the zeros: 128 - 20H = 60H.
+  const msg = answer.getByRole('group', { name: 'Message 1' });
+  await expect(msg).toContainText('46 bytes');
+  // Rows of 16 at offsets 0, 16 and 32; the last holds data bytes 21–32, the checksum and F7.
+  await expect(msg.locator('th')).toHaveText(['0', '16', '32']);
+  await expect(msg.locator('td').first()).toHaveText('F0 41 10 00 00 7B 12 00 20 00 00 00 00 00 00 00');
+  await expect(msg.locator('td').last()).toHaveText('00 00 00 00 00 00 00 00 00 00 00 00 60 F7');
+  expect(await received(page)).toContain('F0 41 10 00 00 7B 11 00 20 00 00 00 00 00 21 3F F7');
+  await expect(sbx.getByRole('switch', { name: 'Write mode' })).toBeDisabled();
+
+  await sbx.getByLabel('Messages to send (hex)').fill('F0 7E 7F 06 01 F7');
+  await sbx.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(sbx.getByRole('status', { name: 'Raw answer' })).toHaveText('1 message sent · 1 reply');
+  await expect(sbx.locator('#sbx-raw-answer')).toContainText('F0 7E 10 06 02 41 00 02 00 00 00 00 00 00 F7');
+
+  // A DT1 to Patch Distortion (00 20 10 00) starts like the recipe's write: refused, and Send has nothing to send.
+  await sbx.getByLabel('Messages to send (hex)').fill('F0 41 10 00 00 7B 12 00 20 10 00 00 50 F7');
+  await expect(sbx.getByText('Write message, not sent: F0 41 10 00 00 7B 12 00 20 10 00 00 50 F7')).toBeVisible();
+  await expect(sbx.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  // No write message (DT1 is 12H at byte 6) ever reached the device.
+  expect((await received(page)).filter((m) => m.startsWith('F0 41 10 00 00 7B 12'))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('SysEx sandbox: a device without SysEx storage recipes says so', async ({ page }) => {
+  await page.goto('/profiles/#/device/deluge');
+  const sbx = page.locator('#sec-sandbox');
+  await expect(sbx.getByRole('heading', { name: 'No SysEx storage recipes for this device' })).toBeVisible();
+  await expect(sbx).toContainText('files on a card or drive');
+  await expect(sbx.getByLabel('Messages to send (hex)')).toBeVisible();
+});
