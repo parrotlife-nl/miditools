@@ -1,18 +1,20 @@
 /**
  * My devices (Profiles proposal §7): profiles the user made or changed, kept in this browser in core's `profiles`
  * storage namespace (Core spec §4.7). A device is a MIDI Guide CSV part (CC and note rows, as MIDI Guide CSV text) plus
- * an extension (`.mtdevice`), resolved in the browser with core's resolveProfile, exactly as the build resolves the
- * repository's devices. Records carry a schema version; another version is refused with a notice, never migrated.
+ * an extension (`.mtdevice`), resolved in the browser exactly as the build resolves the repository's devices. Its
+ * attribution comes from its record: where it started and whether it was changed here (CC BY-SA 4.0 §3(a)). Records
+ * carry a schema version; another version is refused with a notice, never migrated.
  */
 import {
+  EXTENSIONS_ATTRIBUTION,
   generalMidi,
   midiGuideAttribution,
+  parseCsvRecords,
   parseMidiGuideControls,
   parseMidiGuideTriggers,
   ProfileError,
   profileIdFor,
   PROFILES_VERSION,
-  resolveProfile,
   storeDelete,
   storeGet,
   storeKeys,
@@ -22,13 +24,26 @@ import {
   writeMidiGuideControls,
   writeMidiGuideTriggers,
 } from '@miditools/core';
-import type { DeviceExtension, DeviceIdentity, DeviceProfile, ExtensionVoice, MidiGuideControl, MidiGuidePin, MidiGuideTrigger, ProfileControl, ProfileTrigger } from '@miditools/core';
+import type { Attribution, DeviceExtension, DeviceIdentity, DeviceProfile, ExtensionVoice, MidiGuideControl, MidiGuidePin, MidiGuideTrigger, ProfileControl, ProfileTrigger } from '@miditools/core';
 import { deviceName } from './model';
+import { resolveProfile } from './resolve';
 
 export const MY_DEVICE_KIND = 'profiles-my-device';
 export const MY_DEVICE_VERSION = 1;
 const NS = 'profiles';
 const PREFIX = 'mine:';
+
+/** Where the CC and note rows of imported files come from, as the user said at import. */
+export type RowsFrom = { from: 'midi-guide'; repository?: string; commit?: string } | { from: 'own' };
+
+/** How a device started, kept for its attribution. */
+export type MyDeviceSource =
+  /** A copy of a device in the list, with that profile's attribution as it was. */
+  | { kind: 'built-in'; attribution: Attribution[] }
+  /** A similar device's extension; `from` names that device. */
+  | { kind: 'similar'; from: string }
+  | { kind: 'general-midi' }
+  | { kind: 'files'; rows: RowsFrom };
 
 export interface MyDevice {
   app: 'miditools';
@@ -40,9 +55,12 @@ export interface MyDevice {
   label: string;
   created: string;
   modified: string;
+  /** When its rows or extension were last changed in My devices; null while they are as it started. */
+  changed: string | null;
   /** How it was started, in words, for the list and the device page. */
   started: string;
-  /** The MIDI Guide copy the rows started from; null for the user's own rows (General MIDI, an imported file, typed in). */
+  source: MyDeviceSource;
+  /** The MIDI Guide copy the rows come from; null for rows from no known copy. */
   pin: MidiGuidePin | null;
   /** MIDI Guide `<Device>.csv` text; '' when the device has no CC rows. */
   controlsCsv: string;
@@ -101,30 +119,56 @@ export function withRows<D extends Pick<MyDevice, 'extension' | 'controlsCsv' | 
   };
 }
 
-// ---- resolving ----
+/** Whether two versions of a device differ in what makes its profile (rows or extension), not in name or times. */
+export const dataChanged = (a: Pick<MyDevice, 'controlsCsv' | 'triggersCsv' | 'extension'>, b: Pick<MyDevice, 'controlsCsv' | 'triggersCsv' | 'extension'>): boolean =>
+  a.controlsCsv !== b.controlsCsv || a.triggersCsv !== b.triggersCsv || JSON.stringify(a.extension) !== JSON.stringify(b.extension);
+
+// ---- attribution ----
+
+const day = (iso: string) => iso.slice(0, 10);
+const changedLine = (iso: string) => `Changed in My devices on ${day(iso)}`;
+// Work, creator, licence, link and licence-text name of MIDI Guide, as core credits it.
+const MIDI_GUIDE = midiGuideAttribution({ repository: '', commit: '', path: '' });
+
+/** Where imported MIDI Guide rows come from, as far as the user said: a commit link, the repository, or neither. */
+export function midiGuideSource(rows: { repository?: string; commit?: string }): string {
+  const repo = rows.repository?.trim();
+  const commit = rows.commit?.trim();
+  if (repo && commit) return `${repo}/tree/${commit}`;
+  return repo ? `${repo} (version unknown)` : 'version unknown';
+}
 
 /**
- * Core's resolver credits a MIDI Guide copy for every CSV it is given. The user's own rows come from no MIDI Guide
- * copy, so they are resolved with this stand-in pin, which is taken out again before anyone sees the profile.
+ * The works a My device credits: a copy of a list device credits what that profile credited (MIDI Guide, Miditools
+ * device extensions); a similar device's extension credits Miditools device extensions, naming the device; imported
+ * MIDI Guide rows credit MIDI Guide in the version the user gave. General MIDI (CC0) and the user's own data credit
+ * nothing. A work's `changes` says when the device was changed here.
  */
-const OWN_ROWS_PIN: MidiGuidePin = { repository: 'own rows', commit: '0'.repeat(40), path: 'own rows' };
+export function myDeviceAttribution(d: Pick<MyDevice, 'source' | 'changed' | 'created'>): Attribution[] {
+  const s = d.source;
+  switch (s.kind) {
+    case 'built-in':
+      return s.attribution.map((a) => (d.changed ? { ...a, changes: changedLine(d.changed) } : a));
+    case 'similar':
+      return [{ ...EXTENSIONS_ATTRIBUTION, changes: `Adapted from ${s.from}${d.changed ? `; ${changedLine(d.changed).toLowerCase()}` : ''}` }];
+    case 'files':
+      if (s.rows.from === 'own') return [];
+      return [{ ...MIDI_GUIDE, source: midiGuideSource(s.rows), changes: d.changed ? changedLine(d.changed) : `Imported into My devices on ${day(d.created)}` }];
+    case 'general-midi':
+      return [];
+  }
+}
 
-/** The device resolved as every tool reads a profile. Throws ProfileError listing every problem. */
-export function resolveMyDevice(d: Pick<MyDevice, 'pin' | 'controlsCsv' | 'triggersCsv' | 'extension'>): DeviceProfile {
-  const p = resolveProfile({ controlsCsv: d.controlsCsv || undefined, triggersCsv: d.triggersCsv || undefined, pin: d.pin ?? OWN_ROWS_PIN, extension: d.extension });
-  if (d.pin || !p.layers.midi_guide) return p;
-  const standIn = midiGuideAttribution(OWN_ROWS_PIN).source;
-  return validateProfile(
-    {
-      ...p,
-      controls: p.controls.map((r) => ({ ...r, origin: 'extension' })),
-      triggers: p.triggers.map((r) => ({ ...r, origin: 'extension' })),
-      base: { ...p.base, midi_guide: null },
-      layers: { ...p.layers, midi_guide: false },
-      attribution: p.attribution.filter((a) => a.source !== standIn),
-    },
-    `Profile ${p.id}`,
-  );
+// ---- resolving ----
+
+/** The device resolved as every tool reads a profile, with its own attribution. Throws ProfileError listing every problem. */
+export function resolveMyDevice(d: Pick<MyDevice, 'pin' | 'controlsCsv' | 'triggersCsv' | 'extension' | 'source' | 'changed' | 'created'>): DeviceProfile {
+  const attribution = myDeviceAttribution(d);
+  const rows = d.controlsCsv || d.triggersCsv ? { controlsCsv: d.controlsCsv || undefined, triggersCsv: d.triggersCsv || undefined, pin: d.pin } : {};
+  const p = resolveProfile({ ...rows, extension: d.extension, attribution });
+  // The record's credits are the whole list: its MIDI Guide credit says when the rows were changed here, so it
+  // replaces the one the resolver adds from the pin.
+  return validateProfile({ ...p, attribution }, `Profile ${p.id}`);
 }
 
 export interface FieldProblem {
@@ -147,8 +191,10 @@ export function problemField(m: string): string | null {
   return null;
 }
 
+type Resolvable = Parameters<typeof resolveMyDevice>[0];
+
 /** Every problem with the device, each with its field; empty when it resolves. Voice ids must be vocabulary ids. */
-export function deviceProblems(d: Pick<MyDevice, 'pin' | 'controlsCsv' | 'triggersCsv' | 'extension'>, isVoiceId: (id: string) => boolean): FieldProblem[] {
+export function deviceProblems(d: Resolvable, isVoiceId: (id: string) => boolean): FieldProblem[] {
   const out: FieldProblem[] = Object.keys(d.extension.voices ?? {})
     .filter((id) => !isVoiceId(id))
     .map((id) => ({ field: `voices.${id}`, message: `voice ${id}: not a voice id of the vocabulary` }));
@@ -225,7 +271,7 @@ export interface StartOptions {
   now: Date;
 }
 
-function record(opts: StartOptions, started: string, pin: MidiGuidePin | null, extension: DeviceExtension, rows: DeviceRows): MyDevice {
+function record(opts: StartOptions, started: string, source: MyDeviceSource, pin: MidiGuidePin | null, extension: DeviceExtension, rows: DeviceRows): MyDevice {
   const at = opts.now.toISOString();
   const base: MyDevice = {
     app: 'miditools',
@@ -235,7 +281,9 @@ function record(opts: StartOptions, started: string, pin: MidiGuidePin | null, e
     label: deviceName(extension.identity.manufacturer, extension.identity.model),
     created: at,
     modified: at,
+    changed: null,
     started,
+    source,
     pin,
     controlsCsv: '',
     triggersCsv: '',
@@ -246,9 +294,9 @@ function record(opts: StartOptions, started: string, pin: MidiGuidePin | null, e
 
 const idFor = (manufacturer: string, model: string): DeviceIdentity => ({ id: profileIdFor(model), manufacturer: manufacturer.trim(), model: model.trim() });
 
-/** (a) A copy of a device in the index, to change: its MIDI Guide rows, its extension, its sources and notes. */
+/** (a) A copy of a device in the index, to change: its MIDI Guide rows, its extension, its sources, notes and attribution. */
 export function fromBuiltIn(p: DeviceProfile, opts: StartOptions): MyDevice {
-  return record(opts, `Copy of ${deviceName(p.manufacturer, p.model)} (profile data ${PROFILES_VERSION})`, p.base.midi_guide, extensionFromProfile(p), profileRows(p));
+  return record(opts, `Copy of ${deviceName(p.manufacturer, p.model)} (profile data ${PROFILES_VERSION})`, { kind: 'built-in', attribution: structuredClone(p.attribution) }, p.base.midi_guide, extensionFromProfile(p), profileRows(p));
 }
 
 /** The sections of an extension that hold data, as source paths. */
@@ -264,7 +312,7 @@ export function fromGeneralMidi(identity: { manufacturer: string; model: string 
   const started = `Started from ${gm.model}`;
   const about = [...(gm.controls.length ? ['controls'] : []), ...(gm.triggers.length ? ['triggers'] : []), ...sectionsOf(ext)];
   ext.sources = [{ about, source: started, status: 'untested' }];
-  return record(opts, started, null, ext, profileRows(gm));
+  return record(opts, started, { kind: 'general-midi' }, null, ext, profileRows(gm));
 }
 
 /**
@@ -287,10 +335,11 @@ export function fromSimilar(p: DeviceProfile, identity: { manufacturer: string; 
     ...(p.storage ? { storage: structuredClone(p.storage) } : {}),
     ...(p.timing ? { timing: structuredClone(p.timing) } : {}),
   };
-  const started = `Extension copied from ${deviceName(p.manufacturer, p.model)} (profile data ${PROFILES_VERSION})`;
+  const from = deviceName(p.manufacturer, p.model);
+  const started = `Extension copied from ${from} (profile data ${PROFILES_VERSION})`;
   const about = sectionsOf(ext);
   if (about.length) ext.sources = [{ about, source: started, status: 'untested' }];
-  return record(opts, started, null, ext, { controls: [], triggers: [] });
+  return record(opts, started, { kind: 'similar', from }, null, ext, { controls: [], triggers: [] });
 }
 
 export interface CsvFile {
@@ -303,23 +352,46 @@ export interface ImportProblem {
   message: string;
 }
 
+/** The notes line a bare `.mtdevice` export carries its attribution in; dropped again when the file is imported. */
+export const ATTRIBUTION_NOTE = 'Attribution: ';
+
+const isMtdevice = (f: CsvFile) => /\.mtdevice$/i.test(f.name) || f.text.trimStart().startsWith('{');
+const MIDI_GUIDE_COMMIT = /^[0-9a-f]{40}$/;
+
 /**
- * (d) A device from MIDI Guide CSV files: a `<Device>.csv` (CCs), a `<Device>.triggers.csv` (notes), or both, told
- * apart by their header. Every problem is listed (wrong header, a number that isn't whole, two devices, a row core's
- * schema refuses); a device is only made from files without problems. Its rows are the user's own: nothing says which
- * MIDI Guide copy they came from, so they are untested until a source says otherwise.
+ * (d) A device from files: MIDI Guide CSV (a `<Device>.csv` for CCs, a `<Device>.triggers.csv` for notes, told apart
+ * by their header) and at most one `.mtdevice` extension, as Contribute exports them. Where the rows come from is the
+ * user's answer (`rows`), needed whenever there are rows: it decides the attribution. Every problem is listed (wrong
+ * header, a number that isn't whole, rows for two devices, an extension core's schema refuses, a row it refuses); a
+ * device is only made from files without problems.
  */
-export function fromCsvFiles(files: readonly CsvFile[], opts: StartOptions): { device: MyDevice } | { problems: ImportProblem[] } {
+export function fromFiles(files: readonly CsvFile[], rows: RowsFrom | null, opts: StartOptions): { device: MyDevice } | { problems: ImportProblem[] } {
   const problems: ImportProblem[] = [];
   if (!files.length) return { problems: [{ file: null, message: 'No file chosen.' }] };
   let controls: { file: string; manufacturer: string; device: string; rows: MidiGuideControl[] } | null = null;
   let triggers: { file: string; manufacturer: string; device: string; rows: MidiGuideTrigger[] } | null = null;
+  let ext: { file: string; value: DeviceExtension } | null = null;
   for (const f of files) {
     const text = f.text.replace(/^﻿/, '');
-    const first = text.split(/\r?\n/, 1)[0] ?? '';
-    const isTriggers = first.includes('sound_name');
     try {
-      if (isTriggers) {
+      if (isMtdevice(f)) {
+        if (ext) throw new Error(`a second .mtdevice file (${ext.file} is one already)`);
+        let value: DeviceExtension;
+        try {
+          value = JSON.parse(text) as DeviceExtension;
+        } catch {
+          throw new Error('not a .mtdevice file: it is not JSON');
+        }
+        const notes = (value.notes ?? []).filter((n) => !n.startsWith(ATTRIBUTION_NOTE));
+        const { notes: _n, created: _c, ...rest } = value;
+        const checked = validateExtension({ ...rest, ...(notes.length ? { notes } : {}) }, f.name);
+        if (checked.kind !== 'device-extension') throw new Error('an override, not a device extension: overrides belong in the repository with their upstream pull request');
+        ext = { file: f.name, value: checked };
+        continue;
+      }
+      const devices = new Set(parseCsvRecords(text).slice(1).filter((r) => r.some((x) => x !== '')).map((r) => `${(r[0] ?? '').trim()} ${(r[1] ?? '').trim()}`.trim()));
+      if (devices.size > 1) throw new Error(`rows for more than one device (${[...devices].join(', ')}); a MIDI Guide CSV holds one device`);
+      if (text.split(/\r?\n/, 1)[0]?.includes('sound_name')) {
         if (triggers) throw new Error(`a second note CSV (${triggers.file} is one already)`);
         triggers = { file: f.name, ...parseMidiGuideTriggers(text) };
       } else {
@@ -339,30 +411,44 @@ export function fromCsvFiles(files: readonly CsvFile[], opts: StartOptions): { d
   if (controls && triggers && (controls.manufacturer !== triggers.manufacturer || controls.device !== triggers.device)) {
     problems.push({ file: triggers.file, message: `This file is for ${triggers.manufacturer} ${triggers.device}, ${controls.file} for ${controls.manufacturer} ${controls.device}.` });
   }
+  if (parts.length && !rows) problems.push({ file: null, message: 'Say where the CC and note rows come from: MIDI Guide, or your own data.' });
+  if (rows?.from === 'midi-guide' && rows.repository?.trim() && !/^https:\/\//.test(rows.repository.trim())) problems.push({ file: null, message: 'The MIDI Guide repository is a link starting with https://.' });
   if (problems.length) return { problems };
-  const { manufacturer, device } = parts[0];
-  const ext: DeviceExtension = {
+  if (!parts.length && !ext) return { problems: [{ file: null, message: 'No CSV or .mtdevice file among the files chosen.' }] };
+
+  const names = [...parts.map((x) => x.file), ...(ext ? [ext.file] : [])];
+  const started = `Imported from ${names.join(' and ')}`;
+  const extension: DeviceExtension = ext?.value ?? {
     app: 'miditools',
     kind: 'device-extension',
     schemaVersion: 1,
-    identity: idFor(manufacturer, device),
-    sources: [{ about: [...(controls ? ['controls'] : []), ...(triggers ? ['triggers'] : [])], source: `Imported from ${parts.map((x) => x.file).join(' and ')}`, status: 'untested' }],
+    identity: idFor(parts[0].manufacturer, parts[0].device),
+    sources: [{ about: [...(controls ? ['controls'] : []), ...(triggers ? ['triggers'] : [])], source: started, status: 'untested' }],
   };
+  const from: RowsFrom = rows ?? { from: 'own' };
+  const commit = from.from === 'midi-guide' ? from.commit?.trim() : undefined;
+  const repo = from.from === 'midi-guide' ? from.repository?.trim() : undefined;
+  const { manufacturer, model } = extension.identity;
+  // A full commit of a named repository is a MIDI Guide pin, as the build's devices have.
+  const pin = parts.length && repo && commit && MIDI_GUIDE_COMMIT.test(commit) ? { repository: repo, commit, path: `${manufacturer}/${model}` } : null;
   const d: MyDevice = {
     app: 'miditools',
     kind: MY_DEVICE_KIND,
     schemaVersion: MY_DEVICE_VERSION,
     key: opts.key,
-    label: deviceName(manufacturer, device),
+    label: deviceName(manufacturer, model),
     created: opts.now.toISOString(),
     modified: opts.now.toISOString(),
-    started: `Imported from ${parts.map((x) => x.file).join(' and ')}`,
-    pin: null,
+    changed: null,
+    started,
+    source: { kind: 'files', rows: parts.length ? from : { from: 'own' } },
+    pin,
     controlsCsv: '',
     triggersCsv: '',
-    extension: ext,
+    extension,
   };
-  const out = withRows(d, { controls: controls?.rows ?? [], triggers: triggers?.rows ?? [] });
+  // The CSV text is kept as read (no rewrite): the device column must already match the extension's identity.
+  const out: MyDevice = { ...d, controlsCsv: controls ? writeMidiGuideControls(controls) : '', triggersCsv: triggers ? writeMidiGuideTriggers(triggers) : '' };
   try {
     resolveMyDevice(out);
   } catch (e) {
@@ -390,6 +476,36 @@ function readRecord(key: string, text: string): MyDevice {
   }
   if (rec.kind !== MY_DEVICE_KIND || rec.schemaVersion !== MY_DEVICE_VERSION) throw new MyDeviceVersionError(key, rec.schemaVersion);
   return rec as MyDevice;
+}
+
+/** Folder of the device records in an Export all ZIP, from which the devices are restored exactly. */
+export const RECORDS_FOLDER = 'My devices records';
+
+/** A record as written into an Export all ZIP. */
+export const recordFile = (d: MyDevice) => ({ name: `${RECORDS_FOLDER}/${d.key}.json`, data: JSON.stringify(d, null, 2) + '\n' });
+
+/**
+ * The devices of an Export all ZIP's records, each checked (version, and that it still resolves). A key already
+ * taken (the device is still here) gets a new one, so restoring never overwrites.
+ */
+export function restoreRecords(entries: readonly CsvFile[], taken: ReadonlySet<string>, key: () => string): { devices: MyDevice[]; problems: ImportProblem[] } {
+  const devices: MyDevice[] = [];
+  const problems: ImportProblem[] = [];
+  const used = new Set(taken);
+  for (const e of entries.filter((x) => x.name.startsWith(`${RECORDS_FOLDER}/`) && x.name.endsWith('.json'))) {
+    try {
+      const d = readRecord(e.name, e.text);
+      resolveMyDevice(d);
+      let k = d.key;
+      while (used.has(k)) k = key();
+      used.add(k);
+      devices.push({ ...d, key: k });
+    } catch (err) {
+      const lines = err instanceof ProfileError && err.problems.length ? err.problems : [(err as Error).message];
+      problems.push(...lines.map((message) => ({ file: e.name, message })));
+    }
+  }
+  return { devices, problems };
 }
 
 export interface MyDeviceList {
@@ -427,6 +543,14 @@ export async function saveMyDevice(d: MyDevice, now = new Date()): Promise<MyDev
   const out = { ...d, modified: now.toISOString() };
   await storePut(NS, PREFIX + d.key, JSON.stringify(out));
   return out;
+}
+
+/**
+ * Saves an edit of a stored device: when its rows or extension differ from `before`, `changed` is set to now, so its
+ * attribution says it was changed here.
+ */
+export function saveEdit(before: MyDevice, after: MyDevice, now = new Date()): Promise<MyDevice> {
+  return saveMyDevice({ ...after, changed: dataChanged(before, after) ? now.toISOString() : before.changed }, now);
 }
 
 export const deleteMyDevice = (key: string): Promise<void> => storeDelete(NS, PREFIX + key);

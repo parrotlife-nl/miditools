@@ -1,8 +1,8 @@
 /** The Contribute section of a device page (Profiles proposal §7): exports, attribution, what's missing. */
-import { download, zipFiles } from '@miditools/core';
+import { download } from '@miditools/core';
 import type { DeviceExtension, DeviceProfile } from '@miditools/core';
 import { h } from '@miditools/ui';
-import { attributionText, contributionFiles, contributionNames, controlsCsvOf, missingFacts, mtdeviceText, triggersCsvOf, upstreamCorrections } from './contribute';
+import { attributionText, contributionFiles, contributionNames, contributionZip, controlsCsvOf, missingFacts, mtdeviceText, needsNotice, todoText, triggersCsvOf, upstreamCorrections, type FetchText } from './contribute';
 import { sectionId } from './device';
 
 export interface ContributeOptions {
@@ -13,6 +13,8 @@ export interface ContributeOptions {
   now?: () => Date;
   /** Saves a file; tests pass their own. */
   save?: (data: Blob | string, name: string, type: string) => void;
+  /** Loads the MIDI Guide licence text for the ZIP; tests pass their own. */
+  fetchText?: FetchText;
 }
 
 const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
@@ -52,7 +54,7 @@ export function contributePanel(p: DeviceProfile, ext: DeviceExtension, opts: Co
       { class: 'actions' },
       h('button', { type: 'button', class: 'btn', disabled: !csv, onclick: exportFile(() => csv!, names.csv, 'text/csv') }, 'CC rows (.csv)'),
       h('button', { type: 'button', class: 'btn', disabled: !trig, onclick: exportFile(() => trig!, names.triggers, 'text/csv') }, 'Note rows (.triggers.csv)'),
-      h('button', { type: 'button', class: 'btn', onclick: exportFile(() => mtdeviceText(ext, now()), names.mtdevice, 'application/json') }, 'Extension (.mtdevice)'),
+      h('button', { type: 'button', class: 'btn', onclick: exportFile(() => mtdeviceText(ext, now(), p.attribution), names.mtdevice, 'application/json') }, 'Extension (.mtdevice)'),
       h(
         'button',
         {
@@ -61,7 +63,7 @@ export function contributePanel(p: DeviceProfile, ext: DeviceExtension, opts: Co
           onclick: async () => {
             try {
               const name = `${baseName(names.mtdevice).replace(/\.mtdevice$/, '')} contribution.zip`;
-              save(await zipFiles(contributionFiles(p, ext, now())), name, 'application/zip');
+              save(await contributionZip(contributionFiles(p, ext, now()), p.attribution, opts.fetchText), name, 'application/zip');
               done(`Saved ${name}.`);
             } catch (e) {
               fail(e);
@@ -73,11 +75,19 @@ export function contributePanel(p: DeviceProfile, ext: DeviceExtension, opts: Co
     ),
     said,
     h(
+      'p',
+      { class: 'dim' },
+      p.attribution.length
+        ? `The CSV files carry no attribution: it travels with the ZIP (${baseName(names.attribution)}${needsNotice(p.attribution) ? ' and MIDI Guide’s licence text' : ''}); the .mtdevice file says it in one notes line.`
+        : 'This device credits no other work, so its files carry no attribution.',
+    ),
+    h(
       'div',
       { class: 'group' },
       h('h3', {}, 'Attribution'),
-      h('p', { class: 'dim' }, `The data is shared under the licences below: keep this attribution with the files you share. The ZIP carries it as ${baseName(names.attribution)}.`),
-      h('pre', { class: 'attribution', 'aria-label': 'Attribution' }, attributionText(p.attribution)),
+      p.attribution.length
+        ? h('div', {}, h('p', { class: 'dim' }, 'The data is shared under the licences below: keep this attribution with the files you share.'), h('pre', { class: 'attribution', 'aria-label': 'Attribution' }, attributionText(p.attribution)))
+        : h('p', { class: 'dim', 'aria-label': 'Attribution' }, 'Nothing to credit: the data is your own, or from General MIDI (CC0).'),
     ),
     h(
       'div',
@@ -92,8 +102,8 @@ export function contributePanel(p: DeviceProfile, ext: DeviceExtension, opts: Co
       { class: 'group' },
       h('h3', {}, 'Known upstream corrections'),
       upstream.length
-        ? h('ul', { class: 'notes', 'aria-label': 'Known upstream corrections' }, ...upstream.map((t) => h('li', {}, t.text.replace(/^TODO:?\s*/, ''), h('span', { class: 'dim' }, ` (${t.where})`))))
-        : h('p', { class: 'dim' }, 'None: no TODO line of this profile asks for a MIDI Guide correction.'),
+        ? h('ul', { class: 'notes', 'aria-label': 'Known upstream corrections' }, ...upstream.map((t) => h('li', {}, todoText(t.text), h('span', { class: 'dim' }, ` (${t.where})`))))
+        : h('p', { class: 'dim' }, 'None: no line of this profile is marked TODO(upstream):.'),
     ),
   );
 }

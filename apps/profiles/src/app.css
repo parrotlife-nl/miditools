@@ -180,3 +180,9 @@ pre.attribution { white-space: pre-wrap; font-family: var(--font-num); font-size
 #side .back { display: block; }
 .esec > .efield, .start-form .efield { max-width: 420px; }
 .start-form select, .esec > .efield input[type='text'] { width: 100%; }
+.efield .flabel { font-size: var(--fs-label); color: var(--text-dim); }
+.range-pair { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.range-pair label { font-size: var(--fs-label); color: var(--text-dim); }
+.id-warning:empty { display: none; }
+.id-warning { font-size: var(--fs-label); border-left: 2px dashed var(--text-dim); padding-left: var(--s2); max-width: 32ch; }
+.rows-from .chk { gap: var(--s2); }

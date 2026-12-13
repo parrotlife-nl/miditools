@@ -3,9 +3,9 @@
  * to MIDI Guide, the extension as a `.mtdevice` file for a pull request to Miditools, the attribution CC BY-SA 4.0
  * asks to travel with both, and a checklist of what is still missing. Everything is read from the profile's data.
  */
-import { safeName, validateExtension, writeMidiGuideControls, writeMidiGuideTriggers } from '@miditools/core';
+import { MIDI_GUIDE_NOTICE, PROFILES_PATH, safeName, validateExtension, writeMidiGuideControls, writeMidiGuideTriggers, zipFiles } from '@miditools/core';
 import type { Attribution, DeviceExtension, DeviceProfile, NamedFile } from '@miditools/core';
-import { profileRows } from './mine';
+import { ATTRIBUTION_NOTE, profileRows } from './mine';
 import { profileSectionSources, sectionHasData, type ProfileSection } from './provenance';
 
 /** The profile's CC rows as a MIDI Guide `<Device>.csv`; null when it has none. */
@@ -20,10 +20,18 @@ export function triggersCsvOf(p: DeviceProfile): string | null {
   return triggers.length ? writeMidiGuideTriggers({ manufacturer: p.manufacturer, device: p.model, rows: triggers }) : null;
 }
 
-/** The extension as `.mtdevice` text: the envelope with today's `created`, checked with core's schema first. */
-export function mtdeviceText(ext: DeviceExtension, now: Date): string {
-  const { app, kind, schemaVersion, created: _old, ...rest } = ext;
-  return JSON.stringify(validateExtension({ app, kind, schemaVersion, created: now.toISOString(), ...rest }), null, 2) + '\n';
+/** The attribution in one line: each work, its creator, licence and link, source and changes. */
+export const attributionLine = (list: readonly Attribution[]): string =>
+  ATTRIBUTION_NOTE + list.map((a) => `${a.work}, ${a.creator}, ${a.licence} (${a.licence_url}), source ${a.source}, changes: ${a.changes}`).join('; ');
+
+/**
+ * The extension as `.mtdevice` text: the envelope with today's `created`, checked with core's schema first. With
+ * `attribution` (a bare file, outside the ZIP that carries ATTRIBUTION.txt), one notes line says it.
+ */
+export function mtdeviceText(ext: DeviceExtension, now: Date, attribution: readonly Attribution[] = []): string {
+  const { app, kind, schemaVersion, created: _old, notes, ...rest } = ext;
+  const all = [...(notes ?? []).filter((n) => !n.startsWith(ATTRIBUTION_NOTE)), ...(attribution.length ? [attributionLine(attribution)] : [])];
+  return JSON.stringify(validateExtension({ app, kind, schemaVersion, created: now.toISOString(), ...rest, ...(all.length ? { notes: all } : {}) }), null, 2) + '\n';
 }
 
 /** The attribution as text, one block per work, from the profile's attribution data (CC BY-SA 4.0 §3(a)). */
@@ -40,20 +48,47 @@ export function attributionText(list: readonly Attribution[]): string {
 /** File names as MIDI Guide and profiles/ lay them out: `<Manufacturer>/<Device>.csv`. */
 export function contributionNames(p: Pick<DeviceProfile, 'manufacturer' | 'model'>) {
   const stem = `${safeName(p.manufacturer)}/${safeName(p.model)}`;
-  return { csv: `${stem}.csv`, triggers: `${stem}.triggers.csv`, mtdevice: `${stem}.mtdevice`, attribution: `${stem} ATTRIBUTION.txt` };
+  return { csv: `${stem}.csv`, triggers: `${stem}.triggers.csv`, mtdevice: `${stem}.mtdevice`, attribution: `${stem} ATTRIBUTION.txt`, upstream: `${stem} UPSTREAM-TODO.txt` };
 }
 
-/** Every contribution file of one device, for a ZIP: CSV parts it has, the extension, and the attribution. */
+/**
+ * Every contribution file of one device, for a ZIP: CSV parts it has, the extension, the attribution when it credits
+ * anything, and its known upstream corrections when it has some.
+ */
 export function contributionFiles(p: DeviceProfile, ext: DeviceExtension, now: Date): NamedFile[] {
   const names = contributionNames(p);
   const csv = controlsCsvOf(p);
   const trig = triggersCsvOf(p);
+  const upstream = upstreamCorrections(p);
   return [
     ...(csv ? [{ name: names.csv, data: csv }] : []),
     ...(trig ? [{ name: names.triggers, data: trig }] : []),
     { name: names.mtdevice, data: mtdeviceText(ext, now) },
-    { name: names.attribution, data: attributionText(p.attribution) },
+    ...(p.attribution.length ? [{ name: names.attribution, data: attributionText(p.attribution) }] : []),
+    ...(upstream.length ? [{ name: names.upstream, data: upstream.map((t) => `${t.text} (${t.where})`).join('\n') + '\n' }] : []),
   ];
+}
+
+/** Whether any work credited names a licence text published next to the profiles (MIDI Guide's). */
+export const needsNotice = (attribution: readonly Attribution[]): boolean => attribution.some((a) => a.notice === MIDI_GUIDE_NOTICE);
+
+export type FetchText = (url: string) => Promise<string>;
+
+/** MIDI Guide's licence text as published next to the resolved profiles. Rejects when it can't be loaded. */
+export async function midiGuideNotice(get: FetchText = defaultFetch): Promise<string> {
+  return get(PROFILES_PATH + MIDI_GUIDE_NOTICE);
+}
+
+async function defaultFetch(url: string): Promise<string> {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`the MIDI Guide licence text could not be loaded (HTTP ${r.status})`);
+  return r.text();
+}
+
+/** A ZIP of contribution files plus, once, the MIDI Guide licence text when any work credits MIDI Guide. */
+export async function contributionZip(files: readonly NamedFile[], attribution: readonly Attribution[], get?: FetchText): Promise<Blob> {
+  const notice = needsNotice(attribution) ? [{ name: MIDI_GUIDE_NOTICE, data: await midiGuideNotice(get) }] : [];
+  return zipFiles([...files, ...notice]);
 }
 
 // ---- what is missing ----
@@ -65,6 +100,10 @@ export interface TodoLine {
 }
 
 const isTodo = (n: string) => n.startsWith('TODO');
+/** The marker of a TODO line that asks for a correction upstream (PM decision, #149). */
+export const UPSTREAM_TODO = 'TODO(upstream):';
+/** A TODO line without its marker, as shown. */
+export const todoText = (n: string) => n.replace(/^TODO(\(upstream\))?:?\s*/, '');
 
 /** Every line that starts with TODO: the profile's notes, its storage routes' and recipes' notes, its timing hints. */
 export function todoLines(p: DeviceProfile): TodoLine[] {
@@ -79,8 +118,8 @@ export function todoLines(p: DeviceProfile): TodoLine[] {
   return out;
 }
 
-/** TODO lines that ask for a correction upstream: they name MIDI Guide or upstream (PM decision #149: listed here, no upstream PRs). */
-export const upstreamCorrections = (p: DeviceProfile): TodoLine[] => todoLines(p).filter((t) => /MIDI Guide|upstream/i.test(t.text));
+/** TODO lines marked `TODO(upstream):` (PM decision #149: listed here, no upstream PRs). */
+export const upstreamCorrections = (p: DeviceProfile): TodoLine[] => todoLines(p).filter((t) => t.text.startsWith(UPSTREAM_TODO));
 
 export interface MissingItem {
   /** Stable id for tests and the list's keys. */
@@ -123,6 +162,6 @@ export function missingFacts(p: DeviceProfile): MissingItem[] {
     (s) => s === 'identity' || (sectionHasData(p, s) && profileSectionSources(p, s).length === 0),
   );
   if (unsourced.length) out.push({ id: 'unsourced', text: `No source for: ${unsourced.join(', ')}` });
-  todoLines(p).forEach((t, i) => out.push({ id: `todo.${i}`, text: `To do (${t.where}): ${t.text.replace(/^TODO:?\s*/, '')}` }));
+  todoLines(p).forEach((t, i) => out.push({ id: `todo.${i}`, text: `To do (${t.where}): ${todoText(t.text)}` }));
   return out;
 }

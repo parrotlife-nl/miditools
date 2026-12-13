@@ -2,10 +2,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { EXTENSIONS_ATTRIBUTION, midiGuideAttribution, parseCsvRecords, validateExtension } from '@miditools/core';
+import { EXTENSIONS_ATTRIBUTION, midiGuideAttribution, parseCsvRecords, PROFILES_VERSION, unzipFiles, validateExtension } from '@miditools/core';
 import type { DeviceProfile } from '@miditools/core';
 import { resolveAll } from '../../../scripts/profiles';
-import { attributionText, contributionFiles, controlsCsvOf, missingFacts, mtdeviceText, todoLines, triggersCsvOf, upstreamCorrections } from '../src/contribute';
+import { attributionText, contributionFiles, contributionZip, controlsCsvOf, missingFacts, mtdeviceText, todoLines, triggersCsvOf, upstreamCorrections } from '../src/contribute';
 import { extensionFromProfile, fromBuiltIn, resolveMyDevice } from '../src/mine';
 
 const ROOT = join(__dirname, '../../../profiles');
@@ -64,7 +64,7 @@ function profile(extra: Partial<DeviceProfile> = {}): DeviceProfile {
     timing: { hints: ['TODO: menu path for clock in'] },
     storage: { routes: [{ type: 'sysex', items: ['program'], level: 'read', notes: ['TODO: dump recipes'] }] },
     sources: [{ about: ['engine'], source: 'Manual', status: 'documentation' }],
-    notes: ['Plain note.', 'TODO: MIDI Guide has CC 33 where the manual says 0x21; needs an upstream fix.', 'TODO: note range'],
+    notes: ['Plain note.', 'TODO(upstream): MIDI Guide has CC 33 where the manual says 0x21.', 'TODO: note range'],
     base: { midi_guide: PIN, overrides: [] },
     layers: { midi_guide: true, extension: true, overrides: 0 },
     attribution: [midiGuideAttribution(PIN), EXTENSIONS_ATTRIBUTION],
@@ -95,27 +95,52 @@ describe('exports', () => {
 
   test('the files of one contribution: CSV parts it has, the extension, the attribution', () => {
     const files = contributionFiles(profile(), extensionFromProfile(profile()), now);
-    expect(files.map((f) => f.name)).toEqual(['Acme/Box.csv', 'Acme/Box.mtdevice', 'Acme/Box ATTRIBUTION.txt']);
+    expect(files.map((f) => f.name)).toEqual(['Acme/Box.csv', 'Acme/Box.mtdevice', 'Acme/Box ATTRIBUTION.txt', 'Acme/Box UPSTREAM-TODO.txt']);
+    expect(files[3].data).toBe('TODO(upstream): MIDI Guide has CC 33 where the manual says 0x21. (notes)\n');
     expect(files[0].data).toBe('manufacturer,device,section,parameter_name,parameter_description,cc_msb,cc_lsb,cc_min_value,cc_max_value,cc_default_value,nrpn_msb,nrpn_lsb,nrpn_min_value,nrpn_max_value,nrpn_default_value,orientation,notes,usage\nAcme,Box,,Cutoff,,74,,,,,,,,,,,,\n');
     expect(files[2].data).toContain('CC BY-SA 4.0');
     expect(triggersCsvOf(profile())).toBeNull();
+    // Nothing credited, no upstream line: neither file.
+    expect(contributionFiles(profile({ attribution: [], notes: [] }), extensionFromProfile(profile({ notes: [] })), now).map((f) => f.name)).toEqual(['Acme/Box.csv', 'Acme/Box.mtdevice']);
+  });
+
+  test('a bare .mtdevice says its attribution in one notes line; without credit it has none', () => {
+    const ext = extensionFromProfile(profile());
+    const notes = JSON.parse(mtdeviceText(ext, now, profile().attribution)).notes as string[];
+    expect(notes.filter((n) => n.startsWith('Attribution: '))).toEqual([
+      `Attribution: MIDI Guide, Pencil Research and contributors, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), source https://github.com/pencilresearch/midi/tree/${'b'.repeat(40)}, changes: CSV rows converted to JSON and combined with Miditools device extensions; rows replaced by overrides are listed in base.overrides.; Miditools device extensions, Miditools contributors, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), source https://github.com/parrotlife-nl/miditools/tree/main/profiles, changes: Resolved into one file per device.`,
+    ]);
+    expect(JSON.parse(mtdeviceText(ext, now, [])).notes.some((n: string) => n.startsWith('Attribution: '))).toBe(false);
+  });
+
+  test('the ZIP carries MIDI Guide’s licence text, fetched from beside the profiles, once, only when MIDI Guide is credited', async () => {
+    const asked: string[] = [];
+    const get = async (url: string) => (asked.push(url), 'LICENCE TEXT');
+    const names = async (blob: Blob) => (await unzipFiles(new Uint8Array(await blob.arrayBuffer()))).map((f) => f.name);
+    const files = contributionFiles(profile(), extensionFromProfile(profile()), now);
+    expect(await names(await contributionZip(files, [...profile().attribution, ...profile().attribution], get))).toEqual([...files.map((f) => f.name), 'LICENSE-midi-guide.txt']);
+    expect(asked).toEqual([`/data/profiles/${PROFILES_VERSION}/LICENSE-midi-guide.txt`]);
+    expect(await names(await contributionZip(files, [EXTENSIONS_ATTRIBUTION], get))).toEqual(files.map((f) => f.name));
+    expect(asked).toHaveLength(1);
+    await expect(contributionZip(files, profile().attribution, async () => Promise.reject(new Error('offline')))).rejects.toThrow('offline');
   });
 });
 
 describe('what is missing', () => {
   test('TODO lines from notes, storage routes and timing hints, each with where it is', () => {
     expect(todoLines(profile())).toEqual([
-      { where: 'notes', text: 'TODO: MIDI Guide has CC 33 where the manual says 0x21; needs an upstream fix.' },
+      { where: 'notes', text: 'TODO(upstream): MIDI Guide has CC 33 where the manual says 0x21.' },
       { where: 'notes', text: 'TODO: note range' },
       { where: 'storage route 1', text: 'TODO: dump recipes' },
       { where: 'timing hints', text: 'TODO: menu path for clock in' },
     ]);
   });
 
-  test('known upstream corrections are the TODO lines that name MIDI Guide or upstream', () => {
-    expect(upstreamCorrections(profile())).toEqual([{ where: 'notes', text: 'TODO: MIDI Guide has CC 33 where the manual says 0x21; needs an upstream fix.' }]);
-    expect(upstreamCorrections(profile({ notes: ['TODO: send the portamento rows upstream'] }))).toEqual([{ where: 'notes', text: 'TODO: send the portamento rows upstream' }]);
-    expect(upstreamCorrections(profile({ notes: ['MIDI Guide is wrong here (not a TODO line)'], storage: undefined, timing: undefined }))).toEqual([]);
+  test('known upstream corrections are exactly the lines marked TODO(upstream):', () => {
+    expect(upstreamCorrections(profile())).toEqual([{ where: 'notes', text: 'TODO(upstream): MIDI Guide has CC 33 where the manual says 0x21.' }]);
+    // Words alone never make a line an upstream correction.
+    expect(upstreamCorrections(profile({ notes: ['TODO: send the portamento rows upstream', 'MIDI Guide is wrong here'], storage: undefined, timing: undefined }))).toEqual([]);
+    expect(upstreamCorrections(profile({ notes: [], storage: undefined, timing: { hints: ['TODO(upstream): clock CC 99 missing'] } }))).toEqual([{ where: 'timing hints', text: 'TODO(upstream): clock CC 99 missing' }]);
   });
 
   test('the checklist: SysEx identity, engine fields, unsourced sections, each TODO line', () => {
@@ -124,7 +149,7 @@ describe('what is missing', () => {
       'Identity: Identity Reply pattern',
       'Engine: pitch mode, note range, clock sync, velocity response',
       'No source for: identity, voices, storage, timing',
-      'To do (notes): MIDI Guide has CC 33 where the manual says 0x21; needs an upstream fix.',
+      'To do (notes): MIDI Guide has CC 33 where the manual says 0x21.',
       'To do (notes): note range',
       'To do (storage route 1): dump recipes',
       'To do (timing hints): menu path for clock in',

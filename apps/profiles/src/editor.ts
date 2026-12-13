@@ -86,10 +86,15 @@ export function vocabularyVoiceIds(): string[] {
 }
 
 export interface EditorOptions {
-  /** Stores the device; rejects when storage fails. */
-  save(d: MyDevice): Promise<void>;
+  /** Stores the device and returns it as stored; rejects when storage fails. */
+  save(d: MyDevice): Promise<MyDevice>;
   cancelHref: string;
+  /** Ids of the built-in profiles, with their names: a My device may share one, but is warned. */
+  builtInIds?: ReadonlyMap<string, string>;
 }
+
+type Inputs = Map<string, HTMLElement | HTMLElement[]>;
+const asList = (x: HTMLElement | HTMLElement[] | undefined): HTMLElement[] => (x === undefined ? [] : Array.isArray(x) ? x : [x]);
 
 export class DeviceEditor {
   readonly element: HTMLElement;
@@ -110,8 +115,12 @@ export class DeviceEditor {
     sources: h('div', { class: 'edit-rows' }),
   };
   /** Field key → where its problems are said, and the inputs to mark; rebuilt with every render. */
-  private holders = new Map<string, { el: HTMLElement; inputs: Map<string, HTMLElement> }>();
+  private holders = new Map<string, { el: HTMLElement; inputs: Inputs }>();
   private saving = false;
+  private readonly leave = h('div', { class: 'leave' });
+  private readonly idWarning = h('span', { class: 'id-warning hint', role: 'status' });
+  /** The form holds changes not saved yet. */
+  dirty = false;
 
   constructor(private device: MyDevice, private readonly opts: EditorOptions) {
     const ext = device.extension;
@@ -145,6 +154,7 @@ export class DeviceEditor {
     this.sources = (ext.sources ?? []).map((s) => ({ about: s.about.join(', '), detail: str(s.detail), source: s.source, status: s.status }));
     this.notes = (ext.notes ?? []).join('\n');
     this.element = this.render();
+    this.warnId();
   }
 
   // ---- building the device from the form ----
@@ -267,8 +277,9 @@ export class DeviceEditor {
     this.saving = true;
     this.said.textContent = 'Saving…';
     try {
-      await this.opts.save(device);
-      this.device = device;
+      this.device = await this.opts.save(device);
+      this.dirty = false;
+      this.leave.replaceChildren();
       this.said.textContent = 'Saved.';
     } catch (e) {
       this.said.textContent = `Not saved: ${e instanceof Error ? e.message : String(e)}`;
@@ -289,7 +300,28 @@ export class DeviceEditor {
     return p.message;
   }
 
-  private holder(key: string, el: HTMLElement, inputs = new Map<string, HTMLElement>()): HTMLElement {
+  /**
+   * Asks inline, next to the form, whether to leave with unsaved changes: Stay keeps the form as it is, Discard
+   * changes calls `discard` (the caller then goes where the user was going).
+   */
+  askLeave(discard: () => void): void {
+    const stay = h('button', { type: 'button', class: 'btn' }, 'Stay and keep editing');
+    const go = h('button', { type: 'button', class: 'btn' }, 'Discard changes');
+    stay.onclick = () => {
+      this.leave.replaceChildren();
+      (this.element.querySelector('input, select, textarea') as HTMLElement | null)?.focus();
+    };
+    go.onclick = () => {
+      this.dirty = false;
+      this.leave.replaceChildren();
+      discard();
+    };
+    this.leave.replaceChildren(h('div', { class: 'state-box', role: 'alert', 'aria-label': 'Unsaved changes' }, h('p', {}, 'This device has changes that are not saved. Leave without saving them?'), h('p', { class: 'actions' }, stay, go)));
+    this.leave.scrollIntoView?.({ block: 'nearest' });
+    stay.focus();
+  }
+
+  private holder(key: string, el: HTMLElement, inputs: Inputs = new Map()): HTMLElement {
     this.holders.set(key, { el, inputs });
     return el;
   }
@@ -297,7 +329,7 @@ export class DeviceEditor {
   private showProblems(list: FieldProblem[]): void {
     for (const { el, inputs } of this.holders.values()) {
       el.replaceChildren();
-      for (const i of inputs.values()) i.removeAttribute('aria-invalid');
+      for (const i of [...inputs.values()].flatMap(asList)) i.removeAttribute('aria-invalid');
     }
     const voiceIndex = new Map(this.voices.map((v, i) => [v.id.trim(), i]));
     const loose: FieldProblem[] = [];
@@ -306,7 +338,7 @@ export class DeviceEditor {
       // Voices are keyed by their id in core's messages, by their place in the form.
       if (key?.startsWith('voices.')) key = voiceIndex.has(key.slice(7)) ? `voices.${voiceIndex.get(key.slice(7))}` : 'voices';
       const segs = key ? key.split('.') : [];
-      let found: { el: HTMLElement; inputs: Map<string, HTMLElement> } | undefined;
+      let found: { el: HTMLElement; inputs: Inputs } | undefined;
       let rest = '';
       for (let k = segs.length; k > 0 && !found; k--) {
         found = this.holders.get(segs.slice(0, k).join('.'));
@@ -318,8 +350,7 @@ export class DeviceEditor {
       }
       const msgId = `problem-${n}`;
       found.el.append(h('span', { class: 'problem', id: msgId }, this.say(p)));
-      const input = found.inputs.get(rest) ?? found.inputs.get('');
-      if (input) {
+      for (const input of asList(found.inputs.get(rest) ?? found.inputs.get(''))) {
         input.setAttribute('aria-invalid', 'true');
         input.setAttribute('aria-describedby', msgId);
       }
@@ -347,13 +378,19 @@ export class DeviceEditor {
     return h('input', { type: 'text', value, 'aria-label': label, oninput: (e: Event) => set((e.target as HTMLInputElement).value), ...attrs });
   }
 
-  private field(key: string, label: string, control: HTMLElement, hint?: string): HTMLElement {
+  private field(key: string, label: string, control: HTMLElement, hint?: string, extra?: HTMLElement): HTMLElement {
     const id = `f-${key.replace(/\W/g, '-')}`;
     control.id = id;
     control.removeAttribute('aria-label');
     const problems = h('span', { class: 'field-problems' });
     this.holder(key, problems, new Map([['', control]]));
-    return h('div', { class: 'efield' }, h('label', { for: id }, label), control, hint ? h('span', { class: 'dim hint' }, hint) : null, problems);
+    return h('div', { class: 'efield' }, h('label', { for: id }, label), control, hint ? h('span', { class: 'dim hint' }, hint) : null, extra ?? null, problems);
+  }
+
+  /** Says when the profile id is a built-in profile's: right for a changed copy of it, a clash for a new device. */
+  private warnId(): void {
+    const name = this.opts.builtInIds?.get(this.identity.id.trim());
+    this.idWarning.textContent = name ? `${name} has this id in the device list. Keep it only if this is a changed copy of that device; a new device needs an id of its own.` : '';
   }
 
   private select(value: string, options: [string, string][], set: (v: string) => void): HTMLSelectElement {
@@ -366,8 +403,29 @@ export class DeviceEditor {
     const id = this.identity;
     const idField = (k: keyof typeof id, label: string, hint?: string) => this.field(`identity.${k}`, label, this.input(id[k], label, (v) => (id[k] = v)), hint);
     const en = this.engine;
-    const enNum = (k: (typeof ENGINE_NUMS)[number], label: string, key: string = k) => this.field(`engine.${key}`, label, this.input(en[k], label, (v) => (en[k] = v), { inputmode: 'numeric', class: 'narrow' }));
+    const enNum = (k: (typeof ENGINE_NUMS)[number], label: string) => this.field(`engine.${k}`, label, this.input(en[k], label, (v) => (en[k] = v), { inputmode: 'numeric', class: 'narrow' }));
+    // Lowest and highest note: one fact (note_range), two inputs with their own ids and labels, one problem holder.
+    const rangeInput = (k: 'note_low' | 'note_high', i: 0 | 1) => {
+      const el = this.input(en[k], '', (v) => (en[k] = v), { inputmode: 'numeric', class: 'narrow', id: `f-engine-note_range-${i}` });
+      el.removeAttribute('aria-label');
+      return el;
+    };
+    const low = rangeInput('note_low', 0);
+    const high = rangeInput('note_high', 1);
+    const rangeProblems = h('span', { class: 'field-problems' });
+    const noteRange = h(
+      'div',
+      { class: 'efield' },
+      h('span', { class: 'flabel' }, 'Note range'),
+      h('span', { class: 'range-pair' }, h('label', { for: low.id }, 'Lowest note'), low, h('label', { for: high.id }, 'Highest note'), high),
+      rangeProblems,
+    );
+    const idInput = this.input(id.id, 'Profile id', (v) => {
+      id.id = v;
+      this.warnId();
+    });
     this.holders.clear();
+    this.holder('engine.note_range', rangeProblems, new Map<string, HTMLElement | HTMLElement[]>([['', [low, high]], ['0', low], ['1', high]]));
     const sec = (key: string, title: string, ...body: (HTMLElement | null)[]) =>
       h('section', { class: 'esec', 'aria-labelledby': `e-${key}-h` }, h('h2', { id: `e-${key}-h` }, title), this.holder(key, h('p', { class: 'field-problems' })), ...body);
     this.renderControls();
@@ -384,11 +442,14 @@ export class DeviceEditor {
         class: 'editor',
         'aria-label': 'Edit device',
         novalidate: true,
+        oninput: () => (this.dirty = true),
+        onchange: () => (this.dirty = true),
         onsubmit: (e: Event) => {
           e.preventDefault();
           void this.submit();
         },
       },
+      this.leave,
       this.summary,
       sec('name', 'Name in My devices', this.field('label', 'Name', this.input(this.label, 'Name', (v) => (this.label = v)), 'Only for this list; the profile keeps the maker and model below.')),
       sec(
@@ -399,7 +460,7 @@ export class DeviceEditor {
           { class: 'efields' },
           idField('manufacturer', 'Maker', 'As MIDI Guide writes it.'),
           idField('model', 'Model', 'As MIDI Guide writes it (its device column).'),
-          idField('id', 'Profile id', 'Short, lower-case letters and digits.'),
+          this.field('identity.id', 'Profile id', idInput, 'Short, lower-case letters and digits.', this.idWarning),
           idField('sysex_manufacturer_id', 'SysEx maker id', 'Hex bytes, such as 41 or 00 20 33.'),
           idField('sysex_model_id', 'SysEx model id', 'Hex bytes.'),
           idField('identity_reply', 'Identity Reply', 'Hex bytes from F0 to F7; xx for any byte, .. for any run.'),
@@ -425,8 +486,7 @@ export class DeviceEditor {
           this.field('engine.pitch_mode', 'Pitch', this.select(en.pitch_mode, [['', 'Not known'], ['fixed', 'Fixed (each note is a sound)'], ['melodic', 'Melodic']], (v) => (en.pitch_mode = v))),
           enNum('polyphony', 'Polyphony'),
           enNum('multitimbral_parts', 'Multitimbral parts'),
-          enNum('note_low', 'Lowest note', 'note_range'),
-          enNum('note_high', 'Highest note', 'note_range'),
+          noteRange,
           this.field('engine.clock_sync', 'Clock sync', this.select(en.clock_sync, [['', 'Not known'], ['yes', 'Follows MIDI clock'], ['no', 'Does not follow MIDI clock']], (v) => (en.clock_sync = v))),
           enNum('accent_velocity', 'Accent velocity'),
           this.field(
@@ -497,12 +557,14 @@ export class DeviceEditor {
   }
 
   private addRow(kind: 'controls' | 'triggers'): void {
+    this.dirty = true;
     (kind === 'controls' ? this.controls : this.triggers).push({});
     this.rowTable(kind);
     this.parts[kind].querySelector<HTMLElement>('tbody tr:last-child input')?.focus();
   }
 
   private removeRow(kind: 'controls' | 'triggers', i: number): void {
+    this.dirty = true;
     (kind === 'controls' ? this.controls : this.triggers).splice(i, 1);
     this.rowTable(kind);
     const rows = this.parts[kind].querySelectorAll<HTMLElement>('tbody tr');
@@ -551,6 +613,7 @@ export class DeviceEditor {
   }
 
   private addVoice(): void {
+    this.dirty = true;
     const ids = vocabularyVoiceIds();
     const free = ids.find((x) => !this.voices.some((v) => v.id === x)) ?? ids[0];
     this.voices.push({ id: free, name: '', trigger: '', note: '', controls: '' });
@@ -559,6 +622,7 @@ export class DeviceEditor {
   }
 
   private removeVoice(i: number): void {
+    this.dirty = true;
     this.voices.splice(i, 1);
     this.renderVoices();
     (this.parts.voices.querySelector<HTMLElement>('tbody tr select') ?? (this.parts.voices.nextElementSibling as HTMLElement | null))?.focus();
@@ -601,12 +665,14 @@ export class DeviceEditor {
   }
 
   private addSource(): void {
+    this.dirty = true;
     this.sources.push({ about: '', detail: '', source: '', status: 'untested' });
     this.renderSources();
     this.parts.sources.querySelector<HTMLElement>('tbody tr:last-child input')?.focus();
   }
 
   private removeSource(i: number): void {
+    this.dirty = true;
     this.sources.splice(i, 1);
     this.renderSources();
     (this.parts.sources.querySelector<HTMLElement>('tbody tr input') ?? (this.parts.sources.nextElementSibling as HTMLElement | null))?.focus();

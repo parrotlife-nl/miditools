@@ -9,7 +9,11 @@ import {
   deviceRows,
   extensionFromProfile,
   fromBuiltIn,
-  fromCsvFiles,
+  fromFiles,
+  myDeviceAttribution,
+  recordFile,
+  restoreRecords,
+  saveEdit,
   fromGeneralMidi,
   fromSimilar,
   listMyDevices,
@@ -86,7 +90,8 @@ describe('starting a device', () => {
     expect(p.sources).toEqual(builtIn().sources);
     expect(p.notes).toEqual(['TODO: velocity response']);
     expect(p.base.midi_guide).toEqual(PIN);
-    expect(p.attribution.map((a) => a.work)).toEqual(['MIDI Guide', 'Miditools device extensions']);
+    // What the list device credited, unchanged while the copy is as it started.
+    expect(p.attribution).toEqual([midiGuideAttribution(PIN), EXTENSIONS_ATTRIBUTION]);
   });
 
   test('(b) General MIDI under a new name: its rows and voices, the user’s own, untested', () => {
@@ -102,8 +107,8 @@ describe('starting a device', () => {
     expect(p.base.midi_guide).toBeNull();
     expect(p.layers.midi_guide).toBe(false);
     expect(new Set(p.controls.map((r) => r.origin))).toEqual(new Set(['extension']));
-    // Nothing credits a MIDI Guide copy the rows never came from.
-    expect(p.attribution.map((a) => a.work)).toEqual(['Miditools device extensions']);
+    // General MIDI is CC0 and the rest is the user's own: nothing to credit.
+    expect(p.attribution).toEqual([]);
     // CSV columns carry the new maker and model.
     expect(d.controlsCsv.split('\n')[1]).toMatch(/^Acme,GM Box,/);
   });
@@ -122,7 +127,7 @@ describe('starting a device', () => {
   test('(d) MIDI Guide CSV files: CCs and notes told apart by their header', () => {
     const csv = `${CSV_HEADER}\nAcme,Box Two,Filter,Cutoff,,74,,0,127,,,,,,,0-based,,\nAcme,Box Two,Filter,"Res, Q",,71,,,,,,,,,,,,\n`;
     const trig = `${TRIG_HEADER}\r\nAcme,Box Two,,Kick,,10,36,36,36,,\r\n`;
-    const r = fromCsvFiles([{ name: 'Box Two.triggers.csv', text: trig }, { name: 'Box Two.csv', text: csv }], START);
+    const r = fromFiles([{ name: 'Box Two.triggers.csv', text: trig }, { name: 'Box Two.csv', text: csv }], { from: 'own' }, START);
     if (!('device' in r)) throw new Error(JSON.stringify(r.problems));
     const d = r.device;
     expect(d.extension.identity).toEqual({ id: 'boxtwo', manufacturer: 'Acme', model: 'Box Two' });
@@ -141,7 +146,7 @@ describe('starting a device', () => {
 
 describe('CSV import problems', () => {
   const problems = (files: { name: string; text: string }[]) => {
-    const r = fromCsvFiles(files, START);
+    const r = fromFiles(files, { from: 'own' }, START);
     if ('device' in r) throw new Error('expected problems');
     return r.problems;
   };
@@ -273,5 +278,108 @@ describe('an extension from a resolved profile', () => {
     expect(extensionFromProfile(p).voices?.kick).toEqual({ trigger: 'Kick', controls: ['Kick/Level'] });
     p.voices.kick.name = 'Boom';
     expect(extensionFromProfile(p).voices?.kick).toEqual({ name: 'Boom', note: 36, controls: ['Kick/Level'] });
+  });
+});
+
+describe('attribution of a My device, from its record', () => {
+  const BY_SA = { licence: 'CC BY-SA 4.0', licence_url: 'https://creativecommons.org/licenses/by-sa/4.0/' };
+  const GUIDE = { work: 'MIDI Guide', creator: 'Pencil Research and contributors', ...BY_SA, notice: 'LICENSE-midi-guide.txt' };
+  const EXT = { work: 'Miditools device extensions', creator: 'Miditools contributors', ...BY_SA, source: 'https://github.com/parrotlife-nl/miditools/tree/main/profiles' };
+  const CSV1 = `${CSV_HEADER}\nAcme,Box Two,Filter,Cutoff,,74,,,,,,,,,,,,\n`;
+  const imported = (rows: Parameters<typeof fromFiles>[1]) => {
+    const r = fromFiles([{ name: 'Box Two.csv', text: CSV1 }], rows, START);
+    if (!('device' in r)) throw new Error(JSON.stringify(r.problems));
+    return r.device;
+  };
+
+  test('a copy of a list device: what it credited, and once changed, when', async () => {
+    const d = fromBuiltIn(builtIn(), START);
+    expect(resolveMyDevice(d).attribution).toEqual([
+      { ...GUIDE, source: `https://github.com/pencilresearch/midi/tree/${'a'.repeat(40)}`, changes: 'CSV rows converted to JSON and combined with Miditools device extensions; rows replaced by overrides are listed in base.overrides.' },
+      { ...EXT, changes: 'Resolved into one file per device.' },
+    ]);
+    // A save that changes only the name is no change to the data.
+    const renamed = await saveEdit(d, { ...d, label: 'Mine' }, new Date('2026-12-05T08:00:00Z'));
+    expect(renamed.changed).toBeNull();
+    const edited = await saveEdit(d, withRows(d, { ...deviceRows(d), controls: deviceRows(d).controls.map((r, i) => (i === 0 ? { ...r, cc_max_value: 100 } : r)) }), new Date('2026-12-07T08:00:00Z'));
+    expect(edited.changed).toBe('2026-12-07T08:00:00.000Z');
+    expect(resolveMyDevice(edited).attribution).toEqual([
+      { ...GUIDE, source: `https://github.com/pencilresearch/midi/tree/${'a'.repeat(40)}`, changes: 'Changed in My devices on 2026-12-07' },
+      { ...EXT, changes: 'Changed in My devices on 2026-12-07' },
+    ]);
+  });
+
+  test('a similar device: Miditools device extensions, naming the device it came from', () => {
+    const d = fromSimilar(builtIn(), { manufacturer: 'Acme', model: 'Box Three' }, START);
+    expect(resolveMyDevice(d).attribution).toEqual([{ ...EXT, changes: 'Adapted from Acme Box Two' }]);
+    expect(myDeviceAttribution({ ...d, changed: '2026-12-09T23:00:00.000Z' })).toEqual([{ ...EXT, changes: 'Adapted from Acme Box Two; changed in my devices on 2026-12-09' }]);
+  });
+
+  test('General MIDI and own data credit nothing', () => {
+    expect(resolveMyDevice(fromGeneralMidi({ manufacturer: 'Acme', model: 'GM Box' }, START)).attribution).toEqual([]);
+    const own = imported({ from: 'own' });
+    expect(own.pin).toBeNull();
+    expect(resolveMyDevice(own).attribution).toEqual([]);
+    expect(resolveMyDevice(own).base.midi_guide).toBeNull();
+  });
+
+  test('MIDI Guide rows: the version the user gave, else version unknown', () => {
+    expect(resolveMyDevice(imported({ from: 'midi-guide' })).attribution).toEqual([{ ...GUIDE, source: 'version unknown', changes: 'Imported into My devices on 2026-12-01' }]);
+    expect(resolveMyDevice(imported({ from: 'midi-guide', repository: 'https://github.com/pencilresearch/midi' })).attribution).toEqual([
+      { ...GUIDE, source: 'https://github.com/pencilresearch/midi (version unknown)', changes: 'Imported into My devices on 2026-12-01' },
+    ]);
+    const pinned = imported({ from: 'midi-guide', repository: 'https://github.com/pencilresearch/midi', commit: 'b'.repeat(40) });
+    expect(pinned.pin).toEqual({ repository: 'https://github.com/pencilresearch/midi', commit: 'b'.repeat(40), path: 'Acme/Box Two' });
+    const p = resolveMyDevice(pinned);
+    expect(p.attribution).toEqual([{ ...GUIDE, source: `https://github.com/pencilresearch/midi/tree/${'b'.repeat(40)}`, changes: 'Imported into My devices on 2026-12-01' }]);
+    expect(p.controls[0].origin).toBe('midi_guide');
+  });
+
+  test('CSV rows without an answer to where they come from are not imported', () => {
+    const r = fromFiles([{ name: 'Box Two.csv', text: CSV1 }], null, START);
+    expect(r).toEqual({ problems: [{ file: null, message: 'Say where the CC and note rows come from: MIDI Guide, or your own data.' }] });
+  });
+});
+
+describe('import of exported files', () => {
+  test('a CSV with rows for two devices is reported, not merged', () => {
+    const r = fromFiles([{ name: 'two.csv', text: `${CSV_HEADER}\nAcme,Box,,Cutoff,,74,,,,,,,,,,,,\nAcme,Other,,Res,,71,,,,,,,,,,,,\n` }], { from: 'own' }, START);
+    expect(r).toEqual({ problems: [{ file: 'two.csv', message: 'rows for more than one device (Acme Box, Acme Other); a MIDI Guide CSV holds one device' }] });
+  });
+
+  test('a .mtdevice with its attribution line and its CSV makes the same device again', () => {
+    const d = fromBuiltIn(builtIn(), START);
+    const ext = { ...d.extension, notes: [...(d.extension.notes ?? []), 'Attribution: MIDI Guide, …'] };
+    const r = fromFiles(
+      [
+        { name: 'Box Two.csv', text: d.controlsCsv },
+        { name: 'Box Two.triggers.csv', text: d.triggersCsv },
+        { name: 'Box Two.mtdevice', text: JSON.stringify({ ...ext, created: '2026-12-02T00:00:00Z' }) },
+      ],
+      { from: 'midi-guide', repository: PIN.repository, commit: PIN.commit },
+      { key: 'dnew', now: START.now },
+    );
+    if (!('device' in r)) throw new Error(JSON.stringify(r.problems));
+    expect(r.device.extension.notes).toEqual(['TODO: velocity response']);
+    const a = resolveMyDevice(d);
+    const b = resolveMyDevice(r.device);
+    expect(b.controls).toEqual(a.controls);
+    expect(b.triggers).toEqual(a.triggers);
+    expect(b.voices).toEqual(a.voices);
+    expect(b.engine).toEqual(a.engine);
+    expect(b.base).toEqual(a.base);
+  });
+
+  test('Export all records restore the same resolved profile; a taken key gets a new one; another version is refused', () => {
+    const d = fromSimilar(builtIn(), { manufacturer: 'Acme', model: 'Box Three' }, START);
+    const file = recordFile(d);
+    expect(file.name).toBe('My devices records/dtest.json');
+    const back = restoreRecords([{ name: file.name, text: file.data }], new Set(['dtest']), () => 'dfresh');
+    expect(back.problems).toEqual([]);
+    expect(back.devices.map((x) => x.key)).toEqual(['dfresh']);
+    expect(resolveMyDevice(back.devices[0])).toEqual(resolveMyDevice(d));
+    const old = restoreRecords([{ name: file.name, text: JSON.stringify({ ...d, schemaVersion: 2 }) }], new Set(), () => 'dx');
+    expect(old.devices).toEqual([]);
+    expect(old.problems).toEqual([{ file: 'My devices records/dtest.json', message: expect.stringMatching(/format version 2/) }]);
   });
 });

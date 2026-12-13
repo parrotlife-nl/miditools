@@ -195,11 +195,24 @@ test('My devices: import a CSV, edit a CC name, open its page, export CSV and .m
 
   await page.getByLabel('Start from').selectOption({ label: 'A MIDI Guide CSV file' });
   await page.getByLabel('MIDI Guide CSV files').setInputFiles({ name: 'Box Two.csv', mimeType: 'text/csv', buffer: Buffer.from(BOX_CSV) });
+  // Where the rows come from decides the credit: unanswered, nothing is imported.
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Say where the CC and note rows come from');
+  await page.getByRole('group', { name: 'Where do the CC and note rows come from?' }).getByLabel('MIDI Guide').check();
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await expect(page).toHaveURL(/#\/mine\/d[a-z0-9]+\/edit$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Edit Acme Box Two' })).toBeVisible();
 
   await page.getByLabel('Parameter name, row 1').fill('Filter cutoff');
+  // Leaving with unsaved changes asks first, inline, and keeps the editor's address.
+  const editUrl = page.url();
+  await page.getByRole('navigation', { name: 'Profiles' }).getByRole('link', { name: 'My devices' }).click();
+  const unsaved = page.getByRole('alert', { name: 'Unsaved changes' });
+  await expect(unsaved).toContainText('This device has changes that are not saved.');
+  expect(page.url()).toBe(editUrl);
+  await unsaved.getByRole('button', { name: 'Stay and keep editing' }).click();
+  await expect(unsaved).toBeHidden();
+  await expect(page.getByLabel('Parameter name, row 1')).toHaveValue('Filter cutoff');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
 
@@ -232,9 +245,29 @@ test('My devices: import a CSV, edit a CC name, open its page, export CSV and .m
     sources: [{ about: ['controls'], source: 'Imported from Box Two.csv', status: 'untested' }],
   });
   expect(json.created).toMatch(/^\d{4}-\d\d-\d\d/);
+  expect(json.notes).toEqual([expect.stringMatching(/^Attribution: MIDI Guide, Pencil Research and contributors, CC BY-SA 4\.0 .*source version unknown/)]);
   await expect(contribute.getByLabel('Attribution')).toContainText('CC BY-SA 4.0');
+  await expect(contribute.getByLabel('Attribution')).toContainText('Source: version unknown');
   await expect(contribute.getByRole('list', { name: 'What’s missing' })).toContainText('Identity: SysEx manufacturer id');
 
+  await page.getByRole('link', { name: '← My devices' }).click();
+  const [all] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export all (.zip)' }).click()]);
+  expect(all.suggestedFilename()).toBe('My devices.zip');
+  await expect(page.getByRole('status').filter({ hasText: 'Saved My devices.zip.' })).toBeVisible();
+  const zip = readFileSync((await all.path())!);
+  await row.getByRole('button', { name: 'Delete Acme Box Two' }).click();
+  await row.getByRole('group', { name: 'Confirm delete' }).getByRole('button', { name: 'Delete Acme Box Two' }).click();
+  await expect(page.getByRole('heading', { name: 'No devices of your own yet' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'My devices' })).toBeFocused();
+
+  // The ZIP restores the device as it was.
+  await page.getByLabel('Start from').selectOption({ label: 'Exported files (.zip, or a .mtdevice with its CSVs)' });
+  await page.getByLabel('Exported files').setInputFiles({ name: 'My devices.zip', mimeType: 'application/zip', buffer: zip });
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(row).toContainText('Imported from Box Two.csv');
+  await row.getByRole('link', { name: 'Acme Box Two', exact: true }).click();
+  await expect(page.locator('#sec-controls').getByRole('group', { name: 'Filter' }).getByRole('row').filter({ hasText: 'Filter cutoff' })).toBeVisible();
+  await expect(page.locator('#sec-contribute').getByLabel('Attribution')).toContainText('Changed in My devices on');
   await page.getByRole('link', { name: '← My devices' }).click();
   await row.getByRole('button', { name: 'Delete Acme Box Two' }).click();
   await row.getByRole('group', { name: 'Confirm delete' }).getByRole('button', { name: 'Delete Acme Box Two' }).click();

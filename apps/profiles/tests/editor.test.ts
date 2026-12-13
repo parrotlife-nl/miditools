@@ -3,20 +3,20 @@
 import { describe, expect, test } from 'vitest';
 import type { DeviceProfile } from '@miditools/core';
 import { DeviceEditor } from '../src/editor';
-import { deviceRows, fromCsvFiles, type MyDevice } from '../src/mine';
+import { deviceRows, fromFiles, type MyDevice } from '../src/mine';
 import { sectionProvenance } from '../src/provenance';
 
 const CSV = 'manufacturer,device,section,parameter_name,parameter_description,cc_msb,cc_lsb,cc_min_value,cc_max_value,cc_default_value,nrpn_msb,nrpn_lsb,nrpn_min_value,nrpn_max_value,nrpn_default_value,orientation,notes,usage\nAcme,Box,Filter,Cutoff,,74,,0,127,,,,,,,,,\n';
 
 function device(): MyDevice {
-  const r = fromCsvFiles([{ name: 'Box.csv', text: CSV }], { key: 'dedit', now: new Date('2026-12-01T00:00:00Z') });
+  const r = fromFiles([{ name: "Box.csv", text: CSV }], { from: "own" }, { key: 'dedit', now: new Date('2026-12-01T00:00:00Z') });
   if (!('device' in r)) throw new Error('fixture does not import');
   return r.device;
 }
 
-function editor() {
+function editor(builtInIds?: ReadonlyMap<string, string>) {
   const saved: MyDevice[] = [];
-  const ed = new DeviceEditor(device(), { save: async (d) => void saved.push(d), cancelHref: '#/mine/dedit' });
+  const ed = new DeviceEditor(device(), { save: async (d) => (saved.push(d), d), cancelHref: '#/mine/dedit', builtInIds });
   document.body.replaceChildren(ed.element);
   const set = (label: string, value: string) => {
     const el = [...ed.element.querySelectorAll<HTMLInputElement>('input, textarea')].find((i) => i.getAttribute('aria-label') === label || (i.id && ed.element.querySelector(`label[for="${i.id}"]`)?.textContent === label))!;
@@ -59,6 +59,56 @@ describe('editing', () => {
     expect(again.map((p) => p.field)).toEqual(['identity.id']);
     expect(id.getAttribute('aria-invalid')).toBe('true');
     expect(saved).toEqual([]);
+  });
+});
+
+describe('the note range, a built-in id, unsaved changes', () => {
+  test('lowest and highest note have their own ids and labels and share one problem holder', async () => {
+    const { ed, saved, set } = editor();
+    const low = set('Lowest note', '36');
+    const high = ed.element.querySelector<HTMLInputElement>('#f-engine-note_range-1')!;
+    expect(low.id).toBe('f-engine-note_range-0');
+    expect(ed.element.querySelector(`label[for="${high.id}"]`)?.textContent).toBe('Highest note');
+    expect(await ed.submit()).toEqual([{ field: 'engine.note_range', message: 'engine.note_range: give the lowest and the highest note' }]);
+    expect(low.getAttribute('aria-invalid')).toBe('true');
+    expect(high.getAttribute('aria-invalid')).toBe('true');
+    expect(low.getAttribute('aria-describedby')).toBe(high.getAttribute('aria-describedby'));
+    set('Highest note', '96');
+    expect(await ed.submit()).toEqual([]);
+    expect(saved[0].extension.engine?.note_range).toEqual([36, 96]);
+  });
+
+  test('a profile id that a built-in profile has is warned about, not refused', () => {
+    const { ed, set } = editor(new Map([['tr8', 'Roland TR-8']]));
+    const warning = () => ed.element.querySelector('.id-warning')?.textContent;
+    expect(warning()).toBe('');
+    set('Profile id', 'tr8');
+    expect(warning()).toBe('Roland TR-8 has this id in the device list. Keep it only if this is a changed copy of that device; a new device needs an id of its own.');
+    set('Profile id', 'box');
+    expect(warning()).toBe('');
+  });
+
+  test('typing makes the form dirty; saving makes it clean; leaving asks Stay or Discard', async () => {
+    const { ed, set } = editor();
+    expect(ed.dirty).toBe(false);
+    set('Parameter name, row 1', 'Cut');
+    ed.element.dispatchEvent(new Event('input'));
+    expect(ed.dirty).toBe(true);
+    let left = 0;
+    ed.askLeave(() => left++);
+    const buttons = () => [...ed.element.querySelectorAll<HTMLButtonElement>('[aria-label="Unsaved changes"] button')];
+    expect(buttons().map((b) => b.textContent)).toEqual(['Stay and keep editing', 'Discard changes']);
+    buttons()[0].click();
+    expect(left).toBe(0);
+    expect(ed.dirty).toBe(true);
+    ed.askLeave(() => left++);
+    buttons()[1].click();
+    expect(left).toBe(1);
+    expect(ed.dirty).toBe(false);
+    set('Parameter name, row 1', 'Cutoff');
+    ed.element.dispatchEvent(new Event('input'));
+    expect(await ed.submit()).toEqual([]);
+    expect(ed.dirty).toBe(false);
   });
 });
 
