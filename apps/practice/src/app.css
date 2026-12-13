@@ -117,3 +117,33 @@ table.data thead th { color: var(--text-dim); font-weight: 400; }
 .worst li { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
 .btn.small-btn { min-height: 24px; padding: 0 var(--s2); font-size: var(--fs-label); }
 #take-passes { margin-top: var(--s3); }
+
+/* Panels in the main area, in place of the falling notes: calibration, progress, the shelf. */
+#panel { position: absolute; inset: 0; overflow-y: auto; background: var(--frame-0); padding: var(--s4) var(--s5); z-index: 1; }
+#panel[hidden] { display: none; }
+#panel > * { max-width: 880px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: var(--s3) 0; }
+.small-btn { min-height: 24px; padding: 0 var(--s2); font-size: var(--fs-label); }
+.line { font-size: var(--fs-title); margin: var(--s2) 0 var(--s3); }
+.pc-wrap { background: var(--frame-1); border: 1px solid var(--line); padding: var(--s2); }
+#progress-chart { display: block; width: 100%; height: auto; }
+.pc-grid { stroke: var(--line); stroke-width: 1; }
+.pc-line { fill: none; stroke: var(--text-dim); stroke-width: 1; }
+.pc-point { stroke: var(--frame-0); stroke-width: 1; }
+.pc-label { fill: var(--text-dim); font: 400 10px var(--font-num); }
+.pc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin: var(--s2) 0; }
+.pc-key { display: inline-flex; align-items: center; gap: var(--s1); }
+.pc-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.pc-swatch.sq { border-radius: 0; background: var(--data); }
+.pc-table summary { cursor: pointer; color: var(--text-dim); font-size: var(--fs-label); margin: var(--s2) 0; }
+.kept { list-style: none; margin: 0; padding: 0; }
+.kept li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s1) 0; border-bottom: 1px solid var(--line); }
+.kept-name { font-weight: 600; min-width: 120px; }
+.kept-actions { display: inline-flex; flex-wrap: wrap; gap: var(--s1); margin-left: auto; }
+.kept-actions .mt-shelf-btn { min-height: 24px; font-size: var(--fs-label); }
+.replay-head { display: flex; align-items: center; gap: var(--s3); }
+.replay-head h3 { margin: var(--s5) 0 var(--s2); }
+.replay-scroll { overflow-x: auto; border: 1px solid var(--line); }
+#replay-canvas { display: block; }
+.replay-table { max-height: 240px; overflow-y: auto; }
+.btn[aria-pressed='true'] { border-color: var(--text); background: var(--frame-0); }
