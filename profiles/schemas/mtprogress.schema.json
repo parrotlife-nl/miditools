@@ -201,7 +201,7 @@
       "properties": {
         "file": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of the MIDI file, hex." },
         "roles": { "type": "object", "additionalProperties": { "enum": ["play", "backing", "mute"] }, "description": "Per part-bar row (track:channel)." },
-        "view": { "enum": ["falling"] },
+        "view": { "enum": ["falling", "notation"] },
         "strictness": { "enum": ["relaxed", "normal", "strict"] }
       }
     }
