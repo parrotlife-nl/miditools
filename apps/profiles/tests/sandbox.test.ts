@@ -6,7 +6,7 @@
 import { describe, expect, test } from 'vitest';
 import { createSysexDevice, simulatedDeviceFor, VirtualClock } from '@miditools/core';
 import type { DeviceProfile, SysexStorageRecipe } from '@miditools/core';
-import { checkOk, checkProblems, hexRows, itemSize, matchStorageWrite, parseRaw, profileDeviceId, readableRecipes, readRecipe, replyGaps, screenRaw, sendRaw, simulatedItemData, simulatedItems, storageWriteHead } from '../src/sandbox';
+import { checkOk, checkProblems, hexRows, itemSize, parseRaw, profileDeviceId, readableRecipes, readRecipe, replyGaps, screenRaw, sendRaw, simulatedItemData, simulatedItems } from '../src/sandbox';
 import { simulatedDevice } from '../src/tester';
 
 const flush = async () => {
@@ -200,26 +200,6 @@ const TB3_DT1_OTHER = hex('F0 41 10 00 00 7B 12 00 20 10 00 00 50 F7');
 const TB3_RQ1 = hex('F0 41 10 00 00 7B 11 00 20 00 00 00 00 00 21 3F F7');
 
 describe('writes are recognised and not sent from raw mode', () => {
-  test('matchStorageWrite reads a write like matchStorageResponse reads a response', () => {
-    expect(matchStorageWrite(TB3, TB3_DT1)).toBe(true);
-    expect(matchStorageWrite(TB3, TB3_DT1, { deviceId: 0x10 })).toBe(true);
-    expect(matchStorageWrite(TB3, TB3_DT1, { deviceId: 0x11 })).toBe(false);
-    expect(matchStorageWrite(TB3, TB3_RQ1)).toBe(false);
-    expect(matchStorageWrite(TB3, TB3_DT1_OTHER)).toBe(false);
-    expect(matchStorageWrite({ request: 'F0 7D 11 F7' }, TB3_DT1)).toBe(false);
-    // No {data}: the length is fixed. Slot 3 is 02.
-    expect(matchStorageWrite({ write: 'F0 7D 14 {slot} F7' }, hex('F0 7D 14 02 F7'), { slot: 2 })).toBe(true);
-    expect(matchStorageWrite({ write: 'F0 7D 14 {slot} F7' }, hex('F0 7D 14 02 00 F7'))).toBe(false);
-  });
-
-  test('storageWriteHead runs to the first token that differs from the request', () => {
-    expect(storageWriteHead(TB3)).toEqual([0xf0, 0x41, null, 0x00, 0x00, 0x7b, 0x12]);
-    expect(storageWriteHead(RECIPE)).toEqual([0xf0, 0x7d, null, 0x13]);
-    // Without a request: up to the first placeholder other than {device} and {channel}.
-    expect(storageWriteHead({ write: 'F0 7D {channel+0x30} 13 {slot} {data} F7' })).toEqual([0xf0, 0x7d, null, 0x13]);
-    expect(storageWriteHead({ request: 'F0 7D 11 F7' })).toBeNull();
-  });
-
   test('a typed full DT1 and a DT1 to another address are refused; an RQ1 goes out; without recipes a DT1 goes out', () => {
     const tb3 = profile(TB3);
     expect(screenRaw(tb3, [TB3_DT1, TB3_DT1_OTHER, TB3_RQ1])).toEqual({ send: [TB3_RQ1], refused: [TB3_DT1, TB3_DT1_OTHER] });

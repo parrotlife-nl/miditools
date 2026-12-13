@@ -3,7 +3,7 @@
  * simulated device holds, a recipe read checked by core's checkStorageItem, and raw messages split into what is sent
  * and what is not. Writing is never sent from here: write mode needs a backup through the Librarian first.
  */
-import { buildStorageDump, checkStorageItem, exchangeSysex, fillStorageRequest, matchStorageResponse, parseBytes, splitSysex, StorageRecipeError } from '@miditools/core';
+import { buildStorageDump, checkStorageItem, exchangeSysex, fillStorageRequest, matchStorageResponse, matchStorageWrite, parseBytes, splitSysex, storageWriteHead, StorageRecipeError } from '@miditools/core';
 import type { DeviceProfile, StorageItemCheck, StorageItemType, StorageParams, SysexPorts, SysexStorageRecipe, TimedSysex, TimerClock } from '@miditools/core';
 
 /** Collection ends a second after the last reply (or the send): devices answer within a few ms, a busy USB hub slower. */
@@ -216,89 +216,6 @@ export function hexRows(bytes: Uint8Array, per = 16, limit = Infinity): { offset
 }
 
 // Writes. Write mode is off (Profiles proposal §7), so raw mode refuses what it can recognise as a write.
-
-type Want = number | null;
-type WriteTok = { k: 'byte'; v: number } | { k: 'any'; width: number; wild: boolean; field?: { name: string; offset: number; width: number; lsb: boolean } } | { k: 'data' };
-
-const FIELD = /^\{(device|channel|bank|slot|message)(?:\+(0x[0-9A-Fa-f]+|\d+))?(?::([1-4])(?::(msb|lsb))?)?\}$/;
-
-function writeTokens(template: string): WriteTok[] {
-  return template
-    .trim()
-    .split(/\s+/)
-    .map((w): WriteTok => {
-      if (/^[0-9A-Fa-f]{2}$/.test(w)) return { k: 'byte', v: parseInt(w, 16) };
-      if (w === '{data}') return { k: 'data' };
-      if (w === '{checksum}') return { k: 'any', width: 1, wild: false };
-      const m = FIELD.exec(w);
-      if (!m) throw new StorageRecipeError(`write template "${template}": "${w}" is not allowed here`);
-      const width = m[3] ? Number(m[3]) : 1;
-      return { k: 'any', width, wild: m[1] === 'device' || m[1] === 'channel', field: { name: m[1], offset: m[2] ? Number(m[2]) : 0, width, lsb: m[4] === 'lsb' } };
-    });
-}
-
-/** A field's bytes for a value given in `params`, null where none is given; false when the value doesn't fit. */
-function fieldWants(f: NonNullable<Extract<WriteTok, { k: 'any' }>['field']>, params: Partial<StorageParams>): Want[] | false {
-  const raw = f.name === 'device' ? params.deviceId : f.name === 'channel' ? (params.channel === undefined ? undefined : params.channel - 1) : f.name === 'bank' ? params.bank : f.name === 'slot' ? params.slot : params.message;
-  if (raw === undefined) return Array<Want>(f.width).fill(null);
-  const v = raw + f.offset;
-  if (!Number.isInteger(v) || v < 0 || v >= 128 ** f.width) return false;
-  const out: number[] = [];
-  for (let i = f.width - 1; i >= 0; i--) out.push(Math.floor(v / 128 ** i) % 128);
-  return f.lsb ? out.reverse() : out;
-}
-
-/**
- * Whether one message is the recipe's write message, the way core's matchStorageResponse reads a response: fixed
- * bytes must match; placeholders with a value in `params` must match it, the others (and {checksum}) any byte;
- * {data} takes whatever lies between the bytes before it and after it. False for a recipe without a write. Local
- * until Core has it (asked in #8).
- */
-export function matchStorageWrite(recipe: SysexStorageRecipe, message: ArrayLike<number>, params: Partial<StorageParams> = {}): boolean {
-  if (!recipe.write) return false;
-  const head: Want[] = [];
-  const tail: Want[] = [];
-  let side = head;
-  let data = false;
-  for (const t of writeTokens(recipe.write)) {
-    if (t.k === 'byte') side.push(t.v);
-    else if (t.k === 'data') {
-      side = tail;
-      data = true;
-    } else if (t.field) {
-      const w = fieldWants(t.field, params);
-      if (!w) return false;
-      side.push(...w);
-    } else side.push(null);
-  }
-  if (data ? message.length < head.length + tail.length : message.length !== head.length) return false;
-  const fits = (want: Want, at: number) => want === null || message[at] === want;
-  return head.every((w, i) => fits(w, i)) && tail.every((w, i) => fits(w, message.length - tail.length + i));
-}
-
-/**
- * The fixed start of the recipe's write message, by which raw mode knows a write to another address of the same
- * kind: its tokens up to and including the first one that differs from the recipe's request ({device} and {channel}
- * count as the same on both sides), or, without a request, up to the first placeholder other than {device} and
- * {channel}. {device} and {channel} are null (any byte). Null for a recipe without a write. Local until Core has it
- * (asked in #8).
- */
-export function storageWriteHead(recipe: SysexStorageRecipe): (number | null)[] | null {
-  if (!recipe.write) return null;
-  const toks = writeTokens(recipe.write);
-  const words = recipe.write.trim().split(/\s+/);
-  const norm = (w: string) => (/^\{(device|channel)[}+:]/.test(w) ? '??' : w.toUpperCase());
-  const req = recipe.request?.trim().split(/\s+/).map(norm);
-  const out: (number | null)[] = [];
-  for (let i = 0; i < toks.length; i++) {
-    const t = toks[i];
-    if (!req && !(t.k === 'byte' || (t.k === 'any' && t.wild))) break;
-    if (t.k === 'byte') out.push(t.v);
-    else if (t.k === 'any') out.push(...Array<null>(t.width).fill(null));
-    if (req && norm(words[i]) !== req[i]) break;
-  }
-  return out;
-}
 
 /**
  * Whether a typed message could write to the device, by this profile's recipes: it matches a recipe's write or
