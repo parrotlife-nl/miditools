@@ -16,6 +16,25 @@ export interface Bar {
   meter: Meter;
 }
 
+/**
+ * The bars from tick 0 on, without end: a meter-map entry takes effect at the first bar starting at or after it
+ * (within a tick); an override wins for its bars.
+ */
+export function* barSeries(defaultMeter: Meter, meterMap: { at: number; meter: Meter }[], overrides: MeterOverride[] = []): Generator<Bar, never> {
+  let start = 0;
+  let fileMeter = defaultMeter;
+  const map = [...meterMap].sort((a, b) => a.at - b.at);
+  let mi = 0;
+  for (let i = 0; ; i++) {
+    while (mi < map.length && map[mi].at <= start + 1) fileMeter = map[mi++].meter;
+    let meter = fileMeter;
+    for (const o of overrides) if (o.meter && i >= o.from && i <= o.to) meter = o.meter;
+    const length = barTicks(meter);
+    yield { index: i, start, length, meter };
+    start += length;
+  }
+}
+
 export function buildBars(
   endTick: number,
   defaultMeter: Meter,
@@ -24,18 +43,9 @@ export function buildBars(
   minBars = 1,
 ): Bar[] {
   const bars: Bar[] = [];
-  let start = 0;
-  let fileMeter = defaultMeter;
-  const map = [...meterMap].sort((a, b) => a.at - b.at);
-  let mi = 0;
-  for (let i = 0; i < 10000; i++) {
-    while (mi < map.length && map[mi].at <= start + 1) fileMeter = map[mi++].meter;
-    let meter = fileMeter;
-    for (const o of overrides) if (o.meter && i >= o.from && i <= o.to) meter = o.meter;
-    const length = barTicks(meter);
-    if (i >= minBars && start >= endTick - 1) break;
-    bars.push({ index: i, start, length, meter });
-    start += length;
+  for (const bar of barSeries(defaultMeter, meterMap, overrides)) {
+    if (bar.index >= 10000 || (bar.index >= minBars && bar.start >= endTick - 1)) break;
+    bars.push(bar);
   }
   return bars;
 }

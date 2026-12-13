@@ -67,7 +67,12 @@ look-ahead) can only be recalled where the port can clear its queue: `clear()` r
 (Chrome has no `MIDIOutput.clear()`), and those messages still go out. Ending notes that sound at `t` and a
 running MIDI clock is the caller's job: send note-offs or All Notes Off, and MIDI Stop, at `t`.
 
-`Metronome` (count-in of 1 or 2 bars, accent on beat 1) runs on a scheduler; the caller makes the sound.
+`Metronome` runs on a scheduler; the caller makes the sound. `start({ origin, tempo, meterMap, countInBars? })`
+takes a tempo map and a meter map in ticks (both required, each with an entry at tick 0; a fixed tempo is
+`[{ at: 0, bpm }]`). It clicks on every beat of the meter in force at `origin + tickToMs(beatTick, tempo)`, with an
+accent on beat 1 of each bar; bar lines follow the meter map as `barSeries`/`buildBars` lay them out, and compound
+meters count dotted quarters (6/8 = 2 beats). The count-in (0, 1 or 2 bars before `origin`) uses the tempo and meter
+at tick 0 and always clicks; beats after it click while `enabled`. A click more than `maxLateMs` late is skipped.
 
 ### Simulated ports (`src/simulated/`)
 
