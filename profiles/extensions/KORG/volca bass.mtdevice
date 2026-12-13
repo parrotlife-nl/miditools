@@ -29,6 +29,7 @@
     { "about": "engine, sequencer, timing (global parameters, MIDI channel, SYNC jacks)", "source": "KORG volca bass Owner's Manual, English section, PDF p. 1 (a folded sheet without printed page numbers): Introduction (3 VCOs), MIDI IN and SYNC IN/OUT jacks, MEMORY button (8 sequences), STEP MODE and active step mode (steps 1-16), Specifying global parameter settings, Main Specifications", "status": "documentation" }
   ],
   "notes": [
+    "TODO: the shortest pattern: pattern_steps 1 is read from active step mode (steps switched off are skipped); neither manual states a minimum.",
     "TODO: polyphony and how the three VCOs respond to MIDI notes (neither document says), velocity response, sequencer tracks (steps are switched per VCO in step mode).",
     "The chart marks some CCs as reachable only over MIDI, not from the panel.",
     "The volca bass sends no MIDI, so it has no SysEx identity or storage route."
