@@ -12,6 +12,13 @@ import { BROWSE_HREF, deviceHref, parseRoute, type Route } from './route';
 const TITLE = 'Profiles · Miditools';
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** Brings a section into view and moves focus to its heading (tabindex -1), so keyboard reading continues there. */
+function focusSection(s: Parameters<typeof sectionId>[0]): void {
+  const heading = document.getElementById(`${sectionId(s)}-h`);
+  heading?.scrollIntoView();
+  heading?.focus({ preventScroll: true });
+}
+
 export class App {
   private loader: ProfileLoader;
   private index: ProfileIndex | null = null;
@@ -69,6 +76,8 @@ export class App {
     this.route = route;
     this.ticket++;
     this.render();
+    // A new page: keyboard and screen-reader users start at its content, not at the link they followed.
+    this.el.main.focus({ preventScroll: true });
   }
 
   private render(): void {
@@ -247,10 +256,11 @@ export class App {
     if (ticket !== this.ticket) return;
     this.el.side.replaceChildren(
       back,
-      h('ul', { class: 'toc' }, ...SECTION_NAV.map(([s, label]) => h('li', {}, h('button', { class: 'link', onclick: () => document.getElementById(sectionId(s))?.scrollIntoView() }, label)))),
+      h('ul', { class: 'toc' }, ...SECTION_NAV.map(([s, label]) => h('li', {}, h('button', { class: 'link', onclick: () => focusSection(s) }, label)))),
     );
     this.el.main.replaceChildren(devicePage(profile));
     this.el.main.scrollTop = 0;
+    this.el.main.focus({ preventScroll: true });
   }
 }
 

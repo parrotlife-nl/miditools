@@ -68,3 +68,8 @@ test('no search results and a failed device list have designed states', async ({
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
 });
+
+test('a broken escape in the device id still shows the unknown-device state', async ({ page }) => {
+  await page.goto('/profiles/#/device/100%');
+  await expect(page.getByRole('heading', { name: 'No device with this id' })).toBeVisible();
+});

@@ -59,6 +59,10 @@ table.grid { border-collapse: collapse; width: 100%; }
 .sec { border-top: 1px solid var(--line); padding: var(--s4) 0; }
 .prov { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); margin: 0 0 var(--s3); font-size: var(--fs-label); }
 .origin { font-weight: 600; }
+.srcs { list-style: none; margin: 0 0 var(--s3); padding: 0; font-size: var(--fs-label); color: var(--text-dim); }
+.srcs li { margin-bottom: 2px; }
+.srcs .about { color: var(--text); }
+.sec h2:focus-visible { outline-offset: 2px; }
 .empty-sec { color: var(--text-dim); border-left: 2px dashed var(--line); padding-left: var(--s2); margin: var(--s2) 0; }
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s1) var(--s4); margin: 0; }
 .facts dt { font-size: var(--fs-label); color: var(--text-dim); padding-top: 1px; }

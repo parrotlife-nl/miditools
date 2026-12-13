@@ -1,6 +1,6 @@
 /** Where each section of a profile comes from, on small hand-made profiles (never the live data). */
 import { describe, expect, test } from 'vitest';
-import { EXTENSIONS_ATTRIBUTION, generalMidi } from '@miditools/core';
+import { EXTENSIONS_ATTRIBUTION } from '@miditools/core';
 import type { DeviceProfile } from '@miditools/core';
 import { profileSectionSources, sectionHasData, sectionProvenance } from '../src/provenance';
 
@@ -64,15 +64,20 @@ describe('section provenance', () => {
     expect(sectionProvenance(profile(), 'controls')).toEqual({ origin: 'midi_guide', overrides: [], sources: [], statuses: ['community'] });
   });
 
+  test('MIDI Guide rows stay community data even when a stronger source speaks about them', () => {
+    const p = profile({ sources: [{ about: 'controls', source: 'Checked on the unit', status: 'hardware' }] });
+    expect(sectionProvenance(p, 'controls').statuses).toEqual(['hardware', 'community']);
+  });
+
   test('extension sections take the statuses of their sources, strongest first', () => {
     const p = extended();
     expect(sectionProvenance(p, 'timing')).toMatchObject({ origin: 'extension', statuses: ['hardware', 'documentation'] });
     expect(sectionProvenance(p, 'storage')).toMatchObject({ origin: 'extension', statuses: ['untested'] });
   });
 
-  test('a section with no data comes from nowhere, and says what sources there are anyway', () => {
+  test('a section with no data comes from nowhere and claims no status, but keeps its sources to list', () => {
     const p = extended();
-    expect(sectionProvenance(p, 'voices')).toMatchObject({ origin: 'none', overrides: [], statuses: ['untested'] });
+    expect(sectionProvenance(p, 'voices')).toEqual({ origin: 'none', overrides: [], sources: [{ about: 'voices (notes)', source: 'Forum post', status: 'untested' }], statuses: [] });
     expect(sectionProvenance(p, 'sequencer')).toEqual({ origin: 'none', overrides: [], sources: [], statuses: [] });
   });
 
@@ -81,17 +86,27 @@ describe('section provenance', () => {
     expect(sectionProvenance(p, 'engine')).toEqual({ origin: 'extension', overrides: [], sources: [], statuses: [] });
   });
 
-  test('overrides are listed against MIDI Guide rows and extension sections', () => {
+  test('overrides correct MIDI Guide rows; another section only when one of its sources names an override', () => {
     const pr = 'https://github.com/pencilresearch/midi/pull/1';
     const p = extended({ base: { midi_guide: PIN, overrides: [pr] } });
     expect(sectionProvenance(p, 'controls').overrides).toEqual([pr]);
-    expect(sectionProvenance(p, 'engine').overrides).toEqual([pr]);
+    expect(sectionProvenance(p, 'engine').overrides).toEqual([]);
     expect(sectionProvenance(p, 'sequencer').overrides).toEqual([]);
+    const named = extended({ base: { midi_guide: PIN, overrides: [pr] }, sources: [{ about: 'engine.polyphony', source: 'Override of the extension, owner manual p. 3', status: 'documentation' }] });
+    expect(sectionProvenance(named, 'engine').overrides).toEqual([pr]);
   });
 
-  test('identity: from the extension when there is one, else from MIDI Guide names', () => {
-    expect(sectionProvenance(extended(), 'identity').origin).toBe('extension');
-    expect(sectionProvenance(profile(), 'identity').origin).toBe('midi_guide');
+  test('identity: from the extension when there is one, else MIDI Guide names, which count as community data', () => {
+    expect(sectionProvenance(extended(), 'identity')).toMatchObject({ origin: 'extension', statuses: [] });
+    expect(sectionProvenance(profile(), 'identity')).toMatchObject({ origin: 'midi_guide', statuses: ['community'] });
+  });
+
+  test('identity with overrides only: the attribution is there, but the identity is MIDI Guide names', () => {
+    const pr = 'https://github.com/pencilresearch/midi/pull/1';
+    const overridesOnly = profile({ base: { midi_guide: PIN, overrides: [pr] }, attribution: [EXTENSIONS_ATTRIBUTION] });
+    expect(sectionProvenance(overridesOnly, 'identity').origin).toBe('midi_guide');
+    const withExt = profile({ base: { midi_guide: PIN, overrides: [pr] }, attribution: [EXTENSIONS_ATTRIBUTION], identity: { id: 'box', manufacturer: 'Acme', model: 'Box', sysex_manufacturer_id: [0x41] } });
+    expect(sectionProvenance(withExt, 'identity').origin).toBe('extension');
   });
 
   test('rows without a MIDI Guide file came from an override', () => {
@@ -99,8 +114,20 @@ describe('section provenance', () => {
   });
 
   test('what the built-in profile has is General MIDI; what it lacks comes from nowhere', () => {
-    const gm = generalMidi();
-    expect(sectionProvenance(gm, 'controls').origin).toBe('general_midi');
+    const gm = profile({
+      id: 'gm',
+      manufacturer: 'General MIDI',
+      model: 'General MIDI Level 1',
+      identity: { id: 'gm', manufacturer: 'General MIDI', model: 'General MIDI Level 1' },
+      triggers: [{ section: 'GM drum map', sound_name: 'Acoustic Bass Drum', midi_channel: 10, note_number_min_value: 35 }],
+      voices: { kick: { name: 'Acoustic Bass Drum', note: 35, controls: [] } },
+      engine: { device_type: 'synth', polyphony: 24 },
+      sources: [{ about: 'programs, drum map, polyphony', source: 'GM Level 1', status: 'documentation' }],
+      base: { midi_guide: null, overrides: [] },
+    });
+    expect(sectionProvenance(gm, 'controls')).toEqual({ origin: 'general_midi', overrides: [], sources: [], statuses: [] });
+    expect(sectionProvenance(gm, 'voices')).toMatchObject({ origin: 'general_midi', statuses: ['documentation'] });
+    expect(sectionProvenance(gm, 'triggers')).toMatchObject({ origin: 'general_midi', statuses: ['documentation'] });
     expect(sectionProvenance(gm, 'engine').origin).toBe('general_midi');
     expect(sectionProvenance(gm, 'storage').origin).toBe('none');
   });

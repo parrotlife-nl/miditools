@@ -148,5 +148,7 @@ describe('routes', () => {
     expect(parseRoute('')).toEqual({ page: 'browse' });
     expect(parseRoute('#/')).toEqual({ page: 'browse' });
     expect(parseRoute('#/device/')).toEqual({ page: 'browse' });
+    // A broken escape must not throw: the id is looked up as typed and comes back unknown.
+    expect(parseRoute('#/device/100%')).toEqual({ page: 'device', id: '100%' });
   });
 });

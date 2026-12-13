@@ -1,6 +1,6 @@
 /** The Device page (Profiles proposal §7): every section of one resolved profile, each with its origin and status. */
 import { drumVoices, GENERAL_MIDI_ID } from '@miditools/core';
-import type { DeviceProfile, FileStorageRecipe, StorageRoute, SysexStorageRecipe, VerificationStatus } from '@miditools/core';
+import type { DeviceProfile, FileStorageRecipe, MidiGuidePin, ProfileEngine, StorageRoute, SysexStorageRecipe, VerificationStatus } from '@miditools/core';
 import { h, noteName as pitchName } from '@miditools/ui';
 import { controlAddress, deviceName, controlGroups, controlRange, hexBytes, isWeakStatus, STATUS_LABEL, triggerGroups, triggerNotes, TYPE_LABEL } from './model';
 import { ORIGIN_LABEL, sectionHasData, sectionProvenance, type ProfileSection } from './provenance';
@@ -11,16 +11,31 @@ export function statusBadge(s: VerificationStatus): HTMLElement {
   return h('span', { class: `status${isWeakStatus(s) ? ' weak' : ''}`, 'data-status': s }, STATUS_LABEL[s]);
 }
 
-/** One line under a section title: where the facts come from and how far they are checked. */
-function provenanceLine(p: DeviceProfile, section: ProfileSection): HTMLElement {
+/**
+ * Under a section title: where the facts come from and how far they are checked, then each source that speaks about
+ * the section with its own scope, so a status that covers one fact ("engine.cc_types VCO 1 wave positions") is read
+ * next to what it covers rather than as a verdict on the whole section.
+ */
+export function provenanceLine(p: DeviceProfile, section: ProfileSection): HTMLElement {
   const pv = sectionProvenance(p, section);
-  const statuses = pv.statuses.length ? pv.statuses.map(statusBadge) : pv.origin === 'none' ? [] : [h('span', { class: 'status weak', 'data-status': 'none' }, 'No source given')];
+  const statuses = pv.origin === 'none' ? [] : pv.statuses.length ? pv.statuses.map(statusBadge) : [h('span', { class: 'status weak', 'data-status': 'none' }, 'No source given')];
   return h(
-    'p',
-    { class: 'prov', 'aria-label': 'Where this comes from' },
-    h('span', { class: 'origin', 'data-origin': pv.origin }, ORIGIN_LABEL[pv.origin]),
-    pv.overrides.length ? h('span', { class: 'dim' }, `corrected by ${pv.overrides.length === 1 ? 'an override' : `${pv.overrides.length} overrides`}`) : null,
-    ...statuses,
+    'div',
+    { class: 'provenance' },
+    h(
+      'p',
+      { class: 'prov', 'aria-label': 'Where this comes from' },
+      h('span', { class: 'origin', 'data-origin': pv.origin }, ORIGIN_LABEL[pv.origin]),
+      pv.overrides.length ? h('span', { class: 'dim' }, `corrected by ${pv.overrides.length === 1 ? 'an override' : `${pv.overrides.length} overrides`}`) : null,
+      ...statuses,
+    ),
+    pv.sources.length
+      ? h(
+          'ul',
+          { class: 'srcs', 'aria-label': 'Sources for this section' },
+          ...pv.sources.map((x) => h('li', {}, h('span', { class: 'about' }, x.about), ': ', x.source, ' ', statusBadge(x.status))),
+        )
+      : null,
   );
 }
 
@@ -57,7 +72,7 @@ function section(p: DeviceProfile, s: ProfileSection, body: () => Child | Child[
   return h(
     'section',
     { class: `sec${has ? '' : ' missing'}`, id: sectionId(s), 'aria-labelledby': `${sectionId(s)}-h` },
-    h('h2', { id: `${sectionId(s)}-h` }, SECTION_TITLE[s]),
+    h('h2', { id: `${sectionId(s)}-h`, tabindex: -1 }, SECTION_TITLE[s]),
     provenanceLine(p, s),
     has ? body() : h('p', { class: 'empty-sec' }, MISSING[s]),
   );
@@ -164,6 +179,14 @@ function programs(p: DeviceProfile): HTMLElement {
   return table(['Program', 'Name', 'Family'], (p.programs ?? []).map((x) => [num(x.program), x.name, x.family ?? '']), 'Programs');
 }
 
+/** What a note's velocity does on the device, in musician words. */
+const VELOCITY: Record<NonNullable<ProfileEngine['velocity_response']>, string> = {
+  loudness: 'Sets how loud the note plays',
+  accent: 'Plays an accent at or above the accent velocity, no other change',
+  program: 'Depends on the sound (program settings)',
+  none: 'Ignored: every note plays the same',
+};
+
 const CLOCK = (v: boolean) => (v ? 'Follows MIDI clock' : 'Does not follow MIDI clock');
 const RESOLUTION: Record<string, string> = { '4th': 'Quarter', '8th': 'Eighth', '8th_triplet': 'Eighth triplet', '16th': '16th', '16th_triplet': '16th triplet', '32nd': '32nd' };
 
@@ -182,7 +205,7 @@ function engine(p: DeviceProfile): HTMLElement {
       ...(e.registers ? Object.entries(e.registers).map(([k, r]) => [`Register ${k}${e.default_register === k ? ' (default)' : ''}`, r ? range(r) : undefined] as [string, Child]) : []),
       ['Clock sync', e.clock_sync !== undefined ? CLOCK(e.clock_sync) : undefined],
       ['Accent velocity', e.accent_velocity !== undefined ? num(e.accent_velocity) : undefined],
-      ['Velocity response', e.velocity_response],
+      ['Velocity', e.velocity_response ? VELOCITY[e.velocity_response] : undefined],
     ]),
     types.length
       ? h(
@@ -302,12 +325,15 @@ function noteItem(n: string): HTMLElement {
   return n.startsWith('TODO') ? h('li', { class: 'todo' }, h('span', { class: 'tag' }, 'To do'), ' ', n.replace(/^TODO:?\s*/, '')) : h('li', {}, n);
 }
 
+/** The device's MIDI Guide CSV at the pinned commit: the pin's path is manufacturer/device without .csv. */
+export const midiGuideFileUrl = (pin: MidiGuidePin): string => `${pin.repository}/blob/${pin.commit}/${pin.path.split('/').map(encodeURIComponent).join('/')}.csv`;
+
 function sources(p: DeviceProfile): HTMLElement {
   const guide = p.base.midi_guide;
   return h(
     'section',
     { class: 'sec', id: sectionId('sources'), 'aria-labelledby': `${sectionId('sources')}-h` },
-    h('h2', { id: `${sectionId('sources')}-h` }, 'Sources'),
+    h('h2', { id: `${sectionId('sources')}-h`, tabindex: -1 }, 'Sources'),
     p.sources.length
       ? table(['About', 'Source', 'Status'], p.sources.map((s) => [s.about, s.source, statusBadge(s.status)]), 'Sources')
       : h('p', { class: 'empty-sec' }, 'No sources listed: treat every fact on this page as untested.'),
@@ -316,7 +342,7 @@ function sources(p: DeviceProfile): HTMLElement {
       { class: 'group' },
       h('h3', {}, 'Built from'),
       facts([
-        ['MIDI Guide', guide ? h('a', { href: `${guide.repository}/tree/${guide.commit}`, rel: 'noopener' }, `${guide.path} @ ${guide.commit.slice(0, 7)}`) : p.id === GENERAL_MIDI_ID ? 'Not used: built-in General MIDI' : 'Not in MIDI Guide'],
+        ['MIDI Guide', guide ? h('a', { href: midiGuideFileUrl(guide), rel: 'noopener' }, `${guide.path}.csv @ ${guide.commit.slice(0, 7)}`) : p.id === GENERAL_MIDI_ID ? 'Not used: built-in General MIDI' : 'Not in MIDI Guide'],
         ['Overrides', p.base.overrides.length ? h('span', {}, ...p.base.overrides.map((u, i) => [i ? ', ' : '', h('a', { href: u, rel: 'noopener' }, u)]).flat()) : 'None'],
       ]),
     ),
@@ -335,7 +361,7 @@ function notes(p: DeviceProfile): HTMLElement {
   return h(
     'section',
     { class: 'sec', id: sectionId('notes'), 'aria-labelledby': `${sectionId('notes')}-h` },
-    h('h2', { id: `${sectionId('notes')}-h` }, 'Notes'),
+    h('h2', { id: `${sectionId('notes')}-h`, tabindex: -1 }, 'Notes'),
     p.notes.length ? h('ul', { class: 'notes' }, ...p.notes.map(noteItem)) : h('p', { class: 'empty-sec' }, 'No notes.'),
   );
 }
