@@ -74,7 +74,7 @@ export interface ProfileEngine {
   default_register?: 'low' | 'mid' | 'high';
   clock_sync?: boolean;
   accent_velocity?: number;
-  velocity_response?: 'loudness' | 'accent' | 'program' | 'none';
+  velocity_response?: VelocityResponse;
   /** Keyed by MIDI Guide control reference. */
   cc_types?: Record<string, CcType>;
 }
@@ -306,3 +306,13 @@ export interface ProfileIndex {
   profiles: ProfileIndexEntry[];
   attribution: Attribution[];
 }
+
+export type VelocityResponse = 'loudness' | 'accent' | 'program' | 'none';
+
+/** How each `engine.velocity_response` value is shown: a short label and one plain sentence, so every tool words it the same. */
+export const VELOCITY_RESPONSE: Record<VelocityResponse, { label: string; description: string }> = {
+  loudness: { label: 'Loudness', description: 'Harder playing makes the note louder.' },
+  accent: { label: 'Accent', description: 'Notes at or above the accent velocity play accented; softer ones play normally.' },
+  program: { label: 'Set by the program', description: 'The sound program decides what velocity changes, so it differs from sound to sound.' },
+  none: { label: 'No effect', description: 'Every note plays the same, however hard it is played.' },
+};
