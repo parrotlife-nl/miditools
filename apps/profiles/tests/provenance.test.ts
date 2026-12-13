@@ -15,12 +15,13 @@ function profile(extra: Partial<DeviceProfile> = {}): DeviceProfile {
     manufacturer: 'Acme',
     model: 'Box',
     identity: { id: 'box', manufacturer: 'Acme', model: 'Box' },
-    controls: [{ parameter_name: 'Cutoff', cc_msb: 74 }],
+    controls: [{ parameter_name: 'Cutoff', cc_msb: 74, origin: 'midi_guide' }],
     triggers: [],
     voices: {},
     sources: [],
     notes: [],
     base: { midi_guide: PIN, overrides: [] },
+    layers: { midi_guide: true, extension: false, overrides: 0 },
     attribution: [],
     ...extra,
   };
@@ -88,11 +89,11 @@ describe('section provenance', () => {
 
   test('overrides correct MIDI Guide rows; another section only when one of its sources names an override', () => {
     const pr = 'https://github.com/pencilresearch/midi/pull/1';
-    const p = extended({ base: { midi_guide: PIN, overrides: [pr] } });
+    const p = extended({ controls: [{ parameter_name: 'Cutoff', cc_msb: 74, origin: 'override' }], layers: { midi_guide: true, extension: true, overrides: 1 }, base: { midi_guide: PIN, overrides: [pr] } });
     expect(sectionProvenance(p, 'controls').overrides).toEqual([pr]);
     expect(sectionProvenance(p, 'engine').overrides).toEqual([]);
     expect(sectionProvenance(p, 'sequencer').overrides).toEqual([]);
-    const named = extended({ base: { midi_guide: PIN, overrides: [pr] }, sources: [{ about: 'engine.polyphony', source: 'Override of the extension, owner manual p. 3', status: 'documentation' }] });
+    const named = extended({ controls: [{ parameter_name: 'Cutoff', cc_msb: 74, origin: 'override' }], layers: { midi_guide: true, extension: true, overrides: 1 }, base: { midi_guide: PIN, overrides: [pr] }, sources: [{ about: 'engine.polyphony', source: 'Override of the extension, owner manual p. 3', status: 'documentation' }] });
     expect(sectionProvenance(named, 'engine').overrides).toEqual([pr]);
   });
 
@@ -103,14 +104,14 @@ describe('section provenance', () => {
 
   test('identity with overrides only: the attribution is there, but the identity is MIDI Guide names', () => {
     const pr = 'https://github.com/pencilresearch/midi/pull/1';
-    const overridesOnly = profile({ base: { midi_guide: PIN, overrides: [pr] }, attribution: [EXTENSIONS_ATTRIBUTION] });
+    const overridesOnly = profile({ controls: [{ parameter_name: 'Cutoff', cc_msb: 74, origin: 'override' }], layers: { midi_guide: true, extension: true, overrides: 1 }, base: { midi_guide: PIN, overrides: [pr] }, attribution: [EXTENSIONS_ATTRIBUTION] });
     expect(sectionProvenance(overridesOnly, 'identity').origin).toBe('midi_guide');
-    const withExt = profile({ base: { midi_guide: PIN, overrides: [pr] }, attribution: [EXTENSIONS_ATTRIBUTION], identity: { id: 'box', manufacturer: 'Acme', model: 'Box', sysex_manufacturer_id: [0x41] } });
+    const withExt = profile({ controls: [{ parameter_name: 'Cutoff', cc_msb: 74, origin: 'override' }], layers: { midi_guide: true, extension: true, overrides: 1 }, base: { midi_guide: PIN, overrides: [pr] }, attribution: [EXTENSIONS_ATTRIBUTION], identity: { id: 'box', manufacturer: 'Acme', model: 'Box', sysex_manufacturer_id: [0x41] } });
     expect(sectionProvenance(withExt, 'identity').origin).toBe('extension');
   });
 
   test('rows without a MIDI Guide file came from an override', () => {
-    expect(sectionProvenance(profile({ base: { midi_guide: null, overrides: ['https://example.org/pr/2'] } }), 'controls').origin).toBe('override');
+    expect(sectionProvenance(profile({ controls: [{ parameter_name: 'Cutoff', cc_msb: 74, origin: 'override' }], layers: { midi_guide: false, extension: false, overrides: 1 }, base: { midi_guide: null, overrides: ['https://example.org/pr/2'] } }), 'controls').origin).toBe('override');
   });
 
   test('what the built-in profile has is General MIDI; what it lacks comes from nowhere', () => {
@@ -119,7 +120,9 @@ describe('section provenance', () => {
       manufacturer: 'General MIDI',
       model: 'General MIDI Level 1',
       identity: { id: 'gm', manufacturer: 'General MIDI', model: 'General MIDI Level 1' },
-      triggers: [{ section: 'GM drum map', sound_name: 'Acoustic Bass Drum', midi_channel: 10, note_number_min_value: 35 }],
+      controls: [{ parameter_name: 'Cutoff', cc_msb: 74, origin: 'extension' }],
+      triggers: [{ section: 'GM drum map', sound_name: 'Acoustic Bass Drum', midi_channel: 10, note_number_min_value: 35, origin: 'extension' }],
+      layers: { midi_guide: false, extension: true, overrides: 0 },
       voices: { kick: { name: 'Acoustic Bass Drum', note: 35, controls: [] } },
       engine: { device_type: 'synth', polyphony: 24 },
       sources: [{ about: 'programs, drum map, polyphony', source: 'GM Level 1', status: 'documentation' }],
