@@ -1,0 +1,73 @@
+{
+  "case": "goal3-loop",
+  "description": "Bars 57–60 looped with the speed trainer from 70 %, nine passes, each at its own tempo: misses early on, then right at every step up to 100 %.",
+  "source": "generated",
+  "expect": {
+    "setup": {
+      "roles": {
+        "Drums": "backing",
+        "Keys": "backing",
+        "Bass": "play",
+        "Lead": "backing"
+      },
+      "mode": "notes",
+      "tempo_pct": 70,
+      "latency_ms": 0,
+      "loop": {
+        "from": 57,
+        "to": 60,
+        "ms": 8000
+      }
+    },
+    "tempo_pcts": [
+      70,
+      70,
+      75,
+      80,
+      85,
+      85,
+      90,
+      95,
+      100
+    ],
+    "score_pass1": {
+      "value": 87.0968,
+      "tolerance": 0.01
+    },
+    "score_pass2": {
+      "value": 96.7742,
+      "tolerance": 0.01
+    },
+    "score_pass3": {
+      "value": 100,
+      "tolerance": 0.01
+    },
+    "score_pass4": {
+      "value": 90.625,
+      "tolerance": 0.01
+    },
+    "score_pass5": {
+      "value": 87.0968,
+      "tolerance": 0.01
+    },
+    "score_pass6": {
+      "value": 100,
+      "tolerance": 0.01
+    },
+    "score_pass7": {
+      "value": 100,
+      "tolerance": 0.01
+    },
+    "score_pass8": {
+      "value": 99.0323,
+      "tolerance": 0.01
+    },
+    "score_pass9": {
+      "value": 100,
+      "tolerance": 0.01
+    },
+    "next_tempo_pct": 100,
+    "missed": 11,
+    "extras": 1
+  }
+}

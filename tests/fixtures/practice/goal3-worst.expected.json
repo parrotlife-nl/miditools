@@ -1,0 +1,88 @@
+{
+  "case": "goal3-worst",
+  "description": "The bass at 100 % with two notes left out in each of bars 57–60 and one in bar 20: bars 57–60 are the worst four.",
+  "source": "generated",
+  "expect": {
+    "setup": {
+      "roles": {
+        "Drums": "backing",
+        "Keys": "backing",
+        "Bass": "play",
+        "Lead": "backing"
+      },
+      "mode": "notes",
+      "tempo_pct": 100,
+      "latency_ms": 0
+    },
+    "on": 859,
+    "close": 0,
+    "off": 0,
+    "missed": 9,
+    "extras": 0,
+    "score": {
+      "value": 98.9631,
+      "tolerance": 0.01
+    },
+    "notes_pct": {
+      "value": 98.9631,
+      "tolerance": 0.01
+    },
+    "push_pull_ms": {
+      "value": 0,
+      "tolerance": 0.001
+    },
+    "spread_ms": {
+      "value": 0,
+      "tolerance": 0.001
+    },
+    "verdict": "tight",
+    "bars": 112,
+    "bars_below_100": {
+      "20": {
+        "score": {
+          "value": 85.7143,
+          "tolerance": 0.01
+        },
+        "missed": 1
+      },
+      "57": {
+        "score": {
+          "value": 75,
+          "tolerance": 0.01
+        },
+        "missed": 2
+      },
+      "58": {
+        "score": {
+          "value": 75,
+          "tolerance": 0.01
+        },
+        "missed": 2
+      },
+      "59": {
+        "score": {
+          "value": 75,
+          "tolerance": 0.01
+        },
+        "missed": 2
+      },
+      "60": {
+        "score": {
+          "value": 71.4286,
+          "tolerance": 0.01
+        },
+        "missed": 2
+      }
+    },
+    "worst_ranges": [
+      [
+        57,
+        60
+      ],
+      [
+        17,
+        20
+      ]
+    ]
+  }
+}
