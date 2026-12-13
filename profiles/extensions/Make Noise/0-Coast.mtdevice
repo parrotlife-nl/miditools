@@ -1,0 +1,36 @@
+{
+  "app": "miditools",
+  "kind": "device-extension",
+  "schemaVersion": 1,
+  "created": "2026-12-13",
+  "identity": {
+    "id": "zerocoast",
+    "manufacturer": "Make Noise",
+    "model": "0-Coast"
+  },
+  "voices": {
+    "synth": { "name": "Synth" }
+  },
+  "engine": {
+    "device_type": "synth",
+    "pitch_mode": "melodic",
+    "clock_sync": true
+  },
+  "timing": {
+    "follow_clock": "Program page 6 (MIDI Clock): PGM_B on = 1/1, tempo follows incoming MIDI clock; off is the default. CC 114 = 1 does the same while the 0-Coast is in the Program Pages. Tap tempo and the TEMPO input add to the MIDI clock.",
+    "ports": "One MIDI input on a TRS mini-jack (adapter cable for 5-pin DIN included). MIDI A (drives the oscillator and Contour) and MIDI B (CV and gate outputs) both receive on all channels by default; set them with Program page 3 (MIDI Learn) or CC 102 and 103 in the Program Pages.",
+    "hints": [
+      "The arpeggiator (PGM_A + PGM_B) plays at the 0-Coast's clock rate, and portamento (CC 65 on/off, CC 5 time) is measured in 64ths of the clock, so both follow MIDI clock once it is on.",
+      "Hold PGM_B: panic, stops stuck MIDI and arpeggiator notes."
+    ]
+  },
+  "sources": [
+    { "about": "controls", "source": "MIDI Guide commit 215c64e (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": "engine, timing", "source": "Make Noise 0-COAST manual: p. 11 (MIDI and CV/Gate controllers, all channels by default), p. 12-14 (Program buttons and pages: arpeggiator, legato, MIDI Learn, MIDI B CV and gate, MIDI Clock), p. 15 (portamento CC 5 and 65, PGM page CCs 102-119), p. 16 (MIDI input on mini-jack)", "status": "documentation" }
+  ],
+  "notes": [
+    "TODO: polyphony (the manual does not give a voice count; MIDI A drives one oscillator), note range, velocity response (the manual routes velocity to MIDI B CV by default and has a minimum-velocity setting per channel, but does not say how MIDI A uses it), whether it sends MIDI.",
+    "The PGM page CCs (102-119) are ignored outside the Program Pages.",
+    "The manual mentions SysEx programming but gives no SysEx format, so there is no SysEx identity."
+  ]
+}

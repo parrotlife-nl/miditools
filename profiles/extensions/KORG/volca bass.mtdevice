@@ -1,0 +1,36 @@
+{
+  "app": "miditools",
+  "kind": "device-extension",
+  "schemaVersion": 1,
+  "created": "2026-12-13",
+  "identity": {
+    "id": "volcabass",
+    "manufacturer": "KORG",
+    "model": "volca bass"
+  },
+  "voices": {
+    "bass": { "name": "Bass", "controls": ["Slide time", "Expression", "Octave", "LFO rate", "LFO intensity", "VCO pitch 1", "VCO pitch 2", "VCO pitch 3", "EG attack", "EG decay/release", "Cutoff EG intensity", "Gate time"] }
+  },
+  "engine": {
+    "device_type": "synth",
+    "pitch_mode": "melodic",
+    "note_range": [0, 127]
+  },
+  "timing": {
+    "follow_clock": "Global parameter MIDI Clock Src (power on holding FUNC, step button 6): Auto (default) receives MIDI clock, song position and real-time messages; Internal ignores them. A cable in SYNC IN overrides the internal step clock.",
+    "send_notes": "It cannot: the volca bass has MIDI in only.",
+    "ports": "MIDI channel: power on holding MEMORY, then step button 1-16 picks channel 1-16 (stored). Notes, CCs and All Notes Off are received only while the global parameter MIDI RX ShortMessage (power on holding FUNC, step button 7) is On (default).",
+    "hints": ["SYNC OUT sends a 5 V, 15 ms pulse at the start of each step; SYNC IN and SYNC OUT polarity are global parameters (default Rise)."]
+  },
+  "sequencer": { "pattern_steps": [1, 16], "patterns": 8 },
+  "sources": [
+    { "about": "controls", "source": "MIDI Guide commit 215c64e (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": "engine.note_range, timing (clock and short-message reception)", "source": "KORG volca bass MIDI Implementation Chart, Ver. 1.01 (2013-06-10), p. 1: Note Number (recognized 0-127), Velocity, notes *1-*3", "status": "documentation" },
+    { "about": "engine, sequencer, timing (global parameters, MIDI channel, SYNC jacks)", "source": "KORG volca bass Owner's Manual, English section, PDF p. 1 (a folded sheet without printed page numbers): Introduction (3 VCOs), MIDI IN and SYNC IN/OUT jacks, MEMORY button (8 sequences), STEP MODE and active step mode (steps 1-16), Specifying global parameter settings, Main Specifications", "status": "documentation" }
+  ],
+  "notes": [
+    "TODO: polyphony and how the three VCOs respond to MIDI notes (neither document says), velocity response, sequencer tracks (steps are switched per VCO in step mode).",
+    "The chart marks some CCs as reachable only over MIDI, not from the panel.",
+    "The volca bass sends no MIDI, so it has no SysEx identity or storage route."
+  ]
+}
