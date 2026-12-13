@@ -37,7 +37,7 @@
   ],
   "notes": [
     "TODO: the shortest pattern: pattern_steps 1 is read from active step mode (steps switched off are skipped); neither manual states a minimum.",
-    "TODO: note numbers of claves, agogo and crash: the MIDI Implementation Chart's part list (*2) stops after 39 CLAP in the source text; then send the full note map upstream as a MIDI Guide volca beats.triggers.csv and replace note with trigger.",
+    "TODO(upstream): note numbers of claves, agogo and crash: the MIDI Implementation Chart's part list (*2) stops after 39 CLAP in the source text; then send the full note map upstream as a MIDI Guide volca beats.triggers.csv and replace note with trigger.",
     "TODO: agogo has no voice: the vocabulary has no agogo voice id. Its controls are the MIDI Guide rows Agogo level and Agogo PCM speed.",
     "TODO: velocity response (the chart lists Note On velocity 1-127 but neither document says whether it changes the sound), polyphony.",
     "Ten parts: analog kick, snare, lo tom, hi tom, closed and open hat; PCM clap, claves, agogo, crash. tracks counts the parts; pattern_steps is the active-step range (steps can be switched off).",
