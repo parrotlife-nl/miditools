@@ -9,7 +9,8 @@ Device data, the music vocabulary and the schemas of Miditools' own files (Profi
 | `overrides/<Manufacturer>/<Device>.mtdevice` | Temporary corrections of MIDI Guide rows, each with its upstream pull request; format in `overrides/README.md` (none yet) | CC BY-SA 4.0 |
 | `general-midi/` | The built-in default profile, already in resolved form | CC0 1.0 |
 | `vocabulary/` | `vocabulary.json`: modes, numerals, chord suffixes, swing presets, voice ids | CC0 1.0 |
-| `schemas/` | JSON Schemas: envelope, device extension (`.mtdevice`), resolved device profile, profile index (`index.json`), vocabulary | CC0 1.0 |
+| `schemas/` | JSON Schemas: envelope, device extension (`.mtdevice`), resolved device profile, profile index (`index.json`), vocabulary, upstream to-do list | CC0 1.0 |
+| `upstream-todo.json` | Devices not in MIDI Guide yet, with where their MIDI chart is | CC0 1.0 |
 
 Manufacturer and device names (folder and file names, `identity.manufacturer` and `identity.model`) match MIDI Guide's exactly, so an extension finds its CSV by path.
 
@@ -30,5 +31,7 @@ Manufacturer and device names (folder and file names, `identity.manufacturer` an
 A Roland-style recipe adds `"checksum": { "type": "roland", "from": 7 }` and a `{checksum}` byte before F7; a files route has e.g. `"file_storage_recipes": { "pattern": { "folder": "BACKUP", "file": "PTN{slot+1:2}.PRM" } }`.
 
 **Facts and sources.** Every extension lists its `sources` with a verification status (`hardware`, `documentation`, `community`, `untested`). A source's `about` lists the dotted paths into the profile it speaks for (`["engine.polyphony", "timing"]`, `["storage.routes.level"]`, a map key as in `["engine.cc_types.VCO 1 wave"]`); the validator refuses a path the profile schema doesn't have. Page references and which part of a section go in `detail`. Data not yet sourced is not guessed: it is a `notes` line starting with `TODO`. A TODO whose fix belongs in MIDI Guide (a wrong row, missing rows, a triggers file to send) starts with `TODO(upstream): `; Profiles' Contribute lists exactly those lines.
+
+**Not in MIDI Guide yet.** `upstream-todo.json` (schema `upstream-todo.schema.json`) lists devices MIDI Guide has no file for, so someone can write their CSV upstream: `manufacturer` and `model` (spelled as MIDI Guide would), and `chart` with the manual's title as printed, its `edition` and the PDF `pages` (as a PDF viewer counts them, e.g. `"17, 25, 28–29"`; left out when the manual has no chart). Facts only, never manual text. Entries are sorted by manufacturer, then model, and a device that gets a profile leaves the list. The build validates it and publishes it next to `index.json`; Profiles' Contribute lists it beside the `TODO(upstream)` lines (`loadUpstreamTodo` in core).
 
 **Rule:** if MIDI Guide has a column for it, it goes upstream to MIDI Guide (via an override until merged), never into an extension.
