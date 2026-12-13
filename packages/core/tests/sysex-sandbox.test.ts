@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   checkStorageItem,
   exchangeSysex,
@@ -9,6 +11,7 @@ import {
   matchStorageResponse,
   parseBytes,
   readStorageItem,
+  resolveProfile,
   simulatedDeviceFor,
   splitSysex,
   StorageRecipeError,
@@ -44,6 +47,10 @@ describe('splitSysex', () => {
 
   test('realtime bytes inside a message are stray; the message goes on', () => {
     expect(split('F0 01 F8 02 FE F7')).toEqual({ messages: ['F0 01 02 F7'], stray: 'F8 FE' });
+  });
+
+  test('realtime bytes outside a message are stray too', () => {
+    expect(split('F8 F0 01 F7 FE')).toEqual({ messages: ['F0 01 F7'], stray: 'F8 FE' });
   });
 
   test('another status byte breaks the message; everything stays in stream order', () => {
@@ -234,5 +241,50 @@ describe('simulatedDeviceFor', () => {
   test('an item type the profile has no recipe for throws', () => {
     expect(() => simulatedDeviceFor(bassline, { pattern: [{ slot: 0, data: DATA }] })).toThrow(StorageRecipeError);
     expect(() => simulatedDeviceFor(other, { sound: [{ slot: 0, data: DATA }] })).toThrow('other has no SysEx storage recipe for "sound"');
+  });
+});
+
+describe('the Roland TB-3 profile in the sandbox', () => {
+  const repo = join(__dirname, '../../../profiles');
+  const source = JSON.parse(readFileSync(join(repo, 'midi-guide/source.json'), 'utf8'));
+  const tb3 = resolveProfile({
+    controlsCsv: readFileSync(join(repo, 'midi-guide/Roland/TB-3.csv'), 'utf8'),
+    pin: { repository: source.repository, commit: source.commit, path: 'Roland/TB-3' },
+    extension: JSON.parse(readFileSync(join(repo, 'extensions/Roland/TB-3.mtdevice'), 'utf8')),
+  });
+  const recipe = tb3.storage!.routes!.find((r) => r.sysex_storage_recipes?.sound)!.sysex_storage_recipes!.sound!;
+  // A Patch block of 33 bytes: 00, 01, … 20H.
+  const patch = Array.from({ length: 33 }, (_, i) => i);
+  // Written from the TB-3 MIDI Implementation, not from the code. RQ1 for 00 20 00 00, size 00 00 00 21:
+  // 20H + 21H = 41H = 65; 128 - 65 = 63 = 3FH.
+  const request = 'F0 41 10 00 00 7B 11 00 20 00 00 00 00 00 21 3F F7';
+  // DT1: address 20H = 32, data 0 + 1 + … + 32 = 528; 560 mod 128 = 48; 128 - 48 = 80 = 50H. 11 + 33 + 2 = 46 bytes.
+  const reply =
+    'F0 41 10 00 00 7B 12 00 20 00 00 ' +
+    '00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 ' +
+    '50 F7';
+  const params = { slot: 0, deviceId: 0x10 };
+
+  test('a simulated TB-3 answers readStorageItem with a dump that checkStorageItem passes', async () => {
+    const clock = new VirtualClock();
+    const dev = simulatedDeviceFor(tb3, { sound: [{ slot: 0, data: patch }] }, { clock, sysex: true });
+    const item = await settle(clock, readStorageItem({ input: dev.input, output: dev.output }, recipe, 0, { deviceId: 0x10, clock }));
+    expect(hex(dev.requests[0].data)).toBe(request);
+    expect(item.messages.map((m) => hex(m.data))).toEqual([reply]);
+    expect(item.messages[0].data).toHaveLength(46);
+    expect(Array.from(item.data)).toEqual(patch);
+    expect(item.problems).toEqual([]);
+    expect(checkStorageItem(recipe, [item.messages[0].data], params)).toEqual({ messages: [{ match: true, checksum: true }], length: [], count: null, name: null });
+  });
+
+  test('a changed data byte fails the checksum only; a changed template byte fails the match at its index', () => {
+    // {data} matches any byte: data byte 5 (message index 11 + 5 = 16) changed from 05 to 45.
+    const data = parseBytes(reply);
+    data[16] = 0x45;
+    expect(checkStorageItem(recipe, [data], params).messages).toEqual([{ match: true, checksum: false }]);
+    // DT1's command byte 12H at index 6 changed to 13H.
+    const command = parseBytes(reply);
+    command[6] = 0x13;
+    expect(checkStorageItem(recipe, [command], params).messages).toEqual([{ match: false, mismatchAt: 6, expected: '12', checksum: true }]);
   });
 });
