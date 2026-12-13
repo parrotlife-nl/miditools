@@ -137,3 +137,80 @@ describe('createScheduler', () => {
     s.stop();
   });
 });
+
+/** A base clock like the browser's: a timer may fire a little early, and after a stall every overdue timer fires at once, at the stall's end. */
+class StallingBase implements TimerClock {
+  private t = 0;
+  private timers: { t: number; fn: () => void; live: boolean }[] = [];
+  now() {
+    return this.t;
+  }
+  at(t: number, fn: () => void) {
+    const timer = { t, fn, live: true };
+    this.timers.push(timer);
+    return () => {
+      timer.live = false;
+    };
+  }
+  private take(upTo: number) {
+    const due = this.timers.filter((x) => x.live && x.t <= upTo).sort((a, b) => a.t - b.t)[0];
+    if (due) due.live = false;
+    return due;
+  }
+  /** Fires the earliest timer now, at `t`, before its time. */
+  fireEarly(t: number) {
+    this.t = t;
+    this.take(Infinity)?.fn();
+  }
+  /** Time jumps to `t`; then every timer due by then fires, earliest deadline first. */
+  stallTo(t: number) {
+    this.t = t;
+    for (let due = this.take(t); due; due = this.take(t)) due.fn();
+  }
+}
+
+describe('AcceleratedClock callback order', () => {
+  test('after a stall, overdue callbacks run in time order, even when one was re-armed after firing early', () => {
+    const base = new StallingBase();
+    const clock = new AcceleratedClock(20, base);
+    const order: string[] = [];
+    clock.at(100, () => order.push('a')); // base 5 ms
+    clock.at(105, () => order.push('b')); // base 5.25 ms
+    base.fireEarly(4.9); // a's timer, 0.1 ms early: 2 simulated ms short
+    base.stallTo(20);
+    expect(order).toEqual(['a', 'b']);
+  });
+
+  test('callbacks registered out of order and passed in one advance run in time order', () => {
+    const base = new VirtualClock(0);
+    const clock = new AcceleratedClock(10, base);
+    const order: number[] = [];
+    for (const t of [300, 100, 250, 200, 100.5]) clock.at(t, () => order.push(t));
+    base.advance(100);
+    expect(order).toEqual([100, 100.5, 200, 250, 300]);
+  });
+
+  test('a callback added while others run, already due, runs in its place in time order', () => {
+    const base = new StallingBase();
+    const clock = new AcceleratedClock(10, base);
+    const order: number[] = [];
+    clock.at(100, () => {
+      order.push(100);
+      clock.at(150, () => order.push(150));
+    });
+    clock.at(200, () => order.push(200));
+    base.stallTo(50);
+    expect(order).toEqual([100, 150, 200]);
+  });
+
+  test('a cancelled callback never runs, and the others still do', () => {
+    const base = new VirtualClock(0);
+    const clock = new AcceleratedClock(10, base);
+    const order: number[] = [];
+    const cancel = clock.at(100, () => order.push(100));
+    clock.at(200, () => order.push(200));
+    cancel();
+    base.advance(30);
+    expect(order).toEqual([200]);
+  });
+});

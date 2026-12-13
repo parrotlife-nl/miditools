@@ -3,6 +3,7 @@
  * time. Only meaningful with simulated ports; hardware always runs on performanceClock.
  */
 import { clockTicks, performanceClock, type TimerClock } from './clock';
+import { TimeQueue } from './queue';
 import { Scheduler } from './scheduler';
 
 /**
@@ -13,6 +14,9 @@ import { Scheduler } from './scheduler';
  */
 export class AcceleratedClock implements TimerClock {
   private readonly t0: number;
+  private readonly queue = new TimeQueue<{ fn: () => void; cancelled: boolean }>();
+  private armed: { t: number; cancel: () => void } | null = null;
+  private running = false;
 
   constructor(
     readonly speed: number,
@@ -27,15 +31,48 @@ export class AcceleratedClock implements TimerClock {
   }
 
   at(t: number, fn: () => void): () => void {
-    let cancel: () => void;
-    // Timers may fire a fraction of a ms early, which the speed-up turns into whole ms: wait again until `t`.
-    const arm = () => {
-      const wait = (t - this.now()) / this.speed;
-      if (wait <= 0) fn();
-      else cancel = this.base.at(this.base.now() + Math.max(1, wait), arm);
+    const timer = { fn, cancelled: false };
+    this.queue.push(t, timer);
+    this.arm(0);
+    return () => {
+      timer.cancelled = true;
     };
-    cancel = this.base.at(this.base.now() + Math.max(0, (t - this.now()) / this.speed), arm);
-    return () => cancel();
+  }
+
+  // One base timer, for the earliest callback: timers armed one per callback fire in the browser's order after a
+  // stall, and one that fired early and was armed again would run after later callbacks.
+  private arm(minWait: number) {
+    if (this.running) return;
+    const next = this.queue.peekTime();
+    if (this.armed && this.armed.t <= next) return;
+    this.armed?.cancel();
+    this.armed = null;
+    if (next === Infinity) return;
+    const wait = Math.max(minWait, (next - this.now()) / this.speed);
+    this.armed = {
+      t: next,
+      cancel: this.base.at(this.base.now() + wait, () => {
+        this.armed = null;
+        this.run();
+      }),
+    };
+  }
+
+  /** Runs every callback that is due, in time order, including ones they add; then arms for the next. */
+  private run() {
+    this.running = true;
+    let ran = false;
+    try {
+      while (this.queue.peekTime() <= this.now()) {
+        const { item } = this.queue.pop()!;
+        ran = true;
+        if (!item.cancelled) item.fn();
+      }
+    } finally {
+      this.running = false;
+    }
+    // Timers may fire a fraction of a ms early, which the speed-up turns into whole ms: wait again, at least 1 ms.
+    this.arm(ran ? 0 : 1);
   }
 }
 

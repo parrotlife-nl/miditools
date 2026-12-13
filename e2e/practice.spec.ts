@@ -58,7 +58,7 @@ test('a take of scale-late through the simulated player gives the fixture’s sc
   await expect(panel.locator('#take-pushpull')).toHaveText(`${want.push_pull_ms.value} ms behind`);
   await expect(panel).toContainText(`${want.on} On · ${want.close} Close · ${want.off} Off · ${want.missed} missed · ${want.extras} extra`);
   // Two bars, each 8 notes 30 ms late: both name "late"; single bars because the piece is short.
-  await expect(panel.locator('#take-worst li')).toHaveText(['bar 1: late', 'bar 2: late']);
+  await expect(panel.locator('#take-worst .worst-line')).toHaveText(['bar 1: late', 'bar 2: late']);
   await expect(panel.locator('table.data tbody tr')).toHaveCount(1);
   await expect(panel.locator('table.data tbody tr')).toContainText('Keys');
   // The overview strip has one bar per bar of the piece, coloured after the take.
@@ -179,4 +179,212 @@ test('every figure in the take panel has its one-line explanation', async ({ pag
   await page.keyboard.press('Space');
   const panel = page.getByRole('complementary', { name: 'Take' });
   for (const id of ['#take-score-why', '#take-notes-why', '#take-explanation', '#take-pushpull-why']) await expect(panel.locator(id)).not.toBeEmpty();
+});
+
+type Hook = {
+  passes(): { n: number; tempoPct: number; score: number | null; missed: number; extras: number }[];
+  wait(): { advanced: number; done: boolean; wrong: number; score: number | null; notesPct: number | null } | null;
+  tempo(): number;
+  running(): boolean;
+};
+const hook = <T>(page: Page, f: (h: Hook) => T) => page.evaluate(`(${f.toString()})(window.__practice)`) as Promise<T>;
+
+test('a two-bar loop of loop-speed-trainer with the speed trainer: each pass judged at its tempo, as expected.json', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const want = JSON.parse(readFileSync(`${FIX}/loop-speed-trainer.expected.json`, 'utf8')).expect;
+  await page.goto(URL);
+  await open(page, 'loop-speed-trainer.mid');
+  await useTake(page, 'loop-speed-trainer.take.mid');
+  // Drag across both bars of the overview strip.
+  const bars = page.locator('.ov-bar');
+  await expect(bars).toHaveCount(2);
+  const a = (await bars.nth(0).boundingBox())!;
+  const b = (await bars.nth(1).boundingBox())!;
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator('#loop')).toBeChecked();
+  await expect(page.locator('#loop-range')).toHaveText('bars 1–2');
+  await expect(page.locator('.ov-bar[data-loop]')).toHaveCount(2);
+  // L toggles the loop; the range stays.
+  await page.locator('#main').click();
+  await page.keyboard.press('l');
+  await expect(page.locator('#loop')).not.toBeChecked();
+  await expect(page.locator('#trainer')).toBeDisabled();
+  await page.keyboard.press('l');
+  await expect(page.locator('#loop')).toBeChecked();
+  await page.locator('#trainer').check();
+  await page.locator('#tempo').fill('80');
+  await page.locator('#tempo').press('Tab');
+  await expect(page.locator('#tempo')).toHaveValue('80');
+
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  // A playhead runs along the strip while the loop plays.
+  await expect(page.locator('.ov-head')).toBeVisible();
+  await expect.poll(() => hook(page, (h) => h.passes().length), { timeout: 30_000 }).toBeGreaterThanOrEqual(4);
+  const passes = (await hook(page, (h) => h.passes())).slice(0, 4);
+  expect(passes.map((p) => p.tempoPct)).toEqual(want.tempo_pcts);
+  passes.forEach((p, i) => expect(Math.abs(p.score! - want[`score_pass${i + 1}`].value)).toBeLessThanOrEqual(want[`score_pass${i + 1}`].tolerance));
+  // The take panel lists the passes as they end, while the loop goes on.
+  const panel = page.getByRole('complementary', { name: 'Take' });
+  const rows = panel.locator('#take-passes tbody tr');
+  for (const [i, text] of ['1 80% 100', '2 85% 88', '3 85% 93', '4 90% 100'].entries()) await expect(rows.nth(i)).toHaveText(text.split(' ').join(''));
+  await expect(page.locator('#tempo')).toHaveValue(String(want.next_tempo_pct));
+  if (SHOTS) {
+    mkdirSync(SHOTS, { recursive: true });
+    await page.screenshot({ path: `${SHOTS}/practice-aids.png` });
+  }
+  // The take ends after four passes: the fifth, at 95 %, and every later one have nothing played. They are named,
+  // not scored, and the fourth stays on screen; with no score the tempo stays. At 20× a silent pass lasts about
+  // 200 ms, so which one is named by the time this is read depends on the machine's load: any from the fifth on.
+  await expect(panel.locator('#take-silent')).toHaveText(/^Nothing played in pass ([5-9]|[1-9]\d+)\.$/);
+  await expect(panel.locator('h2')).toHaveText('Pass 4');
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  expect(await hook(page, (h) => h.passes().length)).toBe(4);
+  await expect(rows).toHaveCount(4);
+  // After the loop the panel keeps the last pass played, at its tempo; the strip keeps its colours.
+  await expect(panel.locator('h2')).toHaveText('Pass 4');
+  await expect(panel.locator('#take-tempo')).toHaveText('90%');
+  await expect(page.locator('#tempo')).toHaveValue('95');
+  await expect(page.locator('.ov-bar.judged')).toHaveCount(2);
+  await expect(page.locator('.ov-head')).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('the demo player in a loop with the speed trainer: the passes after a tempo step are played at their tempo', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(URL);
+  await open(page, 'loop-speed-trainer.mid');
+  // No take file: the simulated player plays the demo.
+  await page.locator('#main').click();
+  await page.keyboard.press('l');
+  await expect(page.locator('#loop')).toBeChecked();
+  await expect(page.locator('#loop-range')).toHaveText('bars 1–2');
+  await page.locator('#trainer').check();
+  await page.locator('#tempo').fill('80');
+  await page.locator('#tempo').press('Tab');
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  // The demo's offsets for its first 6 × 15 notes all lie within the Close window (transport-demo.test.ts checks
+  // the seed): every note matched, nothing extra, score ≥ 70 in every pass, at every tempo. Pass 1
+  // scores 90 (10 On, 5 Close), so pass 2 is the first at a new tempo (85 %); transport-demo.test.ts has the sequence.
+  const check = async (n: number) => {
+    await expect.poll(() => hook(page, (h) => h.passes().length), { timeout: 30_000 }).toBeGreaterThanOrEqual(n);
+    for (const p of (await hook(page, (h) => h.passes())).slice(0, n)) {
+      expect([p.n, p.missed, p.extras]).toEqual([p.n, 0, 0]);
+      expect(p.score!).toBeGreaterThanOrEqual(70);
+    }
+  };
+  await check(4);
+  await check(6);
+  await page.keyboard.press('Space');
+  expect((await hook(page, (h) => h.passes())).slice(0, 6).some((p) => p.tempoPct > 80)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('the strip chooses bars with the keyboard, and Loop these bars loops a worst bar', async ({ page }) => {
+  await page.goto(URL);
+  await open(page, 'scale-late.mid');
+  await page.locator('#overview').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#loop-range')).toHaveText('bar 1');
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(page.locator('#loop-range')).toHaveText('bars 1–2');
+  await expect(page.locator('#overview')).toBeFocused();
+  // The anchor the range grows from is marked on bar 1, and named.
+  await expect(page.locator('.ov-bar[data-bar="1"] .ov-anchor')).toHaveCount(1);
+  await expect(page.locator('#overview')).toHaveAttribute('aria-label', /Looping: bars 1–2\. Shift extends from bar 1\./);
+  // L off: the bars stay chosen, not looping.
+  await page.keyboard.press('l');
+  await expect(page.locator('#overview')).not.toHaveClass(/looping/);
+  await expect(page.locator('#overview')).toHaveAttribute('aria-label', /Chosen, not looping: bars 1–2\./);
+  await page.keyboard.press('l');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#loop')).not.toBeChecked();
+
+  await useTake(page, 'scale-late.take.mid');
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  const panel = page.getByRole('complementary', { name: 'Take' });
+  await expect(panel.locator('#take-worst li')).toHaveCount(2);
+  await panel.getByRole('button', { name: 'Loop bar 2' }).click();
+  await expect(page.locator('#loop')).toBeChecked();
+  await expect(page.locator('#loop-range')).toHaveText('bar 2');
+  await expect.poll(() => hook(page, (h) => h.running())).toBe(true);
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+});
+
+test('a wait-mode take of wait-mode scores notes only, as expected.json', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const want = JSON.parse(readFileSync(`${FIX}/wait-mode.expected.json`, 'utf8')).expect;
+  await page.goto(URL);
+  await open(page, 'wait-mode.mid');
+  // Wait mode is for Notes + timing only: in Timing mode it is off, with the reason.
+  await page.getByLabel('Mode').selectOption('timing');
+  await expect(page.locator('#wait')).toBeDisabled();
+  await expect(page.locator('#wait-why')).toBeVisible();
+  await page.getByLabel('Mode').selectOption('notes');
+  await expect(page.locator('#wait-why')).toBeHidden();
+  // With backing on a MIDI output, the Clock box says as text why it is off in wait mode.
+  await page.evaluate(() => (window as unknown as { __practice: { addOutput(): void } }).__practice.addOutput());
+  await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Receiver (simulated)' });
+  await expect(page.locator('#send-clock')).toBeEnabled();
+  await page.locator('#wait').check();
+  await expect(page.locator('#send-clock')).toBeDisabled();
+  await expect(page.locator('#clock-why')).toHaveText('No clock in wait mode: playback waits for you.');
+  await expect(page.locator('#send-clock')).toHaveAttribute('aria-describedby', 'clock-why');
+  await page.locator('#wait').uncheck();
+  await expect(page.locator('#clock-why')).toHaveCount(0);
+  await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Browser sound' });
+  await useTake(page, 'wait-mode.take.mid');
+  await page.locator('#main').click();
+  await page.keyboard.press('w');
+  await expect(page.locator('#wait')).toBeChecked();
+  await page.keyboard.press('Space');
+  const panel = page.getByRole('complementary', { name: 'Take' });
+  await expect(panel.locator('#take-score')).toHaveText(String(Math.round(want.score.value)));
+  const w = (await hook(page, (h) => h.wait()))!;
+  expect([w.advanced, w.done, w.wrong]).toEqual([want.advanced, want.done, want.wrong]);
+  expect(Math.abs(w.score! - want.score.value)).toBeLessThanOrEqual(want.score.tolerance);
+  expect(Math.abs(w.notesPct! - want.notes_pct.value)).toBeLessThanOrEqual(want.notes_pct.tolerance);
+  await expect(panel.locator('#take-notes')).toHaveText(`${Math.round(want.notes_pct.value)}%`);
+  await expect(panel.locator('#take-wrong')).toHaveText(String(want.wrong));
+  await expect(panel.locator('#take-wait')).toContainText('timing is not judged');
+  // No timing verdict in wait mode.
+  await expect(panel.locator('#take-verdict')).toHaveCount(0);
+  await expect(panel.locator('#take-pushpull')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('tempo % with the + and − keys: 5 % steps from 25 to 120, shown in the take panel', async ({ page }) => {
+  await page.goto(URL);
+  await open(page, 'scale-late.mid');
+  await page.locator('#main').click();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('-');
+  await expect(page.locator('#tempo')).toHaveValue('85');
+  await page.keyboard.press('+');
+  await expect(page.locator('#tempo')).toHaveValue('90');
+  for (let i = 0; i < 10; i++) await page.keyboard.press('+');
+  await expect(page.locator('#tempo')).toHaveValue('120');
+  for (let i = 0; i < 25; i++) await page.keyboard.press('-');
+  await expect(page.locator('#tempo')).toHaveValue('25');
+  expect(await hook(page, (h) => h.tempo())).toBe(25);
+  // In a control the keys keep their own meaning.
+  await page.locator('#strictness').focus();
+  await page.keyboard.press('+');
+  await expect(page.locator('#tempo')).toHaveValue('25');
+  await page.locator('#main').click();
+  for (let i = 0; i < 13; i++) await page.keyboard.press('+');
+  await expect(page.locator('#tempo')).toHaveValue('90');
+  // The demo take at 90 %: the panel names the tempo.
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('complementary', { name: 'Take' }).locator('#take-tempo')).toHaveText('90%');
 });

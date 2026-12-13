@@ -1,6 +1,7 @@
 /** Feedback figures per bar, per key or voice, worst bars and chord spread (proposal §6, §10), as data. */
 import { mean, performanceSpread } from '@miditools/core';
 import type { Key, TakeResult } from './types';
+import { percent } from './judge';
 
 export interface BarStats {
   bar: number;
@@ -130,7 +131,7 @@ export function worstBars(result: TakeResult, n: number, limit = 1): BarRange[] 
       missed: sum((b) => b.missed),
       extras,
       credit,
-      score: expected + extras ? (100 * credit) / (expected + extras) : null,
+      score: expected + extras ? percent(credit, expected + extras) : null,
       meanOffsetMs: matched ? offsetSum / matched : null,
       early: sum((b) => b.early),
       late: sum((b) => b.late),
