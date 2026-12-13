@@ -57,7 +57,7 @@ test('Contribute lists the devices not in MIDI Guide yet, with where their chart
   const list = page.locator('#sec-contribute').getByRole('list', { name: 'Not in MIDI Guide yet' });
   const entry = list.getByRole('listitem').filter({ hasText: `${first!.manufacturer} ${first!.model}: ` });
   await expect(entry).toHaveCount(1);
-  for (const part of [first!.chart.manual, `edition ${first!.chart.edition}`, `PDF pages ${first!.chart.pages}`]) await expect(entry).toContainText(part);
+  for (const part of [first!.chart.manual, `(${first!.chart.edition})`, `PDF pages ${first!.chart.pages}`]) await expect(entry).toContainText(part);
   const without = list.getByRole('listitem').filter({ hasText: `${noChart!.manufacturer} ${noChart!.model}: ` });
   await expect(without).toContainText(noChart!.chart.manual);
   await expect(without).toContainText('this manual has no MIDI chart');
