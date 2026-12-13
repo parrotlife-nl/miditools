@@ -22,6 +22,7 @@ export * from './theory/quantize';
 export * from './theory/swing';
 export * from './sound/synth';
 export * from './sound/metronome';
+export * from './sound/audioclock';
 export * from './storage/download';
 export * from './storage/store';
 // The shared shelf of MIDI files (§4.7).

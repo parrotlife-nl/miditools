@@ -69,6 +69,19 @@ running MIDI clock is the caller's job: send note-offs or All Notes Off, and MID
 
 `Metronome` (count-in of 1 or 2 bars, accent on beat 1) runs on a scheduler; the caller makes the sound.
 
+**Audio time** (`src/sound/audioclock.ts`): `new AudioClock(ctx).toAudio(t)` gives the AudioContext time (s) at
+which a sound is heard at `performance.now()` time `t` (ms). It maps through `getOutputTimestamp()`, so output
+latency is included, re-reads it on every call (the audio clock drifts) and smooths each reading by a tenth; a jump
+of more than 20 ms (resume, device change) is taken at once. Without the timestamp (Safari), or with the context
+not running, it maps from `currentTime`. Tests pass a fake context and a `now` function.
+
+**Page clock and `?simspeed=N`** (`src/scheduler/accelerated.ts`): `pageClock(location.search)` is
+`performanceClock`, or an `AcceleratedClock` at speed N for end-to-end tests of simulated ports (`simSpeed(search)`
+reads N: 1 when absent, 0 or not a number; a negative N throws). `new AcceleratedClock(speed, base?)` runs `speed`×
+its base clock (default `performanceClock`; tests pass a `VirtualClock`). `createScheduler(clock)` makes the page's
+scheduler on a clock: the default one on `performanceClock`, otherwise ticking on the clock itself, with look-ahead
+and refill scaled by an accelerated clock's speed so they stay 200 ms and 25 ms of real time.
+
 ### Simulated ports (`src/simulated/`)
 
 Same interface as hardware, deterministic with a `seed`. Delays and jitter take a `Distribution`: a number,
