@@ -35,7 +35,7 @@ function setup(p = profile()) {
   const clock = new VirtualClock();
   const hub = new MidiHub({ sysex: true });
   const panel = new TestPanel(hub, p, { scheduler: new Scheduler({ clock, ticks: clock.ticks() }) });
-  const page = devicePage(p, panel);
+  const page = devicePage(p, { test: panel });
   document.body.replaceChildren(page);
   return { clock, hub, panel, page };
 }
