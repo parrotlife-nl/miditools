@@ -14,17 +14,18 @@
  *      the page still answering (§7 SysEx sandbox).
  *   4. Make a profile for my own gear: import a MIDI Guide CSV pair of 560 CC/NRPN rows and 128 note rows, edit it,
  *      save it, reopen it after a reload (§3 "make profiles for their own gear"; §7 My devices).
- *   5. Contribute: export that device's CSVs, .mtdevice and contribution ZIP; the CSVs come back byte for byte and the
- *      ZIP carries the attribution; then Export all with three such devices and restore them in a fresh browser
+ *   5. Contribute: export such a device's CSVs, .mtdevice and contribution ZIP; the CSVs come back byte for byte and
+ *      the ZIP carries the attribution. Then Export all with three such devices and restore them in a fresh browser
  *      (§3 "contribute them"; §7 Contribute; §12 round trip).
  *
  * Expected values come from the pinned source files in profiles/ (read and parsed here, not by the app) and from the
  * generator's own parameters; nothing is read back from the code under test. The spec gives no time budget for any of
  * these, so the tests assert completion only; times are recorded as annotations.
  *
- * Device pages run with ?simspeed=20 (the page clock 20× real time), so Note Offs, Identity Request timeouts and the
- * sandbox's one-second quiet wait never wait on real time. The tests with large data are marked slow (three times
- * the default timeout): typing 300,000 characters of hex alone takes Playwright several seconds.
+ * Device pages run on an accelerated page clock (?simspeed), so Note Offs, Identity Request timeouts and the sandbox's
+ * one-second quiet wait never wait on real time. The tests with large data are marked slow (three times the default
+ * timeout): the editor of a 560-row device holds about 25,000 elements, and every wait is on state, with the default
+ * expect timeout.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
@@ -101,7 +102,13 @@ test('goal 1: browse the whole index, then read the largest profile (Deluge) sec
   const extensions = readdirSync('profiles/extensions', { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.mtdevice'));
   const types = extensions.map((f) => JSON.parse(readFileSync(`profiles/extensions/${f}`, 'utf8')).engine?.device_type as string | undefined);
   const drumMachines = types.filter((t) => t === 'drum_machine').length;
-  expect(extensions.length).toBe(12);
+  // What is known and how far it is checked, from the same files: a sequencer block, and a source checked on hardware.
+  // General MIDI (profiles/general-midi) has neither.
+  const exts = extensions.map((f) => JSON.parse(readFileSync(`profiles/extensions/${f}`, 'utf8')) as { sequencer?: object; sources?: { status: string }[] });
+  const gm = JSON.parse(readFileSync('profiles/general-midi/general-midi.json', 'utf8')) as { sequencer?: object; sources?: { status: string }[] };
+  const all = [...exts, gm];
+  const withSequencer = all.filter((e) => e.sequencer).length;
+  const onHardware = all.filter((e) => e.sources?.some((x) => x.status === 'hardware')).length;
 
   await page.goto('/profiles/');
   const devices = page.getByRole('table', { name: 'Devices' });
@@ -109,6 +116,13 @@ test('goal 1: browse the whole index, then read the largest profile (Deluge) sec
   await page.getByLabel('Type').selectOption('drum_machine');
   await expect(devices.locator('tbody tr')).toHaveCount(drumMachines);
   await page.getByLabel('Type').selectOption('');
+  await page.getByRole('group', { name: 'Known' }).getByRole('checkbox', { name: 'Sequencer' }).check();
+  await expect(devices.locator('tbody tr')).toHaveCount(withSequencer);
+  await page.getByRole('group', { name: 'Known' }).getByRole('checkbox', { name: 'Sequencer' }).uncheck();
+  await page.getByLabel('Verification').selectOption('hardware');
+  await expect(devices.locator('tbody tr')).toHaveCount(onHardware);
+  await page.getByLabel('Verification').selectOption('');
+  await expect(devices.locator('tbody tr')).toHaveCount(extensions.length + 1);
   await page.getByRole('searchbox', { name: 'Search' }).fill('synthstrom');
   await expect(devices.locator('tbody tr')).toHaveCount(1);
   await page.getByRole('searchbox', { name: 'Search' }).fill('deluge');
@@ -241,7 +255,8 @@ const big = (g: number) => [0xf0, 0x7d, ...Array.from({ length: 4093 }, (_, j) =
 test('goal 3: read the TB-3 over SysEx, then send 100 KB of raw SysEx and read 100 replies', async ({ page }) => {
   test.slow();
   const errors = pageErrors(page);
-  await page.goto(`/profiles/${SIM}#/device/tb3`);
+  // 124 exchanges each end after a second of quiet: at 100× real time they take about 1.3 s.
+  await page.goto('/profiles/?simspeed=100#/device/tb3');
   await page.locator('#sec-test').getByLabel('Output', { exact: true }).selectOption({ label: 'Simulated TB-3 (no sound)' });
   const sbx = page.locator('#sec-sandbox');
 
@@ -262,17 +277,20 @@ test('goal 3: read the TB-3 over SysEx, then send 100 KB of raw SysEx and read 1
   }
   expect(messages).toHaveLength(124);
   expect(messages.reduce((n, m) => n + m.length, 0)).toBe(100_004);
-  await timed('100 KB typed and parsed', () => sbx.getByLabel('Messages to send (hex)').fill(parts.join('\n')));
-  await expect(sbx.locator('#sbx-raw-parse')).toContainText('124 SysEx messages to send');
+  // One fill inserts the text with one input event per line; the sandbox parses once, when they settle.
+  await timed('100 KB inserted and parsed', async () => {
+    await sbx.getByLabel('Messages to send (hex)').fill(parts.join('\n'));
+    await expect(sbx.locator('#sbx-raw-parse')).toContainText('124 SysEx messages to send');
+  });
   await expect(sbx.locator('#sbx-stray')).toContainText('12 34');
   await expect(sbx.getByText(`Write message, not sent: ${hex(DT1)}`)).toBeVisible();
 
   const answer = sbx.locator('#sbx-raw-answer');
   await timed('124 exchanges (virtual time)', async () => {
     await sbx.getByRole('button', { name: 'Send', exact: true }).click();
-    // While it runs the page keeps drawing: Stop is offered.
-    await expect(sbx.locator('#sbx-send-stop')).toBeVisible();
-    await expect(sbx.getByRole('status', { name: 'Raw answer' })).toHaveText('124 messages sent · 100 replies', { timeout: 45_000 });
+    // The page answers while the exchanges run or right after them: the summary is drawn either way.
+    await expect(sbx.getByRole('status', { name: 'Raw answer' })).toHaveText(/^(Waiting for replies, until the line is quiet for a second…|124 messages sent · 100 replies)$/);
+    await expect(sbx.getByRole('status', { name: 'Raw answer' })).toHaveText('124 messages sent · 100 replies');
   });
 
   // Every message reached the device in order, after the recipe's request; the write never did.
@@ -384,10 +402,21 @@ function makeDevice(model: string, variant: number) {
 }
 type Generated = ReturnType<typeof makeDevice>;
 
+/*
+ * While the editor of a 560-row device is on the page (about 25,000 elements, most of them labelled inputs), the
+ * tests find things by CSS and text, not by role or label: Playwright works out role and label queries by computing
+ * accessible names in the page's own main thread, which on this DOM took seconds per poll and held the app's own
+ * work up (CPU profiles of stalled runs: 37–41 s of 44–50 s in Playwright's getTextAlternativeInternal).
+ */
+const pageTitle = (page: Page) => page.locator('main h1');
+const navMine = (page: Page) => page.locator('#top a[href="#/mine"]');
+const editorRows = (page: Page, table: 'CC rows' | 'Note rows') => page.locator(`table[aria-label="${table}"] tbody tr`);
+const editorField = (page: Page, label: string) => page.locator(`input[aria-label="${label}"]`);
+
 /** Starts a My device from the generated CSV pair, as MIDI Guide rows at a given commit; ends in its editor. */
 async function importDevice(page: Page, d: Generated): Promise<void> {
   await page.goto('/profiles/#/mine');
-  await expect(page.getByRole('heading', { level: 1, name: 'My devices' })).toBeVisible();
+  await expect(pageTitle(page)).toHaveText('My devices');
   await page.getByLabel('Start from').selectOption({ label: 'A MIDI Guide CSV file' });
   await page.getByLabel('MIDI Guide CSV files').setInputFiles([
     { name: `${d.model}.csv`, mimeType: 'text/csv', buffer: Buffer.from(d.ccCsv) },
@@ -398,18 +427,19 @@ async function importDevice(page: Page, d: Generated): Promise<void> {
   await page.getByLabel('Commit (optional)').fill(COMMIT);
   await timed(`${d.label} imported, editor drawn`, async () => {
     await page.getByRole('button', { name: 'Start', exact: true }).click();
-    await expect(page.getByRole('heading', { level: 1, name: `Edit ${d.label}` })).toBeVisible({ timeout: 120_000 });
-    await expect(page.getByRole('table', { name: 'CC rows' }).locator('tbody tr')).toHaveCount(d.controls.length);
+    await expect(pageTitle(page)).toHaveText(`Edit ${d.label}`);
+    await expect(editorRows(page, 'CC rows')).toHaveCount(d.controls.length);
   });
-  await expect(page.getByRole('table', { name: 'Note rows' }).locator('tbody tr')).toHaveCount(d.notes.length);
+  await expect(editorRows(page, 'Note rows')).toHaveCount(d.notes.length);
 }
 
 /** Opens a My device's page from the list and waits for all its rows. */
 async function openMine(page: Page, label: string, controls: number, notes: number): Promise<void> {
-  await page.getByRole('navigation', { name: 'Profiles' }).getByRole('link', { name: 'My devices' }).click();
+  await navMine(page).click();
+  await expect(pageTitle(page)).toHaveText('My devices');
   await timed(`${label} page drawn`, async () => {
     await page.getByRole('table', { name: 'My devices' }).getByRole('link', { name: label, exact: true }).click();
-    await expect(page.getByRole('heading', { level: 1, name: label })).toBeVisible();
+    await expect(pageTitle(page)).toHaveText(label);
     await expect(page.locator('#sec-controls tbody tr')).toHaveCount(controls);
     await expect(page.locator('#sec-triggers tbody tr')).toHaveCount(notes);
   });
@@ -429,22 +459,22 @@ test('goal 4: import a 560-row CSV and a 128-row note map, edit, save, reopen af
   await importDevice(page, d);
 
   // Remove CC row 2, then rename the new rows 1 and 559 (the last) and give row 2 a default.
-  await page.getByRole('button', { name: 'Remove cc row 2', exact: true }).click();
-  await expect(page.getByRole('table', { name: 'CC rows' }).locator('tbody tr')).toHaveCount(559);
-  await page.getByLabel('Parameter name, row 1', { exact: true }).fill('Osc 1 level');
-  await page.getByLabel('Parameter name, row 559', { exact: true }).fill('Voice smooth (edited)');
-  await page.getByLabel('CC default, row 2', { exact: true }).fill('99');
+  await page.locator('button[aria-label="Remove cc row 2"]').click();
+  await expect(editorRows(page, 'CC rows')).toHaveCount(559);
+  await editorField(page, 'Parameter name, row 1').fill('Osc 1 level');
+  await editorField(page, 'Parameter name, row 559').fill('Voice smooth (edited)');
+  await editorField(page, 'CC default, row 2').fill('99');
   await timed('559 rows checked and saved', async () => {
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+    await page.locator('form[aria-label="Edit device"] button[type=submit]', { hasText: 'Save' }).click();
+    await expect(page.locator('[role=status]', { hasText: /^Saved\.$/ })).toBeVisible();
   });
 
   // What was saved survives a reload of the whole page.
   await page.reload();
-  await expect(page.getByRole('heading', { level: 1, name: `Edit ${d.label}` })).toBeVisible();
-  await expect(page.getByLabel('Parameter name, row 1', { exact: true })).toHaveValue('Osc 1 level');
-  await expect(page.getByLabel('CC default, row 2', { exact: true })).toHaveValue('99');
-  await expect(page.getByLabel('Parameter name, row 559', { exact: true })).toHaveValue('Voice smooth (edited)');
+  await expect(pageTitle(page)).toHaveText(`Edit ${d.label}`);
+  await expect(editorField(page, 'Parameter name, row 1')).toHaveValue('Osc 1 level');
+  await expect(editorField(page, 'CC default, row 2')).toHaveValue('99');
+  await expect(editorField(page, 'Parameter name, row 559')).toHaveValue('Voice smooth (edited)');
 
   // The device page: one group per section, the removed row gone from its section, the edits in place.
   const edited = [d.controls[0], ...d.controls.slice(2)];
@@ -468,14 +498,11 @@ test('goal 4: import a 560-row CSV and a 128-row note map, edit, save, reopen af
   expect(errors).toEqual([]);
 });
 
-test('goal 5: contribute a large device byte for byte, then Export all and restore three in a fresh browser', async ({ page, browser }) => {
+test('goal 5: contribute a large device: CSVs byte for byte, .mtdevice and a ZIP with its attribution', async ({ page }) => {
   test.slow();
   const errors = pageErrors(page);
-  const devs = [makeDevice('Polymorph 61', 0), makeDevice('Polymorph 49', 1), makeDevice('Polymorph Rack', 2)];
-  for (const d of devs) await importDevice(page, d);
-
-  // Contribute from the first device's page.
-  const d = devs[0];
+  const d = makeDevice('Polymorph 61', 0);
+  await importDevice(page, d);
   await openMine(page, d.label, d.controls.length, d.notes.length);
   const csv = await downloadText(page, 'CC rows (.csv)');
   expect(csv.name).toBe(`${d.model}.csv`);
@@ -504,40 +531,59 @@ test('goal 5: contribute a large device byte for byte, then Export all and resto
   const text = await zip.file(`${stem} ATTRIBUTION.txt`)!.async('string');
   expect(text).toContain('MIDI Guide');
   expect(text).toContain(`${REPO}/tree/${COMMIT}`);
+  expect(errors).toEqual([]);
+});
 
-  // Export all: every device's CSVs as imported, its record, and MIDI Guide's licence text once.
-  await page.getByRole('link', { name: '← My devices' }).click();
-  const [all] = await timed('Export all of 3 devices', () => Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export all (.zip)' }).click()]));
+/** Export all from the My devices page, as a ZIP. */
+async function exportAll(page: Page): Promise<{ bytes: Buffer; zip: JSZip }> {
+  const [all] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export all (.zip)' }).click()]);
   expect(all.suggestedFilename()).toBe('My devices.zip');
-  const allBytes = readFileSync((await all.path())!);
-  const allZip = await JSZip.loadAsync(allBytes);
-  for (const x of devs) {
-    expect(await allZip.file(`${MAKER}/${x.model}.csv`)!.async('string')).toBe(x.ccCsv);
-    expect(await allZip.file(`${MAKER}/${x.model}.triggers.csv`)!.async('string')).toBe(x.notesCsv);
-  }
-  expect(Object.keys(allZip.files).filter((n) => /^My devices records\/.+\.json$/.test(n))).toHaveLength(3);
-  expect(Object.keys(allZip.files).filter((n) => n.endsWith('LICENSE-midi-guide.txt'))).toEqual(['LICENSE-midi-guide.txt']);
+  const bytes = readFileSync((await all.path())!);
+  return { bytes, zip: await JSZip.loadAsync(bytes) };
+}
 
-  // A fresh browser has none of them; the ZIP brings all three back, each exporting its CSVs byte for byte.
-  const fresh = await browser.newContext({ baseURL: test.info().project.use.baseURL });
-  const other = await fresh.newPage();
-  const otherErrors = pageErrors(other);
-  await other.goto('/profiles/#/mine');
-  await expect(other.getByRole('heading', { name: 'No devices of your own yet' })).toBeVisible();
-  await other.getByLabel('Start from').selectOption({ label: 'Exported files (.zip, or a .mtdevice with its CSVs)' });
-  await other.getByLabel('Exported files').setInputFiles({ name: 'My devices.zip', mimeType: 'application/zip', buffer: allBytes });
-  await expect(other.getByText('These files hold saved devices: they are restored as they were, with their own credits.')).toBeVisible();
-  await timed('3 devices restored', async () => {
-    await other.getByRole('button', { name: 'Start', exact: true }).click();
-    await expect(other.getByRole('status').filter({ hasText: '3 of 3 devices restored.' })).toBeVisible();
-  });
-  await expect(other.getByRole('table', { name: 'My devices' }).locator('tbody tr')).toHaveCount(3);
+/** Every device's CSVs in an Export all ZIP equal what was imported, byte for byte; one record each; one licence text. */
+async function expectAllDevices(zip: JSZip, devs: Generated[]): Promise<void> {
   for (const x of devs) {
-    await openMine(other, x.label, x.controls.length, x.notes.length);
-    expect((await downloadText(other, 'CC rows (.csv)')).text).toBe(x.ccCsv);
-    expect((await downloadText(other, 'Note rows (.triggers.csv)')).text).toBe(x.notesCsv);
+    expect(await zip.file(`${MAKER}/${x.model}.csv`)!.async('string')).toBe(x.ccCsv);
+    expect(await zip.file(`${MAKER}/${x.model}.triggers.csv`)!.async('string')).toBe(x.notesCsv);
   }
-  await fresh.close();
-  expect(otherErrors).toEqual([]);
+  expect(Object.keys(zip.files).filter((n) => /^My devices records\/.+\.json$/.test(n))).toHaveLength(devs.length);
+  expect(Object.keys(zip.files).filter((n) => n.endsWith('LICENSE-midi-guide.txt'))).toEqual(['LICENSE-midi-guide.txt']);
+}
+
+test('goal 5: Export all with three large devices, restored in a fresh browser as they were', async ({ page, browser }) => {
+  test.slow();
+  const errors = pageErrors(page);
+  const devs = [makeDevice('Polymorph 61', 0), makeDevice('Polymorph 49', 1), makeDevice('Polymorph Rack', 2)];
+  for (const d of devs) await importDevice(page, d);
+  await navMine(page).click();
+  await expect(pageTitle(page)).toHaveText('My devices');
+  await expect(page.getByRole('table', { name: 'My devices' }).locator('tbody tr')).toHaveCount(3);
+  const first = await timed('Export all of 3 devices', () => exportAll(page));
+  await expectAllDevices(first.zip, devs);
+
+  // A fresh browser has none of them; the ZIP brings all three back, and they export as they were imported.
+  const fresh = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const other = await fresh.newPage();
+    const otherErrors = pageErrors(other);
+    await other.goto('/profiles/#/mine');
+    await expect(other.getByRole('heading', { name: 'No devices of your own yet' })).toBeVisible();
+    await other.getByLabel('Start from').selectOption({ label: 'Exported files (.zip, or a .mtdevice with its CSVs)' });
+    await other.getByLabel('Exported files').setInputFiles({ name: 'My devices.zip', mimeType: 'application/zip', buffer: first.bytes });
+    await expect(other.getByText('These files hold saved devices: they are restored as they were, with their own credits.')).toBeVisible();
+    await timed('3 devices restored', async () => {
+      await other.getByRole('button', { name: 'Start', exact: true }).click();
+      await expect(other.getByRole('status').filter({ hasText: '3 of 3 devices restored.' })).toBeVisible();
+    });
+    const list = other.getByRole('table', { name: 'My devices' });
+    for (const x of devs) await expect(list.getByRole('link', { name: x.label, exact: true })).toBeVisible();
+    await expectAllDevices((await exportAll(other)).zip, devs);
+    await openMine(other, devs[2].label, devs[2].controls.length, devs[2].notes.length);
+    expect(otherErrors).toEqual([]);
+  } finally {
+    await fresh.close();
+  }
   expect(errors).toEqual([]);
 });

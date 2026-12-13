@@ -23,6 +23,7 @@ import {
   simulatedName,
   templateUses,
   type RawExchange,
+  type RawParse,
   type RecipeRead,
   type SandboxRecipe,
 } from './sandbox';
@@ -34,7 +35,11 @@ export interface SandboxOptions {
   ports(): SysexPorts | null;
   /** The channel chosen in Test on the device, 1–16, for recipes with {channel}. */
   channel(): number;
+  /** Runs the raw text's parse once the typing settles; default a zero-delay timer. Tests pass their own. */
+  defer?: (fn: () => void) => void;
 }
+
+const nextTask = (fn: () => void) => void setTimeout(fn, 0);
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const ms = (v: number) => `${Math.round(v)} ms`;
@@ -162,6 +167,10 @@ export class SandboxPanel {
   /** Starts at the profile's device id; empty when it gives none, and the request waits for one to be typed. */
   private device: string;
   private raw = '';
+  /** The raw text's parse, for the text it was made from: Send, the buttons and the parse line share it. */
+  private rawParsed: { text: string; parse: RawParse; screen: { send: Uint8Array[]; refused: Uint8Array[] } } | null = null;
+  /** A parse of the raw text is waiting for the input to settle. */
+  private rawQueued = false;
   /** The exchange in flight and its mode; aborted by Stop, a port change, a recipe change or leaving the page. */
   private running: { mode: Mode; ctl: AbortController } | null = null;
   /** The last recipe read that fitted, to fill the write message shown (never sent). */
@@ -202,9 +211,15 @@ export class SandboxPanel {
       spellcheck: 'false',
       autocomplete: 'off',
       placeholder: 'F0 7E 7F 06 01 F7',
+      // A paste of many lines arrives as one input event per line: parsing on each would cost lines × text length.
       oninput: () => {
         this.raw = this.rawInput.value;
-        this.updateRaw();
+        if (this.rawQueued) return;
+        this.rawQueued = true;
+        (this.options.defer ?? nextTask)(() => {
+          this.rawQueued = false;
+          if (!this.disposed) this.updateRaw();
+        });
       },
     });
     this.section = h(
@@ -528,16 +543,25 @@ export class SandboxPanel {
 
   /** The typed messages that may be sent: whole SysEx messages that aren't writes by this profile's recipes. */
   private screened(): Uint8Array[] {
-    const parse = parseRaw(this.raw);
-    return parse.error ? [] : screenRaw(this.p, parse.messages).send;
+    const { parse, screen } = this.parsedRaw();
+    return parse.error ? [] : screen.send;
+  }
+
+  /** The raw text parsed and screened, made again only when the text changed. */
+  private parsedRaw(): { parse: RawParse; screen: { send: Uint8Array[]; refused: Uint8Array[] } } {
+    if (this.rawParsed?.text !== this.raw) {
+      const parse = parseRaw(this.raw);
+      this.rawParsed = { text: this.raw, parse, screen: parse.error ? { send: [], refused: [] } : screenRaw(this.p, parse.messages) };
+    }
+    return this.rawParsed;
   }
 
   private updateRaw(): void {
-    const parse = parseRaw(this.raw);
+    const { parse, screen } = this.parsedRaw();
     const out: HTMLElement[] = [];
     if (parse.error) out.push(h('p', { class: 'problem', role: 'alert' }, parse.error));
     else {
-      const { send, refused } = screenRaw(this.p, parse.messages);
+      const { send, refused } = screen;
       const n = send.length;
       out.push(h('p', { class: 'dim' }, n ? `${plural(n, 'SysEx message')} to send, each waiting for its replies.` : 'Nothing to send yet: type whole SysEx messages, F0 … F7.'));
       if (parse.stray.length)
