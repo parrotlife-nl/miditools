@@ -2,11 +2,10 @@
  * A take on the timeline (proposal §8, §14) on a virtual clock: count-in clicks, backing, MIDI clock, the simulated
  * player's take judged once with the latency subtracted once, stopping early, aborting, and what the view reads.
  */
-import { SimulatedOutput, VirtualClock, createPlayer } from '@miditools/core';
+import { SimulatedOutput, VirtualClock, createPlayer, createScheduler } from '@miditools/core';
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { takeEvents } from '../src/files';
-import { createScheduler } from '../src/sim/accelerated';
 import { defaultRoles, partNotes, readSong, type Song } from '../src/song';
 import type { Sound } from '../src/sound/sound';
 import { LEAD_MS, Transport, type TakeEnd, type TakeSetup } from '../src/transport';
@@ -49,7 +48,7 @@ function rig(song: Song) {
     clockOutput: null,
     player: null,
   };
-  const view = expected.map((e) => ({ id: e.id, t: e.t, end: e.t + 200, key: Number(e.key) }));
+  const view = expected.map((e) => ({ id: e.id, t: e.t, end: e.t + 200, key: Number(e.key), track: 0 }));
   return { clock, transport, ends, base, view };
 }
 

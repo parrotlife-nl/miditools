@@ -5,10 +5,11 @@
 import { VERDICT_EXPLANATIONS, type DeviceProfile } from '@miditools/core';
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { calibrate, judge, type ExpectedNote, type PlayedNote, type TakeResult } from '../src/judge';
+import { LiveJudge, calibrate, judge, type ExpectedNote, type PlayedNote, type TakeResult } from '../src/judge';
 import { demoTake } from '../src/sim/demotake';
 import { defaultRoles, drumLanes, partNotes, playsDrums, readSong, rowName } from '../src/song';
-import { barShades, pushPullText, rangeSize, takeReport } from '../src/take/report';
+import { EXPLAIN, barShades, pushPullText, rangeSize, takeReport } from '../src/take/report';
+import { GRADE_MARK, trackPattern } from '../src/view/falling';
 import { fitRange, keyboard, lanes, mix, noteRect, timeY } from '../src/view/geometry';
 import { conductor, note, smf } from './fixtures.build';
 
@@ -257,5 +258,52 @@ describe('demo take', () => {
   test('a note never falls within the retrigger filter (8 ms) of the previous one on its key', () => {
     const ons = demoTake(e, true).filter((x) => x.data[0] === 0x99 && x.data[1] === 38).map((x) => x.t);
     expect(ons[1] - ons[0]).toBeGreaterThan(8);
+  });
+});
+
+describe('grade marks and track patterns', () => {
+  test('every grade has its own mark, so none rests on colour alone', () => {
+    expect(GRADE_MARK).toEqual({ pending: 'pending', on: 'fill', close: 'tick', off: 'hollow', missed: 'cross' });
+    expect(new Set(Object.values(GRADE_MARK)).size).toBe(5);
+  });
+
+  test('played tracks get a pattern each, the first none', () => {
+    expect([0, 1, 2, 3, 4].map(trackPattern)).toEqual(['none', 'diagonal', 'horizontal', 'vertical', 'none']);
+  });
+
+  test('the score’s explanation names the credits', () => {
+    expect(EXPLAIN.score).toBe('Credit per note (On 1, Close 0.7, Off 0.4, missed 0) over all expected and extra notes, out of 100.');
+  });
+});
+
+describe('live grading where windows touch', () => {
+  const ex = (ts: number[]): ExpectedNote[] => ts.map((t, id) => ({ id, t, key: 72, bar: 1 }));
+  const grades = (live: LiveJudge, n: number) => Array.from({ length: n }, (_, id) => live.grade(id));
+
+  test('72 at 0 and 120, played −70 then 60: −70 pairs with 0, 60 with 120 (both Off)', () => {
+    const live = new LiveJudge(ex([0, 120]), { strictness: 'normal', latencyMs: 0 });
+    live.add({ t: -70, key: 72, velocity: 90 });
+    live.add({ t: 60, key: 72, velocity: 90 });
+    expect(grades(live, 2)).toEqual([
+      { grade: 'off', offsetMs: -70 },
+      { grade: 'off', offsetMs: -60 },
+    ]);
+  });
+
+  test('72 at 0, 120, 240, played 60 and 180 on the midpoints: the earlier notes take them, 240 stays open', () => {
+    // Every candidate is ±60; fewest options first, then the earlier expected note: 0 ← 60, 120 ← 180.
+    const live = new LiveJudge(ex([0, 120, 240]), { strictness: 'normal', latencyMs: 0 });
+    live.add({ t: 60, key: 72, velocity: 90 });
+    live.add({ t: 180, key: 72, velocity: 90 });
+    expect(grades(live, 3)).toEqual([{ grade: 'off', offsetMs: 60 }, { grade: 'off', offsetMs: 60 }, null]);
+    expect(live.extras()).toEqual([]);
+  });
+
+  test('latency is subtracted once and a retrigger within 8 ms is dropped', () => {
+    const live = new LiveJudge(ex([0]), { strictness: 'normal', latencyMs: 30 });
+    live.add({ t: 30, key: 72, velocity: 90 });
+    live.add({ t: 37, key: 72, velocity: 40 });
+    expect(live.grade(0)).toEqual({ grade: 'on', offsetMs: 0 });
+    expect(live.extras()).toEqual([]);
   });
 });

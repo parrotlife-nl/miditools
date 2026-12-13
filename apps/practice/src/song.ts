@@ -49,8 +49,10 @@ export interface Song {
   tempo: TempoMap;
   /** False when the file sets no tempo: it then plays at 120 BPM (§11.1). */
   hasTempo: boolean;
-  /** Meter of bar 1, for the metronome and count-in. */
+  /** Meter of bar 1. */
   meter: Meter;
+  /** Meter changes in ticks of the shared grid (PPQ per quarter), for the metronome. */
+  meters: { at: number; meter: Meter }[];
   /** Start of each bar, ms, bar 1 first. */
   barStarts: number[];
   /** End of the last note, ms. */
@@ -69,6 +71,7 @@ export function readSong(bytes: Uint8Array, name: string): Song {
   const ms = (tick: number) => tickToMs(tick * scale, tempo);
   let hasTempo = false;
   let meter: Meter = { count: 4, unit: 4 };
+  const meters: { at: number; meter: Meter }[] = [];
   const rows = new Map<string, PartRow>();
   const notes: SongNote[] = [];
   const messages: SongMessage[] = [];
@@ -92,6 +95,7 @@ export function readSong(bytes: Uint8Array, name: string): Song {
           break;
         case 'timeSignature':
           if (tick === 0) meter = { count: ev.numerator, unit: ev.denominator };
+          meters.push({ at: tick * scale, meter: { count: ev.numerator, unit: ev.denominator } });
           break;
         case 'noteOn':
         case 'noteOff': {
@@ -144,6 +148,7 @@ export function readSong(bytes: Uint8Array, name: string): Song {
     tempo,
     hasTempo,
     meter,
+    meters: meters.sort((a, b) => a.at - b.at),
     barStarts: barStarts(bytes),
     durationMs: notes.reduce((m, n) => Math.max(m, n.end), 0),
   };

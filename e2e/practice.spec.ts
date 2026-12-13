@@ -113,15 +113,70 @@ test('drums on channel 10 get lanes and a per-voice table with General MIDI name
 });
 
 test('unplugging the input mid-take stops it without judging', async ({ page }) => {
-  // Real time here: the take must still be running when the cable is pulled.
-  await page.goto('/practice/');
+  await page.goto(URL);
   await open(page, 'scale-late.mid');
-  await page.getByLabel('Count-in').selectOption('2');
-  await page.locator('#main').click();
-  await page.keyboard.press('Space');
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
-  await page.evaluate(() => (window as unknown as { __practice: { unplugPlayer(): void } }).__practice.unplugPlayer());
+  // Start and pull the cable in one task, so the take is surely running on the accelerated clock.
+  await page.evaluate(() => {
+    document.getElementById('main')!.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }));
+    const hook = (window as unknown as { __practice: { running(): boolean; unplugPlayer(): void } }).__practice;
+    if (!hook.running()) throw new Error('the take did not start');
+    hook.unplugPlayer();
+  });
   await expect(page.locator('#notice')).toContainText('Player (simulated) was unplugged during the take');
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'Take' })).toBeHidden();
+});
+
+test('Space and Enter on a focused control do that control’s action, not the take’s', async ({ page }) => {
+  await page.goto(URL);
+  await open(page, 'scale-late.mid');
+  const running = () => page.evaluate(() => (window as unknown as { __practice: { running(): boolean } }).__practice.running());
+  for (const key of ['Enter', 'Space']) {
+    await page.getByRole('button', { name: 'Open file…' }).focus();
+    const chooser = page.waitForEvent('filechooser');
+    await page.keyboard.press(key);
+    await chooser;
+    expect(await running()).toBe(false);
+  }
+  await page.locator('#metronome').focus();
+  await page.keyboard.press('Space');
+  await expect(page.locator('#metronome')).not.toBeChecked();
+  expect(await running()).toBe(false);
+  await page.locator('#metronome').focus();
+  await page.keyboard.press('Space');
+  await expect(page.locator('#metronome')).toBeChecked();
+  expect(await running()).toBe(false);
+});
+
+test('keyboard focus stays on the control being changed', async ({ page }) => {
+  await page.goto(URL);
+  await open(page, 'scale-late.mid');
+  await page.locator('#strictness').focus();
+  // Chromium changes a closed select's value with the arrow keys.
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('#strictness')).toHaveValue('strict');
+  await expect(page.locator('#strictness')).toBeFocused();
+  const backing = page.getByRole('radiogroup', { name: 'Keys' }).getByLabel('Backing');
+  await backing.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('radiogroup', { name: 'Keys' }).getByLabel('Mute')).toBeChecked();
+  await expect(page.getByRole('radiogroup', { name: 'Keys' }).getByLabel('Mute')).toBeFocused();
+});
+
+test('with backing and click on a MIDI output, no audio latency applies and no calibration warning shows', async ({ page }) => {
+  await page.goto(URL);
+  await expect(page.locator('#calibration')).toHaveText('Not calibrated');
+  await page.evaluate(() => (window as unknown as { __practice: { addOutput(): void } }).__practice.addOutput());
+  await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Receiver (simulated)' });
+  await expect(page.locator('#calibration')).toBeHidden();
+});
+
+test('every figure in the take panel has its one-line explanation', async ({ page }) => {
+  await page.goto(URL);
+  await open(page, 'scale-late.mid');
+  await useTake(page, 'scale-late.take.mid');
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  const panel = page.getByRole('complementary', { name: 'Take' });
+  for (const id of ['#take-score-why', '#take-notes-why', '#take-explanation', '#take-pushpull-why']) await expect(panel.locator(id)).not.toBeEmpty();
 });

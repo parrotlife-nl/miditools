@@ -8,6 +8,9 @@ import {
   SimulatedPlayer,
   Synth,
   createPlayer,
+  createScheduler,
+  pageClock,
+  createReceiver,
   currentSetup,
   performanceClock,
   type MidiInputPort,
@@ -19,11 +22,10 @@ import {
 import { h, noteName, select } from '@miditools/ui';
 import { takeEvents } from './files';
 import type { PlayedNote, Subdivision, TakeResult } from './judge';
-import { AcceleratedClock, createScheduler } from './sim/accelerated';
 import { demoTake } from './sim/demotake';
 import { ROLES, defaultRoles, drumLanes, partNotes, playsDrums, readSong, type Role, type Song } from './song';
 import { BrowserSound, MidiSound, type Sound } from './sound/sound';
-import { barShades, takeReport } from './take/report';
+import { EXPLAIN, barShades, takeReport } from './take/report';
 import { Transport, type TakeEnd, type ViewNote } from './transport';
 import { draw, readPalette, type Palette } from './view/falling';
 import { fitRange, keyboard, lanes, type Column } from './view/geometry';
@@ -34,6 +36,7 @@ const BROWSER = 'browser';
 const GRID_BPM = 120;
 /** Keyboard shown against the grid, where any key or pad may be played: C2 to C7. */
 const GRID_RANGE: [number, number] = [36, 96];
+const GRADE_NAMES = { on: 'On', close: 'Close', off: 'Off', missed: 'Missed' } as const;
 const ROLE_LABELS: Record<Role, string> = { play: 'Play', backing: 'Backing', mute: 'Mute' };
 
 export interface PracticeTestHook {
@@ -42,6 +45,8 @@ export interface PracticeTestHook {
   /** The last judged take's summary, or null. */
   summary(): TakeResult['summary'] | null;
   running(): boolean;
+  /** Offer a simulated MIDI output ("Receiver (simulated)"), as if a device were plugged in. */
+  addOutput(): void;
   /** Unplug the simulated player, as a cable pulled mid-take. */
   unplugPlayer(): void;
 }
@@ -89,8 +94,7 @@ export class App {
   };
 
   constructor() {
-    const speed = Number(new URLSearchParams(location.search).get('simspeed')) || 1;
-    this.clock = speed === 1 ? performanceClock : new AcceleratedClock(speed);
+    this.clock = pageClock(location.search);
     this.player = createPlayer({ clock: this.clock });
     this.hub.add(this.player);
     this.transport = new Transport(createScheduler(this.clock), this.clock);
@@ -103,6 +107,7 @@ export class App {
       setTake: (bytes) => (this.testTake = bytes ? takeEvents(Uint8Array.from(bytes)) : null),
       summary: () => this.last?.result.summary ?? null,
       running: () => this.transport.running,
+      addOutput: () => this.hub.add(createReceiver({ clock: this.clock }).output),
       unplugPlayer: () => {
         this.player.state = 'disconnected';
         this.hub.remove(this.player);
@@ -206,13 +211,14 @@ export class App {
       const expected = partNotes(song, this.roles);
       const ids = new Map(expected.map((n) => [`${n.t}|${n.key}`, n.id]));
       const seen = new Set<number>();
+      const playRows = song.rows.filter((r) => this.roles[r.id] === 'play').map((r) => r.id);
       this.viewNotes = song.notes
         .filter((n) => this.roles[n.row] === 'play')
         .map((n) => {
           const id = ids.get(`${n.t}|${n.key}`) ?? null;
           const first = id !== null && !seen.has(id);
           if (first) seen.add(id);
-          return { id: first ? id : null, t: n.t, end: n.end, key: n.key };
+          return { id: first ? id : null, t: n.t, end: n.end, key: n.key, track: playRows.indexOf(n.row) };
         });
       this.layoutColumns();
     }
@@ -276,7 +282,7 @@ export class App {
         strictness: this.strictness,
         countInBars: this.countIn,
         metronome: this.metronome,
-        latencyMs: this.latencyMs ?? 0,
+        latencyMs: this.audioLatencyMs,
         // The simulated player's timestamps are exact.
         precisionFloorMs: input === this.player ? 0 : this.floorMs,
         input,
@@ -300,9 +306,10 @@ export class App {
   }
 
   private onKey(e: KeyboardEvent) {
-    const t = e.target as HTMLElement | null;
-    if (t && (t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && (t as HTMLInputElement).type !== 'checkbox' && (t as HTMLInputElement).type !== 'range'))) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target as HTMLElement | null;
+    // Space and Enter keep their own meaning on controls (they press the focused button, tick the box), as in Timing.
+    if (t?.closest?.('input, select, textarea, button, summary, a, label, [contenteditable]')) return;
     if (e.code === 'Space') {
       e.preventDefault();
       if (this.transport.running) this.stop();
@@ -355,12 +362,15 @@ export class App {
 
   render() {
     if (!this.els) return;
+    // Controls are rebuilt: keep keyboard focus on the same control (Core spec §7).
+    const focused = document.activeElement instanceof HTMLElement && document.activeElement.id ? document.activeElement.id : null;
     this.renderTop();
     this.renderNotice();
     this.renderStrip();
     this.renderPart();
     this.renderState();
     this.renderTake();
+    if (focused && document.activeElement?.id !== focused) document.getElementById(focused)?.focus();
     this.paint();
   }
 
@@ -398,9 +408,12 @@ export class App {
       { id: 'output', disabled: running },
     );
     const connect =
-      status === 'idle' || status === 'denied' ? h('button', { class: 'btn', type: 'button', onclick: () => void this.hub.request() }, 'Use MIDI devices') : null;
+      status === 'idle' || status === 'denied' ? h('button', { class: 'btn', type: 'button', id: 'connect', onclick: () => void this.hub.request() }, 'Use MIDI devices') : null;
+    // The audio delay matters only when click and backing come through the browser's sound (§9.6).
     const calibrated =
-      this.latencyMs === null
+      this.outputId !== BROWSER
+        ? null
+        : this.latencyMs === null
         ? h('span', { class: 'badge warn', id: 'calibration', title: 'No latency calibration for this setup yet: offsets include the delay of your audio output.' }, 'Not calibrated')
         : h('span', { class: 'badge', id: 'calibration' }, `calibrated: ${Math.round(this.latencyMs)} ms`);
     const play = h(
@@ -494,12 +507,17 @@ export class App {
       h('span', { class: 'sep' }),
       h(
         'button',
-        { class: 'btn', type: 'button', disabled: running, onclick: () => this.els.file.click() },
+        { class: 'btn', type: 'button', id: 'open-file', disabled: running, onclick: () => this.els.file.click() },
         'Open file…',
       ),
       h('span', { class: 'spacer' }),
       calibrated,
     ));
+  }
+
+  /** Audio output latency to subtract: only with the browser's sound; MIDI gear plays what it receives (§9.6). */
+  private get audioLatencyMs(): number {
+    return this.outputId === BROWSER ? (this.latencyMs ?? 0) : 0;
   }
 
   private setStrictness(s: Strictness) {
@@ -585,7 +603,7 @@ export class App {
           h(
             'label',
             { class: 'seg' },
-            h('input', { type: 'radio', name: `role-${r.id}`, value: role, checked: this.roles[r.id] === role, disabled: running, onchange: () => this.setRole(r.id, role) }),
+            h('input', { type: 'radio', id: `role-${r.id}-${role}`, name: `role-${r.id}`, value: role, checked: this.roles[r.id] === role, disabled: running, onchange: () => this.setRole(r.id, role) }),
             ROLE_LABELS[role],
           ),
         ),
@@ -613,7 +631,15 @@ export class App {
     });
     const out = h('span', { class: 'num small' }, `${this.lookAheadS} s`);
     this.els.main.querySelector('.look')?.remove();
-    this.els.main.append(h('div', { class: 'look' }, h('label', { for: 'look-ahead', class: 'small dim' }, 'Look-ahead'), look, out));
+    this.els.main.querySelector('.legend')?.remove();
+    this.els.main.append(
+      h('div', { class: 'look' }, h('label', { for: 'look-ahead', class: 'small dim' }, 'Look-ahead'), look, out),
+      h(
+        'div',
+        { class: 'legend small', 'aria-label': 'Grades' },
+        ...(['on', 'close', 'off', 'missed'] as const).map((g) => h('span', { class: 'lg-item' }, h('span', { class: `lg lg-${g}`, 'aria-hidden': 'true' }), GRADE_NAMES[g])),
+      ),
+    );
   }
 
   private renderTake() {
@@ -642,16 +668,17 @@ export class App {
     el.replaceChildren(...nodes(
       h('h2', {}, last.partialUntil !== null ? 'Take (stopped early)' : 'Take'),
       h('div', { class: 'score' }, h('span', { class: 'readout num', id: 'take-score' }, rep.score), h('span', { class: 'dim' }, 'Score')),
+      h('p', { class: 'small dim', id: 'take-score-why' }, EXPLAIN.score),
       h('p', { class: 'small dim' }, `${s.grades.on} On · ${s.grades.close} Close · ${s.grades.off} Off · ${s.grades.missed} missed · ${s.extras} extra`),
       h(
         'dl',
         { class: 'kv' },
         h('dt', {}, 'Notes'),
-        h('dd', { class: 'num', id: 'take-notes' }, rep.notes),
+        h('dd', {}, h('span', { class: 'num', id: 'take-notes' }, rep.notes), h('div', { class: 'small dim', id: 'take-notes-why' }, EXPLAIN.notes)),
         h('dt', {}, 'Timing'),
         h('dd', {}, h('strong', { id: 'take-verdict', 'data-verdict': rep.verdict.word ?? '' }, rep.verdict.label), h('div', { class: 'small dim', id: 'take-explanation' }, rep.verdict.explanation)),
         h('dt', {}, 'Push/pull'),
-        h('dd', { class: 'num', id: 'take-pushpull' }, rep.pushPull),
+        h('dd', {}, h('span', { class: 'num', id: 'take-pushpull' }, rep.pushPull), h('div', { class: 'small dim', id: 'take-pushpull-why' }, EXPLAIN.pushPull)),
       ),
       rep.verdict.reason ? h('p', { class: 'small dim' }, rep.verdict.reason) : null,
       h('h3', {}, 'Worst bars'),

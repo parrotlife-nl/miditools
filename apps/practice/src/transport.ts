@@ -1,15 +1,15 @@
 /**
  * One take on the shared timeline (proposal §8, §14; Core spec §4.2): count-in and metronome, backing, MIDI clock,
  * the simulated player, live input with core's corrected timestamps, and judging. Everything runs on the page's
- * scheduler and clock; the view only reads `frame()`, it never decides a grade.
+ * scheduler and clock; the view only reads `frame()`, it never decides a grade. While a take runs it is graded
+ * live (LiveJudge, flat cost per note); when it ends the full judge gives the result.
  */
 import {
   Metronome,
-  beatMs,
   beatsOf,
   tickToMs,
-  type MidiInputPort,
   type MidiClock,
+  type MidiInputPort,
   type MidiMessage,
   type MidiOutputPort,
   type PlayerEvent,
@@ -17,10 +17,12 @@ import {
   type Scheduler,
   type SimulatedPlayer,
   type Strictness,
+  type TempoMap,
   type TimerClock,
 } from '@miditools/core';
-import { calibrate, judge, judgeGrid, offWindowMs, type ExpectedNote, type NoteResult, type PlayedNote, type Subdivision, type TakeResult } from './judge';
+import { LiveGrid, LiveJudge, calibrate, judge, judgeGrid, offWindowMs, type ExpectedNote, type NoteResult, type PlayedNote, type Subdivision, type TakeResult } from './judge';
 import type { Role, Song } from './song';
+import { GuardedOutput } from './sound/guard';
 import type { Sound } from './sound/sound';
 
 /** Time from pressing play to the first count-in click, ms of the page clock, so the first events are not late. */
@@ -38,7 +40,7 @@ export interface TakeSetup {
   strictness: Strictness;
   countInBars: number;
   metronome: boolean;
-  /** Measured latency, subtracted once by `calibrate` (§9.6). */
+  /** Measured latency, subtracted once from played times (§9.6). */
   latencyMs: number;
   precisionFloorMs: number;
   input: MidiInputPort | null;
@@ -62,18 +64,22 @@ export interface ViewNote {
   t: number;
   end: number;
   key: number;
+  /** Which of the played tracks it is from (0 = the first), for telling tracks apart. */
+  track: number;
 }
 
 export interface Frame {
   /** ms from bar 1, beat 1 (negative during the count-in). */
   now: number;
   notes: (ViewNote & { status: LiveStatus; offsetMs: number | null })[];
-  /** Played notes that matched nothing (so far): wrong or extra notes. */
+  /** Played notes that matched nothing (so far): wrong or extra notes, on the calibrated timeline. */
   extras: { t: number; key: number }[];
   /** Grid-mode notes as played, with their grade. */
   graded: { t: number; key: number; status: LiveStatus }[];
   pressed: ReadonlySet<number>;
 }
+
+const FOUR_FOUR = { count: 4, unit: 4 };
 
 export class Transport {
   running = false;
@@ -82,13 +88,14 @@ export class Transport {
   setup: TakeSetup | null = null;
   private played: PlayedNote[] = [];
   private pressed = new Set<number>();
-  private live: TakeResult | null = null;
-  private liveById = new Map<number, NoteResult>();
+  private live: LiveJudge | null = null;
+  private liveGrid: LiveGrid | null = null;
   private final: TakeResult | null = null;
   private finalById = new Map<number, NoteResult>();
   private viewNotes: ViewNote[] = [];
   private metronome: Metronome;
   private midiClock: MidiClock | null = null;
+  private clockGuard: GuardedOutput | null = null;
   private stopListening: (() => void) | null = null;
   private cancelEnd: (() => void) | null = null;
   private sound: Sound | null = null;
@@ -103,17 +110,13 @@ export class Transport {
     this.metronome = new Metronome(scheduler, (t, accent) => this.sound?.click(t, accent));
   }
 
-  /** Bar length of bar 1, ms. */
-  static barMs(bpm: number, meter: { count: number; unit: number }) {
-    return beatMs(bpm, meter) * beatsOf(meter).beats;
-  }
-
   /** The part the view shows while no take runs; a judged take's grades are dropped with the old part. */
   showPart(viewNotes: ViewNote[]) {
     if (this.running) return;
     this.viewNotes = viewNotes;
-    this.live = this.final = null;
-    this.liveById.clear();
+    this.live = null;
+    this.liveGrid = null;
+    this.final = null;
     this.finalById.clear();
   }
 
@@ -123,24 +126,32 @@ export class Transport {
     this.viewNotes = viewNotes;
     this.played = [];
     this.pressed.clear();
-    this.live = this.final = null;
-    this.liveById.clear();
+    this.final = null;
     this.finalById.clear();
+    const liveOpts = { strictness: setup.strictness, latencyMs: setup.latencyMs };
+    this.live = setup.grid ? null : new LiveJudge(setup.expected, liveOpts);
+    this.liveGrid = setup.grid ? new LiveGrid({ ...liveOpts, ...setup.grid }) : null;
     this.sound = setup.sound;
     const song = setup.song;
-    const bpm = setup.grid?.bpm ?? song?.tempo[0]?.bpm ?? 120;
-    const meter = song?.meter ?? { count: 4, unit: 4 };
+    const tempo: TempoMap = setup.grid ? [{ at: 0, bpm: setup.grid.bpm }] : song!.tempo;
+    // Core's plan wants an entry at tick 0; before a file's first meter it is 4/4.
+    const meters = song?.meters ?? [];
+    const meterMap = meters[0]?.at === 0 ? meters : [{ at: 0, meter: FOUR_FOUR }, ...meters];
     const countIn = Math.max(0, Math.round(setup.countInBars));
-    this.origin = this.clock.now() + LEAD_MS + countIn * Transport.barMs(bpm, meter);
+    // The count-in runs at the tempo and meter of tick 0.
+    const m0 = song?.meter ?? FOUR_FOUR;
+    const bar0 = tickToMs(beatsOf(m0).len * beatsOf(m0).beats, tempo);
+    this.origin = this.clock.now() + LEAD_MS + countIn * bar0;
     const origin = this.origin;
     this.running = true;
 
     this.metronome.enabled = setup.metronome;
-    this.metronome.start({ origin, bpm, meter, countInBars: countIn });
+    this.metronome.start({ origin, tempo, meterMap, countInBars: countIn });
     if (song && setup.sound) this.scheduler.add(backing(song, setup.roles, setup.sound, origin));
     if (setup.clockOutput) {
-      this.midiClock = this.scheduler.midiClock(setup.clockOutput, { bpm });
-      for (const x of song?.tempo.slice(1) ?? []) this.midiClock.setTempo(x.bpm, origin + tickToMs(x.at, song!.tempo));
+      this.clockGuard = new GuardedOutput(setup.clockOutput, () => this.clock.now());
+      this.midiClock = this.scheduler.midiClock(this.clockGuard, { bpm: tempo[0].bpm });
+      for (const x of tempo.slice(1)) this.midiClock.setTempo(x.bpm, origin + tickToMs(x.at, tempo));
       this.midiClock.start(origin);
     }
     if (setup.input) this.stopListening = setup.input.addListener((m) => this.receive(m));
@@ -181,27 +192,13 @@ export class Transport {
     // The message's own (core-corrected) timestamp, never the time the listener runs (Core spec §4.1).
     const t = m.timeStamp - this.origin;
     if (type === 0x90 && d[2] > 0) {
-      this.played.push({ t, key: d[1], velocity: d[2] });
+      const p = { t, key: d[1], velocity: d[2] };
+      this.played.push(p);
       this.pressed.add(d[1]);
-      this.rejudgeLive(t);
+      this.live?.add(p);
+      this.liveGrid?.add(p);
     } else this.pressed.delete(d[1]);
     this.onInput();
-  }
-
-  /** The judge on what has been played so far, against the notes due by now (later ones cannot be judged yet). */
-  private rejudgeLive(t: number) {
-    const s = this.setup!;
-    const take = calibrate(this.played.slice(), s.latencyMs);
-    if (s.grid) this.live = judgeGrid(take, { subdivision: s.grid.subdivision, tempoMap: [{ at: 0, bpm: s.grid.bpm }], strictness: s.strictness, precisionFloorMs: s.precisionFloorMs });
-    else {
-      const due = t + offWindowMs(s.strictness);
-      this.live = judge(
-        s.expected.filter((e) => e.t <= due),
-        take,
-        { strictness: s.strictness, precisionFloorMs: s.precisionFloorMs, barStarts: s.song!.barStarts },
-      );
-    }
-    this.liveById = new Map(this.live.notes.map((n) => [n.expected.id, n]));
   }
 
   private judgeAll(played: readonly PlayedNote[], until: number | null): TakeResult {
@@ -237,12 +234,12 @@ export class Transport {
     this.cancelEnd = null;
     this.metronome.stop();
     this.scheduler.stop(at);
-    if (this.midiClock && this.setup?.clockOutput) {
-      this.midiClock.dispose();
-      this.setup.clockOutput.send([0xfc]);
-    }
+    this.midiClock?.dispose();
     this.midiClock = null;
-    this.sound?.silence();
+    // Notes and pulses already handed to a port that cannot clear still go out: end after them.
+    this.sound?.silence(at);
+    this.clockGuard?.finish(at, true);
+    this.clockGuard = null;
     this.setup?.player?.port.stop();
     this.stopListening?.();
     this.stopListening = null;
@@ -253,20 +250,32 @@ export class Transport {
   frame(now: number, from: number, to: number): Frame {
     const s = this.setup;
     const off = s ? offWindowMs(s.strictness) : 0;
-    const result = this.final ?? this.live;
+    // Played times are judged with the latency subtracted, so "now" on that timeline is now − latency.
+    const judgedNow = now - (s?.latencyMs ?? 0);
     const notes: Frame['notes'] = [];
     for (const n of this.viewNotes) {
       if (n.end < from || n.t > to) continue;
-      const r = n.id === null ? undefined : (this.final ? this.finalById : this.liveById).get(n.id);
       let status: LiveStatus = 'pending';
-      if (r && (r.grade !== 'missed' || this.final)) status = r.grade;
-      else if (this.final || n.t + off < now) status = 'missed';
-      notes.push({ ...n, status, offsetMs: r?.offsetMs ?? null });
+      let offsetMs: number | null = null;
+      if (this.final) {
+        const r = n.id === null ? undefined : this.finalById.get(n.id);
+        status = r?.grade ?? 'missed';
+        offsetMs = r?.offsetMs ?? null;
+      } else {
+        const g = n.id === null ? null : (this.live?.grade(n.id) ?? null);
+        if (g) {
+          status = g.grade;
+          offsetMs = g.offsetMs;
+        } else if (s && !s.grid && judgedNow > n.t + off) status = 'missed';
+      }
+      notes.push({ ...n, status, offsetMs });
     }
-    const extras = (result?.extras ?? []).filter((x) => x.t >= from && x.t <= to).map((x) => ({ t: x.t, key: Number(x.key) }));
-    const graded = s?.grid
-      ? (result?.notes ?? []).filter((n) => n.played && n.played.t >= from && n.played.t <= to).map((n) => ({ t: n.played!.t, key: Number(n.played!.key), status: n.grade as LiveStatus }))
-      : [];
+    const extras = (this.final ? this.final.extras.filter((x) => x.t >= from && x.t <= to) : (this.live?.extras(from, to) ?? [])).map((x) => ({ t: x.t, key: Number(x.key) }));
+    const graded = this.final
+      ? s?.grid
+        ? this.final.notes.filter((n) => n.played && n.played.t >= from && n.played.t <= to).map((n) => ({ t: n.played!.t, key: Number(n.played!.key), status: n.grade as LiveStatus }))
+        : []
+      : (this.liveGrid?.graded ?? []).filter((g) => g.t >= from && g.t <= to).map((g) => ({ t: g.t, key: Number(g.key), status: g.grade as LiveStatus }));
     return { now, notes, extras, graded, pressed: this.pressed };
   }
 

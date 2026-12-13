@@ -3,7 +3,7 @@
  * score, Notes %, timing verdict with its one-line explanation, push/pull, the three worst bars, and tightness and
  * push/pull per voice (drums) or per track. No praise: a low score always says where and why (§13).
  */
-import { GRADE_WINDOWS, STRICTNESS, VERDICT_EXPLANATIONS, performanceSpread, verdict, type Verdict } from '@miditools/core';
+import { GRADE_WINDOWS, MISSED_CREDIT, STRICTNESS, VERDICT_EXPLANATIONS, performanceSpread, verdict, type Verdict } from '@miditools/core';
 import { perBar, perKey, worstBars, type BarRange } from '../judge/aggregate';
 import type { Key, TakeResult } from '../judge/types';
 
@@ -14,6 +14,13 @@ export const VERDICT_LABELS: Readonly<Record<Verdict, string>> = {
   'cant-tell': 'Can’t tell',
   short: 'Short',
 };
+
+/** One line per figure of the take panel (Core spec §7: every statistic has a one-line explanation). */
+export const EXPLAIN = {
+  score: `Credit per note (${GRADE_WINDOWS.map((g) => `${g.grade[0].toUpperCase()}${g.grade.slice(1)} ${g.credit}`).join(', ')}, missed ${MISSED_CREDIT}) over all expected and extra notes, out of 100.`,
+  notes: 'How many of the expected notes you played, whatever their timing.',
+  pushPull: 'Your average offset from the beat: behind is late, ahead is early.',
+} as const;
 
 export interface GroupRow {
   name: string;
