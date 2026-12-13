@@ -1,8 +1,7 @@
 /** The take the simulated player plays when no take file is given: the part, as a person might play it. */
-import { RETRIGGER_FILTER_MS, seededRandom, type PlayerEvent, type Random } from '@miditools/core';
+import { RETRIGGER_FILTER_MS, listStream, seededRandom, type PlayerEvent, type Random, type Stream } from '@miditools/core';
 import type { ExpectedNote } from '../judge/types';
 import { DRUM_CHANNEL } from '../song';
-import { listStream, type Stream } from '../timeline';
 
 /** Mean and spread of the demo's offsets, ms: a little behind the beat and loose enough to show grades. */
 export const DEMO_OFFSET = { mean: 8, sd: 14 } as const;

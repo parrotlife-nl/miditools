@@ -1,8 +1,8 @@
 /** The Contribute section of a device page (Profiles proposal §7): exports, attribution, what's missing. */
-import { attributionText, controlsCsvOf, download, triggersCsvOf } from '@miditools/core';
-import type { DeviceExtension, DeviceProfile } from '@miditools/core';
+import { attributionText, controlsCsvOf, download, loadUpstreamTodo, triggersCsvOf } from '@miditools/core';
+import type { DeviceExtension, DeviceProfile, UpstreamTodo } from '@miditools/core';
 import { h } from '@miditools/ui';
-import { contributionFiles, contributionNames, contributionZip, missingFacts, mtdeviceText, needsNotice, todoText, upstreamCorrections, type FetchText } from './contribute';
+import { chartText, contributionFiles, contributionNames, contributionZip, missingFacts, mtdeviceText, needsNotice, onceUntilFailure, todoText, upstreamCorrections, type FetchText } from './contribute';
 import { sectionId } from './device';
 
 export interface ContributeOptions {
@@ -15,6 +15,68 @@ export interface ContributeOptions {
   save?: (data: Blob | string, name: string, type: string) => void;
   /** Loads the MIDI Guide licence text for the ZIP; tests pass their own. */
   fetchText?: FetchText;
+  /** Loads the published list of devices not in MIDI Guide yet; tests pass their own. */
+  upstreamTodo?: () => Promise<UpstreamTodo>;
+}
+
+const NOT_IN_GUIDE = 'Not in MIDI Guide yet';
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** The published list, fetched once per session; a failed load is dropped so the next device page fetches again. */
+const sharedUpstreamTodo = onceUntilFailure(() => loadUpstreamTodo());
+
+/**
+ * The devices MIDI Guide has no file for yet, filled in when the list arrives. Only a failure is announced: the list
+ * itself would be read aloud on every device page. A failed load is a quiet line with Try again; the rest of
+ * Contribute works without it.
+ */
+function notInGuide(load: () => Promise<UpstreamTodo>): HTMLElement {
+  const heading = h('h3', { tabindex: -1 }, NOT_IN_GUIDE);
+  const body = h('div', {});
+  const retry = h('button', { type: 'button', class: 'btn', onclick: () => void show(true) }, 'Try again') as HTMLButtonElement;
+  const show = async (again = false) => {
+    if (body.getAttribute('aria-busy') === 'true') return;
+    body.setAttribute('aria-busy', 'true');
+    // Try again stays where it is (and keeps focus) while the list loads again.
+    if (!again) body.replaceChildren(h('p', { class: 'dim' }, 'Loading the list…'));
+    let list: UpstreamTodo;
+    try {
+      list = await load();
+    } catch (e) {
+      body.replaceChildren(
+        h(
+          'div',
+          { 'data-state': 'failed' },
+          h('p', { role: 'status' }, 'The list could not be loaded. ', h('span', { class: 'dim' }, message(e))),
+          h('p', { class: 'actions' }, retry),
+        ),
+      );
+      body.removeAttribute('aria-busy');
+      if (again) retry.focus();
+      return;
+    }
+    body.replaceChildren(
+      list.devices.length
+        ? h(
+            'ul',
+            { class: 'notes', 'aria-label': NOT_IN_GUIDE },
+            ...list.devices.map((d) => h('li', {}, `${d.manufacturer} ${d.model}: `, h('span', { class: 'dim' }, chartText(d.chart)))),
+          )
+        : h('p', { class: 'dim' }, 'None: every device on the list has a MIDI Guide file now.'),
+    );
+    body.removeAttribute('aria-busy');
+    // Try again is gone with the failed line: focus goes to the section it loaded.
+    if (again) heading.focus();
+  };
+  void show();
+  return h(
+    'div',
+    { class: 'group' },
+    heading,
+    h('p', { class: 'dim' }, 'MIDI Guide has no file for these devices. Anyone with the manual can write the CSV from its MIDI chart and send it upstream to MIDI Guide; each entry says where the chart is.'),
+    body,
+  );
 }
 
 const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
@@ -105,5 +167,6 @@ export function contributePanel(p: DeviceProfile, ext: DeviceExtension, opts: Co
         ? h('ul', { class: 'notes', 'aria-label': 'Known upstream corrections' }, ...upstream.map((t) => h('li', {}, todoText(t.text), h('span', { class: 'dim' }, ` (${t.where})`))))
         : h('p', { class: 'dim' }, 'None: no line of this profile is marked TODO(upstream):.'),
     ),
+    notInGuide(opts.upstreamTodo ?? sharedUpstreamTodo),
   );
 }
