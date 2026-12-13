@@ -38,15 +38,29 @@ export interface LoopPass {
   /** End of the pass (start of the next), ms. */
   end: number;
   expected: ExpectedNote[];
+  /** Start time of each bar of the pass, ms. */
+  barStarts: number[];
 }
 
 /**
- * One loop pass: the loop's expected notes (times from the loop start, at 100 %) at `tempoPct`, starting at
- * `origin`. `loopMs` is the loop's length at 100 %.
+ * One loop pass: the loop's expected notes and bar starts (times from the loop start, at 100 %) at `tempoPct`,
+ * starting at `origin`. `loopMs` is the loop's length at 100 %.
  */
-export function loopPass(loop: readonly ExpectedNote[], loopMs: number, tempoPct: number, origin: number): LoopPass {
+export function loopPass(
+  loop: { expected: readonly ExpectedNote[]; barStarts: readonly number[] },
+  loopMs: number,
+  tempoPct: number,
+  origin: number,
+): LoopPass {
   const pct = clampTempoPct(tempoPct);
-  return { tempoPct: pct, origin, end: origin + (loopMs * 100) / pct, expected: atTempo(loop, pct, origin) };
+  const k = 100 / pct;
+  return {
+    tempoPct: pct,
+    origin,
+    end: origin + loopMs * k,
+    expected: atTempo(loop.expected, pct, origin),
+    barStarts: loop.barStarts.map((b) => origin + b * k),
+  };
 }
 
 /**

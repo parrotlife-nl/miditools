@@ -148,9 +148,11 @@ export function worstBars(result: TakeResult, n: number, limit = 1): BarRange[] 
 
 /**
  * Spread of each chord as played (proposal §6.2, shown, not scored): for expected notes sharing one time, the
- * distance from the first to the last played note, ms; null when fewer than two of its notes were played.
+ * distance from the first to the last played note, ms; null when fewer than two of its notes were played. Only for
+ * a key part: drum hits on one beat are not a chord, so a drum part has none.
  */
-export function chordSpreads(result: TakeResult): { t: number; bar: number; spreadMs: number | null }[] {
+export function chordSpreads(result: TakeResult, part: 'keys' | 'drums'): { t: number; bar: number; spreadMs: number | null }[] {
+  if (part === 'drums') return [];
   const groups = new Map<number, { bar: number; times: number[]; size: number }>();
   for (const n of result.notes) {
     const g = groups.get(n.expected.t) ?? { bar: n.expected.bar, times: [], size: 0 };

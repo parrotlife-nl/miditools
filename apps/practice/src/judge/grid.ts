@@ -31,8 +31,10 @@ export function nearestGridLine(t: number, subdivision: Subdivision, tempoMap: T
 }
 
 /**
- * Judges each played note against its nearest grid line. There are no misses or extras; a note further from every
- * line than the Off window gets the grade "missed" and no credit. Score = 100 × average credit (§9.2).
+ * Judges each played note against its nearest grid line. Score = 100 × average credit (§9.2); Notes % is null, as
+ * there are no expected notes. There are no misses or extras in the §9.2 sense, but a note further from every line
+ * than the Off window (possible with 8ths or triplets, and at Strict) gets the grade "missed" and no credit: it is
+ * a played note that hit no line, kept in the score rather than dropped so a wild note still costs.
  */
 export function judgeGrid(take: CalibratedTake, options: GridOptions): TakeResult {
   if (!isCalibrated(take)) throw new TypeError('judgeGrid: the take must come from calibrate()');
@@ -52,5 +54,5 @@ export function judgeGrid(take: CalibratedTake, options: GridOptions): TakeResul
       credit: creditFor(grade),
     };
   });
-  return { notes, extras: [], filtered: dropped, summary: summarise(notes, 0, dropped.length, options.precisionFloorMs), strictness };
+  return { notes, extras: [], filtered: dropped, summary: summarise(notes, 0, dropped.length, options.precisionFloorMs, true), strictness };
 }

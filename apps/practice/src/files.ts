@@ -1,7 +1,6 @@
 /** From MIDI files to Practice's inputs: a performance as timed messages, a part as expected notes. */
-import { PPQ, buildBars, importMidiFile, readMidiFile, tickToMs, type Meter, type TempoMap } from '@miditools/core';
+import { PPQ, buildBars, importMidiFile, readMidiFile, tickToMs, type Meter, type PlayerEvent, type TempoMap } from '@miditools/core';
 import type { ExpectedNote, Key, PlayedNote } from './judge/types';
-import type { PlayerEvent } from './sim/player';
 
 /** SMF's tempo when a file sets none: 120 BPM. */
 const DEFAULT_BPM = 120;
@@ -71,9 +70,9 @@ export function expectedNotes(bytes: Uint8Array, select: PartSelection = {}): Ex
       notes.push({ t: tickToMs(at, g.tempo), key: ev.noteNumber, bar: b + 1, beatPos: 1 + (at - bar.start) / beatLen, track });
     }
   });
-  return notes
-    .sort((a, b) => a.t - b.t || Number(a.key) - Number(b.key) || (a.track ?? 0) - (b.track ?? 0))
-    .map((n, id) => ({ id, ...n }));
+  // A unison doubled in two tracks (same key, same time) is one note to play.
+  const sorted = notes.sort((a, b) => a.t - b.t || Number(a.key) - Number(b.key) || (a.track ?? 0) - (b.track ?? 0));
+  return sorted.filter((n, i) => i === 0 || n.t !== sorted[i - 1].t || n.key !== sorted[i - 1].key).map((n, id) => ({ id, ...n }));
 }
 
 /** Start time (ms) of every bar of a file, bar 1 first. */

@@ -2,7 +2,7 @@
  * Practice fixtures (proposal §17): each case's builder matches its files, and each `<case>.take.mid` played live
  * through the simulated player on a virtual clock and judged gives the values of `<case>.expected.json`.
  */
-import { VirtualClock } from '@miditools/core';
+import { VirtualClock, createPlayer } from '@miditools/core';
 import { describe, expect, test } from 'vitest';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { env } from 'node:process';
@@ -22,7 +22,6 @@ import {
   worstBars,
   type TakeResult,
 } from '../src/judge';
-import { createPlayer } from '../src/sim';
 import { practiceCases, type PracticeCase } from './fixtures.build';
 
 const DIR = decodeURIComponent(new URL('../../../tests/fixtures/practice', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1');
@@ -61,7 +60,7 @@ function check(actual: Record<string, unknown>, want: Record<string, Want>, path
   return errs;
 }
 
-function readings(r: TakeResult): Record<string, unknown> {
+function readings(r: TakeResult, part: 'keys' | 'drums'): Record<string, unknown> {
   const s = r.summary;
   const keys = perKey(r);
   const byKey = (f: (k: (typeof keys)[number]) => number | null) => Object.fromEntries(keys.map((k) => [String(k.key), f(k)]));
@@ -77,7 +76,7 @@ function readings(r: TakeResult): Record<string, unknown> {
     push_pull_ms: s.pushPullMs,
     spread_ms: s.spreadMs,
     verdict: s.verdict?.verdict,
-    chord_spreads_ms: chordSpreads(r).map((c) => c.spreadMs),
+    chord_spreads_ms: chordSpreads(r, part).map((c) => c.spreadMs),
     push_pull_by_key: byKey((k) => k.pushPullMs),
     spread_by_key: byKey((k) => k.spreadMs),
     velocity_by_key: byKey((k) => k.meanVelocity),
@@ -92,15 +91,15 @@ function run(c: PracticeCase, input: Uint8Array, take: Uint8Array): Record<strin
   const opts = { precisionFloorMs: 0 };
   switch (m.kind) {
     case 'part':
-      return readings(judge(expectedNotes(input), calibrate(played, 0), { ...opts, barStarts: barStarts(input) }));
+      return readings(judge(expectedNotes(input), calibrate(played, 0), { ...opts, barStarts: barStarts(input) }), m.drums ? 'drums' : 'keys');
     case 'grid':
-      return readings(judgeGrid(calibrate(played, 0), { ...opts, subdivision: m.subdivision, tempoMap: tempoMapOf(input) }));
+      return readings(judgeGrid(calibrate(played, 0), { ...opts, subdivision: m.subdivision, tempoMap: tempoMapOf(input) }), 'drums');
     case 'wait': {
       const w = judgeWait(chordsOf(expectedNotes(input)), played);
       return { advanced: w.advanced, done: w.done, wrong: w.wrong, notes_pct: w.notesPct, score: w.score };
     }
     case 'loop': {
-      const loop = expectedNotes(input);
+      const loop = { expected: expectedNotes(input), barStarts: barStarts(input) };
       const take = calibrate(played, 0);
       const out: Record<string, unknown> = { tempo_pcts: [], missed: 0, extras: 0 };
       let pct = m.startPct;
@@ -109,7 +108,7 @@ function run(c: PracticeCase, input: Uint8Array, take: Uint8Array): Record<strin
       for (let k = 0; k < m.passes; k++) {
         const pass = loopPass(loop, m.loopMs, pct, origin);
         const to = k === m.passes - 1 ? Infinity : passCutoff(pass);
-        const r = judge(pass.expected, sliceTake(take, from, to), opts);
+        const r = judge(pass.expected, sliceTake(take, from, to), { ...opts, barStarts: pass.barStarts });
         (out.tempo_pcts as number[]).push(pct);
         out[`score_pass${k + 1}`] = r.summary.score;
         out.missed = (out.missed as number) + r.summary.grades.missed;

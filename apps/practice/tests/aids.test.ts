@@ -46,6 +46,12 @@ describe('wait mode', () => {
     expect(s.wrong.map((n) => n.key)).toEqual([65]);
   });
 
+  test('a unison doubled in a chord is one note to play', () => {
+    // {60, 60, 64} at 0: pressing 60 and 64 completes it, 2 of 2 notes, 100 %.
+    const r = judgeWait(chordsOf(exs([[0, 60], [0, 60], [0, 64]])), [pl(0, 60), pl(10, 64)]);
+    expect([r.advanced, r.done, r.expected, r.notesPct, r.score]).toEqual([1, true, 2, 100, 100]);
+  });
+
   test('scores notes only: 100 × played / (expected + wrong), timing ignored', () => {
     // 4 expected; played all, very late, plus one wrong: 100 × 4 / 5 = 80.
     const r = judgeWait(chords, [pl(5000, 60), pl(6000, 61), pl(7000, 67), pl(7100, 64), pl(9000, 65)]);
@@ -78,20 +84,21 @@ describe('speed trainer and tempo', () => {
     // At 50 % the note at 500 moves to 1000; a 30 ms late note is close, as at 100 %.
     const e = atTempo(exs([[0, 60], [500, 62]]), 50);
     expect(e.map((n) => n.t)).toEqual([0, 1000]);
-    expect(judge(e, calibrate([pl(0, 60), pl(1030, 62)], 0), { precisionFloorMs: 0 }).notes.map((n) => n.grade)).toEqual(['on', 'close']);
+    expect(judge(e, calibrate([pl(0, 60), pl(1030, 62)], 0), { precisionFloorMs: 0, barStarts: [0] }).notes.map((n) => n.grade)).toEqual(['on', 'close']);
   });
 
   test('loop passes: each pass its own take, split halfway between passes', () => {
     // Loop of 2 notes at 0 and 1000, 2000 ms long. At 80 %: 0, 1250; ends at 2500. Cutoff (1250 + 2500 + 0) / 2 = 1875.
-    const loop = exs([[0, 60], [1000, 62]]);
+    const loop = { expected: exs([[0, 60], [1000, 62]]), barStarts: [0] };
     const p1 = loopPass(loop, 2000, 80, 0);
     expect([p1.expected.map((n) => n.t), p1.end, passCutoff(p1)]).toEqual([[0, 1250], 2500, 1875]);
     // An early first note of pass 2 (2490) and a late last note of pass 1 (1280) stay in their own pass.
     const take = calibrate([pl(0, 60), pl(1280, 62), pl(2490, 60)], 0);
-    const r1 = judge(p1.expected, sliceTake(take, -Infinity, passCutoff(p1)), { precisionFloorMs: 0 });
+    const r1 = judge(p1.expected, sliceTake(take, -Infinity, passCutoff(p1)), { precisionFloorMs: 0, barStarts: p1.barStarts });
     expect(r1.notes.map((n) => n.offsetMs)).toEqual([0, 30]);
     const p2 = loopPass(loop, 2000, nextTempoPct(80, r1.summary.score), p1.end);
     expect(p2.tempoPct).toBe(80); // credit 1.7 / 2 = 85 < 90
-    expect(judge(p2.expected, sliceTake(take, passCutoff(p1), Infinity), { precisionFloorMs: 0 }).notes[0].offsetMs).toBe(-10);
+    expect(p2.barStarts).toEqual([2500]);
+    expect(judge(p2.expected, sliceTake(take, passCutoff(p1), Infinity), { precisionFloorMs: 0, barStarts: p2.barStarts }).notes[0].offsetMs).toBe(-10);
   });
 });

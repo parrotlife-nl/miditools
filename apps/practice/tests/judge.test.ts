@@ -21,7 +21,7 @@ import {
 const ex = (t: number, key: number | string = 60, bar = 1): ExpectedNote => ({ id: 0, t, key, bar });
 const exs = (list: [number, number | string, number?][]) => list.map(([t, key, bar], id) => ({ id, t, key, bar: bar ?? 1 }));
 const pl = (t: number, key: number | string = 60, velocity = 100): PlayedNote => ({ t, key, velocity });
-const opts = { precisionFloorMs: 0 };
+const opts = { precisionFloorMs: 0, barStarts: [0] };
 const run = (expected: ExpectedNote[], played: PlayedNote[], extra: Partial<Parameters<typeof judge>[2]> = {}) =>
   judge(expected, calibrate(played, 0), { ...opts, ...extra });
 
@@ -83,6 +83,24 @@ describe('matching (§9.3)', () => {
       { e: 0, p: 0, offsetMs: 60 },
       { e: 1, p: 1, offsetMs: 0 },
     ]);
+  });
+
+  test('a unison doubled in two tracks is one note to play', () => {
+    // 60 expected twice at 1000 (two tracks), one press at 1005: one note, on, notes 100 %, nothing missed.
+    const r = run([{ id: 0, t: 1000, key: 60, bar: 1, track: 1 }, { id: 1, t: 1000, key: 60, bar: 1, track: 2 }], [pl(1005)]);
+    expect(r.notes.map((n) => [n.grade, n.offsetMs])).toEqual([['on', 5]]);
+    expect(r.summary.notesPct).toBe(100);
+    expect(r.summary.score).toBe(100);
+  });
+
+  test('a tie at the exact midpoint goes to the note with fewer options, so no pair is lost', () => {
+    // 72 at 0 and 120 (windows ±60, 0's before-window 90). Played −70 (only 0 can take it) and 60 (midpoint).
+    // 60 goes to 120 (−60, off), −70 to 0 (off): two offs, no extras, score 100 × 0.8 / 2 = 40.
+    const r = run(exs([[0, 72], [120, 72]]), [pl(-70, 72), pl(60, 72)]);
+    expect(r.notes.map((n) => [n.grade, n.offsetMs])).toEqual([['off', -70], ['off', -60]]);
+    expect(r.summary.extras).toBe(0);
+    expect(r.summary.score).toBeCloseTo(40, 10);
+    expect(run(exs([[0, 72], [120, 72]]), [pl(60, 72), pl(-70, 72)]).notes.map((n) => n.offsetMs)).toEqual([-70, -60]);
   });
 
   test('the result does not depend on the order the played notes arrive in', () => {
@@ -149,6 +167,10 @@ describe('retrigger filter (§9.3)', () => {
     expect(() => run([ex(0)], [pl(0)], { retriggerMs: 12 })).toThrow(RangeError);
   });
 
+  test.todo(
+    'soft crosstalk ghost before the real hit keeps the ghost and drops the real hit (spec §9.3 says the second hit is ignored; revisit in the real-gear test)',
+  );
+
   test('a double trigger is neither matched nor extra', () => {
     const r = run([ex(100)], [pl(97), pl(101)]);
     expect(r.notes[0].offsetMs).toBe(-3);
@@ -182,6 +204,12 @@ describe('latency calibration (§9.6): applied once and only once', () => {
     expect(judge(expected, sliceTake(once, -Infinity, Infinity), opts).notes).toEqual(judge(expected, once, opts).notes);
   });
 
+  test('the notes of a calibrated or sliced take cannot be calibrated again', () => {
+    const once = calibrate([pl(1030, 60)], 30);
+    expect(() => calibrate(once.notes, 30)).toThrow(TypeError);
+    expect(() => calibrate(sliceTake(once, -Infinity, Infinity).notes, 30)).toThrow(TypeError);
+  });
+
   test('the raw notes are not changed', () => {
     calibrate(raw, 23);
     expect(raw[0].t).toBe(23);
@@ -207,13 +235,14 @@ describe('against the grid (§6.1)', () => {
     expect(nearestGridLine(700, '16th', map).t).toBe(720);
   });
 
-  test('no misses or extras; score is 100 × average credit', () => {
+  test('no misses or extras and no Notes %; score is 100 × average credit', () => {
     // Lines 0, 120, 240, 360. Offsets 0, +30 (close), −50 (off: 360 is nearer than 240), +10 (on):
     // credit 1 + 0.7 + 0.4 + 1 = 3.1; 100 × 3.1 / 4 = 77.5.
     const r = grid([pl(0), pl(150), pl(310), pl(370)], '16th');
     expect(r.notes.map((n) => n.offsetMs)).toEqual([0, 30, -50, 10]);
     expect(r.summary.extras).toBe(0);
     expect(r.summary.score).toBeCloseTo(77.5, 10);
+    expect(r.summary.notesPct).toBeNull();
   });
 
   test('a note further than the Off window from every line gets no credit', () => {
@@ -269,13 +298,9 @@ describe('aggregates', () => {
     expect(() => worstBars(r, 0)).toThrow(RangeError);
   });
 
-  test('extras fall in the bar of the latest expected note without bar starts', () => {
-    const r2 = run(expected, played);
-    expect(r2.extras[0].bar).toBe(2);
-  });
-
   test('chord spreads: first to last played note of notes sharing a time', () => {
     const c = run(exs([[0, 60], [0, 64], [0, 67], [1000, 60], [1000, 64]]), [pl(0, 60), pl(12, 64), pl(25, 67), pl(1003, 60)]);
-    expect(chordSpreads(c)).toEqual([{ t: 0, bar: 1, spreadMs: 25 }, { t: 1000, bar: 1, spreadMs: null }]);
+    expect(chordSpreads(c, 'drums')).toEqual([]);
+    expect(chordSpreads(c, 'keys')).toEqual([{ t: 0, bar: 1, spreadMs: 25 }, { t: 1000, bar: 1, spreadMs: null }]);
   });
 });

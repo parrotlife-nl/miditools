@@ -9,13 +9,18 @@ export interface Chord {
   notes: ExpectedNote[];
 }
 
-/** Expected notes grouped into chords: notes at the same time (within `windowMs`, default 0) form one chord. */
+/**
+ * Expected notes grouped into chords: notes at the same time (within `windowMs`, default 0) form one chord. A key
+ * twice in one chord (a unison doubled in two tracks) is one note to play.
+ */
 export function chordsOf(expected: readonly ExpectedNote[], windowMs = 0): Chord[] {
   const sorted = [...expected].sort((a, b) => a.t - b.t || a.id - b.id);
   const out: Chord[] = [];
   for (const n of sorted) {
     const last = out[out.length - 1];
-    if (last && n.t - last.t <= windowMs) last.notes.push(n);
+    if (last && n.t - last.t <= windowMs) {
+      if (!last.notes.some((m) => m.key === n.key)) last.notes.push(n);
+    }
     else out.push({ t: n.t, notes: [n] });
   }
   return out;

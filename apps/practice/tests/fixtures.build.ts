@@ -9,12 +9,12 @@
  * written in ticks are offsets in ms. Offset = played − expected: positive is late.
  */
 import { writeMidi, type MidiEvent } from 'midi-file';
-import type { PlayerOptions } from '../src/sim/player';
+import type { PlayerOptions } from '@miditools/core';
 import type { Subdivision } from '../src/judge/grid';
 
 type Ev = [tick: number, e: Record<string, unknown> & { type: string }];
 
-function smf(tracks: Ev[][], ppq = 480): Uint8Array {
+export function smf(tracks: Ev[][], ppq = 480): Uint8Array {
   const out = tracks.map((evs) => {
     const sorted = evs.map((e, i) => ({ e, i })).sort((a, b) => a.e[0] - b.e[0] || a.i - b.i).map((x) => x.e);
     let last = 0;
@@ -33,15 +33,16 @@ const tempo = (t: number, microsecondsPerBeat: number): Ev => [t, { meta: true, 
 const meter: Ev = [0, { meta: true, type: 'timeSignature', numerator: 4, denominator: 4, metronome: 24, thirtyseconds: 8 }];
 const name = (text: string): Ev => [0, { meta: true, type: 'trackName', text }];
 /** 125 BPM = 480,000 µs per quarter. */
-const conductor = (): Ev[] => [name('Tempo'), tempo(0, 480000), meter];
-const note = (t: number, len: number, p: number, v = 90, ch = 0): Ev[] => [
+export const conductor = (): Ev[] => [name('Tempo'), tempo(0, 480000), meter];
+export const note = (t: number, len: number, p: number, v = 90, ch = 0): Ev[] => [
   [t, { type: 'noteOn', channel: ch, noteNumber: p, velocity: v }],
   [t + len, { type: 'noteOff', channel: ch, noteNumber: p, velocity: 0 }],
 ];
 const part = (label: string, notes: Ev[]): Ev[][] => [conductor(), [name(label), ...notes]];
 
 export type CaseMode =
-  | { kind: 'part' }
+  /** A part to play; `drums` for a drum part (no chord spreads). */
+  | { kind: 'part'; drums?: boolean }
   | { kind: 'grid'; subdivision: Subdivision }
   | { kind: 'wait' }
   /** Loop passes over the whole part, `loopMs` long at 100 %, starting at `startPct`, with the speed trainer. */
@@ -223,7 +224,7 @@ export const practiceCases: Record<string, PracticeCase> = {
           ...note(3362, 30, 38, 100, 9),
         ],
       ]),
-    mode: { kind: 'part' },
+    mode: { kind: 'part', drums: true },
     player: { crosstalk: [{ from: 36, to: 42, minVelocity: 100, afterMs: 3, level: 0.25 }] },
     expect: {
       // Expected 16 hats + 4 kicks + 6 snares = 26. Filtered: hat 718 (4 ms), hat 2160 (6 ms), snare 2401 (6 ms),
