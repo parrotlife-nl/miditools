@@ -83,7 +83,8 @@ export interface PieceSettings {
   /** SHA-256 of the file, hex. */
   file: string;
   roles: Record<string, 'play' | 'backing' | 'mute'>;
-  view: 'falling';
+  /** Falling notes or notation (§7). */
+  view: 'falling' | 'notation';
   strictness: Strictness;
 }
 

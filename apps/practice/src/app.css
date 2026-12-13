@@ -78,6 +78,48 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--text-dim); mar
 .lg-missed { border: 2px solid var(--accent); }
 .lg-missed::after { content: '×'; position: absolute; inset: -5px 0 0; text-align: center; color: var(--accent); font: 600 11px/1 var(--font-ui); }
 
+/* notation view (view/notationview.ts): the falling view's grade colours (On the data colour, Close and Off greyed
+   towards the text colour, misses in the accent) darkened with ink so each is at least 4.5:1 on the paper
+   (tests/notation-colours.test.ts); each also has its mark (NOTATION_MARK) under the system */
+:root {
+  --nt-on: color-mix(in srgb, var(--data), var(--ink) 45%);
+  --nt-close: color-mix(in srgb, color-mix(in srgb, var(--data), var(--text) 40%), var(--ink) 40%);
+  --nt-off: color-mix(in srgb, color-mix(in srgb, var(--data), var(--text) 70%), var(--ink) 45%);
+  --nt-missed: color-mix(in srgb, var(--accent), var(--ink) 20%);
+  --nt-extra: color-mix(in srgb, var(--text-dim), var(--ink) 50%);
+}
+#falling[hidden] { display: none; }
+#notation { position: absolute; inset: 0; display: flex; align-items: center; background: var(--frame-0); }
+#notation[hidden] { display: none; }
+.nt-scroll { width: 100%; overflow-x: auto; overflow-y: hidden; background: var(--paper); box-shadow: var(--paper-shadow); }
+.nt-paper { position: relative; display: inline-block; vertical-align: top; padding-bottom: 24px; color: var(--ink); }
+.nt-paper > svg.nt-score { display: block; }
+.nt-overlay { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.nt-cursor { stroke: var(--accent); stroke-width: 2; }
+.nt-score g.nt-on { color: var(--nt-on); fill: var(--nt-on); }
+.nt-score g.nt-close { color: var(--nt-close); fill: var(--nt-close); }
+.nt-score g.nt-off { color: var(--nt-off); fill: var(--nt-off); }
+.nt-score g.nt-missed { color: var(--nt-missed); fill: var(--nt-missed); }
+.nt-sym.nt-on { fill: var(--nt-on); }
+.nt-sym.nt-close { fill: var(--nt-close); }
+.nt-sym.nt-off { fill: none; stroke: var(--nt-off); stroke-width: 1.5; }
+.nt-sym.nt-missed { fill: none; stroke: var(--nt-missed); stroke-width: 1.5; }
+.nt-tick { fill: none; stroke-width: 1.5; }
+.nt-tick.nt-close { stroke: var(--nt-close); }
+.nt-tick.nt-off { stroke: var(--nt-off); }
+.nt-extra { fill: var(--nt-extra); }
+#notation-why { position: absolute; left: var(--s3); bottom: var(--s3); margin: 0; max-width: 640px; background: var(--frame-1); border: 1px solid var(--line); border-left: 2px solid var(--accent); padding: var(--s2) var(--s3); z-index: 1; }
+#notation-why[hidden] { display: none; }
+/* the notation legend sits on paper, so its swatches are the score's own colours */
+.legend.on-paper { background: var(--paper); color: var(--ink); }
+.lg-nt { width: 10px; height: 10px; }
+.lg-nt-dot { border-radius: 50%; background: var(--nt-on); }
+.lg-nt-diamond { width: 8px; height: 8px; margin: 0 1px; transform: rotate(45deg); background: var(--nt-close); }
+.lg-nt-ring { border-radius: 50%; border: 2px solid var(--nt-off); }
+.lg-nt-cross::after { content: '×'; position: absolute; inset: -3px 0 0; text-align: center; color: var(--nt-missed); font: 600 13px/1 var(--font-ui); }
+.lg-nt-extra { width: 9px; height: 7px; border-radius: 50%; background: var(--nt-extra); }
+.lg-nt-tick { border-right: 2px solid var(--nt-close); border-top: 2px solid var(--nt-close); width: 6px; height: 8px; }
+
 /* take panel */
 #take { background: var(--frame-1); border-left: 1px solid var(--line); overflow-y: auto; padding: var(--s4); }
 .score { display: flex; align-items: baseline; gap: var(--s3); }
