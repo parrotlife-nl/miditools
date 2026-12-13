@@ -59,15 +59,15 @@ const panel = (upstreamTodo: () => Promise<UpstreamTodo>) => {
 };
 
 describe('Contribute: not in MIDI Guide yet', () => {
-  test('lists each device with its chart: manual, edition and PDF pages, or that the manual has none', async () => {
+  test('lists each device with its chart: manual, its edition in brackets and PDF pages, or that the manual has none', async () => {
     const sec = section(panel(fromFile));
     await flush();
     expect(sec.textContent).toContain('send it upstream to MIDI Guide');
     const list = sec.querySelector('ul[aria-label="Not in MIDI Guide yet"]')!;
     expect([...list.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
-      'Acme Pad Nine: Pad Nine Owner Guide, edition rev. 3, PDF pages 40–42, 50',
+      'Acme Pad Nine: Pad Nine Owner Guide (rev. 3), PDF pages 40–42, 50',
       'Acme Strip: Strip Manual, PDF pages 7',
-      'Zed Box: Box Operation Manual, edition 02; this manual has no MIDI chart',
+      'Zed Box: Box Operation Manual (02); this manual has no MIDI chart',
       'Zed Looper: Looper Quick Start; this manual has no MIDI chart',
     ]);
     // The list is not a live region: it would be read aloud on every device page.
@@ -100,10 +100,16 @@ describe('Contribute: not in MIDI Guide yet', () => {
     await flush();
 
     button(sec, 'Try again').focus();
+    // One status line, whose text changes, so each new failure is announced.
+    const status = sec.querySelector('[role="status"]')!;
+    expect(status.textContent).toBe('The list could not be loaded. Network down');
     button(sec, 'Try again').click();
     expect(document.activeElement).toBe(button(sec, 'Try again'));
+    expect(status.textContent).toBe('Loading the list again…');
     await flush();
-    expect(sec.querySelector('[role="status"]')!.textContent).toBe('The list could not be loaded. Still down');
+    expect(sec.querySelectorAll('[role="status"]')).toHaveLength(1);
+    expect(sec.querySelector('[role="status"]')).toBe(status);
+    expect(status.textContent).toBe('The list could not be loaded. Still down');
     expect(document.activeElement).toBe(button(sec, 'Try again'));
 
     button(sec, 'Try again').click();

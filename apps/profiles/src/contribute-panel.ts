@@ -34,24 +34,23 @@ const sharedUpstreamTodo = onceUntilFailure(() => loadUpstreamTodo());
 function notInGuide(load: () => Promise<UpstreamTodo>): HTMLElement {
   const heading = h('h3', { tabindex: -1 }, NOT_IN_GUIDE);
   const body = h('div', {});
+  // One status line stays in the page and only its text changes, so a screen reader announces each new failure,
+  // also when a retry fails again.
+  const status = h('p', { role: 'status' });
   const retry = h('button', { type: 'button', class: 'btn', onclick: () => void show(true) }, 'Try again') as HTMLButtonElement;
+  const failed = h('div', { 'data-state': 'failed' }, status, h('p', { class: 'actions' }, retry));
   const show = async (again = false) => {
     if (body.getAttribute('aria-busy') === 'true') return;
     body.setAttribute('aria-busy', 'true');
     // Try again stays where it is (and keeps focus) while the list loads again.
-    if (!again) body.replaceChildren(h('p', { class: 'dim' }, 'Loading the list…'));
+    if (again) status.replaceChildren('Loading the list again…');
+    else body.replaceChildren(h('p', { class: 'dim' }, 'Loading the list…'));
     let list: UpstreamTodo;
     try {
       list = await load();
     } catch (e) {
-      body.replaceChildren(
-        h(
-          'div',
-          { 'data-state': 'failed' },
-          h('p', { role: 'status' }, 'The list could not be loaded. ', h('span', { class: 'dim' }, message(e))),
-          h('p', { class: 'actions' }, retry),
-        ),
-      );
+      status.replaceChildren('The list could not be loaded. ', h('span', { class: 'dim' }, message(e)));
+      if (!body.contains(failed)) body.replaceChildren(failed);
       body.removeAttribute('aria-busy');
       if (again) retry.focus();
       return;
