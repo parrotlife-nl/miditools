@@ -7,27 +7,47 @@ import {
   MidiHub,
   SimulatedPlayer,
   Synth,
+  barSeries,
   createPlayer,
   createScheduler,
+  createTapper,
   pageClock,
   createReceiver,
   currentSetup,
+  download,
+  newSetup,
+  noteExport,
+  onSetupChange,
   performanceClock,
+  safeName,
+  saveSetup,
+  storageEstimate,
+  unzipFiles,
+  updateSetup,
+  zipFiles,
   type MidiInputPort,
   type MidiOutputPort,
   type PlayerEvent,
   type Strictness,
+  type Setup,
+  type Tapper,
   type TimerClock,
 } from '@miditools/core';
-import { h, noteName, select } from '@miditools/ui';
+import { exportReminderBanner, formatBytes, h, mountShelf, mountStorageView, noteName, putOnShelfButton, select, type ShelfView } from '@miditools/ui';
+import { TAP_CLICKS, TapTest, type TapResult } from './calibration/taptest';
 import { takeEvents } from './files';
-import { TEMPO_MAX_PCT, TEMPO_MIN_PCT, atTempo, clampTempoPct, nextTempoPct, type Subdivision, type TakeResult, type WaitResult } from './judge';
+import { TEMPO_MAX_PCT, TEMPO_MIN_PCT, atTempo, clampTempoPct, nextTempoPct, type Key, type Subdivision, type TakeResult, type WaitResult } from './judge';
+import { playedNotes, progressFile, parseProgress, takeBars, takeCsv, takeJson, takeMidi } from './progress/exports';
+import { contentHash, gridKey, isWaitResult, judgeData, pieceKey, summarize, summarizeWait, type FullTake, type PieceHistory, type TakeMeta, type TakeSummary } from './progress/record';
+import { ProgressError, loadFullTakes, loadHistory, loadSettings, mergeAll, readAll, saveSettings, saveTake } from './progress/store';
+import { progressSection, takeName } from './progress/view';
+import { drawReplay } from './view/replay';
 import { STRIP_KEYS, barAt, loopPart, rangeMs, rangeOf, rangeText, stripKey, stripPosition, type BarRange, type StripKey, type StripSelection } from './loop';
 import { demoTake } from './sim/demotake';
 import { ROLES, defaultRoles, drumLanes, partNotes, playsDrums, readSong, type Role, type Song } from './song';
 import { BrowserSound, MidiSound, type Sound } from './sound/sound';
 import { EXPLAIN, barShades, takeReport } from './take/report';
-import { Transport, type LoopSetup, type PassReport, type TakeEnd, type ViewNote } from './transport';
+import { Transport, type LoopSetup, type PassReport, type TakeData, type TakeEnd, type ViewNote } from './transport';
 import { draw, readPalette, type Palette } from './view/falling';
 import { fitRange, keyboard, lanes, type Column } from './view/geometry';
 
@@ -44,6 +64,13 @@ const TEMPO_STEP_PCT = 5;
 const DEMO_PASSES = 4;
 const FOUR_FOUR = { count: 4, unit: 4 };
 const ROLE_LABELS: Record<Role, string> = { play: 'Play', backing: 'Backing', mute: 'Mute' };
+const SUBDIVISION_NAMES: Record<Subdivision, string> = { '8th': '8ths', '16th': '16ths', triplet: 'Triplets' };
+/** Share of the browser's quota in use from which Practice says storage is nearly full (Core spec §7). */
+const STORAGE_NEARLY_FULL = 0.9;
+
+/** What the main area shows: the falling notes, or a panel in their place (DESIGN.md: states of one layout). */
+type View = 'play' | 'progress' | 'shelf' | 'calibrate';
+type TapState = { kind: 'idle' } | { kind: 'running'; taps: number } | { kind: 'done'; result: TapResult; saved: boolean } | { kind: 'error'; text: string };
 
 export interface PracticeTestHook {
   /** The take the simulated player plays (a `.take.mid`'s bytes), instead of the demo take; null for the demo. */
@@ -61,6 +88,10 @@ export interface PracticeTestHook {
   addOutput(): void;
   /** Unplug the simulated player, as a cable pulled mid-take. */
   unplugPlayer(): void;
+  /** Plug in a simulated player who taps along with the clicks, hearing them `audioDelayMs` late, and choose it as input. */
+  useTapper(audioDelayMs: number, offsets?: number[]): void;
+  /** The current setup's audio output latency, or null. */
+  latency(): number | null;
 }
 
 export class App {
@@ -99,6 +130,23 @@ export class App {
   /** The last loop pass that ended with nothing played (1-based), while no later pass was played. */
   private silentPass: number | null = null;
   private problem: { kind: 'unplugged'; name: string } | { kind: 'file'; text: string } | null = null;
+  private view: View = 'play';
+  /** SHA-256 of the open file: with the rows you play, the key of the piece's history (§12). */
+  private fileHash: string | null = null;
+  private history: PieceHistory | null = null;
+  private fullTakes: FullTake[] = [];
+  /** History or settings that can't be read (another version, damaged): shown, and the piece is not written to. */
+  private historyProblem: string | null = null;
+  private storageWarn: string | null = null;
+  private setupInfo: { name: string; roundTripMs?: number; floorMs?: number } | null = null;
+  private setupProblem: string | null = null;
+  private tapper: Tapper | null = null;
+  private tapTest: TapTest | null = null;
+  private tapState: TapState = { kind: 'idle' };
+  private shelfView: ShelfView | null = null;
+  private replay: FullTake | null = null;
+  private say: { text: string; error: boolean } | null = null;
+  private asZip = false;
   private columns: Column[] = [];
   private columnsWidth = 0;
   private laneNames = new Map<number, string>();
@@ -116,8 +164,10 @@ export class App {
     main: HTMLElement;
     canvas: HTMLCanvasElement;
     state: HTMLElement;
+    panel: HTMLElement;
     take: HTMLElement;
     file: HTMLInputElement;
+    importFile: HTMLInputElement;
   };
 
   constructor() {
@@ -147,6 +197,16 @@ export class App {
       tempo: () => this.tempoPct,
       running: () => this.transport.running,
       addOutput: () => this.hub.add(createReceiver({ clock: this.clock }).output),
+      useTapper: (audioDelayMs, offsets) => {
+        if (this.tapper) this.hub.remove(this.tapper.input);
+        this.tapper = createTapper({ clock: this.clock, audioDelayMs, offset: offsets ? { kind: 'list', values: offsets } : 0 });
+        this.hub.add(this.tapper.input);
+        this.inputId = this.tapper.input.id;
+        this.inputChosen = true;
+        this.render();
+        this.renderPanel();
+      },
+      latency: () => this.latencyMs,
       unplugPlayer: () => {
         this.player.state = 'disconnected';
         this.hub.remove(this.player);
@@ -161,6 +221,12 @@ export class App {
       if (f) void this.openFile(f);
       file.value = '';
     });
+    const importFile = h('input', { type: 'file', id: 'import-file', accept: '.mtprogress,.zip,application/json,application/zip', class: 'sr-only', tabindex: -1, 'aria-label': 'Progress file to import' });
+    importFile.addEventListener('change', () => {
+      const f = importFile.files?.[0];
+      if (f) void this.importProgress(f);
+      importFile.value = '';
+    });
     const canvas = h('canvas', { id: 'falling', 'aria-label': 'Falling notes', role: 'img' });
     this.els = {
       app: h('div', { id: 'app' }),
@@ -173,14 +239,16 @@ export class App {
       main: h('main', { id: 'main' }),
       canvas,
       state: h('div', { id: 'view-state' }),
+      panel: h('section', { id: 'panel', hidden: true }),
       take: h('aside', { id: 'take', 'aria-label': 'Take', hidden: true }),
       file,
+      importFile,
     };
     const e = this.els;
-    e.main.append(canvas, e.state);
+    e.main.append(canvas, e.state, e.panel);
     e.strip.append(e.bars);
     this.stripEvents();
-    e.app.append(e.top, e.notice, e.strip, e.part, e.main, e.take, file);
+    e.app.append(e.top, e.notice, e.strip, e.part, e.main, e.take, file, importFile);
     root.append(e.app);
 
     this.hub.onStatusChange(() => this.render());
@@ -205,30 +273,69 @@ export class App {
 
     this.render();
     void this.hub.requestIfGranted();
+    // Calibration lives in the shared setup: another tab (Timing, or Practice) may change it.
+    onSetupChange(() => void this.loadSetup());
+    await this.loadSetup();
+    void this.checkStorage();
+    void this.loadHistory();
+  }
+
+  /** The current setup's latency and Timing's MIDI-side figures (§9.6; Core spec §4.3). */
+  private async loadSetup() {
     try {
       const setup = await currentSetup();
       this.latencyMs = setup?.audioLatencyMs ?? null;
       this.floorMs = setup?.floor?.inputMs ?? 0;
-    } catch {
-      // No stored setup to read: not calibrated.
+      this.setupInfo = setup ? { name: setup.name, roundTripMs: setup.roundTripMs, floorMs: setup.floor?.inputMs } : null;
+      this.setupProblem = null;
+    } catch (err) {
+      // No setup can be read (private window, another version): not calibrated, and the calibration panel says why.
+      this.latencyMs = null;
+      this.setupInfo = null;
+      this.setupProblem = err instanceof Error ? err.message : String(err);
     }
     this.render();
+    if (this.view === 'calibrate') this.renderPanel();
   }
 
   // ------------------------------------------------------------------ files and the part
 
   async openFile(f: File) {
+    await this.openBytes(new Uint8Array(await f.arrayBuffer()), f.name);
+  }
+
+  /** A MIDI file as the part to practise: from a file, a drop or the shared shelf (§11.2). */
+  async openBytes(bytes: Uint8Array, name: string) {
     if (this.transport.running) this.transport.abort('restart');
+    this.fileHash = null;
     try {
-      this.song = readSong(new Uint8Array(await f.arrayBuffer()), f.name);
+      this.song = readSong(bytes, name);
       this.roles = defaultRoles(this.song.rows);
       this.problem = null;
       this.loopSel = null;
       this.loopOn = false;
     } catch (err) {
-      this.problem = { kind: 'file', text: `Could not open ${f.name}: ${err instanceof Error ? err.message : String(err)}` };
+      this.problem = { kind: 'file', text: `Could not open ${name}: ${err instanceof Error ? err.message : String(err)}` };
     }
     this.last = null;
+    this.replay = null;
+    if (this.view === 'shelf') this.showView('play');
+    this.partChanged();
+    const song = this.song;
+    if (!song || this.problem) return;
+    const hash = await contentHash(song.bytes);
+    if (this.song !== song) return;
+    this.fileHash = hash;
+    try {
+      // Part choices and strictness as last used with this file (§12).
+      const saved = await loadSettings(hash);
+      if (saved && this.song === song) {
+        for (const r of song.rows) if (saved.roles[r.id]) this.roles[r.id] = saved.roles[r.id];
+        this.strictness = saved.strictness;
+      }
+    } catch (err) {
+      this.historyProblem = errText(err);
+    }
     this.partChanged();
   }
 
@@ -236,6 +343,12 @@ export class App {
     this.roles = { ...this.roles, [id]: role };
     this.last = null;
     this.partChanged();
+    this.saveSettings();
+  }
+
+  private saveSettings() {
+    if (!this.song || !this.fileHash || this.historyProblem) return;
+    saveSettings({ file: this.fileHash, roles: { ...this.roles }, view: 'falling', strictness: this.strictness }).catch((err) => this.storageFailed(err));
   }
 
   private get drums() {
@@ -269,6 +382,7 @@ export class App {
     }
     this.transport.showPart(this.viewNotes);
     this.render();
+    void this.loadHistory();
   }
 
   private layoutColumns() {
@@ -329,7 +443,8 @@ export class App {
   }
 
   play() {
-    if (!this.canPlay()) return;
+    if (!this.canPlay() || this.tapTest) return;
+    if (this.view !== 'play') this.showView('play');
     const input = this.hub.input(this.inputId);
     const song = this.song;
     const expected = song ? partNotes(song, this.roles) : [];
@@ -398,17 +513,124 @@ export class App {
   }
 
   private ended(e: TakeEnd) {
-    if (e.kind === 'judged') this.last = { kind: 'take', result: e.result, partial: e.until !== null, tempoPct: this.transport.setup?.tempoPct ?? 100, pass: null };
-    if (e.kind === 'wait') this.last = { kind: 'wait', result: e.result, partial: e.partial, tempoPct: this.transport.setup?.tempoPct ?? 100 };
+    const tempoPct = this.transport.setup?.tempoPct ?? 100;
+    if (e.kind === 'judged') {
+      this.last = { kind: 'take', result: e.result, partial: e.until !== null, tempoPct, pass: null };
+      void this.keep(e.result, e.data, { tempoPct, pass: null, partial: e.until !== null });
+    }
+    if (e.kind === 'wait') {
+      this.last = { kind: 'wait', result: e.result, partial: e.partial, tempoPct };
+      void this.keep(e.result, e.data, { tempoPct, pass: null, partial: e.partial });
+    }
     this.render();
   }
 
-  /** A loop pass is over: it is a take of its own (§9.4), shown at once while the loop goes on. */
+  /** A loop pass is over: it is a take of its own (§9.4), shown at once while the loop goes on, and kept. */
   private passed(p: PassReport) {
     this.silentPass = null;
     this.last = { kind: 'take', result: p.result, partial: false, tempoPct: p.tempoPct, pass: p.n };
     this.passes = this.transport.passReports();
+    void this.keep(p.result, p.data, { tempoPct: p.tempoPct, pass: p.n, partial: false });
     this.render();
+  }
+
+  // ------------------------------------------------------------------ history (§10, §12)
+
+  /** The key of the piece's history: the file and the rows you play; against the grid, the subdivision. */
+  private historyKey(): string | null {
+    if (this.grid) return gridKey(this.subdivision);
+    if (!this.song || !this.fileHash) return null;
+    return pieceKey(this.fileHash, this.song.rows.filter((r) => this.roles[r.id] === 'play').map((r) => r.id));
+  }
+
+  private pieceName(): string {
+    if (this.grid) return `Against the grid, ${SUBDIVISION_NAMES[this.subdivision]}`;
+    return this.song?.name ?? '';
+  }
+
+  private async loadHistory() {
+    const key = this.historyKey();
+    let history: PieceHistory | null = null;
+    let full: FullTake[] = [];
+    let problem: string | null = null;
+    if (key) {
+      try {
+        [history, full] = await Promise.all([loadHistory(key), loadFullTakes(key)]);
+      } catch (err) {
+        problem = errText(err);
+      }
+    }
+    // A later change of piece wins over this read.
+    if (key !== this.historyKey()) return;
+    this.history = history;
+    this.fullTakes = full;
+    this.historyProblem = problem;
+    if (this.replay && !full.some((t) => t.id === this.replay!.id)) this.replay = null;
+    this.render();
+    if (this.view === 'progress') this.renderPanel();
+  }
+
+  /** Names of the voices or tracks a take's timing is split into (as in the take panel). */
+  private groupNames(keys: Key[]) {
+    const song = this.song;
+    const drums = this.drums;
+    const names = new Map(drumLanes(keys.map(Number)).map((l) => [l.key, l.name]));
+    return {
+      drums,
+      nameOf: (k: Key) => (drums ? (names.get(Number(k)) ?? String(k)) : noteName(Number(k))),
+      trackName: (t: number) => song?.rows.find((r) => r.track === t && this.roles[r.id] === 'play')?.name ?? `Track ${t + 1}`,
+      precisionFloorMs: this.transport.setup?.precisionFloorMs ?? 0,
+    };
+  }
+
+  /** Meter of each bar from bar 1, for `n` bars (a kept take's replay and MIDI file). */
+  private barMeters(n: number): [number, number][] {
+    if (!this.song) return [];
+    const map = this.meterMap();
+    const out: [number, number][] = [];
+    for (const b of barSeries(map[0].meter, map)) {
+      if (b.index >= n) break;
+      out.push([b.meter.count, b.meter.unit]);
+    }
+    return out;
+  }
+
+  /** Every judged take and loop pass is kept: its summary, and the take in full for replay and export (§12). */
+  private async keep(result: TakeResult | WaitResult, data: TakeData, t: { tempoPct: number; pass: number | null; partial: boolean }) {
+    const setup = this.transport.setup;
+    if (!setup) return;
+    if (this.song && !this.fileHash) this.fileHash = await contentHash(this.song.bytes);
+    const key = this.historyKey();
+    if (!key || this.historyProblem) return;
+    const meta: TakeMeta = { id: crypto.randomUUID(), date: new Date().toISOString(), mode: this.mode, wait: setup.wait, strictness: setup.strictness, tempoPct: t.tempoPct, pass: t.pass, partial: t.partial };
+    const summary: TakeSummary = isWaitResult(result) ? summarizeWait(meta, result) : summarize(meta, result, this.groupNames(result.notes.map((n) => n.expected.key)));
+    const full: FullTake = { ...meta, data, drums: this.drums, meters: data.input.kind === 'part' ? this.barMeters(data.input.barStarts.length) : [] };
+    try {
+      this.history = await saveTake(key, this.pieceName(), summary, full);
+      if (key === this.historyKey()) await this.loadHistory();
+      await this.checkStorage();
+    } catch (err) {
+      this.storageFailed(err);
+    }
+  }
+
+  private storageFailed(err: unknown) {
+    if (err instanceof ProgressError) this.historyProblem = err.message;
+    else if (err instanceof DOMException && err.name === 'QuotaExceededError')
+      this.storageWarn = "The last take could not be saved: this browser's storage for the site is full. Export your progress, then delete old history under Progress.";
+    else this.storageWarn = `The last take could not be saved: ${errText(err)}`;
+    this.render();
+  }
+
+  /** Storage nearly full (Core spec §7): from the browser's own figures. */
+  private async checkStorage() {
+    const e = await storageEstimate();
+    const full = !!e && e.quota > 0 && e.usage / e.quota >= STORAGE_NEARLY_FULL;
+    const warn = full ? `All Miditools together use ${formatBytes(e.usage)} of the ${formatBytes(e.quota)} this browser allows. Export your progress and delete old history under Progress, or takes may stop being saved.` : null;
+    if (warn !== this.storageWarn && (warn || this.storageWarn?.startsWith('All Miditools'))) {
+      this.storageWarn = warn;
+      this.render();
+    }
   }
 
   private setTempo(pct: number) {
@@ -463,6 +685,355 @@ export class App {
       this.setWait(!this.wait);
     }
     // V stays free for switching the view (proposal §8); R and M are core's record and marker (Core spec §7).
+  }
+
+  // ------------------------------------------------------------------ panels in the main area
+
+  showView(v: View) {
+    if (v === this.view) return;
+    if (this.view === 'shelf') {
+      this.shelfView?.destroy();
+      this.shelfView = null;
+    }
+    if (this.view === 'calibrate') {
+      this.tapTest?.cancel();
+      this.tapTest = null;
+      this.tapState = { kind: 'idle' };
+    }
+    this.view = v;
+    this.say = null;
+    this.renderPanel();
+    this.render();
+  }
+
+  /** Rebuilt only when its content changes (not on every render), so a running storage view or replay stays put. */
+  private renderPanel() {
+    const el = this.els?.panel;
+    if (!el) return;
+    const focused = document.activeElement instanceof HTMLElement && el.contains(document.activeElement) && document.activeElement.id ? document.activeElement.id : null;
+    el.hidden = this.view === 'play';
+    if (this.view === 'calibrate') this.renderCalibrate(el);
+    else if (this.view === 'progress') this.renderProgress(el);
+    else if (this.view === 'shelf') {
+      if (!this.shelfView) {
+        const list = h('div', { 'aria-label': 'Shared shelf' });
+        el.replaceChildren(
+          h('h2', {}, 'Shared shelf'),
+          h('p', { class: 'dim' }, 'MIDI files put on the shelf by Score, Analyzer, Toolbox and the other tools. Open one to practise it.'),
+          list,
+        );
+        this.shelfView = mountShelf(list, { onOpen: (entry, data) => void this.openBytes(data, entry.name) });
+      }
+    } else el.replaceChildren();
+    if (focused) document.getElementById(focused)?.focus();
+  }
+
+  // ------------------------------------------------------------------ calibration (§9.6)
+
+  private renderCalibrate(el: HTMLElement) {
+    const input = this.hub.input(this.inputId);
+    const st = this.tapState;
+    const info = this.setupInfo;
+    const timing: string[] = [];
+    if (info?.roundTripMs !== undefined) timing.push(`MIDI round trip ${info.roundTripMs.toFixed(1)} ms`);
+    if (info?.floorMs !== undefined) timing.push(`precision floor ${info.floorMs.toFixed(2)} ms`);
+    let status: HTMLElement;
+    if (st.kind === 'running') status = h('p', { id: 'tap-status', role: 'status' }, `Tap along… ${st.taps} ${st.taps === 1 ? 'tap' : 'taps'} so far.`);
+    else if (st.kind === 'done' && st.result.latencyMs === null) status = h('p', { id: 'tap-status', role: 'status', class: 'note warn' }, `No tap arrived from ${input?.name ?? 'the input'}: nothing was saved. Check the input and try again.`);
+    else if (st.kind === 'done')
+      status = h('p', { id: 'tap-status', role: 'status' }, `Saved: ${Math.round(st.result.latencyMs!)} ms, the median of ${st.result.tapped} of ${TAP_CLICKS} clicks with a tap.`);
+    else if (st.kind === 'error') status = h('p', { id: 'tap-status', role: 'status', class: 'note warn' }, st.text);
+    else status = h('p', { id: 'tap-status', role: 'status' });
+    const running = st.kind === 'running';
+    el.replaceChildren(
+      ...nodes(
+        h('h2', {}, 'Latency calibration'),
+        h(
+          'p',
+          {},
+          `Tap along with ${TAP_CLICKS} clicks on any key or pad of `,
+          h('strong', {}, input?.name ?? 'the chosen input'),
+          '. The middle offset of your taps is saved with this setup as the delay of your audio output, and subtracted from every take played with browser sound.',
+        ),
+        h(
+          'dl',
+          { class: 'kv' },
+          h('dt', {}, 'Setup'),
+          h('dd', {}, info ? info.name : 'None yet: calibrating saves one for this browser.'),
+          h('dt', {}, 'Audio output'),
+          h('dd', { id: 'tap-current' }, this.latencyMs === null ? 'Not calibrated' : `calibrated: ${Math.round(this.latencyMs)} ms`),
+          h('dt', {}, 'From Timing'),
+          h('dd', { class: 'small' }, timing.length ? `${timing.join(', ')} (shown only; Practice does not use them in the score)` : 'Not measured yet. Timing measures the MIDI side of a setup; the audio side is measured here.'),
+        ),
+        this.setupProblem ? h('p', { class: 'note warn' }, this.setupProblem) : null,
+        status,
+        h(
+          'div',
+          { class: 'actions' },
+          h('button', { class: 'btn primary', type: 'button', id: 'tap-start', disabled: running || !input || this.transport.running, onclick: () => this.startTap() }, this.latencyMs === null && st.kind === 'idle' ? 'Start' : 'Retake'),
+          running ? h('button', { class: 'btn', type: 'button', id: 'tap-cancel', onclick: () => this.cancelTap() }, 'Cancel') : null,
+          h('button', { class: 'btn', type: 'button', id: 'tap-clear', disabled: running || this.latencyMs === null, onclick: () => void this.clearLatency() }, 'Clear calibration'),
+          h('button', { class: 'btn', type: 'button', id: 'tap-done', onclick: () => this.showView('play') }, 'Done'),
+        ),
+      ),
+    );
+  }
+
+  private startTap() {
+    if (this.transport.running || this.tapTest) return;
+    const input = this.hub.input(this.inputId);
+    const sound = this.sound();
+    // The simulated tapper hears every click as the player would, its delay late.
+    const tapper = this.tapper && input === this.tapper.input ? this.tapper : null;
+    this.tapState = { kind: 'running', taps: 0 };
+    this.tapTest = new TapTest({
+      clock: this.clock,
+      input,
+      click: (t, accent) => {
+        sound?.click(t, accent);
+        tapper?.click(t, accent);
+      },
+      onTap: (n) => {
+        this.tapState = { kind: 'running', taps: n };
+        this.renderPanel();
+      },
+      onDone: (r) => void this.tapDone(r),
+    });
+    this.renderPanel();
+  }
+
+  private cancelTap() {
+    this.tapTest?.cancel();
+    this.tapTest = null;
+    this.tapState = { kind: 'idle' };
+    this.renderPanel();
+  }
+
+  private async tapDone(r: TapResult) {
+    this.tapTest = null;
+    if (r.latencyMs === null) {
+      this.tapState = { kind: 'done', result: r, saved: false };
+      this.renderPanel();
+      return;
+    }
+    const v = r.latencyMs;
+    try {
+      await this.saveLatency((s) => {
+        s.audioLatencyMs = v;
+      });
+      this.tapState = { kind: 'done', result: r, saved: true };
+    } catch (err) {
+      this.tapState = { kind: 'error', text: `The calibration could not be saved: ${errText(err)}` };
+    }
+    await this.loadSetup();
+    this.renderPanel();
+  }
+
+  private async clearLatency() {
+    try {
+      await this.saveLatency((s) => {
+        delete s.audioLatencyMs;
+      });
+      this.tapState = { kind: 'idle' };
+    } catch (err) {
+      this.tapState = { kind: 'error', text: `The calibration could not be cleared: ${errText(err)}` };
+    }
+    await this.loadSetup();
+  }
+
+  /** Changes the current setup; without one, saves a new setup for this browser and makes it current (Core spec §4.3). */
+  private async saveLatency(change: (s: Setup) => void) {
+    const current = await currentSetup();
+    if (current) {
+      await updateSetup(current.id, change);
+      return;
+    }
+    const s = newSetup('');
+    s.name = `${s.browser} on ${s.os}`;
+    change(s);
+    await saveSetup(s, { makeCurrent: true });
+  }
+
+  // ------------------------------------------------------------------ progress (§10), exports and import (§12)
+
+  private renderProgress(el: HTMLElement) {
+    const piece = this.pieceName();
+    const reminder = h('div', { class: 'reminder' });
+    const storage = h('div', { class: 'storage' });
+    const message = h('p', { id: 'progress-message', role: 'status', class: this.say?.error ? 'note warn' : 'small' }, this.say?.text ?? '');
+    const body: HTMLElement[] =
+      this.historyKey() === null
+        ? [h('p', { class: 'dim', id: 'progress-line' }, this.song ? 'Reading this piece’s history…' : 'Open a piece, or choose the Timing mode, to see its progress.')]
+        : progressSection(this.history, this.fullTakes, { replay: (t) => this.showReplay(t), exports: (t, name, cell) => this.takeExports(t, name, cell) });
+    el.replaceChildren(
+      ...nodes(
+        h('h2', {}, piece ? `Progress: ${piece}` : 'Progress'),
+        message,
+        ...body,
+        this.replay ? this.replaySection(this.replay) : null,
+        h('h3', {}, 'Export and import'),
+        h(
+          'div',
+          { class: 'actions' },
+          h(
+            'label',
+            { class: 'check', title: 'Each download as a ZIP, so it can be attached to a GitHub issue' },
+            h('input', { type: 'checkbox', id: 'as-zip', checked: this.asZip, onchange: (ev: Event) => (this.asZip = (ev.target as HTMLInputElement).checked) }),
+            'Download as .zip',
+          ),
+          h('button', { class: 'btn', type: 'button', id: 'export-progress', onclick: () => void this.exportProgress() }, 'Export all progress (.mtprogress)'),
+          h('button', { class: 'btn', type: 'button', id: 'import-progress', onclick: () => this.els.importFile.click() }, 'Import progress…'),
+        ),
+        h('p', { class: 'small dim' }, 'Progress lives only in this browser. Export it to keep a copy or to carry it to another computer; importing adds takes you don’t have yet.'),
+        reminder,
+        storage,
+      ),
+    );
+    exportReminderBanner(reminder, 'practice', () => this.exportProgress());
+    mountStorageView(storage, {
+      ns: 'practice',
+      onDeleted: () => {
+        this.historyProblem = null;
+        this.replay = null;
+        this.say = { text: 'Your practice history was deleted from this browser.', error: false };
+        void this.loadHistory();
+      },
+    });
+    if (this.replay) this.paintReplay();
+  }
+
+  private showReplay(t: FullTake) {
+    this.replay = t;
+    this.renderPanel();
+    document.getElementById('replay')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  private replaySection(t: FullTake): HTMLElement {
+    const n = (this.history?.takes.findIndex((x) => x.id === t.id) ?? -1) + 1;
+    const r = judgeData(t.data, t.strictness);
+    const close = h('button', { class: 'btn small-btn', type: 'button', id: 'replay-close', onclick: () => ((this.replay = null), this.renderPanel()) }, 'Close replay');
+    const head = h('div', { class: 'replay-head' }, h('h3', {}, `Replay: ${takeName(n, t)}`), close);
+    const canvas = h('canvas', { id: 'replay-canvas', role: 'img', 'aria-label': 'Your notes (filled) over the expected ones (outlined), joined by their offsets; the table below lists every note.' });
+    if (isWaitResult(r)) {
+      return h('section', { id: 'replay' }, head, h('p', { class: 'small dim' }, 'Wait mode judges no timing: your notes are shown as you played them, playback waited for you.'), h('div', { class: 'replay-scroll' }, canvas));
+    }
+    const names = this.groupNames(r.notes.map((x) => x.expected.key));
+    const offset = (ms: number | null) => (ms === null ? 'missed' : Math.round(ms) === 0 ? 'on time' : ms > 0 ? `${Math.round(ms)} ms late` : `${Math.round(-ms)} ms early`);
+    return h(
+      'section',
+      { id: 'replay' },
+      head,
+      h('div', { class: 'replay-scroll' }, canvas),
+      h('p', { class: 'small dim' }, `Filled: your notes. Outlined: the expected notes; a line joins each pair across its offset. ${r.extras.length ? `${r.extras.length} extra ${r.extras.length === 1 ? 'note' : 'notes'} outlined in red.` : 'No extra notes.'}`),
+      h(
+        'div',
+        { class: 'replay-table' },
+        h(
+          'table',
+          { class: 'data', id: 'replay-offsets' },
+          h('caption', {}, 'Offsets'),
+          h('thead', {}, h('tr', {}, ...['Bar', 'Beat', names.drums ? 'Voice' : 'Note', 'Grade', 'Offset'].map((c) => h('th', { scope: 'col' }, c)))),
+          h(
+            'tbody',
+            {},
+            ...r.notes.map((x) =>
+              h(
+                'tr',
+                {},
+                h('td', { class: 'num' }, String(x.expected.bar)),
+                h('td', { class: 'num' }, x.expected.beatPos === undefined ? '' : String(Math.round(x.expected.beatPos * 100) / 100)),
+                h('td', {}, names.nameOf(x.expected.key)),
+                h('td', {}, GRADE_NAMES[x.grade]),
+                h('td', { class: 'num' }, offset(x.offsetMs)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  private paintReplay() {
+    const t = this.replay;
+    const canvas = document.getElementById('replay-canvas') as HTMLCanvasElement | null;
+    if (!t || !canvas) return;
+    const r = judgeData(t.data, t.strictness);
+    const played = playedNotes(t);
+    const names = this.groupNames([...played.map((p) => p.key), ...(isWaitResult(r) ? [] : r.notes.map((x) => x.expected.key))]);
+    drawReplay(canvas, {
+      notes: isWaitResult(r) ? [] : r.notes,
+      extras: isWaitResult(r) ? [] : r.extras,
+      played,
+      bars: takeBars(t, played.reduce((m, p) => Math.max(m, p.end), 0)),
+      nameOf: names.drums || t.drums ? names.nameOf : (k) => noteName(Number(k)),
+    });
+  }
+
+  /** File name stem of the piece: its file name without the extension. */
+  private stem(): string {
+    return safeName(this.pieceName().replace(/\.midi?$/i, ''));
+  }
+
+  private takeExports(t: FullTake, name: string, cell: HTMLElement) {
+    const base = `${this.stem()} ${name.replace(/ · /g, ' ')}`;
+    const r = () => judgeData(t.data, t.strictness);
+    const btn = (label: string, aria: string, run: () => void) => h('button', { class: 'btn small-btn', type: 'button', 'aria-label': `${aria} of ${name}`, onclick: run }, label);
+    cell.append(
+      btn('MIDI', 'MIDI file', () => void this.save(`${base}.mid`, takeMidi(t, this.pieceName()), 'audio/midi')),
+      btn('CSV', 'Results as CSV', () => void this.save(`${base}.csv`, takeCsv(r(), t), 'text/csv')),
+      btn('JSON', 'Results as JSON', () => void this.save(`${base}.json`, takeJson(r(), t, this.pieceName()), 'application/json')),
+    );
+    putOnShelfButton(cell, () => ({ name: `${base}.mid`, source: 'practice', data: takeMidi(t, this.pieceName()) }), {
+      say: (text, error) => {
+        this.say = { text, error };
+        const m = document.getElementById('progress-message');
+        if (m) {
+          m.textContent = text;
+          m.className = error ? 'note warn' : 'small';
+        }
+      },
+    });
+  }
+
+  /** A download, or the same file inside a ZIP when "Download as .zip" is ticked (Core spec §9). */
+  private async save(name: string, data: Uint8Array | string, type: string) {
+    if (!this.asZip) {
+      download(data, name, type);
+      return;
+    }
+    download(await zipFiles([{ name, data }]), `${name.replace(/\.[^.]+$/, '')}.zip`, 'application/zip');
+  }
+
+  async exportProgress() {
+    try {
+      const data = await readAll();
+      const stamp = new Date().toISOString().slice(0, 10);
+      await this.save(`Practice progress ${stamp}.mtprogress`, progressFile(data), 'application/json');
+      await noteExport('practice');
+      this.say = { text: `Exported ${data.pieces.length} ${data.pieces.length === 1 ? 'piece' : 'pieces'}.`, error: false };
+    } catch (err) {
+      this.say = { text: `Progress could not be exported: ${errText(err)}`, error: true };
+    }
+    if (this.view === 'progress') this.renderPanel();
+  }
+
+  /** A `.mtprogress` file, or a ZIP holding one, from another machine (§12). */
+  async importProgress(f: File) {
+    try {
+      let text: string;
+      if (/\.zip$/i.test(f.name)) {
+        const inside = (await unzipFiles(new Uint8Array(await f.arrayBuffer()))).find((x) => /\.mtprogress$/i.test(x.name));
+        if (!inside) throw new ProgressError('This ZIP holds no .mtprogress file.');
+        text = new TextDecoder().decode(inside.bytes);
+      } else text = await f.text();
+      const n = await mergeAll(parseProgress(text));
+      this.say = { text: `Imported ${f.name}: ${n.pieces} ${n.pieces === 1 ? 'piece' : 'pieces'}, ${n.takes} new ${n.takes === 1 ? 'take' : 'takes'}.`, error: false };
+      this.historyProblem = null;
+      await this.loadHistory();
+    } catch (err) {
+      this.say = { text: `${f.name} was not imported: ${errText(err)}`, error: true };
+    }
+    if (this.view === 'progress') this.renderPanel();
   }
 
   // ------------------------------------------------------------------ the overview strip
@@ -680,7 +1251,10 @@ export class App {
                 ['triplet', 'Triplets'],
               ],
               this.subdivision,
-              (v) => (this.subdivision = v as Subdivision),
+              (v) => {
+                this.subdivision = v as Subdivision;
+                void this.loadHistory();
+              },
               { id: 'subdivision', disabled: running },
             ),
           )
@@ -728,9 +1302,33 @@ export class App {
         { class: 'btn', type: 'button', id: 'open-file', disabled: running, onclick: () => this.els.file.click() },
         'Open file…',
       ),
+      this.viewButton('shelf', 'Shelf', 'MIDI files other tools put on the shared shelf, to open as a part'),
+      this.viewButton('progress', 'Progress', 'Score over takes for this piece, replay, export and import'),
       h('span', { class: 'spacer' }),
       calibrated,
+      h(
+        'button',
+        {
+          class: 'btn',
+          type: 'button',
+          id: 'calibrate',
+          'aria-pressed': String(this.view === 'calibrate'),
+          disabled: running || this.outputId !== BROWSER,
+          title: this.outputId === BROWSER ? 'Tap along with 16 clicks to measure the delay of your audio output' : 'Needed only with browser sound: MIDI gear plays what it receives without the browser’s audio delay',
+          onclick: () => this.showView(this.view === 'calibrate' ? 'play' : 'calibrate'),
+        },
+        'Calibrate',
+      ),
     ));
+  }
+
+  /** A top-bar button that shows a panel in the main area in place of the falling notes; pressed again, it closes it. */
+  private viewButton(v: View, label: string, title: string): HTMLElement {
+    return h(
+      'button',
+      { class: 'btn', type: 'button', id: `${v}-btn`, 'aria-pressed': String(this.view === v), disabled: this.transport.running, title, onclick: () => this.showView(this.view === v ? 'play' : v) },
+      label,
+    );
   }
 
   private tempoField(): HTMLElement {
@@ -788,6 +1386,7 @@ export class App {
 
   private setStrictness(s: Strictness) {
     this.strictness = s;
+    this.saveSettings();
     if (this.last?.kind === 'take') {
       const r = this.transport.rejudge(s);
       if (r) this.last = { ...this.last, result: r };
@@ -809,6 +1408,8 @@ export class App {
         ),
       );
     if (this.problem?.kind === 'file') lines.push(notice('This file cannot be played', this.problem.text, true));
+    if (this.historyProblem) lines.push(notice('Practice history can’t be read', `${this.historyProblem} Until then, takes of this piece are not saved.`, true));
+    if (this.storageWarn) lines.push(notice(this.storageWarn.startsWith('All Miditools') ? 'Storage nearly full' : 'Take not saved', this.storageWarn, true));
     if (status === 'unsupported')
       lines.push(notice('Web MIDI is not available in this browser', 'Safari and iOS have no Web MIDI: open Practice in Chrome, Edge or Firefox to play from your own keyboard or pads. The simulated player works here.'));
     else if (status === 'denied')
@@ -1058,6 +1659,7 @@ export class App {
 }
 
 const nodes = (...xs: (Node | null)[]): Node[] => xs.filter((x): x is Node => x !== null);
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function notice(title: string, text: string, warn = false): HTMLElement {
   return h('div', { class: warn ? 'note warn' : 'note' }, h('strong', {}, title), ' ', h('span', { class: 'dim' }, text));

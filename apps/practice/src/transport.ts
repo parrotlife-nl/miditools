@@ -109,11 +109,38 @@ export interface TakeSetup {
   player: { port: SimulatedPlayer; events: readonly PlayerEvent[] } | null;
 }
 
+/** A key let go, ms of the take (before calibration): the end of the played note before it on that key. */
+export interface Release {
+  t: number;
+  key: number;
+}
+
+/** What a take was judged from, kept so it can be judged again, replayed and exported (§10, §12). */
+export type JudgeInput =
+  /** A part (a plain take or a loop pass): played notes judged in [from, to) after calibration, up to `until`. */
+  | { kind: 'part'; expected: ExpectedNote[]; barStarts: number[]; from: number; to: number; until: number | null }
+  | { kind: 'grid'; subdivision: Subdivision; bpm: number }
+  /** Wait mode: the part's notes at 100 % and how many of its chords were judged. */
+  | { kind: 'wait'; expected: ExpectedNote[]; chords: number };
+
+export interface TakeData {
+  input: JudgeInput;
+  /** Played notes as received (before calibration), ms of the take. */
+  played: PlayedNote[];
+  releases: Release[];
+  /** The latency subtracted when it was judged. */
+  latencyMs: number;
+  precisionFloorMs: number;
+}
+
+/** Releases kept after a loop pass's window, so its last notes keep their length. */
+const RELEASE_TAIL_MS = 5000;
+
 export type TakeEnd =
-  | { kind: 'judged'; result: TakeResult; played: PlayedNote[]; /** ms of the take it was judged up to, when stopped early. */ until: number | null }
+  | { kind: 'judged'; result: TakeResult; played: PlayedNote[]; /** ms of the take it was judged up to, when stopped early. */ until: number | null; data: TakeData }
   /** A loop stopped: its finished passes were reported one by one; the unfinished one is dropped. */
   | { kind: 'loop'; passes: number }
-  | { kind: 'wait'; result: WaitResult; /** Stopped before the last chord. */ partial: boolean }
+  | { kind: 'wait'; result: WaitResult; /** Stopped before the last chord. */ partial: boolean; data: TakeData }
   | { kind: 'aborted'; reason: 'restart' | 'unplugged' | 'nothing-played' };
 
 /** A finished loop pass. */
@@ -122,6 +149,7 @@ export interface PassReport {
   n: number;
   tempoPct: number;
   result: TakeResult;
+  data: TakeData;
 }
 
 /** What a note shows in the view: not yet due, its grade, or missed. In wait mode a played note shows On. */
@@ -176,6 +204,7 @@ export class Transport {
   origin = 0;
   setup: TakeSetup | null = null;
   private played: PlayedNote[] = [];
+  private releases: Release[] = [];
   private pressed = new Set<number>();
   private segs: Segment[] = [];
   private passes: Pass[] = [];
@@ -231,6 +260,7 @@ export class Transport {
     this.setup = setup;
     this.viewNotes = viewNotes;
     this.played = [];
+    this.releases = [];
     this.pressed.clear();
     this.final = null;
     this.finalById.clear();
@@ -342,7 +372,7 @@ export class Transport {
 
   /** The finished passes of the last loop, first to last. */
   passReports(): PassReport[] {
-    return this.passes.filter((p) => p.result).map((p) => ({ n: p.n, tempoPct: p.tempoPct, result: p.result! }));
+    return this.passes.filter((p) => p.result).map((p) => ({ n: p.n, tempoPct: p.tempoPct, result: p.result!, data: this.passData(p) }));
   }
 
   /** Piece time (ms at 100 %) at clock time `t` of the running take. */
@@ -427,7 +457,7 @@ export class Transport {
         }
         p.result = this.judgePass(p);
         this.setFinal(p.result);
-        this.onPass({ n: p.n, tempoPct: p.tempoPct, result: p.result });
+        this.onPass({ n: p.n, tempoPct: p.tempoPct, result: p.result, data: this.passData(p) });
       }),
     );
   }
@@ -435,6 +465,20 @@ export class Transport {
   /** The pass's played notes (as arrived so far), calibrated, within its window. */
   private passTake(p: Pass) {
     return sliceTake(calibrate(this.played.slice(), this.setup!.latencyMs), p.from, p.to);
+  }
+
+  /** A pass's own played notes and releases (as received), with what it was judged against. */
+  private passData(p: Pass): TakeData {
+    const s = this.setup!;
+    const lo = p.from + s.latencyMs;
+    const hi = p.to + s.latencyMs;
+    return {
+      input: { kind: 'part', expected: [...p.plan.expected], barStarts: [...p.barStarts], from: p.from, to: p.to, until: null },
+      played: this.played.filter((n) => n.t >= lo && n.t < hi),
+      releases: this.releases.filter((r) => r.t >= lo && r.t < hi + RELEASE_TAIL_MS),
+      latencyMs: s.latencyMs,
+      precisionFloorMs: s.precisionFloorMs,
+    };
   }
 
   private judgePass(p: Pass): TakeResult {
@@ -507,7 +551,10 @@ export class Transport {
         const c = t - s.latencyMs;
         this.passes.find((x) => !x.result && c >= x.from && c < x.to)?.live.add(p);
       }
-    } else this.pressed.delete(d[1]);
+    } else {
+      this.pressed.delete(d[1]);
+      this.releases.push({ t, key: d[1] });
+    }
     this.onInput();
   }
 
@@ -570,7 +617,8 @@ export class Transport {
         this.onEnd({ kind: 'aborted', reason: 'nothing-played' });
         return;
       }
-      this.onEnd({ kind: 'wait', result: judgeWait(chords, this.played), partial: !done });
+      const data: TakeData = { input: { kind: 'wait', expected: [...s.expected], chords: chords.length }, played: this.played.slice(), releases: this.releases.slice(), latencyMs: s.latencyMs, precisionFloorMs: s.precisionFloorMs };
+      this.onEnd({ kind: 'wait', result: judgeWait(chords, this.played), partial: !done, data });
       return;
     }
     const until = partial ? at - this.origin : null;
@@ -581,7 +629,12 @@ export class Transport {
     this.until = until;
     const result = this.judgeAll(until);
     this.setFinal(result);
-    this.onEnd({ kind: 'judged', result, played: this.played.slice(), until });
+    const p = this.passes[0];
+    const input: JudgeInput = s.grid
+      ? { kind: 'grid', subdivision: s.grid.subdivision, bpm: s.grid.bpm }
+      : { kind: 'part', expected: [...p.plan.expected], barStarts: [...p.barStarts], from: -Infinity, to: Infinity, until };
+    const data: TakeData = { input, played: this.played.slice(), releases: this.releases.slice(), latencyMs: s.latencyMs, precisionFloorMs: s.precisionFloorMs };
+    this.onEnd({ kind: 'judged', result, played: this.played.slice(), until, data });
   }
 
   private halt(at: number) {
