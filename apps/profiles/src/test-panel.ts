@@ -285,11 +285,20 @@ export class TestPanel implements TestHooks {
       return;
     }
     if (r.state === 'cancelled' || t !== this.tester) return;
-    this.result.replaceChildren(identityView(r, this.p.identity.identity_reply));
+    // The simulated device answers only with what the profile gives; without identity bytes it has nothing to say.
+    const nothingToSay = t.output.kind === 'simulated' && !this.p.identity.identity_reply && !this.p.identity.sysex_manufacturer_id?.length;
+    this.result.replaceChildren(identityView(r, this.p.identity.identity_reply, nothingToSay));
   }
 }
 
-function identityView(r: Exclude<IdentityResult, { state: 'cancelled' }>, pattern: string | undefined): HTMLElement {
+function identityView(r: Exclude<IdentityResult, { state: 'cancelled' }>, pattern: string | undefined, nothingToSay: boolean): HTMLElement {
+  if (r.state === 'none' && nothingToSay)
+    return h(
+      'div',
+      { class: 'id-reply' },
+      h('h3', {}, 'No reply'),
+      h('p', { class: 'dim' }, 'This profile gives no Identity Reply pattern or SysEx manufacturer id, so the simulated device has nothing to answer with. A real device may still answer.'),
+    );
   if (r.state === 'none')
     return h('div', { class: 'id-reply' }, h('h3', {}, 'No reply'), h('p', { class: 'dim' }, 'Nothing answered within a second. Check the input port, the cable back from the device, and that the device answers SysEx.'));
   const verdict =

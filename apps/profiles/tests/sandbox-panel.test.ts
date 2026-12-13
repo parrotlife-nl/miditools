@@ -328,4 +328,33 @@ describe('SysEx sandbox', () => {
     sandbox.dispose();
     test.dispose();
   });
+
+  test('focus on Send moves to Stop while waiting, and back to Send when the exchange ends or is stopped', async () => {
+    const { clock, test, sandbox, sec } = page();
+    const read = sec.querySelector<HTMLButtonElement>('#sbx-read')!;
+    const stop = sec.querySelector<HTMLButtonElement>('#sbx-read-stop')!;
+    read.focus();
+    read.click();
+    expect(document.activeElement).toBe(stop);
+    await settle(clock);
+    expect(stop.hidden).toBe(true);
+    expect(document.activeElement).toBe(read);
+
+    read.click();
+    expect(document.activeElement).toBe(stop);
+    stop.click();
+    expect(document.activeElement).toBe(read);
+    sandbox.dispose();
+    test.dispose();
+  });
+
+  test('without a device id in the profile, the simulated data note names the id the simulated device answers to', () => {
+    const p = profile();
+    p.identity = { ...p.identity, identity_reply: undefined };
+    const { test, sandbox, sec } = page(p);
+    // Core's simulated device answers to 10H by default (packages/core/src/simulated/sysex.ts, deviceId).
+    expect(text(sec.querySelector('.sim-note'))).toContain('answers to device id 10, core’s simulated default.');
+    sandbox.dispose();
+    test.dispose();
+  });
 });

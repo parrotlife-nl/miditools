@@ -3,7 +3,7 @@
  * simulated device holds, a recipe read checked by core's checkStorageItem, and raw messages split into what is sent
  * and what is not. Writing is never sent from here: write mode needs a backup through the Librarian first.
  */
-import { buildStorageDump, checkStorageItem, exchangeSysex, fillStorageRequest, matchStorageResponse, matchStorageWrite, parseBytes, splitSysex, storageWriteHead, StorageRecipeError } from '@miditools/core';
+import { buildStorageDump, checkStorageItem, createSysexDevice, exchangeSysex, IDENTITY_REQUEST, VirtualClock, fillStorageRequest, matchStorageResponse, matchStorageWrite, parseBytes, splitSysex, storageWriteHead, StorageRecipeError } from '@miditools/core';
 import type { DeviceProfile, StorageItemCheck, StorageItemType, StorageParams, SysexPorts, SysexStorageRecipe, TimedSysex, TimerClock } from '@miditools/core';
 
 /** Collection ends a second after the last reply (or the send): devices answer within a few ms, a busy USB hub slower. */
@@ -46,6 +46,28 @@ export const templateUses = (template: string | undefined, field: 'device' | 'ch
 export function itemLayout(p: DeviceProfile, type: StorageItemType): { banks?: string[]; slots?: number } {
   const t = p.storage?.item_types?.find((x) => x.type === type);
   return { banks: t?.banks, slots: t?.slots };
+}
+
+let coreDefaultId: number | undefined;
+
+/**
+ * The device id core's simulated device answers to when it is given none, for the page to say which id the simulated
+ * device uses. Core doesn't export it, so it is read from core's default Identity Reply (byte 2), in virtual time.
+ */
+export function coreSimulatedDeviceId(): number {
+  if (coreDefaultId === undefined) {
+    const clock = new VirtualClock();
+    const dev = createSysexDevice({ clock, sysex: true });
+    let id = NaN;
+    const off = dev.input.addListener((m) => {
+      id = m.data[2];
+    });
+    dev.output.send(IDENTITY_REQUEST);
+    clock.advance(1000);
+    off();
+    coreDefaultId = id;
+  }
+  return coreDefaultId;
 }
 
 /**

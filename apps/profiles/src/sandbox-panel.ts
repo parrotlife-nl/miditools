@@ -13,6 +13,7 @@ import {
   hexRows,
   itemLayout,
   parseRaw,
+  coreSimulatedDeviceId,
   profileDeviceId,
   readableRecipes,
   readRecipe,
@@ -247,7 +248,12 @@ export class SandboxPanel {
               { class: 'dim' },
               `Sends to ${ports.output.name}, replies from ${ports.input.name}.`,
               ports.output.kind === 'simulated' && this.recipes.length
-                ? h('span', { class: 'sim-note' }, ` Simulated data: the simulated device answers this profile’s recipes with made-up items (zeros, named ${simulatedName(0)} to ${simulatedName(SIMULATED_SLOTS - 1)} where a recipe has a name), not anything read from a real device.`)
+                ? h(
+                    'span',
+                    { class: 'sim-note' },
+                    ` Simulated data: the simulated device answers this profile’s recipes with made-up items (zeros, named ${simulatedName(0)} to ${simulatedName(SIMULATED_SLOTS - 1)} where a recipe has a name), not anything read from a real device.`,
+                    profileDeviceId(this.p) === null ? ` This profile gives no device id, so the simulated device answers to device id ${hex2(coreSimulatedDeviceId())}, core’s simulated default.` : '',
+                  )
                 : null,
             )
           : h('div', { class: 'midi-state', role: 'status' }, h('h3', {}, 'Choose the ports first'), h('p', { class: 'dim' }, 'Choose an output and an input for replies in Test on the device above; the sandbox sends and listens through them.')),
@@ -279,7 +285,7 @@ export class SandboxPanel {
     r.ctl.abort();
     this.running = null;
     this.area(r.mode).show(why);
-    this.updateButtons();
+    this.settle(r.mode);
   }
 
   /** Starts an exchange in `mode`; both Send buttons stay disabled until it ends. */
@@ -288,16 +294,36 @@ export class SandboxPanel {
     const ctl = new AbortController();
     this.running = { mode, ctl };
     this.area(mode).show('Waiting for replies, until the line is quiet for a second…');
+    const sendFocused = document.activeElement === this.sendButton(mode);
     this.updateButtons();
+    // The Send button just went disabled: keep the keyboard on this mode, on its Stop button.
+    if (sendFocused) this.stopButton(mode).focus();
     return ctl;
   }
 
   /** Whether `ctl` is still the exchange in flight; ends it if so. */
   private end(ctl: AbortController): boolean {
     if (this.disposed || this.running?.ctl !== ctl) return false;
+    const mode = this.running.mode;
     this.running = null;
-    this.updateButtons();
+    this.settle(mode);
     return true;
+  }
+
+  private sendButton(mode: Mode): HTMLButtonElement {
+    return mode === 'recipe' ? this.readBtn : this.sendBtn;
+  }
+
+  private stopButton(mode: Mode): HTMLButtonElement {
+    return mode === 'recipe' ? this.readStop : this.sendStop;
+  }
+
+  /** After an exchange in `mode` ends: buttons back, and focus that was on its Stop or Send goes to its Send button. */
+  private settle(mode: Mode): void {
+    const a = document.activeElement;
+    const had = a === this.stopButton(mode) || a === this.sendButton(mode);
+    this.updateButtons();
+    if (had) this.sendButton(mode).focus();
   }
 
   // ---- recipe mode ----
