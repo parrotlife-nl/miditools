@@ -1,0 +1,357 @@
+/** The Device page (Profiles proposal §7): every section of one resolved profile, each with its origin and status. */
+import { drumVoices, GENERAL_MIDI_ID } from '@miditools/core';
+import type { DeviceProfile, FileStorageRecipe, StorageRoute, SysexStorageRecipe, VerificationStatus } from '@miditools/core';
+import { h, noteName as pitchName } from '@miditools/ui';
+import { controlAddress, deviceName, controlGroups, controlRange, hexBytes, isWeakStatus, STATUS_LABEL, triggerGroups, triggerNotes, TYPE_LABEL } from './model';
+import { ORIGIN_LABEL, sectionHasData, sectionProvenance, type ProfileSection } from './provenance';
+
+type Child = Node | string | null | undefined | false;
+
+export function statusBadge(s: VerificationStatus): HTMLElement {
+  return h('span', { class: `status${isWeakStatus(s) ? ' weak' : ''}`, 'data-status': s }, STATUS_LABEL[s]);
+}
+
+/** One line under a section title: where the facts come from and how far they are checked. */
+function provenanceLine(p: DeviceProfile, section: ProfileSection): HTMLElement {
+  const pv = sectionProvenance(p, section);
+  const statuses = pv.statuses.length ? pv.statuses.map(statusBadge) : pv.origin === 'none' ? [] : [h('span', { class: 'status weak', 'data-status': 'none' }, 'No source given')];
+  return h(
+    'p',
+    { class: 'prov', 'aria-label': 'Where this comes from' },
+    h('span', { class: 'origin', 'data-origin': pv.origin }, ORIGIN_LABEL[pv.origin]),
+    pv.overrides.length ? h('span', { class: 'dim' }, `corrected by ${pv.overrides.length === 1 ? 'an override' : `${pv.overrides.length} overrides`}`) : null,
+    ...statuses,
+  );
+}
+
+const SECTION_TITLE: Record<ProfileSection, string> = {
+  identity: 'Identity',
+  voices: 'Voices',
+  controls: 'CCs and NRPNs',
+  triggers: 'Note map',
+  programs: 'Programs',
+  engine: 'Engine',
+  sequencer: 'Sequencer',
+  storage: 'Storage',
+  timing: 'Timing',
+};
+
+/** What a section says when the profile has nothing for it: what is missing, never an empty box. */
+const MISSING: Record<ProfileSection, string> = {
+  identity: '',
+  voices: 'No voices: this profile does not map its notes to voices (kick, snare, bass…) yet.',
+  controls: 'No CCs or NRPNs: MIDI Guide has no controller rows for this device yet.',
+  triggers: 'No note map: MIDI Guide has no note rows for this device.',
+  programs: 'No program names for this device.',
+  engine: 'No engine facts yet: device type, polyphony, note range, clock sync and CC types are unknown.',
+  sequencer: 'No sequencer facts yet: pattern length, step resolution and pattern count are unknown.',
+  storage: 'No storage routes yet: how to back up what this device stores is not known.',
+  timing: 'No timing hints yet: how to make it follow clock and send its notes out is not written down.',
+};
+
+export const DEVICE_SECTIONS: ProfileSection[] = ['identity', 'voices', 'controls', 'triggers', 'programs', 'engine', 'sequencer', 'storage', 'timing'];
+export const sectionId = (s: ProfileSection | 'sources' | 'notes') => `sec-${s}`;
+
+function section(p: DeviceProfile, s: ProfileSection, body: () => Child | Child[]): HTMLElement {
+  const has = sectionHasData(p, s);
+  return h(
+    'section',
+    { class: `sec${has ? '' : ' missing'}`, id: sectionId(s), 'aria-labelledby': `${sectionId(s)}-h` },
+    h('h2', { id: `${sectionId(s)}-h` }, SECTION_TITLE[s]),
+    provenanceLine(p, s),
+    has ? body() : h('p', { class: 'empty-sec' }, MISSING[s]),
+  );
+}
+
+/** A definition list of label → value, leaving out values that are undefined; `unknown` rows say so. */
+function facts(rows: [string, Child | undefined][]): HTMLElement {
+  return h('dl', { class: 'facts' }, ...rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v === undefined ? h('span', { class: 'dim' }, 'Not known') : v)]));
+}
+
+const num = (v: string | number) => h('span', { class: 'num' }, String(v));
+const note = (n: number) => h('span', { class: 'num' }, `${n} `, h('span', { class: 'dim' }, `(${pitchName(n)})`));
+const range = (r: [number, number]) => h('span', { class: 'num' }, `${r[0]}–${r[1]} `, h('span', { class: 'dim' }, `(${pitchName(r[0])}–${pitchName(r[1])})`));
+
+function table(head: string[], rows: Child[][], label: string): HTMLElement {
+  return h(
+    'table',
+    { class: 'grid', 'aria-label': label },
+    h('thead', {}, h('tr', {}, ...head.map((c) => h('th', { scope: 'col' }, c)))),
+    h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((c) => h('td', {}, c))))),
+  );
+}
+
+function identity(p: DeviceProfile): HTMLElement {
+  const id = p.identity;
+  return facts([
+    ['Maker', id.manufacturer],
+    ['Model', id.model],
+    ['Profile id', num(p.id)],
+    ['SysEx maker id', id.sysex_manufacturer_id ? num(hexBytes(id.sysex_manufacturer_id)) : undefined],
+    ['SysEx model id', id.sysex_model_id ? num(hexBytes(id.sysex_model_id)) : undefined],
+    ['Identity Reply', id.identity_reply ? num(id.identity_reply) : undefined],
+    ['Firmware', id.firmware],
+  ]);
+}
+
+function voices(p: DeviceProfile): HTMLElement {
+  const drums = drumVoices(p).map(([id]) => id);
+  const ids = [...drums, ...Object.keys(p.voices).filter((id) => !drums.includes(id))];
+  return table(
+    ['Voice', 'Id', 'Note', 'Channel', 'Controls'],
+    ids.map((id) => {
+      const v = p.voices[id];
+      return [
+        v.name,
+        h('span', { class: 'num dim' }, id),
+        v.note === null ? h('span', { class: 'dim' }, 'Melodic') : note(v.note),
+        v.channel !== undefined ? num(v.channel) : h('span', { class: 'dim' }, '—'),
+        v.controls.length
+          ? h('span', { class: 'ctl-list' }, v.controls.map((c) => `${c.name}${c.cc !== undefined ? ` (CC ${c.cc})` : c.nrpn ? ` (NRPN ${c.nrpn.join('/')})` : ''}`).join(', '))
+          : h('span', { class: 'dim' }, 'None mapped'),
+      ];
+    }),
+    'Voices',
+  );
+}
+
+function controls(p: DeviceProfile): HTMLElement {
+  return h(
+    'div',
+    {},
+    ...controlGroups(p).map((g) => {
+      const title = g.title ?? 'Not in a section or voice';
+      return h(
+        'div',
+        { class: 'group', role: 'group', 'aria-label': title },
+        h('h3', {}, title, g.by === 'voice' ? h('span', { class: 'dim' }, ' · voice') : g.by === 'none' ? null : h('span', { class: 'dim' }, ' · section')),
+        table(
+          ['Parameter', 'Message', 'Range', 'Voices', 'Notes'],
+          g.rows.map(({ row, voices }) => [
+            row.parameter_name,
+            num(controlAddress(row)),
+            num(controlRange(row)),
+            voices.length ? voices.map((v) => p.voices[v].name).join(', ') : h('span', { class: 'dim' }, '—'),
+            [row.parameter_description, row.notes, row.usage].filter(Boolean).join(' ') || h('span', { class: 'dim' }, '—'),
+          ]),
+          title,
+        ),
+      );
+    }),
+  );
+}
+
+function triggers(p: DeviceProfile): HTMLElement {
+  return h(
+    'div',
+    {},
+    ...triggerGroups(p).map((g) =>
+      h(
+        'div',
+        { class: 'group', role: 'group', 'aria-label': g.title ?? 'Note rows' },
+        g.title ? h('h3', {}, g.title) : null,
+        table(
+          ['Sound', 'Note', 'Channel', 'Comments'],
+          g.rows.map((t) => [t.sound_name, num(triggerNotes(t)), t.midi_channel !== undefined ? num(t.midi_channel) : h('span', { class: 'dim' }, '—'), [t.sound_description, t.comments, t.velocity_usage].filter(Boolean).join(' ') || h('span', { class: 'dim' }, '—')]),
+          g.title ?? 'Note rows',
+        ),
+      ),
+    ),
+  );
+}
+
+function programs(p: DeviceProfile): HTMLElement {
+  return table(['Program', 'Name', 'Family'], (p.programs ?? []).map((x) => [num(x.program), x.name, x.family ?? '']), 'Programs');
+}
+
+const CLOCK = (v: boolean) => (v ? 'Follows MIDI clock' : 'Does not follow MIDI clock');
+const RESOLUTION: Record<string, string> = { '4th': 'Quarter', '8th': 'Eighth', '8th_triplet': 'Eighth triplet', '16th': '16th', '16th_triplet': '16th triplet', '32nd': '32nd' };
+
+function engine(p: DeviceProfile): HTMLElement {
+  const e = p.engine!;
+  const types = Object.entries(e.cc_types ?? {});
+  return h(
+    'div',
+    {},
+    facts([
+      ['Type', e.device_type ? TYPE_LABEL[e.device_type] : undefined],
+      ['Pitch', e.pitch_mode === 'fixed' ? 'Fixed (each note is a sound)' : e.pitch_mode === 'melodic' ? 'Melodic' : undefined],
+      ['Polyphony', e.polyphony !== undefined ? num(e.polyphony) : undefined],
+      ['Multitimbral parts', e.multitimbral_parts !== undefined ? num(e.multitimbral_parts) : undefined],
+      ['Note range', e.note_range ? range(e.note_range) : undefined],
+      ...(e.registers ? Object.entries(e.registers).map(([k, r]) => [`Register ${k}${e.default_register === k ? ' (default)' : ''}`, r ? range(r) : undefined] as [string, Child]) : []),
+      ['Clock sync', e.clock_sync !== undefined ? CLOCK(e.clock_sync) : undefined],
+      ['Accent velocity', e.accent_velocity !== undefined ? num(e.accent_velocity) : undefined],
+      ['Velocity response', e.velocity_response],
+    ]),
+    types.length
+      ? h(
+          'div',
+          { class: 'group', role: 'group', 'aria-label': 'CC types' },
+          h('h3', {}, 'CC types'),
+          table(
+            ['Control', 'Type'],
+            types.map(([ref, t]) => [
+              ref,
+              t.type === 'offset'
+                ? `Offset around ${t.centre ?? 64}`
+                : t.type === 'choice'
+                  ? `Choice: ${Object.entries(t.positions ?? {}).map(([name, [lo, hi]]) => `${name} ${lo}–${hi}`).join(', ')}`
+                  : t.type === 'switch'
+                    ? 'On/off'
+                    : 'Level',
+            ]),
+            'CC types',
+          ),
+        )
+      : null,
+  );
+}
+
+function sequencer(p: DeviceProfile): HTMLElement {
+  const s = p.sequencer!;
+  return facts([
+    ['Pattern length', s.pattern_steps ? num(`${s.pattern_steps[0]}–${s.pattern_steps[1]} steps`) : undefined],
+    ['Step resolutions', s.step_resolutions?.map((r) => RESOLUTION[r] ?? r).join(', ')],
+    ['Patterns', s.patterns !== undefined ? num(s.patterns) : undefined],
+    ['Tracks', s.tracks !== undefined ? num(s.tracks) : undefined],
+  ]);
+}
+
+const ROUTE_LABEL: Record<StorageRoute['type'], string> = { sysex: 'SysEx', files: 'Files', receive_only: 'Receive only' };
+
+function sysexRecipe(r: SysexStorageRecipe): HTMLElement {
+  return facts([
+    ['Request', r.request ? num(r.request) : undefined],
+    ['Response', r.response ? num(r.response) : undefined],
+    ['Length', r.length !== undefined ? num(Array.isArray(r.length) ? r.length.join(', ') : r.length) : undefined],
+    ['Messages per item', num(r.messages ?? 1)],
+    ['Packing', num(r.packing ?? 'none')],
+    ['Checksum', r.checksum ? num(`${r.checksum.type} from byte ${r.checksum.from}`) : 'None'],
+    ['Pacing', r.pace_ms !== undefined ? num(`${r.pace_ms} ms`) : undefined],
+    ['Write', r.write ? num(r.write) : 'None'],
+    ['Name', r.name ? num(`offset ${r.name.offset}, ${r.name.length} bytes${r.name.encoding ? `, ${r.name.encoding}` : ''}`) : undefined],
+    ...(r.notes?.length ? [['Notes', r.notes.join(' ')] as [string, Child]] : []),
+  ]);
+}
+
+function fileRecipe(r: FileStorageRecipe): HTMLElement {
+  return facts([
+    ['Folder', num(r.folder)],
+    ['File', num(r.file)],
+    ['Name', r.name ? num(`offset ${r.name.offset}, ${r.name.length} bytes${r.name.encoding ? `, ${r.name.encoding}` : ''}`) : undefined],
+    ...(r.notes?.length ? [['Notes', r.notes.join(' ')] as [string, Child]] : []),
+  ]);
+}
+
+function storage(p: DeviceProfile): HTMLElement {
+  const s = p.storage!;
+  const routes = s.routes ?? [];
+  return h(
+    'div',
+    {},
+    routes.length === 0 ? h('p', { class: 'empty-sec' }, 'No storage routes listed.') : null,
+    ...routes.map((r, i) => {
+      const recipes: [string, HTMLElement][] = [
+        ...Object.entries(r.sysex_storage_recipes ?? {}).map(([t, x]) => [t, sysexRecipe(x!)] as [string, HTMLElement]),
+        ...Object.entries(r.file_storage_recipes ?? {}).map(([t, x]) => [t, fileRecipe(x!)] as [string, HTMLElement]),
+      ];
+      const title = `Route ${i + 1}: ${ROUTE_LABEL[r.type]}`;
+      return h(
+        'div',
+        { class: 'group', role: 'group', 'aria-label': title },
+        h('h3', {}, title),
+        facts([
+          ['Items', r.items.join(', ')],
+          ['Level', r.level === 'keep' ? 'Keep' : 'Read'],
+        ]),
+        r.notes?.length ? h('ul', { class: 'notes' }, ...r.notes.map(noteItem)) : null,
+        recipes.length
+          ? h('div', { class: 'recipes' }, ...recipes.map(([t, el]) => h('div', { class: 'recipe', role: 'group', 'aria-label': `Storage recipe: ${t}` }, h('h4', {}, `Storage recipe: ${t}`), el)))
+          : h('p', { class: 'empty-sec' }, 'No storage recipes on this route yet.'),
+      );
+    }),
+    s.item_types?.length
+      ? h(
+          'div',
+          { class: 'group', role: 'group', 'aria-label': 'Item types' },
+          h('h3', {}, 'Item types'),
+          table(['Item', 'Banks', 'Slots', 'Slot naming'], s.item_types.map((t) => [t.type, t.banks?.join(', ') ?? '—', t.slots !== undefined ? num(t.slots) : '—', t.slot_naming ?? '—']), 'Item types'),
+        )
+      : h('p', { class: 'empty-sec' }, 'No item types (banks, slots) listed yet.'),
+    s.checklist?.length ? h('div', { class: 'group' }, h('h3', {}, 'Before you start'), h('ol', { class: 'notes' }, ...s.checklist.map((c) => h('li', {}, c)))) : null,
+  );
+}
+
+function timing(p: DeviceProfile): HTMLElement {
+  const t = p.timing!;
+  return h(
+    'div',
+    {},
+    facts([
+      ['Follow clock', t.follow_clock],
+      ['Send notes', t.send_notes],
+      ['Ports', t.ports],
+    ]),
+    t.hints?.length ? h('ul', { class: 'notes' }, ...t.hints.map((x) => h('li', {}, x))) : null,
+  );
+}
+
+/** A note line; one starting with TODO is data still to be sourced, marked as such. */
+function noteItem(n: string): HTMLElement {
+  return n.startsWith('TODO') ? h('li', { class: 'todo' }, h('span', { class: 'tag' }, 'To do'), ' ', n.replace(/^TODO:?\s*/, '')) : h('li', {}, n);
+}
+
+function sources(p: DeviceProfile): HTMLElement {
+  const guide = p.base.midi_guide;
+  return h(
+    'section',
+    { class: 'sec', id: sectionId('sources'), 'aria-labelledby': `${sectionId('sources')}-h` },
+    h('h2', { id: `${sectionId('sources')}-h` }, 'Sources'),
+    p.sources.length
+      ? table(['About', 'Source', 'Status'], p.sources.map((s) => [s.about, s.source, statusBadge(s.status)]), 'Sources')
+      : h('p', { class: 'empty-sec' }, 'No sources listed: treat every fact on this page as untested.'),
+    h(
+      'div',
+      { class: 'group' },
+      h('h3', {}, 'Built from'),
+      facts([
+        ['MIDI Guide', guide ? h('a', { href: `${guide.repository}/tree/${guide.commit}`, rel: 'noopener' }, `${guide.path} @ ${guide.commit.slice(0, 7)}`) : p.id === GENERAL_MIDI_ID ? 'Not used: built-in General MIDI' : 'Not in MIDI Guide'],
+        ['Overrides', p.base.overrides.length ? h('span', {}, ...p.base.overrides.map((u, i) => [i ? ', ' : '', h('a', { href: u, rel: 'noopener' }, u)]).flat()) : 'None'],
+      ]),
+    ),
+    p.attribution.length
+      ? h(
+          'div',
+          { class: 'group' },
+          h('h3', {}, 'Licence'),
+          h('ul', { class: 'notes' }, ...p.attribution.map((a) => h('li', {}, `${a.work}, ${a.creator}, `, h('a', { href: a.licence_url, rel: 'noopener' }, a.licence)))),
+        )
+      : null,
+  );
+}
+
+function notes(p: DeviceProfile): HTMLElement {
+  return h(
+    'section',
+    { class: 'sec', id: sectionId('notes'), 'aria-labelledby': `${sectionId('notes')}-h` },
+    h('h2', { id: `${sectionId('notes')}-h` }, 'Notes'),
+    p.notes.length ? h('ul', { class: 'notes' }, ...p.notes.map(noteItem)) : h('p', { class: 'empty-sec' }, 'No notes.'),
+  );
+}
+
+const BODY: Record<ProfileSection, (p: DeviceProfile) => HTMLElement> = { identity, voices, controls, triggers, programs, engine, sequencer, storage, timing };
+
+/** The whole device page body. */
+export function devicePage(p: DeviceProfile): HTMLElement {
+  return h(
+    'article',
+    { class: 'device', 'aria-label': deviceName(p.manufacturer, p.model) },
+    h('header', { class: 'dhead' }, h('h1', {}, deviceName(p.manufacturer, p.model)), p.engine?.device_type ? h('span', { class: 'dim' }, TYPE_LABEL[p.engine.device_type]) : null),
+    ...DEVICE_SECTIONS.map((s) => section(p, s, () => BODY[s](p))),
+    sources(p),
+    notes(p),
+  );
+}
+
+export const SECTION_NAV: [ProfileSection | 'sources' | 'notes', string][] = [...DEVICE_SECTIONS.map((s) => [s, SECTION_TITLE[s]] as [ProfileSection, string]), ['sources', 'Sources'], ['notes', 'Notes']];
