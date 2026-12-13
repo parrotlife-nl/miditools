@@ -18,6 +18,9 @@ import {
   SetupError,
   updateSetup,
   zipFiles,
+  AcceleratedClock,
+  createScheduler,
+  simSpeed,
   type MidiInputPort,
   type MidiOutputPort,
   type MidiStatus,
@@ -28,9 +31,7 @@ import {
 } from '@miditools/core';
 import { h, select } from '@miditools/ui';
 import { plannedDuration, RUNNERS } from './runners/index';
-import { createScheduler } from './runners/common';
 import type { Progress, RunHandle } from './runners/api';
-import { AcceleratedClock } from './sim/accelerated';
 import { createSimulatedRig, type SimulatedRig } from './sim/rig';
 import { comparisonFile, csvColumns, MTRUN_EXT, parseMtrun, runFile, samplesCsv } from './files';
 import * as store from './store/index';
@@ -153,8 +154,7 @@ export class App {
 
   constructor() {
     // Simulated ports run on an accelerated clock; ?simspeed=N speeds runs up for end-to-end tests.
-    const speed = Number(new URLSearchParams(location.search).get('simspeed')) || 1;
-    this.simClock = new AcceleratedClock(speed);
+    this.simClock = new AcceleratedClock(simSpeed(location.search));
     const rig = createSimulatedRig(this.simClock);
     this.rig = rig;
     for (const p of [...rig.inputs, ...rig.outputs]) this.hub.add(p);
@@ -266,16 +266,18 @@ export class App {
   /**
    * Saves one setup to core's shared list; with `current`, it becomes the site's current setup. A saved setup gets
    * only the fields Timing edits, under core's lock, so what another tool wrote meanwhile (Practice's audio latency)
-   * stays.
+   * stays. True once saved; false when storage is off or saving failed.
    */
-  private async persistSetup(setup: Setup = this.setup, current = false): Promise<void> {
-    if (this.storageOff) return;
+  private async persistSetup(setup: Setup = this.setup, current = false): Promise<boolean> {
+    if (this.storageOff) return false;
     try {
       const saved = await updateSetup(setup.id, timingEdits(setup));
       if (!saved) await saveSetup(setup, { makeCurrent: current });
       else if (current) await setCurrentSetup(setup.id);
+      return true;
     } catch (e) {
       this.savingFailed(e);
+      return false;
     }
   }
 
@@ -1009,7 +1011,12 @@ export class App {
     text.value = this.setup.description;
     text.addEventListener('change', () => {
       this.setup.description = text.value.trim();
-      void this.persistSetup();
+      // Saving is async: say when it is done, so nobody (or no test) leaves the page before it is.
+      void this.persistSetup().then((ok) => {
+        if (!ok) return;
+        this.message = 'Saved the description';
+        this.renderStatus();
+      });
     });
     const rt = this.setup.roundTripMs;
     return h(

@@ -1,4 +1,9 @@
-// Entry of the Practice page. The page (index.html, views, transport) comes in a later pull request; until then the
-// tool is its judging and file reading, exported here for the page to use.
-export * from './judge';
-export * from './files';
+// Tokens first, then Practice's own styles on top of them.
+import '@miditools/ui';
+import './app.css';
+import { App } from './app';
+
+const app = new App();
+void app.init(document.getElementById('root')!);
+// Test hook (Playwright): choose the simulated player's take and read the judged result.
+(window as unknown as { __practice: App['testHook'] }).__practice = app.testHook;
