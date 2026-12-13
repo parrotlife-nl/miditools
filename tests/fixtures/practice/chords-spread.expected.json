@@ -1,0 +1,36 @@
+{
+  "case": "chords-spread",
+  "description": "Four 4-note chords, rolled or late by known amounts; chord spread shown per chord.",
+  "source": "generated",
+  "expect": {
+    "on": 10,
+    "close": 6,
+    "off": 0,
+    "missed": 0,
+    "extras": 0,
+    "filtered": 0,
+    "score": {
+      "value": 88.75,
+      "tolerance": 0.01
+    },
+    "notes_pct": {
+      "value": 100,
+      "tolerance": 0.01
+    },
+    "push_pull_ms": {
+      "value": 13,
+      "tolerance": 0.001
+    },
+    "spread_ms": {
+      "value": 16.7929,
+      "tolerance": 0.001
+    },
+    "verdict": "acceptable",
+    "chord_spreads_ms": [
+      24,
+      24,
+      0,
+      60
+    ]
+  }
+}

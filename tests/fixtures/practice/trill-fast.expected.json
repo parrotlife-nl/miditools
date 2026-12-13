@@ -1,0 +1,30 @@
+{
+  "case": "trill-fast",
+  "description": "A 72/74 trill in 32nds at 125 BPM: same-key notes 120 ms apart, so windows shrink to ±60 ms. One played 72 sits exactly between two expected 72s, one is 65 ms after its note (beyond half the distance) and becomes an extra.",
+  "source": "generated",
+  "expect": {
+    "on": 13,
+    "close": 1,
+    "off": 1,
+    "missed": 1,
+    "extras": 1,
+    "filtered": 0,
+    "score": {
+      "value": 82.9412,
+      "tolerance": 0.01
+    },
+    "notes_pct": {
+      "value": 93.75,
+      "tolerance": 0.01
+    },
+    "push_pull_ms": {
+      "value": 7,
+      "tolerance": 0.001
+    },
+    "spread_ms": {
+      "value": 17.6824,
+      "tolerance": 0.001
+    },
+    "verdict": "short"
+  }
+}
