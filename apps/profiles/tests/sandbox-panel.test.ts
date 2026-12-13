@@ -60,13 +60,16 @@ function profile(withRecipe = true): DeviceProfile {
   };
 }
 
+/** Raw text is parsed at once in these tests; sandbox-raw-burst.test.ts checks the deferred parse. */
+const now = (fn: () => void) => fn();
+
 /** The page with Test on the device and the sandbox, as App builds it, on a virtual clock. */
 function page(p = profile()) {
   const clock = new VirtualClock();
   const scheduler = new Scheduler({ clock, ticks: clock.ticks() });
   let sandbox: SandboxPanel | null = null;
   const test = new TestPanel(new MidiHub({ sysex: true }), p, { scheduler, onChange: () => sandbox?.portsChanged() });
-  sandbox = new SandboxPanel(p, { scheduler, ports: () => test.sysexPorts(), channel: () => test.midiChannel });
+  sandbox = new SandboxPanel(p, { scheduler, ports: () => test.sysexPorts(), channel: () => test.midiChannel, defer: now });
   const el = devicePage(p, { test, sandbox });
   document.body.replaceChildren(el);
   const s = test.sim.output;
@@ -78,7 +81,7 @@ function page(p = profile()) {
 
 /** The sandbox alone, on ports the test gives it. */
 function alone(ports: SysexPorts | null, clock: VirtualClock, p = profile()) {
-  const sandbox = new SandboxPanel(p, { scheduler: new Scheduler({ clock, ticks: clock.ticks() }), ports: () => ports, channel: () => 1 });
+  const sandbox = new SandboxPanel(p, { scheduler: new Scheduler({ clock, ticks: clock.ticks() }), ports: () => ports, channel: () => 1, defer: now });
   document.body.replaceChildren(sandbox.section);
   return sandbox;
 }
