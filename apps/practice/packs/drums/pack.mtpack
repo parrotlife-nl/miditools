@@ -1,0 +1,29 @@
+{
+  "app": "miditools",
+  "kind": "pack",
+  "schemaVersion": 1,
+  "created": "2026-12-13",
+  "id": "drums",
+  "title": "Drums",
+  "description": "Grooves per style and difficulty (four on the floor, breakbeat, half-time, shuffle, Afro and Latin basics) and fills, on General MIDI drums.",
+  "licence": "CC0-1.0",
+  "exercises": [
+    {"file":"grooves/four-on-the-floor-1.mid","title":"Four on the floor: kick and off-beat hat","key":null,"difficulty":1,"tempo":{"min":80,"max":128,"start":96},"mode":"notes","part":{"track":1,"channel":9},"tags":["groove","four-on-the-floor","house"]},
+    {"file":"grooves/four-on-the-floor-2.mid","title":"Four on the floor: clap on 2 and 4","key":null,"difficulty":2,"tempo":{"min":90,"max":128,"start":100},"mode":"notes","part":{"track":1,"channel":9},"tags":["groove","four-on-the-floor","house","disco"]},
+    {"file":"grooves/four-on-the-floor-3.mid","title":"Four on the floor: 16th hats, open on the off-beat","key":null,"difficulty":3,"tempo":{"min":100,"max":132,"start":110},"mode":"notes","part":{"track":1,"channel":9},"tags":["groove","four-on-the-floor","techno","16ths"]},
+    {"file":"grooves/breakbeat-2.mid","title":"Breakbeat: kick on 1 and the \"and\" of 3","key":null,"difficulty":2,"tempo":{"min":80,"max":120,"start":90},"mode":"notes","part":{"track":1,"channel":9},"tags":["groove","breakbeat"]},
+    {"file":"grooves/breakbeat-3.mid","title":"Breakbeat: syncopated kick over two bars","key":null,"difficulty":3,"tempo":{"min":80,"max":130,"start":92},"mode":"notes","part":{"track":1,"channel":9},"tags":["groove","breakbeat","syncopation"]},
+    {"file":"grooves/breakbeat-4.mid","title":"Breakbeat: ghost notes and 16th hats","key":null,"difficulty":4,"tempo":{"min":80,"max":130,"start":90},"mode":"notes","part":{"track":1,"channel":9},"tags":["groove","breakbeat","ghost-notes","16ths"]},
+    {"file":"grooves/half-time-2.mid","title":"Half-time: snare on 3","key":null,"difficulty":2,"tempo":{"min":70,"max":140,"start":80},"mode":"notes","part":{"track":1,"channel":9},"tags":["groove","half-time"]},
+    {"file":"grooves/half-time-3.mid","title":"Half-time: pushed kicks and 16th hats","key":null,"difficulty":3,"tempo":{"min":70,"max":140,"start":80},"mode":"notes","part":{"track":1,"channel":9},"tags":["groove","half-time","16ths"]},
+    {"file":"grooves/shuffle-2.mid","title":"Shuffle: hats on the triplet","key":null,"difficulty":2,"tempo":{"min":70,"max":120,"start":84},"mode":"notes","part":{"track":1,"channel":9},"tags":["groove","shuffle","triplets"]},
+    {"file":"grooves/shuffle-4.mid","title":"Half-time shuffle with ghost notes","key":null,"difficulty":4,"tempo":{"min":70,"max":110,"start":76},"mode":"notes","part":{"track":1,"channel":9},"tags":["groove","shuffle","half-time","triplets","ghost-notes"]},
+    {"file":"grooves/son-clave-2.mid","title":"Son clave 3-2 with maracas","key":null,"difficulty":2,"tempo":{"min":80,"max":120,"start":90},"mode":"notes","part":{"track":1,"channel":9},"tags":["groove","afro-latin","clave"]},
+    {"file":"grooves/afro-bell-3.mid","title":"Afro bell pattern in triplets with kick and conga","key":null,"difficulty":3,"tempo":{"min":70,"max":120,"start":80},"mode":"notes","part":{"track":1,"channel":9},"tags":["groove","afro-latin","bell","triplets"]},
+    {"file":"grooves/afrobeat-3.mid","title":"Afrobeat: side stick, open hat and congas","key":null,"difficulty":3,"tempo":{"min":90,"max":120,"start":100},"mode":"notes","part":{"track":1,"channel":9},"tags":["groove","afro-latin","afrobeat","16ths"]},
+    {"file":"fills/fill-snare-8ths.mid","title":"Fill: snare 8ths on beats 3 and 4","key":null,"difficulty":2,"tempo":{"min":70,"max":130,"start":90},"mode":"notes","part":{"track":1,"channel":9},"tags":["fill","snare","8ths"]},
+    {"file":"fills/fill-snare-16ths.mid","title":"Fill: snare 16ths on beats 3 and 4","key":null,"difficulty":3,"tempo":{"min":70,"max":130,"start":84},"mode":"notes","part":{"track":1,"channel":9},"tags":["fill","snare","16ths"]},
+    {"file":"fills/fill-toms-down.mid","title":"Fill: down the toms in 16ths","key":null,"difficulty":3,"tempo":{"min":70,"max":130,"start":84},"mode":"notes","part":{"track":1,"channel":9},"tags":["fill","toms","16ths"]},
+    {"file":"fills/fill-whole-bar.mid","title":"Fill: a whole bar, snare to floor tom","key":null,"difficulty":4,"tempo":{"min":70,"max":130,"start":80},"mode":"notes","part":{"track":1,"channel":9},"tags":["fill","snare","toms","16ths"]}
+  ]
+}

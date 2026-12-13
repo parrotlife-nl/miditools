@@ -44,6 +44,9 @@ import { progressSection, takeName } from './progress/view';
 import { drawReplay } from './view/replay';
 import { STRIP_KEYS, barAt, rangeMs, rangeOf, rangeText, stripKey, stripPosition, type BarRange, type StripKey, type StripSelection } from './loop';
 import { demoTake } from './sim/demotake';
+import { bundledPacks } from './packs/bundled';
+import { exerciseSettings, loadPacks, type Exercise, type LoadedPacks } from './packs/pack';
+import { NO_FILTER, exerciseRoles, packsPanel, type Listed, type PackFilter } from './packs/view';
 import { ROLES, defaultRoles, drumLanes, partNotes, playsDrums, readSong, type Role, type Song } from './song';
 import { BrowserSound, MidiSound, type Sound } from './sound/sound';
 import { EXPLAIN, barShades, takeReport } from './take/report';
@@ -69,7 +72,9 @@ const SUBDIVISION_NAMES: Record<Subdivision, string> = { '8th': '8ths', '16th': 
 const STORAGE_NEARLY_FULL = 0.9;
 
 /** What the main area shows: the falling notes, or a panel in their place (DESIGN.md: states of one layout). */
-type View = 'play' | 'progress' | 'shelf' | 'calibrate';
+type View = 'play' | 'progress' | 'shelf' | 'packs' | 'calibrate';
+/** The top-bar button of each panel: the keyboard goes back to it when the panel closes. */
+const PANEL_BUTTONS: Record<Exclude<View, 'play'>, string> = { progress: 'progress-btn', shelf: 'shelf-btn', packs: 'packs-btn', calibrate: 'calibrate' };
 /** How the part is shown in the main area (§7), switched with V and remembered per piece (§12). */
 type MainView = PieceSettings['view'];
 type TapState = { kind: 'idle' } | { kind: 'running'; taps: number } | { kind: 'done'; result: TapResult; saved: boolean } | { kind: 'error'; text: string };
@@ -94,6 +99,8 @@ export interface PracticeTestHook {
   useTapper(audioDelayMs: number, offsets?: number[]): void;
   /** The current setup's audio output latency, or null. */
   latency(): number | null;
+  /** Settles once every pack exercise chosen so far has finished opening (or given way to a later open). */
+  exercisesOpened(): Promise<void>;
 }
 
 export class App {
@@ -150,6 +157,13 @@ export class App {
   private tapTest: TapTest | null = null;
   private tapState: TapState = { kind: 'idle' };
   private shelfView: ShelfView | null = null;
+  /** The bundled packs, read when the Packs panel first opens. */
+  private packs: LoadedPacks | null = null;
+  private packFilter: PackFilter = NO_FILTER;
+  private packMessage: string | null = null;
+  /** Counts every open (file, drop, shelf, pack): an exercise still loading gives way to anything opened after it. */
+  private opens = 0;
+  private exercisesOpening: Promise<unknown> = Promise.resolve();
   private replay: FullTake | null = null;
   private say: { text: string; error: boolean } | null = null;
   private asZip = false;
@@ -214,6 +228,7 @@ export class App {
         this.renderPanel();
       },
       latency: () => this.latencyMs,
+      exercisesOpened: () => this.exercisesOpening.then(() => undefined),
       unplugPlayer: () => {
         this.player.state = 'disconnected';
         this.hub.remove(this.player);
@@ -318,14 +333,23 @@ export class App {
     await this.openBytes(new Uint8Array(await f.arrayBuffer()), f.name);
   }
 
-  /** A MIDI file as the part to practise: from a file, a drop or the shared shelf (§11.2). */
-  async openBytes(bytes: Uint8Array, name: string) {
+  /**
+   * A MIDI file as the part to practise: from a file, a drop, the shared shelf or a pack (§11.2). A pack exercise
+   * names its `part`: that row plays, the others back it; saved part choices for the file still win, as for any file.
+   * Returns the song once it is open with its saved settings, or null when it could not be opened or another file
+   * was opened meanwhile.
+   */
+  async openBytes(bytes: Uint8Array, name: string, part?: Exercise['part']): Promise<Song | null> {
+    this.opens++;
     if (this.transport.running) this.transport.abort('restart');
     this.fileHash = null;
     this.settingsProblem = null;
     try {
-      this.song = readSong(bytes, name);
-      this.roles = defaultRoles(this.song.rows);
+      const song = readSong(bytes, name);
+      const roles = part ? exerciseRoles(song.rows, part) : defaultRoles(song.rows);
+      if (!roles) throw new RangeError(`its part (track ${part!.track}, channel ${part!.channel + 1}) has no notes.`);
+      this.song = song;
+      this.roles = roles;
       this.problem = null;
       this.loopSel = null;
       this.loopOn = false;
@@ -334,12 +358,12 @@ export class App {
     }
     this.last = null;
     this.replay = null;
-    if (this.view === 'shelf') this.showView('play');
+    if (this.view === 'shelf' || this.view === 'packs') this.showView('play');
     this.partChanged();
     const song = this.song;
-    if (!song || this.problem) return;
+    if (!song || this.problem) return null;
     const hash = await contentHash(song.bytes);
-    if (this.song !== song) return;
+    if (this.song !== song) return null;
     this.fileHash = hash;
     try {
       // Part choices and strictness as last used with this file (§12).
@@ -353,6 +377,7 @@ export class App {
       this.settingsProblem = errText(err);
     }
     this.partChanged();
+    return this.song === song ? song : null;
   }
 
   private setRole(id: string, role: Role) {
@@ -728,6 +753,8 @@ export class App {
 
   showView(v: View) {
     if (v === this.view) return;
+    const was = this.view;
+    const panelFocus = !!this.els && this.els.panel.contains(document.activeElement);
     if (this.view === 'shelf') {
       this.shelfView?.destroy();
       this.shelfView = null;
@@ -741,6 +768,8 @@ export class App {
     this.say = null;
     this.renderPanel();
     this.render();
+    // The control that had the keyboard went with the panel: give it to the panel's own button, not the page.
+    if (v === 'play' && was !== 'play' && (panelFocus || document.activeElement === document.body)) document.getElementById(PANEL_BUTTONS[was])?.focus();
   }
 
   /** Rebuilt only when its content changes (not on every render), so a running storage view or replay stays put. */
@@ -761,8 +790,65 @@ export class App {
         );
         this.shelfView = mountShelf(list, { onOpen: (entry, data) => void this.openBytes(data, entry.name) });
       }
+    } else if (this.view === 'packs') {
+      this.packs ??= loadPacks(bundledPacks());
+      el.replaceChildren(
+        ...packsPanel({
+          loaded: this.packs,
+          filter: this.packFilter,
+          message: this.packMessage,
+          disabled: this.transport.running,
+          onFilter: (f) => {
+            this.packFilter = f;
+            this.renderPanel();
+          },
+          onOpen: (l) => (this.exercisesOpening = Promise.all([this.exercisesOpening, this.openExercise(l)])),
+          onClose: () => this.showView('play'),
+        }),
+      );
     } else el.replaceChildren();
     if (focused) document.getElementById(focused)?.focus();
+  }
+
+  /** Toggles the Packs panel; opened, the keyboard goes to its first filter. */
+  private togglePacks() {
+    if (this.view === 'packs') {
+      this.showView('play');
+      return;
+    }
+    this.packMessage = null;
+    this.showView('packs');
+    document.getElementById('pack-filter')?.focus();
+  }
+
+  /**
+   * A pack exercise as the part to practise: its MIDI file with its part playing, its mode, and the tempo % that
+   * plays it at its start tempo (100 % for the built-in packs, which are written at their start tempo).
+   */
+  private async openExercise({ pack, exercise }: Listed) {
+    const open = ++this.opens;
+    let bytes: Uint8Array;
+    try {
+      bytes = await pack.midi(exercise.file);
+    } catch (err) {
+      if (open !== this.opens) return;
+      this.packMessage = `Could not open ${exercise.title}: ${errText(err)}`;
+      this.renderPanel();
+      return;
+    }
+    // Something else was opened while the file loaded: that stays open.
+    if (open !== this.opens) return;
+    const song = await this.openBytes(bytes, exercise.title, exercise.part);
+    if (!song || this.song !== song) return;
+    const set = exerciseSettings(exercise, song.tempo[0].bpm);
+    this.tempoPct = set.tempoPct;
+    if (this.mode !== set.mode) {
+      this.mode = set.mode;
+      this.partChanged();
+    } else this.render();
+    // Ready to play: the keyboard goes to Play.
+    const active = document.activeElement;
+    if (!active || active === document.body || active.id === 'packs-btn') document.getElementById('play')?.focus();
   }
 
   // ------------------------------------------------------------------ calibration (§9.6)
@@ -1384,6 +1470,19 @@ export class App {
         'button',
         { class: 'btn', type: 'button', id: 'open-file', disabled: running, onclick: () => this.els.file.click() },
         'Open file…',
+      ),
+      h(
+        'button',
+        {
+          class: 'btn',
+          type: 'button',
+          id: 'packs-btn',
+          'aria-pressed': String(this.view === 'packs'),
+          disabled: running,
+          title: 'Exercises that come with Practice: scales, arpeggios, melodies, basslines, drum grooves and fills, timing drills',
+          onclick: () => this.togglePacks(),
+        },
+        'Open pack…',
       ),
       h(
         'button',
