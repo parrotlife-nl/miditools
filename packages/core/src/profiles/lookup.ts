@@ -93,7 +93,7 @@ export const drumVoices = (p: DeviceProfile): [string, ResolvedVoice][] =>
 export const noteRange = (p: DeviceProfile): [number, number] => p.engine?.note_range ?? [0, 127];
 /** Polyphony from the profile, or null when unknown (a setup's override wins over both, Core spec §4.3). */
 export const polyphony = (p: DeviceProfile): number | null => p.engine?.polyphony ?? null;
-/** Notes lines that start with TODO: data still to be sourced. */
+/** Top-level notes lines that start with TODO (what the index's `todo` counts); `todoLines` also lists route, recipe and timing notes. */
 export const profileTodos = (p: DeviceProfile): string[] => p.notes.filter((n) => n.startsWith('TODO'));
 
 type Fetch = (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;

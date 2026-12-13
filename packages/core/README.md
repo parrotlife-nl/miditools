@@ -294,6 +294,11 @@ overrides }`, two booleans and the number of overrides applied (General MIDI: `{
 `validateProfile`, `validateProfileIndex` and `validateVocabulary` check the envelope first and refuse another `schemaVersion` with a clear
 message, then the JSON Schema in `profiles/schemas/`. `parseMidiGuideControls` / `writeMidiGuideControls` (and the
 `Triggers` pair) read and write MIDI Guide CSV unchanged, for imports and upstream contributions.
+**Taking a profile apart** (`src/profiles/export.ts`): `profileRows(p)` gives its rows without `origin`; `controlsCsvOf(p)` /
+`triggersCsvOf(p)` write them as MIDI Guide CSV (null without rows); `extensionFromProfile(p)` rebuilds the extension
+(voices by note row and control reference), which resolves with those CSVs and the profile's pin back to the same profile;
+`attributionText(p.attribution)` is the CC BY-SA credit as text; `todoLines(p)` lists every TODO line with where it sits
+(notes, storage routes and recipes, timing hints), where `profileTodos(p)` and the index's `todo` count only top-level notes.
 `VELOCITY_RESPONSE` gives each `engine.velocity_response` value a label and one plain sentence, so every tool words it the same.
 
 **Vocabulary** (`vocabulary()`, bundled): `vocabularyMode('dorian')` (intervals, MusicXML name; `harmonic_minor`
