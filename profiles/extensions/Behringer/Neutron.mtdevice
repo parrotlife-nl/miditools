@@ -37,6 +37,6 @@
     "sysex_model_id is the byte after the manufacturer ID in every Neutron SysEx message (p. 27).",
     "Polyphony 1 is the default monophonic mode; with PARAPHONIC on, the two oscillators take separate pitches when more than one note is held.",
     "TODO: Identity Reply and velocity response (the manual names velocity as a VCF mod source and an ASSIGN out option but gives no default response).",
-    "TODO: MIDI Guide's CC numbers for Modulation wheel (LSB 21) and Damper pedal (40) look like the manual's hex values 0x21 and 0x40 read as decimal (33 and 64); needs an override and an upstream fix."
+    "TODO(upstream): MIDI Guide's CC numbers for Modulation wheel (LSB 21) and Damper pedal (40) look like the manual's hex values 0x21 and 0x40 read as decimal (33 and 64); needs an override and an upstream fix."
   ]
 }

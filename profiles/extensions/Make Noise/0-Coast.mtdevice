@@ -30,7 +30,7 @@
     { "about": ["engine", "timing"], "source": "Make Noise 0-COAST manual: p. 5 (single voice: polyphony 1), p. 11 (MIDI and CV/Gate controllers, all channels by default), p. 12-14 (Program buttons and pages: arpeggiator, legato, MIDI Learn, MIDI B CV and gate, MIDI Clock), p. 15 (portamento CC 5 and 65, PGM page CCs 102-119), p. 16 (MIDI input on mini-jack)", "status": "documentation" }
   ],
   "notes": [
-    "TODO: send the portamento rows (CC 5 time, CC 65 on/off, p. 15) upstream to MIDI Guide; the pinned CSV has neither.",
+    "TODO(upstream): send the portamento rows (CC 5 time, CC 65 on/off, p. 15) upstream to MIDI Guide; the pinned CSV has neither.",
     "TODO: note range, velocity response (the manual routes velocity to MIDI B CV by default and has a minimum-velocity setting per channel, but does not say how MIDI A uses it), whether it sends MIDI.",
     "The PGM page CCs (102-119) are ignored outside the Program Pages.",
     "The manual mentions SysEx programming but gives no SysEx format, so there is no SysEx identity."

@@ -74,6 +74,12 @@ describe('profile files validate against their schemas', () => {
     for (const cc of [1, 7, 10, 11, 64, 121, 123]) expect(gm.controls.some((c) => c.cc_msb === cc)).toBe(true);
   });
 
+  test('a TODO that sends something upstream carries the TODO(upstream) marker', () => {
+    for (const p of all) {
+      for (const n of p.notes) if (/upstream/i.test(n) && n.startsWith('TODO')) expect(n, p.id).toMatch(/^TODO\(upstream\): /);
+    }
+  });
+
   test('every resolved profile is valid, ids are unique and short lower case', () => {
     for (const p of all) expect(schemaProblems(p, 'device-profile.schema.json'), p.id).toEqual([]);
     expect(new Set(all.map((p) => p.id)).size).toBe(all.length);
