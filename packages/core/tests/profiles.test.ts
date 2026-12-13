@@ -77,7 +77,7 @@ describe('profile files validate against their schemas', () => {
   test('every resolved profile is valid, ids are unique and short lower case', () => {
     for (const p of all) expect(schemaProblems(p, 'device-profile.schema.json'), p.id).toEqual([]);
     expect(new Set(all.map((p) => p.id)).size).toBe(all.length);
-    expect(all.map((p) => p.id).sort()).toEqual(['deluge', 'gm', 'mbase11', 'tb3', 'tr8', 'tr8s', 'virus', 'volcafm', 'xd']);
+    expect(all.map((p) => p.id).sort()).toEqual(['deluge', 'gm', 'mbase11', 'neutron', 'tb3', 'tr8', 'tr8s', 'virus', 'volcabass', 'volcabeats', 'volcafm', 'xd', 'zerocoast']);
   });
 
   test('a vocabulary of another schema version is refused', () => {

@@ -113,8 +113,8 @@ The plan's usage limits (5-hour and weekly) are shared by every session, the PM 
 - `npm run build` — tsc + vite build to dist/
 - `npm run check:licenses`, `npm run check:dist` — CI gates
 - `npm run test:e2e -- --port <n>` — Playwright, on your workstream's port (build plan §1)
-- `npm run verify` — everything CI checks, stopping at the first failure; run before every push
-- `npm run check:worktrees` — worktree layout; `npm run clean:worktrees` removes worktrees whose branch has merged
+- `npm run verify -- --port <n>` — everything CI checks, Playwright on your workstream's port (build plan §1), stopping at the first failure; run before every push
+- `npm run check:worktrees` — worktree layout; `npm run clean:worktrees -- <workstream>/` removes your extra worktrees whose pull request has merged (without a prefix it only lists them)
 - Verovio is loaded at runtime from public/vendor/verovio (copied unmodified from node_modules/verovio/dist; LGPL — keep it a separate file).
 
 ## Deploy and hub
