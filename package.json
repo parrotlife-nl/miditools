@@ -15,7 +15,9 @@
     "check:licenses": "node scripts/check-licenses.mjs",
     "check:dist": "node scripts/check-dist.mjs",
     "check:worktrees": "node scripts/check-worktrees.mjs",
-    "test:e2e": "playwright test"
+    "test:e2e": "node scripts/e2e.mjs",
+    "verify": "node scripts/verify.mjs",
+    "clean:worktrees": "node scripts/clean-worktrees.mjs"
   },
   "dependencies": {
     "jspdf": "^4.2.1",
