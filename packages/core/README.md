@@ -77,6 +77,17 @@ Same interface as hardware, deterministic with a `seed`. Delays and jitter take 
   inside a beat keep the old tempo for that many beats after a tempo change. `setPulsesPerNote(n)` changes the grid between runs.
 - `createFreeRunner({ bpm, tempoErrorPpm, jitter, startAt, channel, note })`: a device on its own clock, a note every
   beat from `start(t)` (or `startAt` once someone listens); no clock input. Two drift apart by their ppm difference.
+- `createPlayer({ crosstalk, seed })`: `play(events, origin)` delivers each `{ t, data }` with timeStamp exactly
+  `origin + t`; a new `play` replaces a running one. `stop()` drops what is queued and sends note-offs now for held
+  notes. `crosstalk: [{ from, to, minVelocity, afterMs, level, channel? }]`: a note-on on `from` at `minVelocity` or
+  more adds a hit on `to` `afterMs` later at round(velocity × `level`) (none if that rounds to 0), on the source's
+  channel unless `channel` is given, with a note-off `CROSSTALK_GATE_MS` (10) later whatever the source's gate.
+- `createTapper({ audioDelayMs, offset, note, channel, velocity, seed })`: `{ input, click }`; pass `click` to the
+  `Metronome` as its `ClickFn`; a click at `t` gives a tap at `t + audioDelayMs + offset`, note-off `TAP_GATE_MS` (20) later.
+  Default channel 10, note 37, velocity 100.
+- `createReceiver()`: `{ output, received, clear }`; `received` keeps every message sent, `{ t, data }`, with `t` the
+  timestamp the tool gave `send` (or the send time without one). A future-timestamped message appears once the clock
+  reaches it; `output.clear()` drops it before then.
 
 Every simulated port also takes `sysex` (default false: SysEx throws an `InvalidAccessError`, like Web MIDI without
 the permission; `hub.add(port)` sets it to the hub's `sysex`) and, for inputs, `timestampGridMs` (floors delivered
