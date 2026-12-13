@@ -4,7 +4,7 @@
  * accent colour. Browsing needs none of this: without Web MIDI the section says so and the page works as before.
  */
 import { formatBytes, ProfileError } from '@miditools/core';
-import type { DeviceProfile, MidiGuideControl, MidiHub, MidiPort, Scheduler, SysexDevice } from '@miditools/core';
+import type { DeviceProfile, MidiGuideControl, MidiHub, MidiPort, Scheduler, SysexDevice, SysexPorts } from '@miditools/core';
 import { h, noteName } from '@miditools/ui';
 import { defaultChannel, DeviceTester, melodicTestNote, simulatedDevice, type IdentityResult, type SentLine } from './tester';
 
@@ -23,6 +23,8 @@ export interface TestHooks {
 export interface TestPanelOptions {
   /** The page's one scheduler (Core spec §4.2); tests pass one on a VirtualClock. */
   scheduler: Scheduler;
+  /** Called after the ports in use or the channel change, for the SysEx sandbox. */
+  onChange?: () => void;
 }
 
 /** Said wherever MIDI access is asked for (Core spec §4.1). */
@@ -112,6 +114,17 @@ export class TestPanel implements TestHooks {
     this.tester?.sendControl(row, value);
   }
 
+  /** The output and input in use, both connected; null until both are chosen. The SysEx sandbox sends through them. */
+  sysexPorts(): SysexPorts | null {
+    const t = this.tester;
+    return t?.input ? { output: t.output, input: t.input } : null;
+  }
+
+  /** The channel chosen for the device, 1–16. */
+  get midiChannel(): number {
+    return this.channel;
+  }
+
   /** Ends held notes, stops listening and takes the simulated device off the port list. */
   dispose(): void {
     if (this.disposed) return;
@@ -138,6 +151,7 @@ export class TestPanel implements TestHooks {
     this.tester = output ? new DeviceTester({ output, input, channel: this.channel, scheduler: this.options.scheduler, onSend: (l) => this.addSent(l) }) : null;
     this.result.replaceChildren();
     this.markPage();
+    this.options.onChange?.();
   }
 
   private addSent(line: SentLine): void {
@@ -237,6 +251,7 @@ export class TestPanel implements TestHooks {
     channel.addEventListener('change', () => {
       this.channel = Number(channel.value);
       if (this.tester) this.tester.channel = this.channel;
+      this.options.onChange?.();
     });
     this.fields.replaceChildren(
       this.portSelect('test-out', 'Output', this.hub.outputs(), this.out, 'Choose…', (c) => {

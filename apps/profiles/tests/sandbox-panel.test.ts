@@ -1,0 +1,231 @@
+// @vitest-environment jsdom
+/**
+ * The SysEx sandbox section on a device page: the filled request, a checked answer in the hex view (a wrong byte
+ * marked at its offset), No answer, raw mode with stray bytes, write mode off, the state without recipes, and the
+ * clean-up on a port change. Expected bytes are worked out by hand from the recipe below.
+ */
+import { describe, expect, test } from 'vitest';
+import { createSysexDevice, MidiHub, Scheduler, VirtualClock } from '@miditools/core';
+import type { DeviceProfile, SysexPorts, SysexStorageRecipe } from '@miditools/core';
+import { devicePage } from '../src/device';
+import { SandboxPanel } from '../src/sandbox-panel';
+import { TestPanel } from '../src/test-panel';
+
+const flush = async () => {
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+};
+async function step(clock: VirtualClock, ms: number) {
+  await flush();
+  clock.advance(ms);
+  await flush();
+}
+async function settle(clock: VirtualClock) {
+  await step(clock, 0);
+  await step(clock, 10);
+  await step(clock, 1000);
+  await step(clock, 1000);
+}
+
+const RECIPE: SysexStorageRecipe = {
+  request: 'F0 7D {device} 11 {slot} F7',
+  response: 'F0 7D {device} 12 {slot} {data} {checksum} F7',
+  length: 16,
+  checksum: { type: 'roland', from: 4 },
+  name: { offset: 0, length: 8 },
+  write: 'F0 7D {device} 13 {slot} {data} {checksum} F7',
+};
+/** Slot 1 holding "INIT 01 " and 00; Roland checksum over bytes 4–13 = 2B (see sandbox.test.ts). */
+const SLOT1_DUMP = [0xf0, 0x7d, 0x10, 0x12, 0x00, 0x49, 0x4e, 0x49, 0x54, 0x20, 0x30, 0x31, 0x20, 0x00, 0x2b, 0xf7];
+
+function profile(withRecipe = true): DeviceProfile {
+  return {
+    app: 'miditools',
+    kind: 'device-profile',
+    schemaVersion: 1,
+    id: 'box',
+    manufacturer: 'Acme',
+    model: 'Box',
+    identity: { id: 'box', manufacturer: 'Acme', model: 'Box', identity_reply: 'F0 7E 10 06 02 7D xx F7' },
+    controls: [],
+    triggers: [],
+    voices: {},
+    sources: [],
+    notes: [],
+    base: { midi_guide: null, overrides: [] },
+    layers: { midi_guide: false, extension: true, overrides: 0 },
+    attribution: [],
+    storage: withRecipe
+      ? { routes: [{ type: 'sysex', items: ['sound'], level: 'read', sysex_storage_recipes: { sound: RECIPE } }], item_types: [{ type: 'sound', slots: 4 }] }
+      : { routes: [{ type: 'files', items: ['song'], level: 'read', file_storage_recipes: { song: { folder: 'SONGS', file: 'SONG{slot:3}.XML' } } }] },
+  };
+}
+
+/** The page with Test on the device and the sandbox, as App builds it, on a virtual clock. */
+function page(p = profile()) {
+  const clock = new VirtualClock();
+  const scheduler = new Scheduler({ clock, ticks: clock.ticks() });
+  let sandbox: SandboxPanel | null = null;
+  const test = new TestPanel(new MidiHub({ sysex: true }), p, { scheduler, onChange: () => sandbox?.portsChanged() });
+  sandbox = new SandboxPanel(p, { scheduler, ports: () => test.sysexPorts(), channel: () => test.midiChannel });
+  const el = devicePage(p, test, sandbox);
+  document.body.replaceChildren(el);
+  const s = test.sim.output;
+  const out = el.querySelector<HTMLSelectElement>('#test-out')!;
+  out.value = s.id;
+  out.dispatchEvent(new Event('change'));
+  return { clock, test, sandbox, el, sec: el.querySelector<HTMLElement>('#sec-sandbox')! };
+}
+
+/** The sandbox alone, on ports the test gives it. */
+function alone(ports: SysexPorts | null, clock: VirtualClock, p = profile()) {
+  const sandbox = new SandboxPanel(p, { scheduler: new Scheduler({ clock, ticks: clock.ticks() }), ports: () => ports, channel: () => 1 });
+  document.body.replaceChildren(sandbox.section);
+  return sandbox;
+}
+
+const text = (el: Element | null) => el?.textContent ?? '';
+
+describe('SysEx sandbox', () => {
+  test('recipe mode shows the filled request, then reads slot 1 from the simulated device: OK, with name and slot', async () => {
+    const { clock, test, sandbox, sec } = page();
+    expect(text(sec.querySelector('#sbx-request'))).toBe('F0 7D 10 11 00 F7');
+    const slot = sec.querySelector<HTMLInputElement>('#sbx-slot')!;
+    slot.value = '3';
+    slot.dispatchEvent(new Event('input'));
+    expect(text(sec.querySelector('#sbx-request'))).toBe('F0 7D 10 11 02 F7');
+    slot.value = '1';
+    slot.dispatchEvent(new Event('input'));
+
+    sec.querySelector<HTMLButtonElement>('#sbx-read')!.click();
+    await settle(clock);
+    const answer = sec.querySelector('[aria-label="Recipe answer"]')!;
+    expect(answer.querySelector('[data-verdict]')!.getAttribute('data-verdict')).toBe('ok');
+    expect(text(answer.querySelector('#sbx-name'))).toBe('INIT 01');
+    expect(text(answer.querySelector('dd.num'))).toBe('1');
+    const msg = answer.querySelector('[aria-label="Message 1"]')!;
+    expect(text(msg.querySelector('.msg-head .dim'))).toBe('16 bytes · 5 ms after the request');
+    // Two rows of 16 and 0 bytes: one row at offset 0 holding all 16.
+    expect([...msg.querySelectorAll('.hex th')].map(text)).toEqual(['0']);
+    expect([...msg.querySelectorAll('.hex td span')].map(text).join(' ')).toBe('F0 7D 10 12 00 49 4E 49 54 20 30 31 20 00 2B F7');
+    expect(msg.querySelector('[data-checksum]')!.getAttribute('data-checksum')).toBe('ok');
+    // The simulated device got the request and nothing else: no write message.
+    expect(test.sim.requests.map((r) => Array.from(r.data))).toEqual([[0xf0, 0x7d, 0x10, 0x11, 0x00, 0xf7]]);
+    sandbox.dispose();
+    test.dispose();
+  });
+
+  test('a reply with one wrong byte is marked at its offset with the expected value', async () => {
+    const clock = new VirtualClock();
+    const wrong = [...SLOT1_DUMP];
+    wrong[3] = 0x13;
+    const dev = createSysexDevice({ clock, sysex: true, rules: [{ match: 'F0 7D 10 11 00 F7', reply: [wrong] }] });
+    const sandbox = alone({ output: dev.output, input: dev.input }, clock);
+    sandbox.section.querySelector<HTMLButtonElement>('#sbx-read')!.click();
+    await settle(clock);
+    const answer = sandbox.section.querySelector('[aria-label="Recipe answer"]')!;
+    expect(answer.querySelector('[data-verdict]')!.getAttribute('data-verdict')).toBe('problem');
+    const marks = [...answer.querySelectorAll('mark.miss')];
+    expect(marks.map((m) => [m.getAttribute('data-offset'), text(m), m.getAttribute('title')])).toEqual([['3', '13', 'Byte 3: expected 12']]);
+    expect([...answer.querySelectorAll('[aria-label="Problems"] li')].map(text)).toEqual(['Message 1, byte 3: got 13, the recipe expects 12.']);
+    expect(text(answer.querySelector('#sbx-name'))).toBe('Not decoded: the answer doesn’t fit the recipe');
+    sandbox.dispose();
+  });
+
+  test('a wrong checksum and too few messages are listed', async () => {
+    const clock = new VirtualClock();
+    const bad = [...SLOT1_DUMP];
+    bad[14] = 0x2c;
+    const dev = createSysexDevice({ clock, sysex: true, rules: [{ match: 'F0 7D 10 11 00 F7', reply: [bad] }] });
+    const p = profile();
+    p.storage!.routes![0].sysex_storage_recipes!.sound = { ...RECIPE, messages: 2 };
+    const sandbox = alone({ output: dev.output, input: dev.input }, clock, p);
+    sandbox.section.querySelector<HTMLButtonElement>('#sbx-read')!.click();
+    await settle(clock);
+    const answer = sandbox.section.querySelector('[aria-label="Recipe answer"]')!;
+    expect([...answer.querySelectorAll('[aria-label="Problems"] li')].map(text)).toEqual(['Count: expected 2 messages, got 1.', 'Message 1: wrong checksum.']);
+    expect(answer.querySelector('[data-checksum]')!.getAttribute('data-checksum')).toBe('wrong');
+    sandbox.dispose();
+  });
+
+  test('no answer has its designed state', async () => {
+    const clock = new VirtualClock();
+    const dev = createSysexDevice({ clock, sysex: true, rules: [] });
+    const sandbox = alone({ output: dev.output, input: dev.input }, clock);
+    sandbox.section.querySelector<HTMLButtonElement>('#sbx-read')!.click();
+    await settle(clock);
+    expect(text(sandbox.section.querySelector('[aria-label="Recipe answer"] [data-state="none"] h4'))).toBe('No answer');
+    sandbox.dispose();
+  });
+
+  test('raw mode: stray bytes are shown and not sent; the Identity Reply comes back with its time', async () => {
+    const { clock, test, sandbox, sec } = page();
+    const raw = sec.querySelector<HTMLTextAreaElement>('#sbx-raw')!;
+    raw.value = '90 3C 64 F0 7E 7F 06 01 F7';
+    raw.dispatchEvent(new Event('input'));
+    expect(text(sec.querySelector('#sbx-stray'))).toBe('Stray bytes, not sent: 90 3C 64 (3 bytes outside a whole F0 … F7 message).');
+    sec.querySelector<HTMLButtonElement>('#sbx-send')!.click();
+    await settle(clock);
+    expect(test.sim.requests.map((r) => Array.from(r.data))).toEqual([[0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7]]);
+    const answer = sec.querySelector('[aria-label="Raw answer"]')!;
+    // The profile's identity_reply with xx as 00.
+    expect([...answer.querySelectorAll('.hex td span')].map(text).join(' ')).toBe('F0 7E 10 06 02 7D 00 F7');
+    expect(text(answer.querySelector('.msg-head .dim'))).toBe('8 bytes · 5 ms after the request');
+
+    raw.value = 'F0 7G';
+    raw.dispatchEvent(new Event('input'));
+    expect(sec.querySelector<HTMLButtonElement>('#sbx-send')!.disabled).toBe(true);
+    sandbox.dispose();
+    test.dispose();
+  });
+
+  test('write mode is off and can’t be switched on; nothing is written', async () => {
+    const { clock, test, sandbox, sec } = page();
+    const sw = sec.querySelector<HTMLInputElement>('#sbx-write')!;
+    expect(sw.disabled).toBe(true);
+    expect(sw.getAttribute('role')).toBe('switch');
+    sw.click();
+    expect(sw.checked).toBe(false);
+    expect(text(sec.querySelector('#sbx-write-why'))).toContain('Librarian');
+    sec.querySelector<HTMLButtonElement>('#sbx-read')!.click();
+    await settle(clock);
+    // After a read that fits, the write message is shown filled (13 = write), never sent.
+    expect(text(sec.querySelector('#sbx-write-msg'))).toBe('F0 7D 10 13 00 49 4E 49 54 20 30 31 20 00 2B F7');
+    expect(test.sim.requests.every((r) => r.data[3] !== 0x13)).toBe(true);
+    expect(test.sim.requests).toHaveLength(1);
+    sandbox.dispose();
+    test.dispose();
+  });
+
+  test('a device without SysEx recipes says so; raw mode is still there', () => {
+    const { test, sandbox, sec } = page(profile(false));
+    expect(text(sec.querySelector('#sbx-no-recipes h3'))).toBe('No SysEx storage recipes for this device');
+    expect(text(sec.querySelector('#sbx-no-recipes'))).toContain('files on a card or drive');
+    expect(sec.querySelector('#sbx-read')).toBeNull();
+    expect(sec.querySelector<HTMLButtonElement>('#sbx-send')).not.toBeNull();
+    sandbox.dispose();
+    test.dispose();
+  });
+
+  test('without ports it asks for them and sends nothing; a port change aborts the read in flight', async () => {
+    const clock = new VirtualClock();
+    const dev = createSysexDevice({ clock, sysex: true, rules: [{ match: 'F0 7D 10 11 00 F7', reply: [SLOT1_DUMP] }] });
+    let ports: SysexPorts | null = null;
+    const sandbox = new SandboxPanel(profile(), { scheduler: new Scheduler({ clock, ticks: clock.ticks() }), ports: () => ports, channel: () => 1 });
+    document.body.replaceChildren(sandbox.section);
+    expect(text(sandbox.section.querySelector('.sbx-ports h3'))).toBe('Choose the ports first');
+    expect(sandbox.section.querySelector<HTMLButtonElement>('#sbx-read')!.disabled).toBe(true);
+
+    ports = { output: dev.output, input: dev.input };
+    sandbox.portsChanged();
+    expect(sandbox.section.querySelector<HTMLButtonElement>('#sbx-read')!.disabled).toBe(false);
+    sandbox.section.querySelector<HTMLButtonElement>('#sbx-read')!.click();
+    await step(clock, 0);
+    ports = null;
+    sandbox.portsChanged();
+    await settle(clock);
+    // The reply arrived on the old port after the change: nothing is drawn for it.
+    expect(text(sandbox.section.querySelector('[aria-label="Recipe answer"]'))).toBe('');
+    expect(dev.requests).toHaveLength(1);
+    sandbox.dispose();
+  });
+});

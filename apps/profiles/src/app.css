@@ -101,3 +101,27 @@ input[type='range'].send { accent-color: var(--accent); width: 140px; vertical-a
 /* Play buttons and sliders only once an output is chosen; until then the tables read as before. */
 .device:not([data-testing]) .send-cell { display: none; }
 .send-cell { width: 1%; white-space: nowrap; }
+
+/* SysEx sandbox: sends in the accent colour like Test on the device; problems are said in words, marked by a frame. */
+.sandbox .group { margin-top: var(--s3); }
+.sandbox .field.wide { min-width: 0; }
+.sandbox textarea { width: 100%; background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: var(--s1) var(--s2); color: inherit; font: inherit; font-family: var(--font-num); resize: vertical; }
+.sandbox input[type='number'], .sandbox input[type='text'] { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; width: 100px; }
+.sandbox .field-note { align-self: end; margin: 0; }
+.sandbox .facts { margin: var(--s2) 0; }
+.sandbox .problem { border-left: 2px dashed var(--text-dim); padding-left: var(--s2); }
+.sandbox .problems { margin: var(--s2) 0; padding-left: var(--s4); }
+.sbx-result:not(:empty) { margin-top: var(--s3); }
+.answer { border: 1px solid var(--line); padding: var(--s2) var(--s3); margin-bottom: var(--s2); }
+.answer h4 { margin-top: var(--s1); }
+.answer[data-state='none'] { border-style: dashed; }
+.reply-msg { margin-top: var(--s3); }
+.msg-head { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); align-items: baseline; margin: 0 0 var(--s1); }
+.msg-n { font-weight: 600; }
+table.hex { border-collapse: collapse; font-size: var(--fs-body); }
+.hex .off { color: var(--text-dim); font-weight: 400; text-align: right; padding: 0 var(--s3) 0 0; min-width: 4ch; }
+.hex td span, .hex td mark { display: inline-block; width: 2.6ch; }
+/* A byte that doesn't fit: framed and underlined, with what was expected in its title and in the problems list. */
+.hex mark.miss { background: none; color: var(--text); outline: 1px dashed var(--text); text-decoration: underline; }
+.switch { display: inline-flex; align-items: center; gap: var(--s2); }
+.switch input:disabled { cursor: not-allowed; }

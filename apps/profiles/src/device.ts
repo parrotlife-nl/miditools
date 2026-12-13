@@ -67,7 +67,7 @@ const MISSING: Record<ProfileSection, string> = {
 };
 
 export const DEVICE_SECTIONS: ProfileSection[] = ['identity', 'voices', 'controls', 'triggers', 'programs', 'engine', 'sequencer', 'storage', 'timing'];
-export const sectionId = (s: ProfileSection | 'sources' | 'notes' | 'test') => `sec-${s}`;
+export const sectionId = (s: ProfileSection | 'sources' | 'notes' | 'test' | 'sandbox') => `sec-${s}`;
 
 function section(p: DeviceProfile, s: ProfileSection, body: () => Child | Child[]): HTMLElement {
   const has = sectionHasData(p, s);
@@ -418,13 +418,17 @@ function notes(p: DeviceProfile): HTMLElement {
 
 const BODY: Record<ProfileSection, (p: DeviceProfile, test?: TestHooks) => HTMLElement> = { identity, voices, controls, triggers, programs, engine, sequencer, storage, timing };
 
-/** The whole device page body; with `test`, the Test on the device section and its Play buttons and sliders. */
-export function devicePage(p: DeviceProfile, test?: TestHooks): HTMLElement {
+/**
+ * The whole device page body; with `test`, the Test on the device section and its Play buttons and sliders, and with
+ * `sandbox`, the SysEx sandbox section after it.
+ */
+export function devicePage(p: DeviceProfile, test?: TestHooks, sandbox?: { section: HTMLElement }): HTMLElement {
   const page = h(
     'article',
     { class: 'device', 'aria-label': deviceName(p.manufacturer, p.model) },
     h('header', { class: 'dhead' }, h('h1', {}, deviceName(p.manufacturer, p.model)), p.engine?.device_type ? h('span', { class: 'dim' }, TYPE_LABEL[p.engine.device_type]) : null),
     test ? test.section : null,
+    sandbox ? sandbox.section : null,
     ...DEVICE_SECTIONS.map((s) => section(p, s, () => BODY[s](p, test))),
     sources(p),
     notes(p),
@@ -433,8 +437,9 @@ export function devicePage(p: DeviceProfile, test?: TestHooks): HTMLElement {
   return page;
 }
 
-export const SECTION_NAV: [ProfileSection | 'sources' | 'notes' | 'test', string][] = [
+export const SECTION_NAV: [ProfileSection | 'sources' | 'notes' | 'test' | 'sandbox', string][] = [
   ['test', 'Test on the device'],
+  ['sandbox', 'SysEx sandbox'],
   ...DEVICE_SECTIONS.map((s) => [s, SECTION_TITLE[s]] as [ProfileSection, string]),
   ['sources', 'Sources'],
   ['notes', 'Notes'],

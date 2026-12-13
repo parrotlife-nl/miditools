@@ -1,0 +1,199 @@
+/**
+ * SysEx sandbox (Profiles proposal §7) without the DOM: the recipes it can read with, the simulated items the page's
+ * simulated device holds, a recipe read checked by core's checkStorageItem, and raw messages split into what is sent
+ * and what is not. Writing is never sent from here: write mode needs a backup through the Librarian first.
+ */
+import { buildStorageDump, checkStorageItem, exchangeSysex, fillStorageRequest, parseBytes, splitSysex } from '@miditools/core';
+import type { DeviceProfile, StorageItemCheck, StorageItemType, StorageParams, SysexPorts, SysexStorageRecipe, TimedSysex, TimerClock } from '@miditools/core';
+
+/** Collection ends a second after the last reply (or the send): devices answer within a few ms, a busy USB hub slower. */
+export const SANDBOX_QUIET_MS = 1000;
+/** And ten seconds after the send at the latest, so a device that keeps sending cannot hold the sandbox. */
+export const SANDBOX_MAX_MS = 10000;
+/** The SysEx device id the sandbox starts with, and the one core's simulated device answers to. */
+export const DEFAULT_DEVICE_ID = 0x10;
+/** Slots the simulated device holds per item type (fewer where the recipe has no {slot}). */
+export const SIMULATED_SLOTS = 4;
+/** The made-up name of simulated slot `slot` (0-based). */
+export const simulatedName = (slot: number) => `INIT ${String(slot + 1).padStart(2, '0')}`;
+
+/** One storage recipe the sandbox can read with: it has a request and a response. */
+export interface SandboxRecipe {
+  /** `<route index>:<item type>`, unique on the page. */
+  key: string;
+  route: number;
+  type: StorageItemType;
+  recipe: SysexStorageRecipe;
+  label: string;
+}
+
+export function readableRecipes(p: DeviceProfile): SandboxRecipe[] {
+  const out: SandboxRecipe[] = [];
+  (p.storage?.routes ?? []).forEach((r, i) => {
+    for (const [type, recipe] of Object.entries(r.sysex_storage_recipes ?? {})) {
+      if (!recipe?.request || !recipe.response) continue;
+      out.push({ key: `${i}:${type}`, route: i, type: type as StorageItemType, recipe, label: `${type} · route ${i + 1}` });
+    }
+  });
+  return out;
+}
+
+/** Whether a template has the placeholder `{field…}`, so the sandbox asks for its value. */
+export const templateUses = (template: string | undefined, field: 'device' | 'channel' | 'bank' | 'slot'): boolean =>
+  !!template && new RegExp(`\\{${field}[}+:]`).test(template);
+
+/** The profile's banks and slot count for an item type, when it lists them. */
+export function itemLayout(p: DeviceProfile, type: StorageItemType): { banks?: string[]; slots?: number } {
+  const t = p.storage?.item_types?.find((x) => x.type === type);
+  return { banks: t?.banks, slots: t?.slots };
+}
+
+const unpackedSize = (packed: number, recipe: SysexStorageRecipe) =>
+  (recipe.packing ?? 'none') === 'none' ? packed : Math.floor(packed / 8) * 7 + Math.max(0, (packed % 8) - 1);
+
+/**
+ * Bytes of item data a dump of this recipe carries, from its `length`; null where the recipe cannot say. The fixed
+ * part of each message is measured by building one empty dump with core.
+ */
+export function itemSize(recipe: SysexStorageRecipe): number | null {
+  const count = recipe.messages ?? 1;
+  if (recipe.length === undefined) return count === 1 ? (recipe.name ? recipe.name.offset + recipe.name.length : 16) : null;
+  const fixed = buildStorageDump({ ...recipe, length: undefined, messages: 1 }, { slot: 0, bank: 0, deviceId: DEFAULT_DEVICE_ID, channel: 1, message: 0 }, [])[0].length;
+  let total = 0;
+  for (let i = 0; i < count; i++) {
+    const len = Array.isArray(recipe.length) ? recipe.length[i] : recipe.length;
+    if (len === undefined || len < fixed) return null;
+    total += unpackedSize(len - fixed, recipe);
+  }
+  return total;
+}
+
+/** One simulated item's data: zeros, with its made-up name at the recipe's name location when there is room. */
+export function simulatedItemData(recipe: SysexStorageRecipe, slot: number): Uint8Array | null {
+  const size = itemSize(recipe);
+  if (size === null) return null;
+  const data = new Uint8Array(size);
+  const loc = recipe.name;
+  if (loc && loc.offset + loc.length <= size) {
+    const name = simulatedName(slot).padEnd(loc.length, ' ').slice(0, loc.length);
+    for (let i = 0; i < loc.length; i++) data[loc.offset + i] = name.charCodeAt(i);
+  }
+  return data;
+}
+
+/**
+ * The items the page's simulated device holds, per item type, for core's simulatedDeviceFor: slots 1–4 named
+ * INIT 01–INIT 04 (only slot 1 where the request has no {slot}), in the first bank. A recipe whose dump can't be built
+ * is left out, and the device just doesn't answer it.
+ */
+export function simulatedItems(p: DeviceProfile): Record<string, { slot: number; bank?: number; data: Uint8Array }[]> {
+  const out: Record<string, { slot: number; bank?: number; data: Uint8Array }[]> = {};
+  for (const r of readableRecipes(p)) {
+    if (out[r.type]) continue; // simulatedDeviceFor answers with the first route that has the type.
+    const slots = templateUses(r.recipe.request, 'slot') ? SIMULATED_SLOTS : 1;
+    const bank = templateUses(r.recipe.request, 'bank') ? 0 : undefined;
+    try {
+      const items = Array.from({ length: slots }, (_, slot) => {
+        const data = simulatedItemData(r.recipe, slot);
+        if (!data) throw new Error('no size');
+        // Checks the dump builds; the device builds its own.
+        buildStorageDump(r.recipe, { slot, bank, deviceId: DEFAULT_DEVICE_ID, channel: 1 }, data);
+        return { slot, ...(bank !== undefined ? { bank } : {}), data };
+      });
+      out[r.type] = items;
+    } catch {
+      // Left out: the recipe's dump can't be built from its length.
+    }
+  }
+  return out;
+}
+
+/** A recipe read: what was sent, every SysEx reply with its time, and core's check (null without replies). */
+export interface RecipeRead {
+  request: Uint8Array;
+  replies: TimedSysex[];
+  check: StorageItemCheck | null;
+}
+
+export interface ExchangeOptions {
+  clock?: TimerClock;
+  signal?: AbortSignal;
+}
+
+/**
+ * Sends the recipe's dump request and collects every SysEx reply until the line is quiet, so a reply with a wrong
+ * byte is shown and checked rather than waited past. Throws core's StorageRecipeError before sending when the
+ * request can't be filled.
+ */
+export async function readRecipe(ports: SysexPorts, recipe: SysexStorageRecipe, params: StorageParams, options: ExchangeOptions = {}): Promise<RecipeRead> {
+  const request = fillStorageRequest(recipe, params);
+  const replies = await exchangeSysex(ports, request, { until: { quietMs: SANDBOX_QUIET_MS, maxMs: SANDBOX_MAX_MS }, paceMs: recipe.pace_ms, ...options });
+  return { request, replies, check: replies.length ? checkStorageItem(recipe, replies.map((r) => r.data), params) : null };
+}
+
+/** Whether a check finds nothing wrong: every message matches with a right checksum, and count and lengths are right. */
+export const checkOk = (c: StorageItemCheck): boolean => c.messages.every((m) => m.match && m.checksum !== false) && c.count === null && c.length.length === 0;
+
+/** Every problem of a check, in reading order, as the sandbox lists them. */
+export function checkProblems(c: StorageItemCheck, replies: readonly ArrayLike<number>[]): string[] {
+  const hex = (b: number) => b.toString(16).toUpperCase().padStart(2, '0');
+  const out: string[] = [];
+  if (c.count) out.push(`Count: ${c.count}.`);
+  for (const l of c.length) out.push(`Length: ${l}.`);
+  c.messages.forEach((m, i) => {
+    if (!m.match) {
+      const got = replies[i]?.[m.mismatchAt!];
+      out.push(
+        got === undefined
+          ? `Message ${i + 1} ends at byte ${m.mismatchAt}: the recipe expects ${m.expected} there.`
+          : `Message ${i + 1}, byte ${m.mismatchAt}: got ${hex(got)}, the recipe expects ${m.expected}.`,
+      );
+    }
+    if (m.checksum === false) out.push(`Message ${i + 1}: wrong checksum.`);
+  });
+  return out;
+}
+
+/** Raw text parsed: the messages to send, the bytes that are not part of a whole SysEx message, or why it isn't hex. */
+export interface RawParse {
+  messages: Uint8Array[];
+  stray: number[];
+  error: string | null;
+}
+
+export function parseRaw(text: string): RawParse {
+  if (!text.trim()) return { messages: [], stray: [], error: null };
+  let bytes: Uint8Array;
+  try {
+    bytes = parseBytes(text);
+  } catch {
+    return { messages: [], stray: [], error: 'Not hex bytes: write two hex digits per byte, such as F0 7E 7F 06 01 F7.' };
+  }
+  return { ...splitSysex(bytes), error: null };
+}
+
+/** One raw message sent and the replies it got. */
+export interface RawExchange {
+  sent: Uint8Array;
+  replies: TimedSysex[];
+}
+
+/** Sends each message in turn, collecting every SysEx reply to it until the line is quiet. */
+export async function sendRaw(ports: SysexPorts, messages: readonly Uint8Array[], options: ExchangeOptions = {}): Promise<RawExchange[]> {
+  const out: RawExchange[] = [];
+  for (const sent of messages) {
+    const replies = await exchangeSysex(ports, sent, { until: { quietMs: SANDBOX_QUIET_MS, maxMs: SANDBOX_MAX_MS }, ...options });
+    out.push({ sent, replies });
+  }
+  return out;
+}
+
+/** Each reply's gap: from the send for the first, from the previous reply for the others, ms. */
+export const replyGaps = (replies: readonly TimedSysex[]): number[] => replies.map((r, i) => (i === 0 ? r.t : r.t - replies[i - 1].t));
+
+/** Bytes in rows of `per`, each with the offset of its first byte. */
+export function hexRows(bytes: ArrayLike<number>, per = 16): { offset: number; bytes: number[] }[] {
+  const out: { offset: number; bytes: number[] }[] = [];
+  for (let i = 0; i < bytes.length; i += per) out.push({ offset: i, bytes: Array.from(bytes).slice(i, i + per) });
+  return out;
+}

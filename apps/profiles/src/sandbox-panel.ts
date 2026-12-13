@@ -1,0 +1,514 @@
+/**
+ * The "SysEx sandbox" section of a device page (Profiles proposal §7, §10): read one item with a storage recipe and
+ * check the answer byte by byte, or send any SysEx message and see every reply with its timing. It sends through the
+ * output and input chosen in Test on the device. Everything that sends uses the accent colour; write mode stays off.
+ */
+import { decodeStorageItem, fillStorageRequest, fillStorageWrite, formatBytes, StorageRecipeError } from '@miditools/core';
+import type { DeviceProfile, Scheduler, StorageItemCheck, StorageParams, SysexPorts, TimedSysex } from '@miditools/core';
+import { h } from '@miditools/ui';
+import {
+  checkOk,
+  checkProblems,
+  DEFAULT_DEVICE_ID,
+  hexRows,
+  itemLayout,
+  parseRaw,
+  readableRecipes,
+  readRecipe,
+  replyGaps,
+  sendRaw,
+  SIMULATED_SLOTS,
+  simulatedName,
+  templateUses,
+  type RawExchange,
+  type RawParse,
+  type RecipeRead,
+  type SandboxRecipe,
+} from './sandbox';
+
+export interface SandboxOptions {
+  /** The page's one scheduler (Core spec §4.2); its clock times the exchanges. */
+  scheduler: Scheduler;
+  /** The output and input chosen in Test on the device, or null until both are. */
+  ports(): SysexPorts | null;
+  /** The channel chosen in Test on the device, 1–16, for recipes with {channel}. */
+  channel(): number;
+}
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const ms = (v: number) => `${Math.round(v)} ms`;
+const hex2 = (b: number) => b.toString(16).toUpperCase().padStart(2, '0');
+const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
+
+/** Why write mode can't be switched on (Profiles proposal §7). */
+export const WRITE_OFF_REASON =
+  'Write mode can’t be switched on yet: before anything is written to a device, the Librarian first makes a backup of what it replaces, and the Librarian isn’t built yet. Nothing in this sandbox sends a write message.';
+
+/** A byte that doesn't fit the recipe, to mark in the hex view. */
+interface Miss {
+  at: number;
+  expected: string;
+}
+
+/** The bytes of one message in rows of 16, each row with the offset of its first byte; `miss` is marked. */
+export function hexTable(bytes: Uint8Array, miss?: Miss): HTMLElement {
+  const rows = hexRows(bytes);
+  // A message that ends early: the missing byte gets a cell of its own.
+  if (miss && miss.at >= bytes.length) {
+    if (!rows.length || rows[rows.length - 1].bytes.length === 16) rows.push({ offset: bytes.length, bytes: [] });
+  }
+  return h(
+    'table',
+    { class: 'hex num', 'aria-label': 'Bytes' },
+    h(
+      'tbody',
+      {},
+      ...rows.map((r) =>
+        h(
+          'tr',
+          {},
+          h('th', { scope: 'row', class: 'off' }, String(r.offset)),
+          h(
+            'td',
+            {},
+            // Spaces between the bytes, so copied or read text keeps them apart.
+            ...r.bytes.flatMap((b, i) => [
+              i ? ' ' : '',
+              miss && r.offset + i === miss.at
+                ? h('mark', { class: 'miss', 'data-offset': r.offset + i, title: `Byte ${miss.at}: expected ${miss.expected}` }, hex2(b))
+                : h('span', { class: 'b' }, hex2(b)),
+            ]),
+            miss && miss.at >= bytes.length && r === rows[rows.length - 1]
+              ? [r.bytes.length ? ' ' : '', h('mark', { class: 'miss gone', 'data-offset': miss.at, title: `Byte ${miss.at} is missing: expected ${miss.expected}` }, '··')]
+              : null,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/** One received message: its number, size, gap and bytes, with its checksum verdict when the recipe has one. */
+function messageBlock(i: number, reply: TimedSysex, gap: number, check?: StorageItemCheck['messages'][number]): HTMLElement {
+  const when = i === 0 ? `${ms(gap)} after the request` : `${ms(gap)} after message ${i}`;
+  return h(
+    'div',
+    { class: 'reply-msg', role: 'group', 'aria-label': `Message ${i + 1}` },
+    h(
+      'p',
+      { class: 'msg-head' },
+      h('span', { class: 'msg-n' }, `Message ${i + 1}`),
+      h('span', { class: 'dim num' }, `${reply.data.length} bytes · ${when}`),
+      check ? h('span', { class: `status${check.match ? '' : ' weak'}`, 'data-match': check.match ? 'yes' : 'no' }, check.match ? 'Fits the response' : `Differs at byte ${check.mismatchAt}`) : null,
+      check?.checksum !== undefined ? h('span', { class: `status${check.checksum ? '' : ' weak'}`, 'data-checksum': check.checksum ? 'ok' : 'wrong' }, check.checksum ? 'Checksum right' : 'Wrong checksum') : null,
+    ),
+    hexTable(reply.data, check && !check.match ? { at: check.mismatchAt!, expected: check.expected! } : undefined),
+  );
+}
+
+const noAnswer = (lines: string) =>
+  h('div', { class: 'answer', 'data-state': 'none' }, h('h4', {}, 'No answer'), h('p', { class: 'dim' }, lines));
+
+const NO_ANSWER_LINES = 'Nothing came back within a second. Check the input port, the cable back from the device, and that the device answers SysEx (some need it switched on in a menu).';
+
+export class SandboxPanel {
+  readonly section: HTMLElement;
+  private readonly recipes: SandboxRecipe[];
+  private key: string;
+  private slot = '1';
+  private bank = 0;
+  private device = hex2(DEFAULT_DEVICE_ID);
+  private raw = '';
+  /** The exchange in flight; aborted by a newer one, a port change or leaving the page. */
+  private ctl: AbortController | null = null;
+  /** The last recipe read that fitted, to fill the write message shown (never sent). */
+  private lastRead: { key: string; params: StorageParams; read: RecipeRead } | null = null;
+  /** Ports the state line was last drawn for. */
+  private drawnPorts: string | null = null;
+  private disposed = false;
+
+  private portLine = h('div', { class: 'sbx-ports' });
+  private recipeFields = h('div', { class: 'fields' });
+  private requestView = h('dd', { class: 'num', id: 'sbx-request' });
+  private readBtn: HTMLButtonElement;
+  private recipeResult = h('div', { class: 'sbx-result', role: 'status', 'aria-live': 'polite', 'aria-label': 'Recipe answer' });
+  private rawInput: HTMLTextAreaElement;
+  private rawParse = h('div', { class: 'raw-parse', id: 'sbx-raw-parse' });
+  private sendBtn: HTMLButtonElement;
+  private rawResult = h('div', { class: 'sbx-result', role: 'status', 'aria-live': 'polite', 'aria-label': 'Raw answer' });
+  private writeView = h('div', { class: 'write-view' });
+
+  constructor(
+    private readonly p: DeviceProfile,
+    private readonly options: SandboxOptions,
+  ) {
+    this.recipes = readableRecipes(p);
+    this.key = this.recipes[0]?.key ?? '';
+    this.readBtn = h('button', { id: 'sbx-read', class: 'btn send', type: 'button', onclick: () => void this.read() }, 'Send request');
+    this.sendBtn = h('button', { id: 'sbx-send', class: 'btn send', type: 'button', onclick: () => void this.sendRaw() }, 'Send');
+    this.rawInput = h('textarea', {
+      id: 'sbx-raw',
+      class: 'num',
+      rows: 3,
+      spellcheck: 'false',
+      autocomplete: 'off',
+      placeholder: 'F0 7E 7F 06 01 F7',
+      oninput: () => {
+        this.raw = this.rawInput.value;
+        this.updateRaw();
+      },
+    });
+    this.section = h(
+      'section',
+      { class: 'sec test sandbox', id: 'sec-sandbox', 'aria-labelledby': 'sec-sandbox-h' },
+      h('h2', { id: 'sec-sandbox-h', tabindex: -1 }, 'SysEx sandbox'),
+      h('p', { class: 'dim' }, 'Send a storage recipe’s dump request, or any SysEx message, and read the answer byte by byte. It uses the output and input chosen in Test on the device.'),
+      this.portLine,
+      h('div', { class: 'group', role: 'group', 'aria-label': 'Read with a storage recipe' }, h('h3', {}, 'Read with a storage recipe'), ...this.recipePart()),
+      h(
+        'div',
+        { class: 'group', role: 'group', 'aria-label': 'Raw SysEx' },
+        h('h3', {}, 'Raw SysEx'),
+        h('div', { class: 'field wide' }, h('label', { for: 'sbx-raw' }, 'Messages to send (hex)'), this.rawInput),
+        this.rawParse,
+        h('p', { class: 'actions' }, this.sendBtn),
+        this.rawResult,
+      ),
+      h('div', { class: 'group', role: 'group', 'aria-label': 'Write mode' }, h('h3', {}, 'Write mode'), ...this.writePart()),
+    );
+    this.drawRecipeFields();
+    this.updateRequest();
+    this.updateRaw();
+    this.portsChanged();
+  }
+
+  /** After Test on the device changes its ports or channel: aborts an exchange on old ports, redraws what changed. */
+  portsChanged(): void {
+    if (this.disposed) return;
+    const ports = this.options.ports();
+    const key = ports ? `${ports.output.id}|${ports.input.id}` : '';
+    if (key !== this.drawnPorts) {
+      this.drawnPorts = key;
+      if (this.ctl) {
+        this.ctl.abort();
+        this.ctl = null;
+        this.recipeResult.replaceChildren();
+        this.rawResult.replaceChildren();
+      }
+      this.portLine.replaceChildren(
+        ports
+          ? h(
+              'p',
+              { class: 'dim' },
+              `Sends to ${ports.output.name}, replies from ${ports.input.name}.`,
+              ports.output.kind === 'simulated' && this.recipes.length
+                ? h('span', { class: 'sim-note' }, ` Simulated data: the simulated device answers this profile’s recipes with made-up items (zeros, named ${simulatedName(0)} to ${simulatedName(SIMULATED_SLOTS - 1)} where a recipe has a name), not anything read from a real device.`)
+                : null,
+            )
+          : h('div', { class: 'midi-state', role: 'status' }, h('h3', {}, 'Choose the ports first'), h('p', { class: 'dim' }, 'Choose an output and an input for replies in Test on the device above; the sandbox sends and listens through them.')),
+      );
+    }
+    this.updateButtons();
+    this.updateRequest();
+  }
+
+  /** Aborts an exchange still waiting; its listener and timers go with it. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.ctl?.abort();
+    this.ctl = null;
+  }
+
+  private current(): SandboxRecipe | undefined {
+    return this.recipes.find((r) => r.key === this.key);
+  }
+
+  // ---- recipe mode ----
+
+  private recipePart(): HTMLElement[] {
+    if (!this.recipes.length) {
+      const files = (this.p.storage?.routes ?? []).some((r) => r.type === 'files');
+      return [
+        h(
+          'div',
+          { class: 'midi-state', role: 'status', id: 'sbx-no-recipes' },
+          h('h3', {}, 'No SysEx storage recipes for this device'),
+          h('p', { class: 'dim' }, files ? 'Its profile keeps items as files on a card or drive, which are not read over MIDI.' : 'Its profile doesn’t say how to request a dump over SysEx yet.'),
+          h('p', { class: 'dim' }, 'Raw SysEx below still sends any message and shows what comes back.'),
+        ),
+      ];
+    }
+    return [
+      this.recipeFields,
+      h('dl', { class: 'facts' }, h('dt', {}, 'Request'), this.requestView),
+      h('p', { class: 'actions' }, this.readBtn),
+      this.recipeResult,
+    ];
+  }
+
+  private drawRecipeFields(): void {
+    const r = this.current();
+    if (!r) return;
+    const focused = (document.activeElement as HTMLElement | null)?.id;
+    const field = (id: string, label: string, el: HTMLElement) => h('div', { class: 'field' }, h('label', { for: id }, label), el);
+    const recipeSel = h('select', { id: 'sbx-recipe' }, ...this.recipes.map((x) => h('option', { value: x.key }, x.label)));
+    recipeSel.value = this.key;
+    recipeSel.addEventListener('change', () => {
+      this.key = recipeSel.value;
+      this.slot = '1';
+      this.bank = 0;
+      this.recipeResult.replaceChildren();
+      this.drawRecipeFields();
+      this.updateRequest();
+    });
+    const { banks, slots } = itemLayout(this.p, r.type);
+    const fields: HTMLElement[] = [field('sbx-recipe', 'Recipe', recipeSel)];
+    if (templateUses(r.recipe.request, 'slot')) {
+      const slot = h('input', { id: 'sbx-slot', type: 'number', min: 1, ...(slots ? { max: slots } : {}), step: 1, value: this.slot });
+      slot.addEventListener('input', () => {
+        this.slot = slot.value;
+        this.updateRequest();
+      });
+      fields.push(field('sbx-slot', slots ? `Slot (1–${slots})` : 'Slot', slot));
+    } else fields.push(h('p', { class: 'dim field-note' }, 'This request has no slot: it reads the one item the device has for it.'));
+    if (templateUses(r.recipe.request, 'bank')) {
+      const bank = banks?.length
+        ? h('select', { id: 'sbx-bank' }, ...banks.map((b, i) => h('option', { value: String(i) }, b)))
+        : h('input', { id: 'sbx-bank', type: 'number', min: 1, step: 1, value: String(this.bank + 1) });
+      bank.value = banks?.length ? String(this.bank) : String(this.bank + 1);
+      bank.addEventListener(banks?.length ? 'change' : 'input', () => {
+        this.bank = banks?.length ? Number(bank.value) : Number(bank.value) - 1;
+        this.updateRequest();
+      });
+      fields.push(field('sbx-bank', 'Bank', bank));
+    }
+    if (templateUses(r.recipe.request, 'device') || templateUses(r.recipe.response, 'device')) {
+      const dev = h('input', { id: 'sbx-device', class: 'num', type: 'text', maxlength: 2, size: 3, value: this.device, autocomplete: 'off', spellcheck: 'false' });
+      dev.addEventListener('input', () => {
+        this.device = dev.value;
+        this.updateRequest();
+      });
+      fields.push(field('sbx-device', 'Device id (hex)', dev));
+    }
+    if (templateUses(r.recipe.request, 'channel')) fields.push(h('p', { class: 'dim field-note', id: 'sbx-channel' }, `Channel ${this.options.channel()}, as chosen in Test on the device.`));
+    this.recipeFields.replaceChildren(...fields);
+    if (focused) document.getElementById(focused)?.focus();
+  }
+
+  /** The values the request is filled with, or why they can't be used. */
+  private params(): StorageParams | string {
+    const r = this.current()!;
+    const uses = (f: 'slot' | 'bank' | 'device') => templateUses(r.recipe.request, f) || templateUses(r.recipe.response, f);
+    const out: StorageParams = { slot: 0, channel: this.options.channel() };
+    if (uses('slot')) {
+      const n = Number(this.slot);
+      const { slots } = itemLayout(this.p, r.type);
+      if (!/^\d+$/.test(this.slot.trim()) || n < 1 || (slots !== undefined && n > slots)) return slots ? `Choose a slot from 1 to ${slots}.` : 'Choose a slot from 1 up.';
+      out.slot = n - 1;
+    }
+    if (uses('bank')) {
+      if (!Number.isInteger(this.bank) || this.bank < 0) return 'Choose a bank from 1 up.';
+      out.bank = this.bank;
+    }
+    if (uses('device')) {
+      if (!/^[0-7][0-9a-f]$/i.test(this.device.trim())) return 'The device id is one byte in hex, 00 to 7F.';
+      out.deviceId = parseInt(this.device.trim(), 16);
+    }
+    return out;
+  }
+
+  /** The request as it will be sent, filled by core; a value that doesn't fit says so instead. */
+  private request(): { params: StorageParams; bytes: Uint8Array } | string {
+    const r = this.current();
+    if (!r) return 'No recipe.';
+    const params = this.params();
+    if (typeof params === 'string') return params;
+    try {
+      return { params, bytes: fillStorageRequest(r.recipe, params) };
+    } catch (e) {
+      return e instanceof StorageRecipeError ? `The recipe can’t be filled: ${e.message}` : message(e);
+    }
+  }
+
+  private updateRequest(): void {
+    if (!this.current()) return;
+    const req = this.request();
+    if (typeof req === 'string') {
+      this.requestView.replaceChildren(h('span', { class: 'problem' }, req));
+    } else this.requestView.replaceChildren(formatBytes(req.bytes));
+    const ch = document.getElementById('sbx-channel');
+    if (ch && this.section.contains(ch)) ch.textContent = `Channel ${this.options.channel()}, as chosen in Test on the device.`;
+    this.updateButtons();
+    this.updateWrite();
+  }
+
+  private updateButtons(): void {
+    const ports = this.options.ports();
+    const req = this.current() ? this.request() : 'No recipe.';
+    this.readBtn.disabled = !ports || typeof req === 'string';
+    this.readBtn.title = !ports ? 'Choose an output and an input in Test on the device first' : typeof req === 'string' ? req : '';
+    const parse = parseRaw(this.raw);
+    this.sendBtn.disabled = !ports || !!parse.error || parse.messages.length === 0;
+    this.sendBtn.title = !ports ? 'Choose an output and an input in Test on the device first' : parse.messages.length === 0 ? 'Type at least one whole SysEx message, F0 … F7' : '';
+    if (!this.readBtn.title) this.readBtn.removeAttribute('title');
+    if (!this.sendBtn.title) this.sendBtn.removeAttribute('title');
+  }
+
+  /** A new exchange: the one still waiting is cancelled. */
+  private begin(): AbortController {
+    this.ctl?.abort();
+    const ctl = new AbortController();
+    this.ctl = ctl;
+    return ctl;
+  }
+
+  private async read(): Promise<void> {
+    const r = this.current();
+    const ports = this.options.ports();
+    const req = this.request();
+    if (!r || !ports || typeof req === 'string') return;
+    const ctl = this.begin();
+    this.lastRead = null;
+    this.updateWrite();
+    this.recipeResult.replaceChildren(h('p', { class: 'dim' }, 'Waiting for replies, until the line is quiet for a second…'));
+    let read: RecipeRead;
+    try {
+      read = await readRecipe(ports, r.recipe, req.params, { clock: this.options.scheduler.clock, signal: ctl.signal });
+    } catch (e) {
+      if (ctl.signal.aborted || isAbort(e) || this.disposed) return;
+      this.recipeResult.replaceChildren(h('p', { class: 'problem' }, `Could not send the request: ${message(e)}`));
+      if (this.ctl === ctl) this.ctl = null;
+      return;
+    }
+    if (this.ctl !== ctl || this.disposed) return;
+    this.ctl = null;
+    if (read.check && checkOk(read.check)) this.lastRead = { key: r.key, params: req.params, read };
+    this.recipeResult.replaceChildren(recipeAnswer(this.p, r, req.params, read));
+    this.updateWrite();
+  }
+
+  // ---- raw mode ----
+
+  private updateRaw(): void {
+    this.rawParse.replaceChildren(...rawParseView(parseRaw(this.raw)));
+    this.updateButtons();
+  }
+
+  private async sendRaw(): Promise<void> {
+    const ports = this.options.ports();
+    const parse = parseRaw(this.raw);
+    if (!ports || parse.error || !parse.messages.length) return;
+    const ctl = this.begin();
+    this.rawResult.replaceChildren(h('p', { class: 'dim' }, 'Waiting for replies, until the line is quiet for a second…'));
+    let done: RawExchange[];
+    try {
+      done = await sendRaw(ports, parse.messages, { clock: this.options.scheduler.clock, signal: ctl.signal });
+    } catch (e) {
+      if (ctl.signal.aborted || isAbort(e) || this.disposed) return;
+      this.rawResult.replaceChildren(h('p', { class: 'problem' }, `Could not send: ${message(e)}`));
+      if (this.ctl === ctl) this.ctl = null;
+      return;
+    }
+    if (this.ctl !== ctl || this.disposed) return;
+    this.ctl = null;
+    this.rawResult.replaceChildren(...done.map((x, i) => rawAnswer(x, i, done.length)));
+  }
+
+  // ---- write mode ----
+
+  private writePart(): HTMLElement[] {
+    const sw = h('input', { id: 'sbx-write', type: 'checkbox', role: 'switch', disabled: true, 'aria-describedby': 'sbx-write-why' });
+    return [
+      h('label', { class: 'switch', for: 'sbx-write' }, sw, h('span', {}, 'Write mode'), h('span', { class: 'status weak' }, 'Off')),
+      h('p', { class: 'dim', id: 'sbx-write-why' }, WRITE_OFF_REASON),
+      this.writeView,
+    ];
+  }
+
+  /** The current recipe's write message, filled where it can be: shown, never sent. */
+  private updateWrite(): void {
+    const r = this.current();
+    if (!r) {
+      this.writeView.replaceChildren();
+      return;
+    }
+    if (!r.recipe.write) {
+      this.writeView.replaceChildren(h('p', { class: 'dim' }, 'This recipe has no write message.'));
+      return;
+    }
+    const req = this.request();
+    let shown: string;
+    let note: string;
+    const last = this.lastRead && this.lastRead.key === r.key && typeof req !== 'string' && JSON.stringify(this.lastRead.params) === JSON.stringify(req.params) ? this.lastRead : null;
+    try {
+      if (typeof req === 'string') throw new StorageRecipeError(req);
+      const data = last ? decodeStorageItem(r.recipe, last.read.replies.map((x) => x.data)) : undefined;
+      shown = formatBytes(fillStorageWrite(r.recipe, req.params, data));
+      note = last ? 'Filled with the item just read. Shown only: it is never sent.' : 'Shown only: it is never sent.';
+    } catch {
+      shown = r.recipe.write;
+      note = r.recipe.write.includes('{data}') ? 'The template; {data} fills in after a read that fits the recipe. Shown only: it is never sent.' : 'The template. Shown only: it is never sent.';
+    }
+    this.writeView.replaceChildren(h('dl', { class: 'facts' }, h('dt', {}, 'Write message'), h('dd', { class: 'num', id: 'sbx-write-msg' }, shown)), h('p', { class: 'dim' }, note));
+  }
+}
+
+function rawParseView(parse: RawParse): HTMLElement[] {
+  if (parse.error) return [h('p', { class: 'problem', role: 'alert' }, parse.error)];
+  const out: HTMLElement[] = [];
+  const n = parse.messages.length;
+  out.push(h('p', { class: 'dim' }, n ? `${n} SysEx message${n === 1 ? '' : 's'} to send, each waiting for its replies.` : 'Nothing to send yet: type whole SysEx messages, F0 … F7.'));
+  if (parse.stray.length)
+    out.push(
+      h(
+        'p',
+        { class: 'problem', id: 'sbx-stray' },
+        `Stray bytes, not sent: `,
+        h('span', { class: 'num' }, formatBytes(parse.stray)),
+        ` (${parse.stray.length} byte${parse.stray.length === 1 ? '' : 's'} outside a whole F0 … F7 message).`,
+      ),
+    );
+  return out;
+}
+
+function rawAnswer(x: RawExchange, i: number, of: number): HTMLElement {
+  const gaps = replyGaps(x.replies);
+  return h(
+    'div',
+    { class: 'answer', role: 'group', 'aria-label': of > 1 ? `Answer to message ${i + 1}` : 'Answer' },
+    h('p', {}, h('span', { class: 'dim' }, 'Sent '), h('span', { class: 'num' }, formatBytes(x.sent))),
+    x.replies.length
+      ? h('div', {}, h('h4', {}, `${x.replies.length} repl${x.replies.length === 1 ? 'y' : 'ies'}`), ...x.replies.map((r, j) => messageBlock(j, r, gaps[j])))
+      : noAnswer(NO_ANSWER_LINES),
+  );
+}
+
+function recipeAnswer(p: DeviceProfile, r: SandboxRecipe, params: StorageParams, read: RecipeRead): HTMLElement {
+  if (!read.check) return noAnswer(NO_ANSWER_LINES);
+  const c = read.check;
+  const ok = checkOk(c);
+  const { banks } = itemLayout(p, r.type);
+  const allMatch = c.messages.every((m) => m.match);
+  const name = c.name !== null ? c.name || '(empty)' : !r.recipe.name ? 'This recipe has no name location' : allMatch ? 'Not in the answer' : 'Not decoded: the answer doesn’t fit the recipe';
+  const problems = checkProblems(c, read.replies.map((x) => x.data));
+  const gaps = replyGaps(read.replies);
+  return h(
+    'div',
+    { class: 'answer', 'data-state': ok ? 'ok' : 'problem' },
+    h('p', {}, ok ? h('span', { class: 'status', 'data-verdict': 'ok' }, 'Fits the recipe') : h('span', { class: 'status weak', 'data-verdict': 'problem' }, 'Doesn’t fit the recipe')),
+    h(
+      'dl',
+      { class: 'facts' },
+      h('dt', {}, 'Slot'),
+      h('dd', { class: 'num' }, templateUses(r.recipe.request, 'slot') ? String(params.slot + 1) : 'None in this request'),
+      ...(params.bank !== undefined ? [h('dt', {}, 'Bank'), h('dd', {}, banks?.[params.bank] ?? String(params.bank + 1))] : []),
+      h('dt', {}, 'Name'),
+      h('dd', { id: 'sbx-name', class: c.name !== null ? 'num' : 'dim' }, name),
+      h('dt', {}, 'Messages'),
+      h('dd', { class: 'num' }, `${read.replies.length} of ${r.recipe.messages ?? 1}`),
+    ),
+    problems.length ? h('ul', { class: 'problems', 'aria-label': 'Problems' }, ...problems.map((x) => h('li', {}, x))) : null,
+    ...read.replies.map((x, i) => messageBlock(i, x, gaps[i], c.messages[i])),
+  );
+}
