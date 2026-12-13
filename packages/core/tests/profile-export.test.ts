@@ -153,7 +153,7 @@ describe('extensionFromProfile', () => {
 
   test('with the CSV of the profile and its pin it resolves back to the same profile', () => {
     for (const p of [boxTwo(), synth()]) {
-      const back = resolveProfile({ controlsCsv: controlsCsvOf(p) ?? undefined, triggersCsv: triggersCsvOf(p) ?? undefined, pin: PIN, extension: extensionFromProfile(p) });
+      const back = resolveProfile({ controlsCsv: controlsCsvOf(p) ?? undefined, triggersCsv: triggersCsvOf(p) ?? undefined, pin: PIN, extension: extensionFromProfile(p), attribution: [EXTENSIONS_ATTRIBUTION] });
       expect(back).toEqual(p);
     }
   });
