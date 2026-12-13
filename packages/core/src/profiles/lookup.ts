@@ -116,8 +116,17 @@ export function profileLoader(opts: { base?: string; fetch?: Fetch } = {}): Prof
     return res.json();
   };
   return {
-    index: () =>
-      (idx ??= load('index.json').then((v) => validateProfileIndex(v))),
+    index() {
+      if (!idx) {
+        const p = load('index.json').then((v) => validateProfileIndex(v));
+        // A failed load is not kept, so "Try again" fetches again.
+        p.catch(() => {
+          if (idx === p) idx = null;
+        });
+        idx = p;
+      }
+      return idx;
+    },
     profile(id) {
       if (id === GENERAL_MIDI_ID) return Promise.resolve(generalMidi());
       if (!/^[a-z][a-z0-9]{0,15}$/.test(id)) return Promise.reject(new ProfileError(`Not a profile id: ${id}`));

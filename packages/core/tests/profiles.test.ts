@@ -318,6 +318,23 @@ describe('published profiles', () => {
     await expect(loader.profile('nope')).rejects.toThrow(/HTTP 404/);
     await expect(loader.profile('../x')).rejects.toThrow(/Not a profile id/);
   });
+
+  test('a failed index load is not kept: the next call fetches again', async () => {
+    let calls = 0;
+    const loader = profileLoader({
+      fetch: async () => {
+        calls++;
+        if (calls === 1) return { ok: false, status: 503, json: async () => null };
+        return { ok: true, status: 200, json: async () => profileIndex(all) };
+      },
+    });
+    await expect(loader.index()).rejects.toThrow(/HTTP 503/);
+    expect((await loader.index()).profiles.length).toBe(all.length);
+    expect(calls).toBe(2);
+    // a good index is cached
+    await loader.index();
+    expect(calls).toBe(2);
+  });
 });
 
 describe('vocabulary', () => {
