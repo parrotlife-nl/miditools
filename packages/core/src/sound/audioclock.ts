@@ -1,12 +1,13 @@
 /**
- * performance.now() ms → AudioContext time, so synth sounds scheduled from the shared scheduler are heard when MIDI
- * sent with the same timestamp would be.
+ * performance.now() ms → AudioContext time (Core spec §4.2: audio is mapped onto the master clock, never the other
+ * way round), so synth sounds scheduled from the shared scheduler are heard when MIDI sent with the same timestamp
+ * would be.
  *
  * Why getOutputTimestamp(): it pairs the context time of the sample now leaving the speakers with the
  * performance.now() time it does so. Mapping through that pair includes the output latency, which mapping from
  * currentTime would not (currentTime runs ahead of what is heard by the output buffer). The pair is re-read on
- * every call and smoothed, because each reading jitters by a few ms with the audio callback while the two clocks
- * drift apart only by parts per million; a jump past RESYNC_MS (a resume, a device change) is taken at once.
+ * every call, because the audio clock drifts against performance.now(), and smoothed, because each reading jitters
+ * by a few ms with the audio callback; a jump past RESYNC_MS (a resume, a device change) is taken at once.
  */
 export type AudioTimeSource = Pick<AudioContext, 'currentTime' | 'state'> & Partial<Pick<AudioContext, 'getOutputTimestamp'>>;
 

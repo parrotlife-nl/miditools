@@ -67,7 +67,25 @@ look-ahead) can only be recalled where the port can clear its queue: `clear()` r
 (Chrome has no `MIDIOutput.clear()`), and those messages still go out. Ending notes that sound at `t` and a
 running MIDI clock is the caller's job: send note-offs or All Notes Off, and MIDI Stop, at `t`.
 
-`Metronome` (count-in of 1 or 2 bars, accent on beat 1) runs on a scheduler; the caller makes the sound.
+`Metronome` runs on a scheduler; the caller makes the sound. `start({ origin, tempo, meterMap, countInBars? })`
+takes a tempo map and a meter map in ticks (both required, each with an entry at tick 0; a fixed tempo is
+`[{ at: 0, bpm }]`). It clicks on every beat of the meter in force at `origin + tickToMs(beatTick, tempo)`, with an
+accent on beat 1 of each bar; bar lines follow the meter map as `barSeries`/`buildBars` lay them out, and compound
+meters count dotted quarters (6/8 = 2 beats). The count-in (0, 1 or 2 bars before `origin`) uses the tempo and meter
+at tick 0 and always clicks; beats after it click while `enabled`. A click more than `maxLateMs` late is skipped.
+
+**Audio time** (`src/sound/audioclock.ts`): `new AudioClock(ctx).toAudio(t)` gives the AudioContext time (s) at
+which a sound is heard at `performance.now()` time `t` (ms). It maps through `getOutputTimestamp()`, so output
+latency is included, re-reads it on every call (the audio clock drifts) and smooths each reading by a tenth; a jump
+of more than 20 ms (resume, device change) is taken at once. Without the timestamp (Safari), or with the context
+not running, it maps from `currentTime`. Tests pass a fake context and a `now` function.
+
+**Page clock and `?simspeed=N`** (`src/scheduler/accelerated.ts`): `pageClock(location.search)` is
+`performanceClock`, or an `AcceleratedClock` at speed N for end-to-end tests of simulated ports (`simSpeed(search)`
+reads N: 1 when absent, 0 or not a number; a negative N throws). `new AcceleratedClock(speed, base?)` runs `speed`×
+its base clock (default `performanceClock`; tests pass a `VirtualClock`). `createScheduler(clock)` makes the page's
+scheduler on a clock: the default one on `performanceClock`, otherwise ticking on the clock itself, with look-ahead
+and refill scaled by an accelerated clock's speed so they stay 200 ms and 25 ms of real time.
 
 ### Simulated ports (`src/simulated/`)
 
@@ -89,6 +107,7 @@ Same interface as hardware, deterministic with a `seed`. Delays and jitter take 
 - `createSysexDevice({ rules, replyDelay, gapMs, deviceId, channel, storage })`: answers requests from a table (hex
   text, `??` wildcards); Identity Reply by default. `storage: [{ recipe, items: [{ slot, bank?, data }] }]` makes it
   answer a storage recipe's dump requests with packed, checksummed dumps (`buildStorageDump`) of the unpacked `data`.
+  Without `deviceId` it answers on `SIMULATED_DEVICE_ID` (0x10).
 - `createFollower({ offset, pulsesPerNote, startResponseMs, tempoLagBeats })`: follows clock sent to its output,
   plays notes on its input. `startResponseMs`: first note no earlier than that after Start. `tempoLagBeats`: notes
   inside a beat keep the old tempo for that many beats after a tempo change. `setPulsesPerNote(n)` changes the grid between runs.
@@ -241,6 +260,8 @@ item.messages; item.data; item.name; item.problems;          // unpacked data; w
 matchStorageResponse(recipe, msg, { slot: 300, channel: 1 }); checkStorageLength(recipe, msgs);
 verifyStorageChecksum(recipe, msg); storageChecksum('roland', bytes);
 checkStorageItem(recipe, msgs, { slot: 300, channel: 1 });    // one verdict for a received item (below)
+matchStorageWrite(recipe, msg, { deviceId: 0x10 });          // is this message the recipe's write?
+storageWriteHead(recipe);                                     // fixed start of the write; null = any byte
 pack7bit(data, '7bit-msb-first'); unpack7bit(packed);         // also '7bit-msb-first-reversed', 'none'
 decodeStorageItem(recipe, msgs); decodeStorageName(recipe, data);
 buildStorageDump(recipe, params, data);                      // what the device sends (tests, the simulated device)

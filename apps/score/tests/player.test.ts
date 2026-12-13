@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { PPQ, Scheduler, VirtualClock, type MidiOutputPort } from '@miditools/core';
 import type { Performance, PlayNote } from '@miditools/notation';
-import { AudioClock, type AudioTimeSource } from '../src/audioclock';
 import { Player, type PlayerSound } from '../src/player';
 
 const Q = PPQ; // a quarter note; 500 ms at 120 BPM
@@ -213,37 +212,5 @@ describe('Score playback on the shared scheduler', () => {
       [60, T0 + 100 + 80],
       [62, T0 + 180 + 1000],
     ]);
-  });
-});
-
-describe('AudioClock', () => {
-  function ctx(state: AudioContextState, contextTime: number, performanceTime: number, currentTime = contextTime + 0.02): AudioTimeSource {
-    return { state, currentTime, getOutputTimestamp: () => ({ contextTime, performanceTime }) };
-  }
-
-  test('maps through the output timestamp, so output latency is included', () => {
-    const c = new AudioClock(ctx('running', 10, 5000), () => 5010);
-    // The sample heard at performance time 5000 is context time 10 s; t = 5100 is 100 ms later.
-    expect(c.toAudio(5100)).toBeCloseTo(10.1, 9);
-  });
-
-  test('smooths jitter, resyncs on a jump', () => {
-    let reading = { contextTime: 10, performanceTime: 5000 };
-    const c = new AudioClock({ state: 'running', currentTime: 0, getOutputTimestamp: () => reading });
-    expect(c.toAudio(6000)).toBeCloseTo(11, 9);
-    reading = { contextTime: 10.004, performanceTime: 5000 }; // 4 ms of jitter
-    expect(c.toAudio(6000)).toBeCloseTo(11.0004, 9);
-    reading = { contextTime: 20, performanceTime: 5000 }; // resumed after a pause
-    expect(c.toAudio(6000)).toBeCloseTo(21, 9);
-  });
-
-  test('without getOutputTimestamp (Safari) it schedules from currentTime', () => {
-    const c = new AudioClock({ state: 'running', currentTime: 7 }, () => 2000);
-    expect(c.toAudio(2100)).toBeCloseTo(7.1, 9);
-  });
-
-  test('a suspended context schedules from currentTime', () => {
-    const c = new AudioClock(ctx('suspended', 0, 0, 3), () => 1000);
-    expect(c.toAudio(1050)).toBeCloseTo(3.05, 9);
   });
 });

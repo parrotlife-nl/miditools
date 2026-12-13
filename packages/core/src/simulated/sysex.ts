@@ -33,7 +33,7 @@ export interface SysexDeviceOptions extends SimulatedPortOptions {
   rules?: SysexRule[];
   /** Identity for the default rule. */
   identity?: { manufacturer: number[]; family: number; model: number; version: number[] };
-  /** SysEx device id this device answers to (0x7F, "all", always matches). Default 0x10. */
+  /** SysEx device id this device answers to (0x7F, "all", always matches). Default SIMULATED_DEVICE_ID. */
   deviceId?: number;
   /** MIDI channel 1–16, for storage recipes with {channel}. Default 1. */
   channel?: number;
@@ -54,6 +54,9 @@ export interface SysexDevice {
   /** Every request received, with its time. */
   readonly requests: { t: number; data: Uint8Array }[];
 }
+
+/** The SysEx device id a simulated device answers to unless `deviceId` says otherwise. */
+export const SIMULATED_DEVICE_ID = 0x10;
 
 /** F0 7E <device> 06 01 F7. */
 export const IDENTITY_REQUEST = [0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7];
@@ -87,7 +90,7 @@ const isIdentityRequest = (deviceId: number) => (r: Uint8Array) =>
 export function createSysexDevice(options: SysexDeviceOptions = {}): SysexDevice {
   const name = options.name ?? 'SysEx device (simulated)';
   const base = options.id ?? simulatedId('sysex');
-  const deviceId = options.deviceId ?? 0x10;
+  const deviceId = options.deviceId ?? SIMULATED_DEVICE_ID;
   const identity = options.identity ?? { manufacturer: [0x7d], family: 1, model: 1, version: [0, 1, 0, 0] };
   const rules: SysexRule[] = options.rules ?? [
     {
@@ -153,7 +156,7 @@ export function simulatedDeviceFor(
   items: Record<string, SimulatedStorage['items']> = {},
   options: Omit<SysexDeviceOptions, 'identity' | 'storage'> = {},
 ): SysexDevice {
-  const deviceId = options.deviceId ?? 0x10;
+  const deviceId = options.deviceId ?? SIMULATED_DEVICE_ID;
   const reply = profileIdentityReply(profile, deviceId);
   const storage = Object.entries(items).map(([type, list]): SimulatedStorage => {
     const route = profile.storage?.routes?.find((r) => r.sysex_storage_recipes?.[type as keyof typeof r.sysex_storage_recipes]);

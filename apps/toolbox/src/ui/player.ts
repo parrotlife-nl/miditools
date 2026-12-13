@@ -5,10 +5,9 @@
  * position. The position runs on the page clock, so the playhead moves even before the browser lets audio start.
  * To a MIDI output (proposal §9, §12) the same run hands the scheduler note-on and note-off messages instead.
  */
-import { Synth, type EventSource, type MidiOutputPort, type ScheduledEvent, type ScheduleHandle, type Scheduler } from '@miditools/core';
+import { AudioClock, Synth, type EventSource, type MidiOutputPort, type ScheduledEvent, type ScheduleHandle, type Scheduler } from '@miditools/core';
 import { pairNotes, tempoMap, ticksToSeconds, type TempoPoint } from '../notes';
 import type { MidiFileModel } from '../types';
-import { AudioClock } from './audioclock';
 
 interface Sched {
   sec: number;

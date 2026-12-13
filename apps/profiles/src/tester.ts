@@ -2,8 +2,9 @@
  * Test on the device (Profiles proposal §7) without the DOM: the messages a click or a slider sends, the channel a
  * profile suggests, and a tester that plays them on a port through core's scheduler, so tests run in virtual time.
  */
-import { createSysexDevice, drumVoices, exchangeSysex, IDENTITY_REQUEST, matchIdentity, Scheduler, SysexTimeoutError } from '@miditools/core';
+import { drumVoices, exchangeSysex, IDENTITY_REQUEST, matchIdentity, Scheduler, simulatedDeviceFor, SysexTimeoutError } from '@miditools/core';
 import type { DeviceProfile, MidiGuideControl, MidiGuideTrigger, MidiInputPort, MidiOutputPort, ScheduleHandle, SysexDevice, TimerClock } from '@miditools/core';
+import { profileDeviceId, simulatedItems } from './sandbox';
 
 /** Velocity of a test note: loud enough to hear, below the 127 some devices treat as accent. */
 export const TEST_VELOCITY = 100;
@@ -253,15 +254,25 @@ export function replyFromPattern(pattern: string): number[] {
 }
 
 /**
- * A stand-in for the device, to try the screen without one: it records what it receives (`requests`) and answers an
- * Identity Request with a reply the profile's `identity_reply` matches, or with core's default reply when the
- * profile has none.
+ * A stand-in for the device, to try the screen without one: it records what it receives (`requests`), answers an
+ * Identity Request with a reply the profile's `identity_reply` matches (core's profileIdentityReply when the profile
+ * has none, and no answer without identity bytes), and answers the dump requests of the profile's SysEx storage
+ * recipes with the sandbox's simulated items, on the device id the profile gives. A profile core can't build a
+ * storage device for still gets one that answers identity only, so the page never breaks on it.
  */
 export function simulatedDevice(p: DeviceProfile, clock?: TimerClock): SysexDevice {
   const pattern = p.identity.identity_reply;
-  return createSysexDevice({
+  const deviceId = profileDeviceId(p);
+  const options = {
     name: `Simulated ${p.model} (no sound)`,
+    ...(deviceId !== null ? { deviceId } : {}),
+    channel: defaultChannel(p),
     ...(clock ? { clock } : {}),
-    ...(pattern ? { rules: [{ match: isIdentityRequest, reply: [replyFromPattern(pattern)] }] } : {}),
-  });
+    rules: pattern ? [{ match: isIdentityRequest, reply: [replyFromPattern(pattern)] }] : [],
+  };
+  try {
+    return simulatedDeviceFor(p, simulatedItems(p, deviceId), options);
+  } catch {
+    return simulatedDeviceFor(p, {}, options);
+  }
 }
