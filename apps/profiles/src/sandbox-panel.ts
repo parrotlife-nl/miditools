@@ -211,7 +211,7 @@ export class SandboxPanel {
       spellcheck: 'false',
       autocomplete: 'off',
       placeholder: 'F0 7E 7F 06 01 F7',
-      // A paste of many lines arrives as one input event per line: parsing on each would cost lines × text length.
+      // A multi-line insert (as by Playwright fill) can arrive as one input event per line: parsing on each would cost lines × text length.
       oninput: () => {
         this.raw = this.rawInput.value;
         if (this.rawQueued) return;

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * Raw SysEx typed or pasted in many steps is parsed once, after the input settles. A multi-line paste or insert
- * reaches the textarea as one input event per line (Chromium does this for inserted text with line breaks); parsing
- * the whole text on each made a 100 KB paste cost lines × text length. The cost is counted in parses, not timed.
+ * Raw SysEx typed or pasted in many steps is parsed once, after the input settles. A multi-line insert (as by Playwright fill)
+ * can reach the textarea as one input event per line; parsing
+ * the whole text on each made a 100 KB insert cost lines × text length. The cost is counted in parses, not timed.
  */
 import { describe, expect, test, vi } from 'vitest';
 import { Scheduler, VirtualClock } from '@miditools/core';
