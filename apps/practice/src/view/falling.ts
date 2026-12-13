@@ -59,12 +59,38 @@ export function colourFor(status: LiveStatus, p: Palette): string {
   return mix(p.data, p.text, GRADE_TINT[status]);
 }
 
+/**
+ * How each mark is drawn. A note still to play is a solid dim block with a bright edge where it is to be hit and no
+ * outline; an Off note is an outline around the background. So on a busy part the two differ in shape (solid against
+ * hollow, an edge at the bottom against a ring), not only in colour.
+ */
+export interface NoteStyle {
+  /** 'dim' the data colour mixed into the frame; 'grade' the grade's colour; 'none' the background shows through. */
+  fill: 'dim' | 'grade' | 'none';
+  /** A ring in the grade's colour, px; 0 for none. */
+  ring: number;
+  /** A bar along the note's start (its bottom edge), where it is to be hit. */
+  onset: boolean;
+}
+
+export const NOTE_STYLE: Readonly<Record<(typeof GRADE_MARK)[LiveStatus], NoteStyle>> = {
+  pending: { fill: 'dim', ring: 0, onset: true },
+  fill: { fill: 'grade', ring: 0, onset: false },
+  tick: { fill: 'grade', ring: 0, onset: false },
+  hollow: { fill: 'none', ring: 2, onset: false },
+  cross: { fill: 'none', ring: 2, onset: false },
+};
+
+/** How far a note still to play is mixed from the frame towards the data colour. */
+export const PENDING_TINT = 0.35;
+const ONSET_PX = 3;
+
 /** One note with its grade's mark and its track's pattern. */
 function drawNote(ctx: CanvasRenderingContext2D, r: Rect, status: LiveStatus, track: number, p: Palette) {
   const mark = GRADE_MARK[status];
+  const style = NOTE_STYLE[mark];
   const c = colourFor(status, p);
-  const hollow = mark === 'hollow' || mark === 'cross';
-  ctx.fillStyle = mark === 'pending' ? p.frame2 : hollow ? p.frame0 : c;
+  ctx.fillStyle = style.fill === 'dim' ? mix(p.frame1, p.data, PENDING_TINT) : style.fill === 'grade' ? c : p.frame0;
   ctx.fillRect(r.x, r.y, r.w, r.h);
   const pattern = trackPattern(track);
   if (pattern !== 'none') {
@@ -72,7 +98,7 @@ function drawNote(ctx: CanvasRenderingContext2D, r: Rect, status: LiveStatus, tr
     ctx.beginPath();
     ctx.rect(r.x, r.y, r.w, r.h);
     ctx.clip();
-    ctx.strokeStyle = hollow || mark === 'pending' ? p.textDim : p.frame0;
+    ctx.strokeStyle = style.fill === 'grade' ? p.frame0 : p.textDim;
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let d = -r.h; d < r.w + r.h; d += 5) {
@@ -94,8 +120,12 @@ function drawNote(ctx: CanvasRenderingContext2D, r: Rect, status: LiveStatus, tr
     ctx.restore();
   }
   ctx.strokeStyle = c;
-  ctx.lineWidth = hollow ? 2 : 1;
-  if (mark === 'pending' || hollow) ctx.strokeRect(r.x + ctx.lineWidth / 2, r.y + ctx.lineWidth / 2, r.w - ctx.lineWidth, r.h - ctx.lineWidth);
+  ctx.lineWidth = style.ring || 1;
+  if (style.ring) ctx.strokeRect(r.x + style.ring / 2, r.y + style.ring / 2, r.w - style.ring, r.h - style.ring);
+  if (style.onset) {
+    ctx.fillStyle = p.data;
+    ctx.fillRect(r.x, r.y + r.h - Math.min(r.h, ONSET_PX), r.w, Math.min(r.h, ONSET_PX));
+  }
   if (mark === 'tick') {
     ctx.fillStyle = p.frame0;
     ctx.fillRect(r.x + r.w / 2 - 1, r.y + r.h - Math.min(r.h, 8), 2, Math.min(r.h, 8));
@@ -149,7 +179,8 @@ export function draw(ctx: CanvasRenderingContext2D, width: number, height: numbe
     drawNote(ctx, r, n.status, n.track, p);
     // Where it was played: a line at the played time, below the note's start when late, above when early.
     if (n.offsetMs !== null && n.status !== 'on') {
-      const y = timeY(n.t + n.offsetMs, frame.now, o.lookAheadMs, hitY);
+      // Offsets are ms of the clock; the view runs in piece time, which moves at the tempo %.
+      const y = timeY(n.t + n.offsetMs * frame.rate, frame.now, o.lookAheadMs, hitY);
       ctx.fillStyle = p.text;
       ctx.fillRect(r.x - 2, Math.round(y) - 1, r.w + 4, 2);
     }

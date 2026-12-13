@@ -9,7 +9,8 @@ describe('files', () => {
     // Loop take: 100 BPM for the first pass (600 ms per quarter), so tick 240 is 300 ms and tick 3840 is 4800 ms.
     const ev = takeEvents(practiceCases['loop-speed-trainer'].take()).filter((e) => e.data[0] === 0x90);
     expect(ev.slice(0, 2).map((e) => e.t)).toEqual([0, 300]);
-    expect(ev[16].t).toBe(4800);
+    // Pass 1 has 15 notes: the 16th note-on starts pass 2.
+    expect(ev[15].t).toBe(4800);
   });
 
   test('expectedNotes and barStarts read the part', () => {
