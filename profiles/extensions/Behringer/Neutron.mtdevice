@@ -30,8 +30,8 @@
     ]
   },
   "sources": [
-    { "about": "controls", "source": "MIDI Guide commit 215c64e (profiles/midi-guide/source.json)", "status": "community" },
-    { "about": "engine, timing, identity", "source": "Behringer NEUTRON User Manual: p. 9 (rear panel: MIDI channel DIP switches, MIDI THRU, USB), p. 10 (paraphonic switch), p. 12 (4.13 pitch bend), p. 13 (5.7 and 5.12 LFO MIDI clock sync, 5.8 MIDI note range 24-96), p. 27-28 (Appendix A: CCs, SysEx header F0 00 20 32 28, device ID, global settings with Monophonic as the default mode)", "status": "documentation" }
+    { "about": ["controls"], "source": "MIDI Guide commit 215c64e (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": ["engine", "timing", "identity"], "source": "Behringer NEUTRON User Manual: p. 9 (rear panel: MIDI channel DIP switches, MIDI THRU, USB), p. 10 (paraphonic switch), p. 12 (4.13 pitch bend), p. 13 (5.7 and 5.12 LFO MIDI clock sync, 5.8 MIDI note range 24-96), p. 27-28 (Appendix A: CCs, SysEx header F0 00 20 32 28, device ID, global settings with Monophonic as the default mode)", "status": "documentation" }
   ],
   "notes": [
     "sysex_model_id is the byte after the manufacturer ID in every Neutron SysEx message (p. 27).",

@@ -1685,12 +1685,13 @@
   },
   "sources": [
     {
-      "about": "programs, drum map, polyphony and multitimbral parts",
+      "about": ["programs", "voices", "engine.polyphony", "engine.multitimbral_parts"],
+      "detail": "voices: the drum map",
       "source": "General MIDI System Level 1 (MIDI Manufacturers Association)",
       "status": "documentation"
     },
     {
-      "about": "controls",
+      "about": ["controls"],
       "source": "MIDI 1.0 control change messages (MIDI Association); GM Level 1 requires 1, 7, 10, 11, 64, 121 and 123, the rest are the standard names for receivers that use them",
       "status": "documentation"
     }

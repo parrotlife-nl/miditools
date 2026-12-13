@@ -68,11 +68,11 @@
   },
   "sequencer": { "pattern_steps": [1, 16], "step_resolutions": ["8th_triplet", "16th_triplet", "16th", "32nd"], "patterns": 128, "tracks": 11 },
   "sources": [
-    { "about": "controls, triggers", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
-    { "about": "voices, engine (polyphony, cc_types, velocity_response)", "source": "MIDAS device profile tr8s.json, from the TR-8S MIDI Implementation Chart (eng02)", "status": "documentation" },
-    { "about": "engine.clock_sync, timing", "source": "MIDAS, checked on the unit", "status": "hardware" },
-    { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" },
-    { "about": "sequencer", "source": "Roland TR-8S Reference Manual eng04 (static.roland.com/assets/media/pdf/TR-8S_Reference_eng04_W.pdf): p. 9 What Is a PATTERN (128 patterns, 16 x 8 banks, variations A-H), p. 11 Changing the Length of the Variation (last step with pads 1-16, per variation; selected variations play once each, A to H), p. 17 PTN SETTING Scale (8th (T), 16th (T), 16th, 32nd)", "status": "documentation" }
+    { "about": ["controls", "triggers"], "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": ["voices", "engine.polyphony", "engine.cc_types", "engine.velocity_response"], "source": "MIDAS device profile tr8s.json, from the TR-8S MIDI Implementation Chart (eng02)", "status": "documentation" },
+    { "about": ["engine.clock_sync", "timing"], "source": "MIDAS, checked on the unit", "status": "hardware" },
+    { "about": ["storage"], "source": "Librarian proposal §7.2", "status": "untested" },
+    { "about": ["sequencer"], "source": "Roland TR-8S Reference Manual eng04 (static.roland.com/assets/media/pdf/TR-8S_Reference_eng04_W.pdf): p. 9 What Is a PATTERN (128 patterns, 16 x 8 banks, variations A-H), p. 11 Changing the Length of the Variation (last step with pads 1-16, per variation; selected variations play once each, A to H), p. 17 PTN SETTING Scale (8th (T), 16th (T), 16th, 32nd)", "status": "documentation" }
   ],
   "notes": [
     "Polyphony 11 = the 11 instruments; an _alt voice plays the instrument's alternate sound and shares its controls.",

@@ -37,10 +37,10 @@
   },
   "sequencer": { "pattern_steps": [1, 16], "step_resolutions": ["8th_triplet", "16th_triplet", "16th", "32nd"], "patterns": 16, "tracks": 11 },
   "sources": [
-    { "about": "controls", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
-    { "about": "voices (notes)", "source": "Same default note map as the TR-8S; not in MIDI Guide", "status": "untested" },
-    { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" },
-    { "about": "sequencer", "source": "Roland TR-8 Owner's Manual (static.roland.com/assets/media/pdf/TR-8_OM.pdf, a two-page leaflet without printed page numbers), PDF p. 1: 'What is a PATTERN?' (16 patterns, variations A/B), 'Specifying the length of the pattern (LAST STEP)' (a pad 1-16 sets the last step), panel item 13 SCALE (8th-note triplet, 16th-note triplet, 16th, 32nd)", "status": "documentation" }
+    { "about": ["controls"], "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": ["voices"], "detail": "notes", "source": "Same default note map as the TR-8S; not in MIDI Guide", "status": "untested" },
+    { "about": ["storage"], "source": "Librarian proposal §7.2", "status": "untested" },
+    { "about": ["sequencer"], "source": "Roland TR-8 Owner's Manual (static.roland.com/assets/media/pdf/TR-8_OM.pdf, a two-page leaflet without printed page numbers), PDF p. 1: 'What is a PATTERN?' (16 patterns, variations A/B), 'Specifying the length of the pattern (LAST STEP)' (a pad 1-16 sets the last step), panel item 13 SCALE (8th-note triplet, 16th-note triplet, 16th, 32nd)", "status": "documentation" }
   ],
   "notes": [
     "TODO: confirm the voice notes against the TR-8 MIDI Implementation, then send them upstream as a MIDI Guide TR-8.triggers.csv and replace note with trigger.",

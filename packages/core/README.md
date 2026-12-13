@@ -183,6 +183,13 @@ p.voices; p.engine; p.sequencer; p.storage; p.timing; p.controls; p.triggers; p.
 Voices are keyed by vocabulary ids (`kick`, `hihat_closed`, `bass`, `synth`; `kick_alt` for an alternate sound),
 each with `name`, `note` (null when melodic), MIDI Guide `channel` where given, and its `controls` (name, `cc` or `nrpn`).
 
+Each of `p.sources` has `about`, the dotted paths into the profile it speaks for (`["engine.polyphony", "timing"]`),
+an optional `detail` (page references, which part of a section), `source` and `status`. `validateExtension` and
+`validateProfile` refuse a path that names no place in `device-profile.schema.json`; `sourcePathProblems(path)` gives
+the reasons for one path. A segment under a map (`voices`, `engine.cc_types`, the storage recipes) is a key, checked
+against the map's key rule (`engine.cc_types.VCO 1 wave`); a path goes on through an array into its items
+(`storage.routes.level`).
+
 **Browse** (`searchProfiles(index or entries, query, filters)`): every word of the query must appear in maker plus
 model, case and punctuation ignored (`tr8s` finds TR-8S); filters `manufacturer` (exact), `device_type` (one or a
 list), `verification` (at least one fact at that status) and `known` (all listed). Index order is kept. An index

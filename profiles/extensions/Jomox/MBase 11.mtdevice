@@ -27,9 +27,9 @@
     ]
   },
   "sources": [
-    { "about": "controls, velocity_response (Volume: velocity scales up to this level)", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
-    { "about": "voices, engine", "source": "A single kick voice: the MBase 11 is a one-voice bass drum", "status": "documentation" },
-    { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" }
+    { "about": ["controls", "engine.velocity_response"], "detail": "velocity_response: Volume: velocity scales up to this level", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": ["voices", "engine"], "source": "A single kick voice: the MBase 11 is a one-voice bass drum", "status": "documentation" },
+    { "about": ["storage"], "source": "Librarian proposal §7.2", "status": "untested" }
   ],
   "notes": [
     "TODO: the note that triggers the kick (and whether other notes play it at other pitches), SysEx manufacturer id and Identity Reply from the MBase 11 manual.",

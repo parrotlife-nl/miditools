@@ -32,9 +32,9 @@
     "hints": ["TODO: menu path for clock in and out, and for sending notes out."]
   },
   "sources": [
-    { "about": "controls", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
-    { "about": "storage.routes level", "source": "Librarian proposal §7.2", "status": "untested" },
-    { "about": "storage.routes file_storage_recipes", "source": "Synthstrom, The Official Guidebook, Deluge OS 4.1.0 (OLED edition), https://synthstrom-audible-deluge.s3.us-east-2.amazonaws.com/Deluge-Guidebook-4p1-OLED.pdf, read 2026-12-12: PDF p. 18 'File Structure' (KITS, SONGS, SYNTHS), PDF p. 30 saving a synth or kit preset (SYNT171A.XML, KIT000A.XML), PDF p. 157 moving a song (SONG100.XML and folder SONG100)", "status": "documentation" }
+    { "about": ["controls"], "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": ["storage.routes.level"], "source": "Librarian proposal §7.2", "status": "untested" },
+    { "about": ["storage.routes.file_storage_recipes"], "source": "Synthstrom, The Official Guidebook, Deluge OS 4.1.0 (OLED edition), https://synthstrom-audible-deluge.s3.us-east-2.amazonaws.com/Deluge-Guidebook-4p1-OLED.pdf, read 2026-12-12: PDF p. 18 'File Structure' (KITS, SONGS, SYNTHS), PDF p. 30 saving a synth or kit preset (SYNT171A.XML, KIT000A.XML), PDF p. 157 moving a song (SONG100.XML and folder SONG100)", "status": "documentation" }
   ],
   "notes": [
     "TODO: voices (its kits are user-defined, so likely per setup rather than per model), polyphony, SysEx manufacturer id and Identity Reply.",
