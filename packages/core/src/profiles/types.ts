@@ -210,8 +210,8 @@ export interface ResolvedVoice {
 
 /**
  * Where a resolved row comes from: `midi_guide` the pinned MIDI Guide CSV, unchanged; `override` an override's row
- * (replacing a MIDI Guide row with the same section and name, or adding one); `extension` Miditools' own data
- * (General MIDI; an extension file carries no rows).
+ * (replacing a row with the same section and name, or adding one); `extension` Miditools' own rows (General MIDI;
+ * an extension file carries no rows) or the user's own CSV rows (resolved with `pin: null`).
  */
 export type RowOrigin = 'midi_guide' | 'override' | 'extension';
 

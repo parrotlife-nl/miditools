@@ -1,2 +1,0 @@
-# Pinned upstream bytes: keep MIDI Guide line endings (some files are CRLF).
-*.csv -text

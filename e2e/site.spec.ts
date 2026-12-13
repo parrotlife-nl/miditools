@@ -35,3 +35,10 @@ test('the start page links to Profiles', async ({ page }) => {
   await page.locator('#status').getByRole('link', { name: 'Miditools' }).click();
   await expect(page).toHaveURL(/\/$/);
 });
+
+test('the start page links to Practice', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Practice' }).click();
+  await expect(page).toHaveURL(/\/practice\/$/);
+  await expect(page).toHaveTitle('Practice · Miditools');
+});

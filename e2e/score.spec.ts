@@ -180,8 +180,8 @@ test('the shared shelf: put the score on it, open it back, delete the saved proj
   await expect(page.locator('#status')).toContainText('Opened bassline');
   await expectNotation(page);
 
-  // The auto-saved project shows in Score's storage view once the save is in (the open panel follows each save),
-  // and can be deleted there.
+  // The auto-saved project shows in Score's storage view (the open panel follows each save) and can be deleted there,
+  // even while the save queued by opening from the shelf is still to come.
   await page.getByRole('button', { name: 'Shelf', exact: true }).click();
   await expect(page.locator('.mt-storage-row[data-ns="score"]')).toBeVisible();
   await page.getByRole('button', { name: 'Delete your Score projects…' }).click();
