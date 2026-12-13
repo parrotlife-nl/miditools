@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mtprogress.schema.json",
+  "title": "Miditools Practice progress (.mtprogress)",
+  "description": "All of Practice's history (Practice §10, §12): per piece the summary of every take, the last 20 takes per piece in full (raw played notes and what they were judged against, so they can be judged again and replayed), and the settings per file. Times are milliseconds of the take: 0 is bar 1, beat 1 of the take's first bar on the clock. Played times are as received, before the audio latency in latencyMs is subtracted. Readers refuse another schemaVersion.",
+  "type": "object",
+  "required": ["app", "kind", "schemaVersion", "created", "pieces", "takes", "settings"],
+  "additionalProperties": false,
+  "properties": {
+    "app": { "const": "miditools" },
+    "kind": { "const": "practice-progress" },
+    "schemaVersion": { "const": 1 },
+    "created": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}" },
+    "pieces": { "type": "array", "items": { "$ref": "#/$defs/piece" } },
+    "takes": { "type": "array", "items": { "$ref": "#/$defs/keptTake" } },
+    "settings": { "type": "array", "items": { "$ref": "#/$defs/settings" } }
+  },
+  "$defs": {
+    "ms": { "type": "number", "description": "Milliseconds." },
+    "msOrNull": { "type": ["number", "null"], "description": "Milliseconds, or null when there is nothing to measure." },
+    "key": { "type": ["integer", "string"], "description": "A MIDI note number, or a drum voice." },
+    "pieceKey": { "type": "string", "minLength": 1, "description": "SHA-256 of the MIDI file (hex), '|', the part-bar rows played (track:channel, sorted, comma-separated); or 'grid|<subdivision>' for takes against the grid." },
+    "meta": {
+      "description": "How a take was played: shared by summaries and kept takes.",
+      "type": "object",
+      "required": ["id", "date", "mode", "wait", "strictness", "tempoPct", "pass", "partial"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T" },
+        "mode": { "enum": ["notes", "timing"] },
+        "wait": { "type": "boolean" },
+        "strictness": { "enum": ["relaxed", "normal", "strict"] },
+        "tempoPct": { "type": "number", "minimum": 1 },
+        "pass": { "type": ["integer", "null"], "minimum": 1, "description": "The loop pass, 1-based; null for a plain take." },
+        "partial": { "type": "boolean", "description": "Stopped before the end." }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["id", "date", "mode", "wait", "strictness", "tempoPct", "pass", "partial", "score", "notesPct", "pushPullMs", "spreadMs", "verdict", "bars", "groupBy", "groups"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/meta/properties/id" },
+        "date": { "$ref": "#/$defs/meta/properties/date" },
+        "mode": { "$ref": "#/$defs/meta/properties/mode" },
+        "wait": { "$ref": "#/$defs/meta/properties/wait" },
+        "strictness": { "$ref": "#/$defs/meta/properties/strictness" },
+        "tempoPct": { "$ref": "#/$defs/meta/properties/tempoPct" },
+        "pass": { "$ref": "#/$defs/meta/properties/pass" },
+        "partial": { "$ref": "#/$defs/meta/properties/partial" },
+        "score": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "notesPct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "pushPullMs": { "$ref": "#/$defs/msOrNull" },
+        "spreadMs": { "$ref": "#/$defs/msOrNull" },
+        "verdict": { "enum": ["tight", "acceptable", "loose", "cant-tell", "short", null] },
+        "bars": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["bar", "score", "missed"],
+            "additionalProperties": false,
+            "properties": { "bar": { "type": "integer", "minimum": 1 }, "score": { "type": ["number", "null"] }, "missed": { "type": "integer", "minimum": 0 } }
+          }
+        },
+        "groupBy": { "enum": ["voice", "track"] },
+        "groups": {
+          "type": "array",
+          "description": "Timing per drum voice or per track.",
+          "items": {
+            "type": "object",
+            "required": ["name", "notes", "pushPullMs", "spreadMs"],
+            "additionalProperties": false,
+            "properties": { "name": { "type": "string" }, "notes": { "type": "integer", "minimum": 0 }, "pushPullMs": { "$ref": "#/$defs/msOrNull" }, "spreadMs": { "$ref": "#/$defs/msOrNull" } }
+          }
+        }
+      }
+    },
+    "piece": {
+      "type": "object",
+      "required": ["key", "name", "takes"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "$ref": "#/$defs/pieceKey" },
+        "name": { "type": "string" },
+        "takes": { "type": "array", "items": { "$ref": "#/$defs/summary" }, "description": "Oldest first." }
+      }
+    },
+    "expectedNote": {
+      "type": "object",
+      "required": ["id", "t", "key", "bar"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "integer" },
+        "t": { "$ref": "#/$defs/ms" },
+        "key": { "$ref": "#/$defs/key" },
+        "bar": { "type": "integer", "minimum": 1 },
+        "beatPos": { "type": "number" },
+        "track": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "input": {
+      "description": "What the take was judged against. part: expected notes at the take's tempo, the start of each bar (null: before the take's first bar), and the window of played notes judged [from, to) after calibration (null: open), up to `until` when stopped early. grid: subdivision and BPM. wait: the part at 100 % and how many of its chords were judged.",
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["part", "grid", "wait"] },
+        "expected": { "type": "array", "items": { "$ref": "#/$defs/expectedNote" } },
+        "barStarts": { "type": "array", "items": { "$ref": "#/$defs/msOrNull" } },
+        "from": { "$ref": "#/$defs/msOrNull" },
+        "to": { "$ref": "#/$defs/msOrNull" },
+        "until": { "$ref": "#/$defs/msOrNull" },
+        "subdivision": { "enum": ["8th", "16th", "triplet"] },
+        "bpm": { "type": "number", "minimum": 1 },
+        "chords": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        { "properties": { "kind": { "const": "part" } }, "required": ["expected", "barStarts", "from", "to", "until"] },
+        { "properties": { "kind": { "const": "grid" } }, "required": ["subdivision", "bpm"] },
+        { "properties": { "kind": { "const": "wait" } }, "required": ["expected", "chords"] }
+      ]
+    },
+    "data": {
+      "type": "object",
+      "required": ["input", "bars", "played", "releases", "latencyMs", "precisionFloorMs"],
+      "additionalProperties": false,
+      "properties": {
+        "input": { "$ref": "#/$defs/input" },
+        "bars": {
+          "description": "The bars the take played, for its MIDI file: the number of the first, the start of each on the take's timeline, and the end of the last (null when not known). null for takes against the grid and Wait takes.",
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["first", "starts", "end"],
+              "additionalProperties": false,
+              "properties": {
+                "first": { "type": "integer", "minimum": 1 },
+                "starts": { "type": "array", "items": { "$ref": "#/$defs/ms" } },
+                "end": { "$ref": "#/$defs/msOrNull" }
+              }
+            }
+          ]
+        },
+        "played": {
+          "type": "array",
+          "description": "Note-ons as received, before calibration.",
+          "items": {
+            "type": "object",
+            "required": ["t", "key", "velocity"],
+            "additionalProperties": false,
+            "properties": { "t": { "$ref": "#/$defs/ms" }, "key": { "$ref": "#/$defs/key" }, "velocity": { "type": "integer", "minimum": 1, "maximum": 127 } }
+          }
+        },
+        "releases": {
+          "type": "array",
+          "description": "Note-offs as received: the end of the played note before each on its key.",
+          "items": {
+            "type": "object",
+            "required": ["t", "key"],
+            "additionalProperties": false,
+            "properties": { "t": { "$ref": "#/$defs/ms" }, "key": { "type": "integer", "minimum": 0, "maximum": 127 } }
+          }
+        },
+        "latencyMs": { "$ref": "#/$defs/ms", "description": "Audio output latency subtracted once from played times when judged." },
+        "precisionFloorMs": { "$ref": "#/$defs/ms" }
+      }
+    },
+    "fullTake": {
+      "type": "object",
+      "required": ["id", "date", "mode", "wait", "strictness", "tempoPct", "pass", "partial", "data", "drums", "meters"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/meta/properties/id" },
+        "date": { "$ref": "#/$defs/meta/properties/date" },
+        "mode": { "$ref": "#/$defs/meta/properties/mode" },
+        "wait": { "$ref": "#/$defs/meta/properties/wait" },
+        "strictness": { "$ref": "#/$defs/meta/properties/strictness" },
+        "tempoPct": { "$ref": "#/$defs/meta/properties/tempoPct" },
+        "pass": { "$ref": "#/$defs/meta/properties/pass" },
+        "partial": { "$ref": "#/$defs/meta/properties/partial" },
+        "data": { "$ref": "#/$defs/data" },
+        "drums": { "type": "boolean" },
+        "meters": {
+          "type": "array",
+          "description": "Meter of each bar of barStarts, as [count, unit].",
+          "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 1 } }
+        }
+      }
+    },
+    "keptTake": {
+      "type": "object",
+      "required": ["piece", "take"],
+      "additionalProperties": false,
+      "properties": { "piece": { "$ref": "#/$defs/pieceKey" }, "take": { "$ref": "#/$defs/fullTake" } }
+    },
+    "settings": {
+      "type": "object",
+      "required": ["file", "roles", "view", "strictness"],
+      "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of the MIDI file, hex." },
+        "roles": { "type": "object", "additionalProperties": { "enum": ["play", "backing", "mute"] }, "description": "Per part-bar row (track:channel)." },
+        "view": { "enum": ["falling"] },
+        "strictness": { "enum": ["relaxed", "normal", "strict"] }
+      }
+    }
+  }
+}

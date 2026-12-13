@@ -53,7 +53,7 @@ import {
   type WaitResult,
   type WaitState,
 } from './judge';
-import { loopPart, passBarStarts, type BarRange } from './loop';
+import { loopPart, passBarStarts, rangeMs, type BarRange } from './loop';
 import type { Role, Song } from './song';
 import { demoStream, demoTake } from './sim/demotake';
 import { GuardedOutput } from './sound/guard';
@@ -111,14 +111,54 @@ export interface TakeSetup {
   player: (PlayerTake & { port: SimulatedPlayer }) | null;
 }
 
+/** A key let go, ms of the take (before calibration): the end of the played note before it on that key. */
+export interface Release {
+  t: number;
+  key: number;
+}
+
+/** What a take was judged from, kept so it can be judged again, replayed and exported (§10, §12). */
+export type JudgeInput =
+  /** A part (a plain take or a loop pass): played notes judged in [from, to) after calibration, up to `until`. */
+  | { kind: 'part'; expected: ExpectedNote[]; barStarts: number[]; from: number; to: number; until: number | null }
+  | { kind: 'grid'; subdivision: Subdivision; bpm: number }
+  /** Wait mode: the part's notes at 100 % and how many of its chords were judged. */
+  | { kind: 'wait'; expected: ExpectedNote[]; chords: number };
+
+/**
+ * Where the take's bars are on its timeline, for the replay and the MIDI file: the start of each bar from bar `first`
+ * (1-based, the piece's own numbering), ms of the take, and the end of the last one when known (a loop pass's end).
+ * Judging keeps its own bar starts, where bars before a loop start at −∞.
+ */
+export interface TakeBars {
+  first: number;
+  starts: number[];
+  end: number | null;
+}
+
+export interface TakeData {
+  input: JudgeInput;
+  /** Null against the grid (its bars follow from the BPM) and in wait mode (playback waited: no steady timeline). */
+  bars: TakeBars | null;
+  /** Played notes as received (before calibration), ms of the take. */
+  played: PlayedNote[];
+  releases: Release[];
+  /** The latency subtracted when it was judged. */
+  latencyMs: number;
+  precisionFloorMs: number;
+}
+
+/** Releases kept after a loop pass's window, so its last notes keep their length. */
+const RELEASE_TAIL_MS = 5000;
+
 /** What the simulated player plays: a take (times ms from the take's start), or the demo of the part. */
 export type PlayerTake = { events: readonly PlayerEvent[] } | { demo: { drums: boolean } };
 
 export type TakeEnd =
-  | { kind: 'judged'; result: TakeResult; played: PlayedNote[]; /** ms of the take it was judged up to, when stopped early. */ until: number | null }
+  | { kind: 'judged'; result: TakeResult; played: PlayedNote[]; /** ms of the take it was judged up to, when stopped early. */ until: number | null; data: TakeData }
   /** A loop stopped: its finished passes were reported one by one; the unfinished one is dropped. */
   | { kind: 'loop'; passes: number }
-  | { kind: 'wait'; result: WaitResult; /** Stopped before the last chord. */ partial: boolean }
+  | { kind: 'wait'; result: WaitResult; /** Stopped before the last chord. */ partial: boolean; data: TakeData }
   | { kind: 'aborted'; reason: 'restart' | 'unplugged' | 'nothing-played' };
 
 /** A finished loop pass. */
@@ -127,6 +167,7 @@ export interface PassReport {
   n: number;
   tempoPct: number;
   result: TakeResult;
+  data: TakeData;
 }
 
 /** What a note shows in the view: not yet due, its grade, or missed. In wait mode a played note shows On. */
@@ -181,6 +222,7 @@ export class Transport {
   origin = 0;
   setup: TakeSetup | null = null;
   private played: PlayedNote[] = [];
+  private releases: Release[] = [];
   private pressed = new Set<number>();
   private segs: Segment[] = [];
   private passes: Pass[] = [];
@@ -188,6 +230,8 @@ export class Transport {
   private final: TakeResult | null = null;
   private finalById = new Map<number, NoteResult>();
   private until: number | null = null;
+  /** End of the piece's last bar on a plain take's timeline (ms at the tempo %), for its bars in the exported file. */
+  private lastBarEnd: number | null = null;
   private chords: Chord[] = [];
   private waitState: WaitState = startWait();
   private wrongAt: { t: number; key: number }[] = [];
@@ -236,6 +280,7 @@ export class Transport {
     this.setup = setup;
     this.viewNotes = viewNotes;
     this.played = [];
+    this.releases = [];
     this.pressed.clear();
     this.final = null;
     this.finalById.clear();
@@ -244,6 +289,7 @@ export class Transport {
     this.segs = [];
     this.wrongAt = [];
     this.sound = setup.sound;
+    this.lastBarEnd = null;
     const song = setup.song;
     const rate = setup.grid ? 1 : clampTempoPct(setup.tempoPct) / 100;
     this.liveGrid = setup.grid ? new LiveGrid({ strictness: setup.strictness, latencyMs: setup.latencyMs, ...setup.grid }) : null;
@@ -310,6 +356,8 @@ export class Transport {
     else if (song && !setup.wait) {
       const expected = atTempo(setup.expected, rate * 100);
       this.passes.push(this.pass(1, rate * 100, this.segs[0], { tempoPct: rate * 100, origin: 0, end: Infinity, expected, barStarts: song.barStarts.map((b) => b / rate) }, -Infinity, Infinity));
+      // The exported MIDI file times its last bar from this end; without it a one-bar file has no tempo to keep.
+      if (song.barStarts.length) this.lastBarEnd = rangeMs({ from: 0, to: song.barStarts.length - 1 }, tempo, meterMap, meter0).end / rate;
       const last = expected.length ? expected[expected.length - 1].t : 0;
       const endAt = origin + Math.max(song.durationMs / rate, last + offWindowMs(setup.strictness)) + END_TAIL_MS;
       this.timers.push(this.clock.at(endAt, () => this.finish(endAt, false)));
@@ -365,7 +413,7 @@ export class Transport {
 
   /** The finished passes of the last loop, first to last. */
   passReports(): PassReport[] {
-    return this.passes.filter((p) => p.result).map((p) => ({ n: p.n, tempoPct: p.tempoPct, result: p.result! }));
+    return this.passes.filter((p) => p.result).map((p) => ({ n: p.n, tempoPct: p.tempoPct, result: p.result!, data: this.passData(p) }));
   }
 
   /** Piece time (ms at 100 %) at clock time `t` of the running take. */
@@ -450,7 +498,7 @@ export class Transport {
         }
         p.result = this.judgePass(p);
         this.setFinal(p.result);
-        this.onPass({ n: p.n, tempoPct: p.tempoPct, result: p.result });
+        this.onPass({ n: p.n, tempoPct: p.tempoPct, result: p.result, data: this.passData(p) });
       }),
     );
   }
@@ -458,6 +506,21 @@ export class Transport {
   /** The pass's played notes (as arrived so far), calibrated, within its window. */
   private passTake(p: Pass) {
     return sliceTake(calibrate(this.played.slice(), this.setup!.latencyMs), p.from, p.to);
+  }
+
+  /** A pass's own played notes and releases (as received), with what it was judged against. */
+  private passData(p: Pass): TakeData {
+    const s = this.setup!;
+    const lo = p.from + s.latencyMs;
+    const hi = p.to + s.latencyMs;
+    return {
+      input: { kind: 'part', expected: [...p.plan.expected], barStarts: [...p.barStarts], from: p.from, to: p.to, until: null },
+      bars: { first: (s.loop?.range.from ?? 0) + 1, starts: [...p.plan.barStarts], end: s.loop ? p.plan.end : null },
+      played: this.played.filter((n) => n.t >= lo && n.t < hi),
+      releases: this.releases.filter((r) => r.t >= lo && r.t < hi + RELEASE_TAIL_MS),
+      latencyMs: s.latencyMs,
+      precisionFloorMs: s.precisionFloorMs,
+    };
   }
 
   private judgePass(p: Pass): TakeResult {
@@ -530,7 +593,10 @@ export class Transport {
         const c = t - s.latencyMs;
         this.passes.find((x) => !x.result && c >= x.from && c < x.to)?.live.add(p);
       }
-    } else this.pressed.delete(d[1]);
+    } else {
+      this.pressed.delete(d[1]);
+      this.releases.push({ t, key: d[1] });
+    }
     this.onInput();
   }
 
@@ -593,7 +659,8 @@ export class Transport {
         this.onEnd({ kind: 'aborted', reason: 'nothing-played' });
         return;
       }
-      this.onEnd({ kind: 'wait', result: judgeWait(chords, this.played), partial: !done });
+      const data: TakeData = { input: { kind: 'wait', expected: [...s.expected], chords: chords.length }, bars: null, played: this.played.slice(), releases: this.releases.slice(), latencyMs: s.latencyMs, precisionFloorMs: s.precisionFloorMs };
+      this.onEnd({ kind: 'wait', result: judgeWait(chords, this.played), partial: !done, data });
       return;
     }
     const until = partial ? at - this.origin : null;
@@ -604,7 +671,13 @@ export class Transport {
     this.until = until;
     const result = this.judgeAll(until);
     this.setFinal(result);
-    this.onEnd({ kind: 'judged', result, played: this.played.slice(), until });
+    const p = this.passes[0];
+    const input: JudgeInput = s.grid
+      ? { kind: 'grid', subdivision: s.grid.subdivision, bpm: s.grid.bpm }
+      : { kind: 'part', expected: [...p.plan.expected], barStarts: [...p.barStarts], from: -Infinity, to: Infinity, until };
+    const bars = s.grid ? null : { first: 1, starts: [...p.plan.barStarts], end: this.lastBarEnd };
+    const data: TakeData = { input, bars, played: this.played.slice(), releases: this.releases.slice(), latencyMs: s.latencyMs, precisionFloorMs: s.precisionFloorMs };
+    this.onEnd({ kind: 'judged', result, played: this.played.slice(), until, data });
   }
 
   private halt(at: number) {
