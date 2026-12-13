@@ -483,7 +483,7 @@ export class App {
     try {
       profile = resolveMyDevice(d);
     } catch (e) {
-      const problems = e instanceof ProfileError ? e.problems : [message(e)];
+      const problems = e instanceof ProfileError ? e.problems.map((p) => p.message) : [message(e)];
       document.title = `${d.label} · ${TITLE}`;
       this.el.main.replaceChildren(
         this.state_(`${d.label} does not resolve`, ['Its saved data no longer makes a profile:', h('ul', { class: 'problems' }, ...problems.map((p) => h('li', {}, p)))], [h('a', { class: 'btn', href: mineEditHref(key) }, 'Edit it'), h('a', { class: 'btn', href: MINE_HREF }, 'My devices')], 'alert'),

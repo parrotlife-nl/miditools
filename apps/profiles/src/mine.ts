@@ -222,7 +222,7 @@ export function deviceProblems(d: Resolvable, isVoiceId: (id: string) => boolean
     resolveMyDevice(d);
   } catch (e) {
     if (!(e instanceof ProfileError)) throw e;
-    const lines = e.problems.length ? e.problems : [e.message];
+    const lines = e.problems.map((p) => p.message);
     out.push(...lines.map((message) => ({ field: problemField(message), message })));
   }
   return out;
@@ -480,7 +480,7 @@ export function fromFiles(files: readonly CsvFile[], answers: ImportAnswers, opt
   } catch (e) {
     if (!(e instanceof ProfileError)) throw e;
     const rowFile = (m: string) => (/^\/triggers/.test(m) ? triggers?.file : /^\/controls/.test(m) ? controls?.file : undefined) ?? null;
-    return { problems: (e.problems.length ? e.problems : [e.message]).map((message) => ({ file: rowFile(message), message: rowMessage(message) })) };
+    return { problems: e.problems.map((p) => p.message).map((message) => ({ file: rowFile(message), message: rowMessage(message) })) };
   }
   return { device: out };
 }
@@ -527,7 +527,7 @@ export function restoreRecords(entries: readonly CsvFile[], taken: ReadonlySet<s
       used.add(k);
       devices.push({ ...d, key: k });
     } catch (err) {
-      const lines = err instanceof ProfileError && err.problems.length ? err.problems : [(err as Error).message];
+      const lines = err instanceof ProfileError ? err.problems.map((p) => p.message) : [(err as Error).message];
       problems.push(...lines.map((message) => ({ file: e.name, message })));
     }
   }
