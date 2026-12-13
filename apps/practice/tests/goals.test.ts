@@ -135,7 +135,8 @@ describe.each(Object.entries(goalCases))('practice/%s', (name, c) => {
   test('files match the builder', () => {
     const song = goalSong();
     const take = c.take();
-    if (env.FIXTURES_WRITE) {
+    // Core spec §5.5: a case is only rendered once its expected.json fits the material.
+    if (env.FIXTURES_WRITE && !materialProblems(c).length) {
       writeFileSync(`${DIR}/${name}.mid`, song);
       writeFileSync(`${DIR}/${name}.take.mid`, take);
       writeFileSync(`${DIR}/${name}.expected.json`, json(doc));
