@@ -3,8 +3,7 @@
  * stop() that ends early and still analyses what was collected. Everything is timed with ctx.clock, so a run behaves
  * the same on a VirtualClock (tests), an AcceleratedClock (simulated ports in the UI) and real time.
  */
-import { clockTicks, performanceClock, Scheduler, type MidiClock, type TimerClock } from '@miditools/core';
-import { AcceleratedClock } from '../sim/accelerated';
+import type { MidiClock, Scheduler } from '@miditools/core';
 import { inlineAnalyser, type Analysed } from '../analysis/analyser';
 import type { AnalyseContext } from '../analysis/index';
 import type { Length, RawData, TestId } from '../types';
@@ -108,18 +107,6 @@ export const isNoteOn = (d: Uint8Array) => (d[0]! & 0xf0) === 0x90 && (d[2] ?? 0
 
 export function byLength(length: Length, quick: number, normal: number, long: number): number {
   return length === 'quick' ? quick : length === 'long' ? long : normal;
-}
-
-/**
- * A scheduler on a run clock, made once per page (and per test in the tests): the default worker ticks on real time, otherwise ticks on the run clock itself
- * (virtual in tests, accelerated for simulated ports in the UI). On an accelerated clock the look-ahead and refill
- * interval are scaled by its speed, so they stay 200 ms and 25 ms of real time: a browser timer that fires a few ms
- * late is then still well inside the look-ahead, and simulated messages keep their scheduled times.
- */
-export function createScheduler(clock: TimerClock): Scheduler {
-  if (clock === performanceClock) return new Scheduler();
-  const k = clock instanceof AcceleratedClock ? clock.speed : 1;
-  return new Scheduler({ clock, ticks: clockTicks(clock), lookAheadMs: 200 * k, intervalMs: 25 * k });
 }
 
 /**

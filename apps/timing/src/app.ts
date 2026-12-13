@@ -18,6 +18,9 @@ import {
   SetupError,
   updateSetup,
   zipFiles,
+  AcceleratedClock,
+  createScheduler,
+  simSpeed,
   type MidiInputPort,
   type MidiOutputPort,
   type MidiStatus,
@@ -28,9 +31,7 @@ import {
 } from '@miditools/core';
 import { h, select } from '@miditools/ui';
 import { plannedDuration, RUNNERS } from './runners/index';
-import { createScheduler } from './runners/common';
 import type { Progress, RunHandle } from './runners/api';
-import { AcceleratedClock } from './sim/accelerated';
 import { createSimulatedRig, type SimulatedRig } from './sim/rig';
 import { comparisonFile, csvColumns, MTRUN_EXT, parseMtrun, runFile, samplesCsv } from './files';
 import * as store from './store/index';
@@ -153,8 +154,7 @@ export class App {
 
   constructor() {
     // Simulated ports run on an accelerated clock; ?simspeed=N speeds runs up for end-to-end tests.
-    const speed = Number(new URLSearchParams(location.search).get('simspeed')) || 1;
-    this.simClock = new AcceleratedClock(speed);
+    this.simClock = new AcceleratedClock(simSpeed(location.search));
     const rig = createSimulatedRig(this.simClock);
     this.rig = rig;
     for (const p of [...rig.inputs, ...rig.outputs]) this.hub.add(p);
