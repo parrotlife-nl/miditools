@@ -316,10 +316,9 @@ describe('exports', () => {
     expect(refuse({ ...ok, app: 'other' })).toThrow('not a Miditools file');
     expect(refuse({ ...ok, kind: 'timing-run' })).toThrow('another kind (timing-run), not practice progress');
     expect(refuse({ ...ok, schemaVersion: 2 })).toThrow('practice schema version 2); this version reads version 1 only.');
-    expect(refuse({ ...ok, pieces: [{ key: 'k' }] })).toThrow(/damaged.*\/pieces\[0\]/);
-    expect(refuse({ ...ok, takes: [{ piece: 'k', take: { ...TAKE, mode: 'jazz' } }] })).toThrow(/damaged.*\/takes\[0\]\/take\/mode/);
+    expect(refuse({ ...ok, pieces: [{ key: 'k' }] })).toThrow('damaged');
+    expect(refuse({ ...ok, takes: [{ piece: 'k', take: { ...TAKE, mode: 'jazz' } }] })).toThrow('damaged');
   });
-
 });
 
 // ------------------------------------------------------------------ storage

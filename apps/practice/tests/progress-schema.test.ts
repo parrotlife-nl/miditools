@@ -3,13 +3,16 @@
  * exported file holds every kind of kept take: a plain take, a loop pass, a take against the grid and a Wait take,
  * each with the bars written as Practice writes them.
  */
-import { schemaProblems } from '@miditools/core';
+import { locatedSchemaProblems, schemaProblems } from '@miditools/core';
 import { describe, expect, test } from 'vitest';
 import type { ExpectedNote } from '../src/judge';
 import { parseProgress, progressFile } from '../src/progress/exports';
 import type { FullTake, TakeMeta, TakeSummary } from '../src/progress/record';
 
 const problems = (v: unknown) => schemaProblems(v, 'mtprogress.schema.json');
+/** Where the problems are, as core's dotted paths, so the tests don't depend on core's message wording. */
+const paths = (v: unknown) => locatedSchemaProblems(v, 'mtprogress.schema.json').map((p) => p.path ?? '');
+const under = (v: unknown, at: string) => paths(v).some((p) => p === at || p.startsWith(at + '.') || p.startsWith(at + '['));
 
 const META: TakeMeta = { id: 'plain', date: '2026-12-01T10:00:00.000Z', mode: 'notes', wait: false, strictness: 'normal', tempoPct: 100, pass: null, partial: false };
 const EXPECTED: ExpectedNote[] = [
@@ -95,13 +98,13 @@ describe('.mtprogress against its schema', () => {
     for (const bars of cases) {
       const v = JSON.parse(exported());
       v.takes[0].take.data.bars = bars;
-      expect(problems(v).length, JSON.stringify(bars)).toBeGreaterThan(0);
-      expect(() => parseProgress(JSON.stringify(v)), JSON.stringify(bars)).toThrow(/damaged.*\/takes\[0\]\/take\/data/);
+      expect(under(v, 'takes[0].take.data'), JSON.stringify(bars)).toBe(true);
+      expect(() => parseProgress(JSON.stringify(v)), JSON.stringify(bars)).toThrow('damaged');
     }
     const missing = JSON.parse(exported());
     delete missing.takes[0].take.data.bars;
-    expect(problems(missing)).toEqual([expect.stringContaining('/takes[0]/take/data')]);
-    expect(() => parseProgress(JSON.stringify(missing))).toThrow(/damaged.*\/takes\[0\]\/take\/data/);
+    expect(paths(missing)).toEqual(['takes[0].take.data']);
+    expect(() => parseProgress(JSON.stringify(missing))).toThrow('damaged');
   });
 
   test('settings name their view: falling notes or notation; any other is refused on import', () => {
@@ -109,7 +112,8 @@ describe('.mtprogress against its schema', () => {
     v.settings[0].view = 'notation';
     expect(parseProgress(JSON.stringify(v)).settings[0].view).toBe('notation');
     v.settings[0].view = 'sideways';
-    expect(() => parseProgress(JSON.stringify(v))).toThrow(/damaged.*\/settings\[0\]\/view/);
+    expect(paths(v)).toEqual(['settings[0].view']);
+    expect(() => parseProgress(JSON.stringify(v))).toThrow('damaged');
   });
 
   test('an export with view "notation" passes the schema, and another view does not', () => {
