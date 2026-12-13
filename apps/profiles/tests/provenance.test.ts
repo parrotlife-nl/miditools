@@ -104,7 +104,7 @@ describe('section provenance', () => {
 
   test('identity with overrides only: the attribution is there, but the identity is MIDI Guide names', () => {
     const pr = 'https://github.com/pencilresearch/midi/pull/1';
-    const overridesOnly = profile({ controls: [{ parameter_name: 'Cutoff', cc_msb: 74, origin: 'override' }], layers: { midi_guide: true, extension: true, overrides: 1 }, base: { midi_guide: PIN, overrides: [pr] }, attribution: [EXTENSIONS_ATTRIBUTION] });
+    const overridesOnly = profile({ controls: [{ parameter_name: 'Cutoff', cc_msb: 74, origin: 'override' }], layers: { midi_guide: true, extension: false, overrides: 1 }, base: { midi_guide: PIN, overrides: [pr] }, attribution: [EXTENSIONS_ATTRIBUTION] });
     expect(sectionProvenance(overridesOnly, 'identity').origin).toBe('midi_guide');
     const withExt = profile({ controls: [{ parameter_name: 'Cutoff', cc_msb: 74, origin: 'override' }], layers: { midi_guide: true, extension: true, overrides: 1 }, base: { midi_guide: PIN, overrides: [pr] }, attribution: [EXTENSIONS_ATTRIBUTION], identity: { id: 'box', manufacturer: 'Acme', model: 'Box', sysex_manufacturer_id: [0x41] } });
     expect(sectionProvenance(withExt, 'identity').origin).toBe('extension');

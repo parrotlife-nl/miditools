@@ -86,7 +86,7 @@ function profile(): DeviceProfile {
     },
     sources: [],
     notes: [],
-    base: { midi_guide: null, overrides: [] },
+    base: { midi_guide: { repository: 'https://github.com/pencilresearch/midi', commit: '0123456789abcdef0123456789abcdef01234567', path: 'Acme/Box' }, overrides: [] },
     layers: { midi_guide: true, extension: false, overrides: 0 },
     attribution: [],
   };

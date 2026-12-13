@@ -67,8 +67,8 @@ export interface ProfileInputs {
   controlsCsv?: string;
   /** Text of the MIDI Guide `<Device>.triggers.csv`, if any. */
   triggersCsv?: string;
-  /** Which MIDI Guide copy the CSV came from; null for a device MIDI Guide doesn't have. */
-  pin?: MidiGuidePin | null;
+  /** Which MIDI Guide copy the CSV came from; required with a CSV, because the profile must credit it. */
+  pin?: MidiGuidePin;
   extension?: unknown;
   overrides?: unknown[];
 }
@@ -104,6 +104,7 @@ export function resolveProfile(inputs: ProfileInputs): DeviceProfile {
   const manufacturer = ext?.identity.manufacturer ?? controlsFile?.manufacturer ?? triggersFile?.manufacturer;
   const model = ext?.identity.model ?? controlsFile?.device ?? triggersFile?.device;
   if (!manufacturer || !model) throw new ProfileError('A profile needs MIDI Guide data or an extension with an identity');
+  if ((controlsFile || triggersFile) && !inputs.pin) throw new ProfileError('MIDI Guide rows need the pin of the copy they came from, so the profile can credit it');
   const id = ext?.identity.id ?? profileIdFor(model);
   const problems: string[] = [];
   for (const f of [controlsFile, triggersFile]) {
@@ -187,7 +188,7 @@ export function resolveProfile(inputs: ProfileInputs): DeviceProfile {
     ...(pick('timing') ? { timing: pick('timing') } : {}),
     sources: layers.flatMap((l) => l.sources ?? []),
     notes: layers.flatMap((l) => l.notes ?? []),
-    base: { midi_guide: controlsFile || triggersFile ? inputs.pin ?? null : null, overrides: overrides.map((o) => o.upstream!) },
+    base: { midi_guide: controlsFile || triggersFile ? inputs.pin! : null, overrides: overrides.map((o) => o.upstream!) },
     layers: { midi_guide: !!(controlsFile || triggersFile), extension: ext !== null, overrides: overrides.length },
     attribution: [],
   };
