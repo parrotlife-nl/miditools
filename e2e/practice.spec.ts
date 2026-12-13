@@ -182,7 +182,7 @@ test('every figure in the take panel has its one-line explanation', async ({ pag
 });
 
 type Hook = {
-  passes(): { n: number; tempoPct: number; score: number | null }[];
+  passes(): { n: number; tempoPct: number; score: number | null; missed: number; extras: number }[];
   wait(): { advanced: number; done: boolean; wrong: number; score: number | null; notesPct: number | null } | null;
   tempo(): number;
   running(): boolean;
@@ -252,6 +252,38 @@ test('a two-bar loop of loop-speed-trainer with the speed trainer: each pass jud
   await expect(page.locator('#tempo')).toHaveValue('95');
   await expect(page.locator('.ov-bar.judged')).toHaveCount(2);
   await expect(page.locator('.ov-head')).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('the demo player in a loop with the speed trainer: the passes after a tempo step are played at their tempo', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(URL);
+  await open(page, 'loop-speed-trainer.mid');
+  // No take file: the simulated player plays the demo.
+  await page.locator('#main').click();
+  await page.keyboard.press('l');
+  await expect(page.locator('#loop')).toBeChecked();
+  await expect(page.locator('#loop-range')).toHaveText('bars 1–2');
+  await page.locator('#trainer').check();
+  await page.locator('#tempo').fill('80');
+  await page.locator('#tempo').press('Tab');
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  // The demo's offsets for its first 6 × 15 notes all lie within the Close window (transport-demo.test.ts checks
+  // the seed): every note matched, nothing extra, score ≥ 70 in every pass, at every tempo. Pass 1
+  // scores 90 (10 On, 5 Close), so pass 2 is the first at a new tempo (85 %); transport-demo.test.ts has the sequence.
+  const check = async (n: number) => {
+    await expect.poll(() => hook(page, (h) => h.passes().length), { timeout: 30_000 }).toBeGreaterThanOrEqual(n);
+    for (const p of (await hook(page, (h) => h.passes())).slice(0, n)) {
+      expect([p.n, p.missed, p.extras]).toEqual([p.n, 0, 0]);
+      expect(p.score!).toBeGreaterThanOrEqual(70);
+    }
+  };
+  await check(4);
+  await check(6);
+  await page.keyboard.press('Space');
+  expect((await hook(page, (h) => h.passes())).slice(0, 6).some((p) => p.tempoPct > 80)).toBe(true);
   expect(errors).toEqual([]);
 });
 

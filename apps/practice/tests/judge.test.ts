@@ -8,6 +8,7 @@ import {
   judge,
   judgeGrid,
   matchNotes,
+  nextTempoPct,
   nearestGridLine,
   perBar,
   perKey,
@@ -138,6 +139,17 @@ describe('score, notes %, push/pull, spread, verdict (§9.2)', () => {
     expect(take(alt(30)).summary.verdict?.verdict).toBe('acceptable');
     expect(take(alt(31)).summary.verdict?.verdict).toBe('loose');
     expect(take(alt(15).slice(0, 15)).summary.verdict?.verdict).toBe('short');
+  });
+
+  test('a whole score is exact: 10 On + 5 Close of 15 is 90, and the speed trainer raises on it (§8)', () => {
+    // Credit 10 × 1 + 5 × 0.7 = 13.5; 100 × 13.5 / 15 = 90. Close = 30 ms late (20 < 30 ≤ 45).
+    // Closes on notes 1–3, 10 and 11: summed in this order the credits give 89.99999999999999 in floating point.
+    const late = [0, 1, 2, 9, 10];
+    const expected = exs(Array.from({ length: 15 }, (_, i) => [500 * i, 60] as [number, number]));
+    const r = run(expected, expected.map((e, i) => pl(e.t + (late.includes(i) ? 30 : 0))));
+    expect(r.summary.grades).toEqual({ on: 10, close: 5, off: 0, missed: 0 });
+    expect(r.summary.score).toBe(90);
+    expect(nextTempoPct(80, r.summary.score)).toBe(85);
   });
 
   test('nothing to judge', () => {
