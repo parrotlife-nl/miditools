@@ -58,7 +58,7 @@ import { isMusicXml, readMusicXml } from './musicxml';
 import { deviceOf, drumMapFor, setDevice } from './devices';
 import * as C from './editor/commands';
 import { Player, soundingAt } from './player';
-import { PROJECT_EXTENSION, autosave, loadAutosave, makeProject, parseProject } from './project';
+import { Autosaver, PROJECT_EXTENSION, loadAutosave, makeProject, parseProject } from './project';
 
 type Transport = 'idle' | 'countin' | 'armed' | 'recording' | 'playing';
 type Side = 'inspect' | 'export' | 'shelf' | 'about';
@@ -162,7 +162,11 @@ export class App {
   engraving: Engraving | null = null;
   clockMon = { times: [] as number[], songPos: 0, sawStart: false, posKnown: false, running: false };
   userOrdered = false;
-  private saveTimer: number | null = null;
+  // The storage view shows the saved size, so an open Shelf panel follows each save.
+  private readonly saver = new Autosaver(
+    () => makeProject(this.raw, this.channels, this.settings, this.userOrdered, this.score),
+    () => void (this.side === 'shelf' && this.storageView?.refresh()),
+  );
   private liveBusy = false;
   private cursorFrame: number | null = null;
 
@@ -731,11 +735,12 @@ export class App {
     void this.reminder?.refresh();
   }
 
-  /** The saved project was deleted in the storage view: a pending save would write it back, so it is dropped. */
+  /** The saved project was deleted in the storage view: Score's own saves must not write it back. */
   private forgetSaved() {
-    if (this.saveTimer) clearTimeout(this.saveTimer);
-    this.saveTimer = null;
-    void this.reminder?.refresh();
+    void this.saver.forget().then(() => {
+      void this.reminder?.refresh();
+      void this.storageView?.refresh();
+    });
     this.flash('Deleted the saved project. The score on screen stays; your next edit saves it again.');
   }
 
@@ -932,14 +937,7 @@ export class App {
   }
 
   private queueSave() {
-    if (this.saveTimer) clearTimeout(this.saveTimer);
-    this.saveTimer = window.setTimeout(() => {
-      this.saveTimer = null;
-      // The storage view shows the saved size, so an open Shelf panel follows each save.
-      void autosave(makeProject(this.raw, this.channels, this.settings, this.userOrdered, this.score)).then(() => {
-        if (this.side === 'shelf') void this.storageView?.refresh();
-      });
-    }, 800);
+    this.saver.queue();
   }
 
   async exportPdf() {
