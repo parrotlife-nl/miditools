@@ -67,12 +67,21 @@ look-ahead) can only be recalled where the port can clear its queue: `clear()` r
 (Chrome has no `MIDIOutput.clear()`), and those messages still go out. Ending notes that sound at `t` and a
 running MIDI clock is the caller's job: send note-offs or All Notes Off, and MIDI Stop, at `t`.
 
-`Metronome` runs on a scheduler; the caller makes the sound. `start({ origin, tempo, meterMap, countInBars? })`
-takes a tempo map and a meter map in ticks (both required, each with an entry at tick 0; a fixed tempo is
-`[{ at: 0, bpm }]`). It clicks on every beat of the meter in force at `origin + tickToMs(beatTick, tempo)`, with an
-accent on beat 1 of each bar; bar lines follow the meter map as `barSeries`/`buildBars` lay them out, and compound
-meters count dotted quarters (6/8 = 2 beats). The count-in (0, 1 or 2 bars before `origin`) uses the tempo and meter
-at tick 0 and always clicks; beats after it click while `enabled`. A click more than `maxLateMs` late is skipped.
+`Metronome` runs on a scheduler; the caller makes the sound. `start({ segments, tempo, meterMap, countInBars? })`
+takes the take's timeline and a tempo map and a meter map in ticks (both required, each with an entry at tick 0; a
+fixed tempo is `[{ at: 0, bpm }]`). It clicks on every beat of the piece's meter in force, accent on beat 1 of the
+piece's own bar (bar lines as `barSeries`/`buildBars` lay them out; compound meters count dotted quarters, 6/8 = 2
+beats), played through the segments: a `Segment { at, from, to, rate }` plays piece time `from` up to `to`
+(exclusive, ms at 100 %) from clock time `at` at `rate` (tempo % ÷ 100). A plain run from bar 1 is
+`[{ at: origin, from: 0, to: Infinity, rate: 1 }]`. The list is read live: grow the last `to` or push a segment while
+running, as long as it starts after what was already handed to the scheduler. A segment that starts where the last
+one ended (wait mode) continues the beats, so a beat on the held chord sounds once, when the next segment starts; one
+that jumps (a loop pass) starts them again at its `from`. The count-in (0, 1 or 2 bars) comes once, before
+`segments[0].at`, at the tempo and meter of the bar containing `segments[0].from` scaled by its rate, and always
+clicks; beats after it click while `enabled`, read as each click is handed over. A click more than `maxLateMs` late is
+skipped. The timeline helpers are exported too (`timeline/segments.ts`): `clockOf`, `segmentAt`, `pieceAt`,
+`PieceEvent`, `Stream`, `listStream`, `beatsFrom` and `SegmentFeed`, a scheduler source that plays any piece-time
+stream (a backing track, say) through the same segments.
 
 **Audio time** (`src/sound/audioclock.ts`): `new AudioClock(ctx).toAudio(t)` gives the AudioContext time (s) at
 which a sound is heard at `performance.now()` time `t` (ms). It maps through `getOutputTimestamp()`, so output

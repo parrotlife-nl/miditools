@@ -15,6 +15,7 @@ export * from './files/folder';
 export * from './timeline/timing';
 export * from './timeline/bars';
 export * from './timeline/tempo';
+export * from './timeline/segments';
 export * from './theory/spelling';
 export * from './theory/modes';
 export * from './theory/chords';
