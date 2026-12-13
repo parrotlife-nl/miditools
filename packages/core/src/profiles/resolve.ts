@@ -68,12 +68,18 @@ export const profileIdFor = (model: string) => (model.toLowerCase().replace(/[^a
 
 /**
  * What a profile is resolved from. A CSV forces `pin` (the compiler finds every caller): a missing pin must never be
- * read as "not from MIDI Guide", so `pin: undefined` with a CSV is also refused at run time.
+ * read as "not from MIDI Guide", so `pin: undefined` with a CSV is also refused at run time. An extension or overrides
+ * force `attribution` the same way, because only the caller knows whose they are.
  */
-export type ProfileInputs = {
-  extension?: unknown;
-  overrides?: unknown[];
-} & (
+export type ProfileInputs = (
+  | { extension?: undefined; overrides?: undefined; attribution?: undefined }
+  | {
+      extension?: unknown;
+      overrides?: unknown[];
+      /** Credits for the extension and overrides, after the MIDI Guide credit the resolver adds from `pin`. */
+      attribution: Attribution[];
+    }
+) & (
   | { controlsCsv?: undefined; triggersCsv?: undefined; pin?: undefined }
   | {
       /** Text of a `<Device>.csv` in MIDI Guide's format. */
@@ -109,6 +115,9 @@ function merge<T>(base: T[], replacements: T[], key: (r: T) => string): T[] {
 export function resolveProfile(inputs: ProfileInputs): DeviceProfile {
   const controlsFile = inputs.controlsCsv ? parseMidiGuideControls(inputs.controlsCsv) : null;
   const triggersFile = inputs.triggersCsv ? parseMidiGuideTriggers(inputs.triggersCsv) : null;
+  if ((inputs.extension !== undefined || inputs.overrides !== undefined) && inputs.attribution === undefined) {
+    throw new ProfileError('An extension or overrides need attribution: only the caller knows whose they are');
+  }
   const ext = inputs.extension === undefined ? null : validateExtension(inputs.extension);
   const overrides = (inputs.overrides ?? []).map((o, i) => validateExtension(o, `Override ${i + 1}`));
   for (const o of overrides) if (o.kind !== 'device-override') throw new ProfileError(`An extension was given as an override (${o.identity.id})`);
@@ -207,10 +216,8 @@ export function resolveProfile(inputs: ProfileInputs): DeviceProfile {
     notes: layers.flatMap((l) => l.notes ?? []),
     base: { midi_guide: guidePin, overrides: overrides.map((o) => o.upstream!) },
     layers: { midi_guide: guidePin !== null, extension: ext !== null, overrides: overrides.length },
-    attribution: [],
+    attribution: [...(guidePin ? [midiGuideAttribution(guidePin)] : []), ...(inputs.attribution ?? [])],
   };
-  if (profile.base.midi_guide) profile.attribution.push(midiGuideAttribution(profile.base.midi_guide));
-  if (ext || overrides.length) profile.attribution.push(EXTENSIONS_ATTRIBUTION);
   problems.push(...schemaProblems(profile, 'device-profile.schema.json'));
   if (problems.length) throw new ProfileError(`Profile ${id} does not resolve`, problems);
   return profile;

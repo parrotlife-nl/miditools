@@ -4,7 +4,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { generalMidi, MIDI_GUIDE_NOTICE, PROFILES_VERSION, resolveProfile } from '../packages/core/src/profiles/index';
+import { EXTENSIONS_ATTRIBUTION, generalMidi, MIDI_GUIDE_NOTICE, PROFILES_VERSION, resolveProfile } from '../packages/core/src/profiles/index';
 export { PROFILES_PATH } from '../packages/core/src/profiles/index';
 import type { DeviceProfile, MidiGuidePin, ProfileIndex, VerificationStatus } from '../packages/core/src/profiles/index';
 
@@ -35,13 +35,17 @@ export function resolveAll(root: string): DeviceProfile[] {
     const csv = join(root, 'midi-guide', `${path}.csv`);
     const triggers = join(root, 'midi-guide', `${path}.triggers.csv`);
     const pin: MidiGuidePin = { repository: source.repository, commit: source.commit, path };
+    const extension = exts.includes(path) ? json(join(root, 'extensions', `${path}.mtdevice`)) : undefined;
+    const own = overrides.includes(path) ? [json(join(root, 'overrides', `${path}.mtdevice`))] : [];
     out.push(
       resolveProfile({
         controlsCsv: existsSync(csv) ? read(csv) : undefined,
         triggersCsv: existsSync(triggers) ? read(triggers) : undefined,
         pin,
-        extension: exts.includes(path) ? json(join(root, 'extensions', `${path}.mtdevice`)) : undefined,
-        overrides: overrides.includes(path) ? [json(join(root, 'overrides', `${path}.mtdevice`))] : [],
+        extension,
+        overrides: own,
+        // Credited only where Miditools data was used, so a MIDI Guide-only profile names MIDI Guide alone.
+        attribution: extension !== undefined || own.length ? [EXTENSIONS_ATTRIBUTION] : [],
       }),
     );
   }

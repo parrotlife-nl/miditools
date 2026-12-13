@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { generalMidi, midiGuideAttribution, resolveProfile, schemaProblems } from '../src/profiles/index';
+import { generalMidi, midiGuideAttribution, resolveProfile, schemaProblems, type ProfileInputs } from '../src/profiles/index';
 
 // A stripped-down device, built here so the expected origins can be worked out by hand.
 const CONTROLS =
@@ -35,7 +35,7 @@ const origins = (rows: { origin: string }[], name: (r: never) => string) => rows
 
 describe('row origin and layers', () => {
   test('MIDI Guide rows, override-replaced rows and override-added rows each say where they come from', () => {
-    const p = resolveProfile({ controlsCsv: CONTROLS, triggersCsv: TRIGGERS, pin: PIN, extension: EXTENSION, overrides: [OVERRIDE] });
+    const p = resolveProfile({ controlsCsv: CONTROLS, triggersCsv: TRIGGERS, pin: PIN, extension: EXTENSION, overrides: [OVERRIDE], attribution: [] });
     expect(origins(p.controls, (r: { parameter_name: string }) => r.parameter_name)).toEqual([
       'Cutoff:midi_guide',
       'Resonance:override',
@@ -56,11 +56,11 @@ describe('row origin and layers', () => {
 
   test('two overrides count as two; an extension alone has no MIDI Guide layer and no rows', () => {
     const second = { ...OVERRIDE, upstream: 'https://github.com/pencilresearch/midi/pull/3', controls: [{ parameter_name: 'Cutoff', cc_msb: 75 }], triggers: [] };
-    const both = resolveProfile({ controlsCsv: CONTROLS, triggersCsv: TRIGGERS, pin: PIN, overrides: [OVERRIDE, second] });
+    const both = resolveProfile({ controlsCsv: CONTROLS, triggersCsv: TRIGGERS, pin: PIN, overrides: [OVERRIDE, second], attribution: [] });
     expect(both.layers).toEqual({ midi_guide: true, extension: false, overrides: 2 });
     expect(both.controls[0]).toEqual({ parameter_name: 'Cutoff', cc_msb: 75, origin: 'override' });
 
-    const extOnly = resolveProfile({ extension: { ...EXTENSION, voices: { kick: { note: 36 } } } });
+    const extOnly = resolveProfile({ extension: { ...EXTENSION, voices: { kick: { note: 36 } } }, attribution: [] });
     expect(extOnly.layers).toEqual({ midi_guide: false, extension: true, overrides: 0 });
     expect(extOnly.controls).toEqual([]);
   });
@@ -72,7 +72,7 @@ describe('row origin and layers', () => {
   });
 
   test("the user's own CSV (pin null) is extension data: no MIDI Guide base, layer or credit; overrides still say override", () => {
-    const p = resolveProfile({ controlsCsv: CONTROLS, triggersCsv: TRIGGERS, pin: null, extension: EXTENSION, overrides: [OVERRIDE] });
+    const p = resolveProfile({ controlsCsv: CONTROLS, triggersCsv: TRIGGERS, pin: null, extension: EXTENSION, overrides: [OVERRIDE], attribution: [] });
     expect(origins(p.controls, (r: { parameter_name: string }) => r.parameter_name)).toEqual([
       'Cutoff:extension',
       'Resonance:override',
@@ -82,8 +82,7 @@ describe('row origin and layers', () => {
     expect(origins(p.triggers, (r: { sound_name: string }) => r.sound_name)).toEqual(['Kick:extension', 'Snare:override']);
     expect(p.base).toEqual({ midi_guide: null, overrides: ['https://github.com/pencilresearch/midi/pull/2'] });
     expect(p.layers).toEqual({ midi_guide: false, extension: true, overrides: 1 });
-    expect(p.attribution.map((a) => a.source)).not.toContain(midiGuideAttribution(PIN).source);
-    expect(p.attribution).toHaveLength(1);
+    expect(p.attribution).toEqual([]);
 
     const alone = resolveProfile({ controlsCsv: CONTROLS, pin: null });
     expect(alone.controls.map((r) => r.origin)).toEqual(['extension', 'extension', 'extension']);
@@ -100,7 +99,7 @@ describe('row origin and layers', () => {
   });
 
   test('the schema refuses a resolved row without origin, an unknown origin, and a profile without layers', () => {
-    const p = resolveProfile({ controlsCsv: CONTROLS, triggersCsv: TRIGGERS, pin: PIN, extension: EXTENSION });
+    const p = resolveProfile({ controlsCsv: CONTROLS, triggersCsv: TRIGGERS, pin: PIN, extension: EXTENSION, attribution: [] });
     expect(schemaProblems(p, 'device-profile.schema.json')).toEqual([]);
     const { origin: _c, ...control } = p.controls[0];
     expect(schemaProblems({ ...p, controls: [control] }, 'device-profile.schema.json')).toEqual(['/controls[0]: missing origin']);
@@ -111,5 +110,39 @@ describe('row origin and layers', () => {
     ]);
     const { layers: _l, ...noLayers } = p;
     expect(schemaProblems(noLayers, 'device-profile.schema.json')).toEqual(['(root): missing layers']);
+  });
+});
+
+describe('attribution', () => {
+  // Whose extension it is only the caller knows: here a user's own notes on the device.
+  const OWN = {
+    work: 'Box notes',
+    creator: 'A Box owner',
+    licence: 'CC0 1.0',
+    licence_url: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    source: 'https://example.com/box-notes',
+    changes: 'None.',
+  };
+  const GUIDE_CREDIT = {
+    work: 'MIDI Guide',
+    creator: 'Pencil Research and contributors',
+    licence: 'CC BY-SA 4.0',
+    licence_url: 'https://creativecommons.org/licenses/by-sa/4.0/',
+    source: 'https://github.com/pencilresearch/midi/tree/' + 'a'.repeat(40),
+    changes: 'CSV rows converted to JSON and combined with Miditools device extensions; rows replaced by overrides are listed in base.overrides.',
+    notice: 'LICENSE-midi-guide.txt',
+  };
+
+  test("the caller's attribution follows the MIDI Guide credit from the pin, and stands alone with pin null", () => {
+    const pinned = resolveProfile({ controlsCsv: CONTROLS, triggersCsv: TRIGGERS, pin: PIN, extension: EXTENSION, attribution: [OWN] });
+    expect(pinned.attribution).toEqual([GUIDE_CREDIT, OWN]);
+    const own = resolveProfile({ controlsCsv: CONTROLS, triggersCsv: TRIGGERS, pin: null, extension: EXTENSION, overrides: [OVERRIDE], attribution: [OWN] });
+    expect(own.attribution).toEqual([OWN]);
+  });
+
+  test('an extension or overrides without attribution are refused; pin null with neither credits nobody', () => {
+    expect(() => resolveProfile({ controlsCsv: CONTROLS, triggersCsv: TRIGGERS, pin: PIN, extension: EXTENSION } as unknown as ProfileInputs)).toThrow(/need attribution/);
+    expect(() => resolveProfile({ controlsCsv: CONTROLS, triggersCsv: TRIGGERS, pin: PIN, overrides: [OVERRIDE] } as unknown as ProfileInputs)).toThrow(/need attribution/);
+    expect(resolveProfile({ controlsCsv: CONTROLS, pin: null }).attribution).toEqual([]);
   });
 });
