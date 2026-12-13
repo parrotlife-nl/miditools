@@ -8,7 +8,7 @@ import { GENERAL_MIDI_ID, unzipFiles } from '@miditools/core';
 import type { Attribution, DeviceProfile, NamedFile, ProfileIndex } from '@miditools/core';
 import { h } from '@miditools/ui';
 import { contributionFiles, contributionZip, type FetchText } from './contribute';
-import { fromBuiltIn, fromFiles, fromGeneralMidi, fromSimilar, recordFile, resolveMyDevice, restoreRecords, type CsvFile, type ImportProblem, type MyDevice, type MyDeviceList, type RowsFrom, type StartOptions } from './mine';
+import { CREDITS_FILE, fromBuiltIn, fromFiles, importNeeds, type ExtensionFrom, type ImportNeeds, fromGeneralMidi, fromSimilar, recordFile, resolveMyDevice, restoreRecords, type CsvFile, type ImportProblem, type MyDevice, type MyDeviceList, type RowsFrom, type StartOptions } from './mine';
 import { deviceName } from './model';
 import { mineEditHref, mineHref } from './route';
 
@@ -23,7 +23,7 @@ export const START_LABEL: Record<StartKind, string> = {
 };
 
 /** What to focus after the list is drawn again. */
-export type MineFocus = { kind: 'heading' } | { kind: 'rename'; key: string };
+export type MineFocus = { kind: 'heading'; said?: string } | { kind: 'rename'; key: string };
 
 export interface MinePageDeps {
   /** The device list; null while it loads or when it failed (the two list-based starts are then unavailable). */
@@ -166,6 +166,7 @@ export function minePage(list: MyDeviceList, deps: MinePageDeps): MinePage {
     indexChanged: start.indexChanged,
     focus(f) {
       const target = f.kind === 'rename' ? element.querySelector<HTMLElement>(`[data-rename="${CSS.escape(f.key)}"]`) : null;
+      if (f.kind === 'heading' && f.said) said.textContent = f.said;
       (target ?? heading).focus();
     },
   };
@@ -241,6 +242,23 @@ function deviceRow(d: MyDevice, deps: MinePageDeps, said: HTMLElement): HTMLElem
   return h('tr', {}, name, h('td', {}, deviceName(id.manufacturer, id.model)), h('td', { class: 'dim' }, d.started), h('td', { class: 'num dim' }, when(d.modified)), actions);
 }
 
+/** Saves restored devices one by one; says how many were restored and, when storage fails midway, why it stopped. */
+export async function saveAll(devices: readonly MyDevice[], save: (d: MyDevice) => Promise<unknown>): Promise<{ done: number; error: string | null; said: string }> {
+  const total = devices.length;
+  const count = (n: number) => `${n} of ${total} ${total === 1 ? 'device' : 'devices'} restored`;
+  let done = 0;
+  try {
+    for (const d of devices) {
+      await save(d);
+      done++;
+    }
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    return { done, error, said: `${count(done)}; then saving failed: ${error}` };
+  }
+  return { done, error: null, said: `${count(done)}.` };
+}
+
 const textOf = async (f: { name: string; bytes: Uint8Array }): Promise<CsvFile> => ({ name: f.name, text: new TextDecoder().decode(f.bytes) });
 
 function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: HTMLElement; indexChanged: MinePage['indexChanged'] } {
@@ -264,14 +282,44 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
   const indexNote = h('p', { class: 'dim' });
   const repo = h('input', { type: 'text', id: 'start-repo', autocomplete: 'off', placeholder: 'https://github.com/pencilresearch/midi' });
   const commit = h('input', { type: 'text', id: 'start-commit', autocomplete: 'off' });
-  const radio = (value: string, label: string) => h('label', { class: 'chk' }, h('input', { type: 'radio', name: 'start-rows', value, onchange: () => show() }), h('span', {}, label));
+  const radio = (group: string, value: string, label: string) => h('label', { class: 'chk' }, h('input', { type: 'radio', name: group, value, onchange: () => show() }), h('span', {}, label));
   const rowsFrom = h(
     'fieldset',
     { class: 'multi rows-from' },
     h('legend', {}, 'Where do the CC and note rows come from?'),
-    radio('midi-guide', 'MIDI Guide'),
-    radio('own', 'My own data'),
+    radio('start-rows', 'midi-guide', 'MIDI Guide'),
+    radio('start-rows', 'own', 'My own data'),
   );
+  const extFrom = h(
+    'fieldset',
+    { class: 'multi rows-from' },
+    h('legend', {}, 'Where does the extension (.mtdevice) come from?'),
+    radio('start-ext', 'miditools', 'Miditools device extensions'),
+    radio('start-ext', 'own', 'My own data'),
+  );
+  // The chosen exported files, read once they are chosen, and the questions they leave open.
+  let exportedEntries: Promise<CsvFile[]> = Promise.resolve([]);
+  let needs: ImportNeeds = { records: false, rows: false, extension: false };
+  const recordsNote = h('p', { class: 'dim', role: 'status' });
+  exported.addEventListener('change', () => {
+    const chosen = [...(exported.files ?? [])];
+    const read = (async () => {
+      const out: CsvFile[] = [];
+      for (const f of chosen) {
+        if (/\.zip$/i.test(f.name)) out.push(...(await Promise.all((await unzipFiles(new Uint8Array(await f.arrayBuffer()))).map(textOf))));
+        else out.push({ name: f.name, text: await f.text() });
+      }
+      return out;
+    })();
+    exportedEntries = read;
+    void read
+      .then((entries) => {
+        if (exportedEntries !== read) return;
+        needs = importNeeds(entries);
+        show();
+      })
+      .catch(() => undefined);
+  });
   const guideVersion = h(
     'div',
     { class: 'efields' },
@@ -288,6 +336,10 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
     const v = rowsFrom.querySelector<HTMLInputElement>('input:checked')?.value;
     return v === 'own' ? { from: 'own' } : v === 'midi-guide' ? { from: 'midi-guide', repository: repo.value, commit: commit.value } : null;
   };
+  const extChoice = (): ExtensionFrom | null => {
+    const v = extFrom.querySelector<HTMLInputElement>('input:checked')?.value;
+    return v === 'own' ? { from: 'own' } : v === 'miditools' ? { from: 'miditools' } : null;
+  };
   const show = () => {
     const needsIndex = kind === 'copy' || kind === 'similar';
     parts.device.hidden = !needsIndex || !index;
@@ -296,7 +348,11 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
     parts.identity.hidden = !(kind === 'gm' || kind === 'similar');
     parts.files.hidden = kind !== 'csv';
     parts.exported.hidden = kind !== 'files';
-    rowsFrom.hidden = kind !== 'csv' && kind !== 'files';
+    // Exported files ask only what they leave open: records restore as they are, carried credits answer both.
+    rowsFrom.hidden = kind === 'files' ? !needs.rows : kind !== 'csv';
+    extFrom.hidden = kind !== 'files' || !needs.extension;
+    recordsNote.hidden = kind !== 'files' || !needs.records;
+    recordsNote.textContent = needs.records ? 'These files hold saved devices: they are restored as they were, with their own credits.' : '';
     guideVersion.hidden = rowsFrom.hidden || rowsChoice()?.from !== 'midi-guide';
   };
   const kindSel = h(
@@ -325,24 +381,25 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
   /** Exported files: an Export all ZIP's records restore as they were; anything else is files for a new device. */
   const fromExported = async (): Promise<MyDevice | 'restored' | null> => {
     const chosen = [...(exported.files ?? [])];
-    let entries: CsvFile[] = [];
-    for (const f of chosen) {
-      if (/\.zip$/i.test(f.name)) entries.push(...(await Promise.all((await unzipFiles(new Uint8Array(await f.arrayBuffer()))).map(textOf))));
-      else entries.push({ name: f.name, text: await f.text() });
-    }
+    let entries = await exportedEntries;
     const restore = restoreRecords(entries, taken, () => deps.newStart().key);
     if (restore.devices.length || restore.problems.length) {
       if (restore.problems.length) {
         showProblems(restore.problems, 'These devices can’t be restored');
         return null;
       }
-      for (const d of restore.devices) await deps.save(d);
-      deps.refresh({ kind: 'heading' });
+      const r = await saveAll(restore.devices, deps.save);
+      if (r.error !== null) {
+        showProblems([{ file: null, message: r.said }], 'Not every device was restored');
+        if (r.done) deps.refresh();
+        return null;
+      }
+      deps.refresh({ kind: 'heading', said: r.said });
       return 'restored';
     }
-    // A contribution ZIP: its .mtdevice and CSVs, without the attribution and licence files that travel with them.
-    entries = entries.filter((e) => /\.(csv|mtdevice)$/i.test(e.name));
-    const r = fromFiles(entries, rowsChoice(), deps.newStart());
+    // A contribution ZIP: its .mtdevice, CSVs and credits, without the text and licence files that travel with them.
+    entries = entries.filter((e) => /\.(csv|mtdevice)$/i.test(e.name) || e.name.endsWith(CREDITS_FILE));
+    const r = fromFiles(entries, { rows: rowsChoice(), extension: extChoice() }, deps.newStart());
     if ('problems' in r) {
       showProblems(r.problems, chosen.length ? 'These files can’t be imported' : 'Choose a file first');
       return null;
@@ -362,7 +419,7 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
       } else if (kind === 'csv') {
         const chosen = [...(csvFiles.files ?? [])];
         const texts: CsvFile[] = await Promise.all(chosen.map(async (f) => ({ name: f.name, text: await f.text() })));
-        const r = fromFiles(texts, rowsChoice(), deps.newStart());
+        const r = fromFiles(texts, { rows: rowsChoice(), extension: null }, deps.newStart());
         if ('problems' in r) {
           showProblems(r.problems, chosen.length ? 'These files can’t be imported' : 'Choose a file first');
           return;
@@ -398,7 +455,9 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
       parts.identity,
       parts.files,
       parts.exported,
+      recordsNote,
       rowsFrom,
+      extFrom,
       guideVersion,
       h('p', { class: 'actions' }, h('button', { type: 'submit', class: 'btn primary' }, 'Start')),
     ),

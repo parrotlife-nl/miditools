@@ -245,7 +245,8 @@ test('My devices: import a CSV, edit a CC name, open its page, export CSV and .m
     sources: [{ about: ['controls'], source: 'Imported from Box Two.csv', status: 'untested' }],
   });
   expect(json.created).toMatch(/^\d{4}-\d\d-\d\d/);
-  expect(json.notes).toEqual([expect.stringMatching(/^Attribution: MIDI Guide, Pencil Research and contributors, CC BY-SA 4\.0 .*source version unknown/)]);
+  expect(json.notes).toHaveLength(1);
+  expect(JSON.parse(json.notes[0].replace(/^Attribution: /, ''))).toEqual([expect.objectContaining({ work: 'MIDI Guide', licence: 'CC BY-SA 4.0', source: 'version unknown' })]);
   await expect(contribute.getByLabel('Attribution')).toContainText('CC BY-SA 4.0');
   await expect(contribute.getByLabel('Attribution')).toContainText('Source: version unknown');
   await expect(contribute.getByRole('list', { name: 'What’s missing' })).toContainText('Identity: SysEx manufacturer id');
@@ -263,11 +264,16 @@ test('My devices: import a CSV, edit a CC name, open its page, export CSV and .m
   // The ZIP restores the device as it was.
   await page.getByLabel('Start from').selectOption({ label: 'Exported files (.zip, or a .mtdevice with its CSVs)' });
   await page.getByLabel('Exported files').setInputFiles({ name: 'My devices.zip', mimeType: 'application/zip', buffer: zip });
+  // Records restore with their own credits: the import's questions don't apply.
+  await expect(page.getByText('These files hold saved devices: they are restored as they were, with their own credits.')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Where do the CC and note rows come from?' })).toBeHidden();
   await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: '1 of 1 device restored.' })).toBeVisible();
   await expect(row).toContainText('Imported from Box Two.csv');
   await row.getByRole('link', { name: 'Acme Box Two', exact: true }).click();
   await expect(page.locator('#sec-controls').getByRole('group', { name: 'Filter' }).getByRole('row').filter({ hasText: 'Filter cutoff' })).toBeVisible();
-  await expect(page.locator('#sec-contribute').getByLabel('Attribution')).toContainText('Changed in My devices on');
+  await expect(page.locator('#sec-contribute').getByLabel('Attribution')).toContainText('Imported into My devices on 20');
+  await expect(page.locator('#sec-contribute').getByLabel('Attribution')).toContainText('; changed in My devices on 20');
   await page.getByRole('link', { name: '← My devices' }).click();
   await row.getByRole('button', { name: 'Delete Acme Box Two' }).click();
   await row.getByRole('group', { name: 'Confirm delete' }).getByRole('button', { name: 'Delete Acme Box Two' }).click();

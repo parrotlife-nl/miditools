@@ -9,6 +9,7 @@ import {
   deviceRows,
   fromBuiltIn,
   fromFiles,
+  importNeeds,
   myDeviceAttribution,
   recordFile,
   restoreRecords,
@@ -24,7 +25,9 @@ import {
   resolveMyDevice,
   saveMyDevice,
   withRows,
+  type ExtensionFrom,
   type MyDevice,
+  type RowsFrom,
 } from '../src/mine';
 import { parseRoute, mineHref, mineEditHref } from '../src/route';
 
@@ -126,7 +129,7 @@ describe('starting a device', () => {
   test('(d) MIDI Guide CSV files: CCs and notes told apart by their header', () => {
     const csv = `${CSV_HEADER}\nAcme,Box Two,Filter,Cutoff,,74,,0,127,,,,,,,0-based,,\nAcme,Box Two,Filter,"Res, Q",,71,,,,,,,,,,,,\n`;
     const trig = `${TRIG_HEADER}\r\nAcme,Box Two,,Kick,,10,36,36,36,,\r\n`;
-    const r = fromFiles([{ name: 'Box Two.triggers.csv', text: trig }, { name: 'Box Two.csv', text: csv }], { from: 'own' }, START);
+    const r = fromFiles([{ name: 'Box Two.triggers.csv', text: trig }, { name: 'Box Two.csv', text: csv }], { rows: { from: 'own' }, extension: null }, START);
     if (!('device' in r)) throw new Error(JSON.stringify(r.problems));
     const d = r.device;
     expect(d.extension.identity).toEqual({ id: 'boxtwo', manufacturer: 'Acme', model: 'Box Two' });
@@ -145,7 +148,7 @@ describe('starting a device', () => {
 
 describe('CSV import problems', () => {
   const problems = (files: { name: string; text: string }[]) => {
-    const r = fromFiles(files, { from: 'own' }, START);
+    const r = fromFiles(files, { rows: { from: 'own' }, extension: null }, START);
     if ('device' in r) throw new Error('expected problems');
     return r.problems;
   };
@@ -275,8 +278,8 @@ describe('attribution of a My device, from its record', () => {
   const GUIDE = { work: 'MIDI Guide', creator: 'Pencil Research and contributors', ...BY_SA, notice: 'LICENSE-midi-guide.txt' };
   const EXT = { work: 'Miditools device extensions', creator: 'Miditools contributors', ...BY_SA, source: 'https://github.com/parrotlife-nl/miditools/tree/main/profiles' };
   const CSV1 = `${CSV_HEADER}\nAcme,Box Two,Filter,Cutoff,,74,,,,,,,,,,,,\n`;
-  const imported = (rows: Parameters<typeof fromFiles>[1]) => {
-    const r = fromFiles([{ name: 'Box Two.csv', text: CSV1 }], rows, START);
+  const imported = (rows: RowsFrom) => {
+    const r = fromFiles([{ name: 'Box Two.csv', text: CSV1 }], { rows, extension: null }, START);
     if (!('device' in r)) throw new Error(JSON.stringify(r.problems));
     return r.device;
   };
@@ -293,15 +296,19 @@ describe('attribution of a My device, from its record', () => {
     const edited = await saveEdit(d, withRows(d, { ...deviceRows(d), controls: deviceRows(d).controls.map((r, i) => (i === 0 ? { ...r, cc_max_value: 100 } : r)) }), new Date('2026-12-07T08:00:00Z'));
     expect(edited.changed).toBe('2026-12-07T08:00:00.000Z');
     expect(resolveMyDevice(edited).attribution).toEqual([
-      { ...GUIDE, source: `https://github.com/pencilresearch/midi/tree/${'a'.repeat(40)}`, changes: 'Changed in My devices on 2026-12-07' },
-      { ...EXT, changes: 'Changed in My devices on 2026-12-07' },
+      {
+        ...GUIDE,
+        source: `https://github.com/pencilresearch/midi/tree/${'a'.repeat(40)}`,
+        changes: 'CSV rows converted to JSON and combined with Miditools device extensions; rows replaced by overrides are listed in base.overrides; changed in My devices on 2026-12-07',
+      },
+      { ...EXT, changes: 'Resolved into one file per device; changed in My devices on 2026-12-07' },
     ]);
   });
 
   test('a similar device: Miditools device extensions, naming the device it came from', () => {
     const d = fromSimilar(builtIn(), { manufacturer: 'Acme', model: 'Box Three' }, START);
     expect(resolveMyDevice(d).attribution).toEqual([{ ...EXT, changes: 'Adapted from Acme Box Two' }]);
-    expect(myDeviceAttribution({ ...d, changed: '2026-12-09T23:00:00.000Z' })).toEqual([{ ...EXT, changes: 'Adapted from Acme Box Two; changed in my devices on 2026-12-09' }]);
+    expect(myDeviceAttribution({ ...d, changed: '2026-12-09T23:00:00.000Z' })).toEqual([{ ...EXT, changes: 'Adapted from Acme Box Two; changed in My devices on 2026-12-09' }]);
   });
 
   test('General MIDI and own data credit nothing', () => {
@@ -325,31 +332,35 @@ describe('attribution of a My device, from its record', () => {
   });
 
   test('CSV rows without an answer to where they come from are not imported', () => {
-    const r = fromFiles([{ name: 'Box Two.csv', text: CSV1 }], null, START);
+    const r = fromFiles([{ name: 'Box Two.csv', text: CSV1 }], { rows: null, extension: null }, START);
     expect(r).toEqual({ problems: [{ file: null, message: 'Say where the CC and note rows come from: MIDI Guide, or your own data.' }] });
   });
 });
 
 describe('import of exported files', () => {
   test('a CSV with rows for two devices is reported, not merged', () => {
-    const r = fromFiles([{ name: 'two.csv', text: `${CSV_HEADER}\nAcme,Box,,Cutoff,,74,,,,,,,,,,,,\nAcme,Other,,Res,,71,,,,,,,,,,,,\n` }], { from: 'own' }, START);
+    const r = fromFiles([{ name: 'two.csv', text: `${CSV_HEADER}\nAcme,Box,,Cutoff,,74,,,,,,,,,,,,\nAcme,Other,,Res,,71,,,,,,,,,,,,\n` }], { rows: { from: 'own' }, extension: null }, START);
     expect(r).toEqual({ problems: [{ file: 'two.csv', message: 'rows for more than one device (Acme Box, Acme Other); a MIDI Guide CSV holds one device' }] });
   });
 
-  test('a .mtdevice with its attribution line and its CSV makes the same device again', () => {
+  test('a .mtdevice with its Attribution line and its CSVs makes the same device again, with the same credits', () => {
     const d = fromBuiltIn(builtIn(), START);
-    const ext = { ...d.extension, notes: [...(d.extension.notes ?? []), 'Attribution: MIDI Guide, …'] };
-    const r = fromFiles(
-      [
-        { name: 'Box Two.csv', text: d.controlsCsv },
-        { name: 'Box Two.triggers.csv', text: d.triggersCsv },
-        { name: 'Box Two.mtdevice', text: JSON.stringify({ ...ext, created: '2026-12-02T00:00:00Z' }) },
-      ],
-      { from: 'midi-guide', repository: PIN.repository, commit: PIN.commit },
-      { key: 'dnew', now: START.now },
-    );
+    const credits = [
+      { work: 'MIDI Guide', creator: 'Pencil Research and contributors', licence: 'CC BY-SA 4.0', licence_url: 'https://creativecommons.org/licenses/by-sa/4.0/', source: `https://github.com/pencilresearch/midi/tree/${'a'.repeat(40)}`, changes: 'CSV rows converted to JSON', notice: 'LICENSE-midi-guide.txt' },
+      { work: 'Miditools device extensions', creator: 'Miditools contributors', licence: 'CC BY-SA 4.0', licence_url: 'https://creativecommons.org/licenses/by-sa/4.0/', source: 'https://github.com/parrotlife-nl/miditools/tree/main/profiles', changes: 'Resolved into one file per device.' },
+    ];
+    const ext = { ...d.extension, notes: [...(d.extension.notes ?? []), `Attribution: ${JSON.stringify(credits)}`] };
+    const files = [
+      { name: 'Box Two.csv', text: d.controlsCsv },
+      { name: 'Box Two.triggers.csv', text: d.triggersCsv },
+      { name: 'Box Two.mtdevice', text: JSON.stringify({ ...ext, created: '2026-12-02T00:00:00Z' }) },
+    ];
+    // The credits answer both questions.
+    expect(importNeeds(files)).toEqual({ records: false, rows: false, extension: false });
+    const r = fromFiles(files, { rows: null, extension: null }, { key: 'dnew', now: START.now });
     if (!('device' in r)) throw new Error(JSON.stringify(r.problems));
     expect(r.device.extension.notes).toEqual(['TODO: velocity response']);
+    expect(resolveMyDevice(r.device).attribution).toEqual(credits);
     const a = resolveMyDevice(d);
     const b = resolveMyDevice(r.device);
     expect(b.controls).toEqual(a.controls);
@@ -357,6 +368,32 @@ describe('import of exported files', () => {
     expect(b.voices).toEqual(a.voices);
     expect(b.engine).toEqual(a.engine);
     expect(b.base).toEqual(a.base);
+  });
+
+  test('a bare .mtdevice without credits: where it comes from is asked, and decides its credit', () => {
+    const d = fromSimilar(builtIn(), { manufacturer: 'Acme', model: 'Box Three' }, START);
+    const files = [{ name: 'Box Three.mtdevice', text: JSON.stringify(d.extension) }];
+    expect(importNeeds(files)).toEqual({ records: false, rows: false, extension: true });
+    expect(fromFiles(files, { rows: null, extension: null }, START)).toEqual({ problems: [{ file: 'Box Three.mtdevice', message: 'Say where the extension comes from: Miditools device extensions, or your own data.' }] });
+    const from = (extension: ExtensionFrom) => {
+      const r = fromFiles(files, { rows: null, extension }, START);
+      if (!('device' in r)) throw new Error(JSON.stringify(r.problems));
+      return resolveMyDevice(r.device).attribution;
+    };
+    expect(from({ from: 'miditools' })).toEqual([
+      { work: 'Miditools device extensions', creator: 'Miditools contributors', licence: 'CC BY-SA 4.0', licence_url: 'https://creativecommons.org/licenses/by-sa/4.0/', source: 'https://github.com/parrotlife-nl/miditools/tree/main/profiles', changes: 'Imported into My devices on 2026-12-01' },
+    ]);
+    expect(from({ from: 'own' })).toEqual([]);
+  });
+
+  test('an Attribution line that can’t be read is a problem, not lost credits', () => {
+    const d = fromSimilar(builtIn(), { manufacturer: 'Acme', model: 'Box Three' }, START);
+    const files = [{ name: 'Box Three.mtdevice', text: JSON.stringify({ ...d.extension, notes: ['Attribution: MIDI Guide, by someone'] }) }];
+    expect(fromFiles(files, { rows: null, extension: { from: 'own' } }, START)).toEqual({ problems: [{ file: 'Box Three.mtdevice', message: 'its Attribution line can’t be read, so the credits would be lost' }] });
+  });
+
+  test('a ZIP with records asks nothing', () => {
+    expect(importNeeds([{ name: 'My devices records/d1.json', text: '{}' }, { name: 'Acme/Box.csv', text: '' }, { name: 'Acme/Box.mtdevice', text: '{}' }])).toEqual({ records: true, rows: false, extension: false });
   });
 
   test('Export all records restore the same resolved profile; a taken key gets a new one; another version is refused', () => {

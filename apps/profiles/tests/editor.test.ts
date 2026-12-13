@@ -3,13 +3,14 @@
 import { describe, expect, test } from 'vitest';
 import type { DeviceProfile } from '@miditools/core';
 import { DeviceEditor } from '../src/editor';
+import { saveAll } from '../src/mine-page';
 import { deviceRows, fromFiles, type MyDevice } from '../src/mine';
 import { sectionProvenance } from '../src/provenance';
 
 const CSV = 'manufacturer,device,section,parameter_name,parameter_description,cc_msb,cc_lsb,cc_min_value,cc_max_value,cc_default_value,nrpn_msb,nrpn_lsb,nrpn_min_value,nrpn_max_value,nrpn_default_value,orientation,notes,usage\nAcme,Box,Filter,Cutoff,,74,,0,127,,,,,,,,,\n';
 
 function device(): MyDevice {
-  const r = fromFiles([{ name: "Box.csv", text: CSV }], { from: "own" }, { key: 'dedit', now: new Date('2026-12-01T00:00:00Z') });
+  const r = fromFiles([{ name: "Box.csv", text: CSV }], { rows: { from: 'own' }, extension: null }, { key: 'dedit', now: new Date('2026-12-01T00:00:00Z') });
   if (!('device' in r)) throw new Error('fixture does not import');
   return r.device;
 }
@@ -141,5 +142,20 @@ describe('a My device’s provenance', () => {
     const pinned = p({ base: { midi_guide: { repository: 'https://github.com/pencilresearch/midi', commit: 'c'.repeat(40), path: 'Acme/Box' }, overrides: [] } });
     expect(sectionProvenance(pinned, 'controls', true).statuses).toEqual(['community']);
     expect(sectionProvenance(p({}), 'timing', true)).toEqual({ origin: 'none', overrides: [], sources: [], statuses: [] });
+  });
+});
+
+describe('restoring exported devices', () => {
+  test('says how many were restored, and why it stopped when storage fails midway', async () => {
+    const d = device();
+    const devices = [d, { ...d, key: 'd2' }, { ...d, key: 'd3' }];
+    const kept: string[] = [];
+    expect(await saveAll(devices, async (x) => kept.push(x.key))).toEqual({ done: 3, error: null, said: '3 of 3 devices restored.' });
+    let n = 0;
+    const failing = async () => {
+      if (++n === 2) throw new Error('QuotaExceededError');
+    };
+    expect(await saveAll(devices, failing)).toEqual({ done: 1, error: 'QuotaExceededError', said: '1 of 3 devices restored; then saving failed: QuotaExceededError' });
+    expect(await saveAll([d], async () => undefined)).toEqual({ done: 1, error: null, said: '1 of 1 device restored.' });
   });
 });

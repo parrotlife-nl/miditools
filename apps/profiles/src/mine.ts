@@ -38,6 +38,9 @@ const PREFIX = 'mine:';
 /** Where the CC and note rows of imported files come from, as the user said at import. */
 export type RowsFrom = { from: 'midi-guide'; repository?: string; commit?: string } | { from: 'own' };
 
+/** Where an imported `.mtdevice` comes from, as the user said at import when the files carried no credits. */
+export type ExtensionFrom = { from: 'miditools' } | { from: 'own' };
+
 /** How a device started, kept for its attribution. */
 export type MyDeviceSource =
   /** A copy of a device in the list, with that profile's attribution as it was. */
@@ -45,7 +48,11 @@ export type MyDeviceSource =
   /** A similar device's extension; `from` names that device. */
   | { kind: 'similar'; from: string }
   | { kind: 'general-midi' }
-  | { kind: 'files'; rows: RowsFrom };
+  /**
+   * Imported files. `credits`: the credits the files carried (a contribution's ATTRIBUTION.json, or a `.mtdevice`'s
+   * Attribution line), which then stand for everything in them; otherwise the user's answers decide.
+   */
+  | { kind: 'files'; rows: RowsFrom; extension: ExtensionFrom; credits: Attribution[] | null };
 
 export interface MyDevice {
   app: 'miditools';
@@ -113,7 +120,8 @@ export const dataChanged = (a: Pick<MyDevice, 'controlsCsv' | 'triggersCsv' | 'e
 // ---- attribution ----
 
 const day = (iso: string) => iso.slice(0, 10);
-const changedLine = (iso: string) => `Changed in My devices on ${day(iso)}`;
+/** A work's changes text with the date it was changed in My devices after it. */
+const withChange = (changes: string, iso: string | null) => (iso ? `${changes.replace(/\.\s*$/, '')}; changed in My devices on ${day(iso)}` : changes);
 // Work, creator, licence, link and licence-text name of MIDI Guide, as core credits it.
 const MIDI_GUIDE = midiGuideAttribution({ repository: '', commit: '', path: '' });
 
@@ -128,21 +136,46 @@ export function midiGuideSource(rows: { repository?: string; commit?: string }):
 /**
  * The works a My device credits: a copy of a list device credits what that profile credited (MIDI Guide, Miditools
  * device extensions); a similar device's extension credits Miditools device extensions, naming the device; imported
- * MIDI Guide rows credit MIDI Guide in the version the user gave. General MIDI (CC0) and the user's own data credit
- * nothing. A work's `changes` says when the device was changed here.
+ * files credit what they carried, or else what the user said: MIDI Guide in the version given, Miditools device
+ * extensions. General MIDI (CC0) and the user's own data credit nothing. Once the device is changed here, each work's
+ * `changes` ends with the date.
  */
 export function myDeviceAttribution(d: Pick<MyDevice, 'source' | 'changed' | 'created'>): Attribution[] {
   const s = d.source;
+  const dated = (list: Attribution[]) => list.map((a) => ({ ...a, changes: withChange(a.changes, d.changed) }));
   switch (s.kind) {
     case 'built-in':
-      return s.attribution.map((a) => (d.changed ? { ...a, changes: changedLine(d.changed) } : a));
+      return dated(s.attribution);
     case 'similar':
-      return [{ ...EXTENSIONS_ATTRIBUTION, changes: `Adapted from ${s.from}${d.changed ? `; ${changedLine(d.changed).toLowerCase()}` : ''}` }];
-    case 'files':
-      if (s.rows.from === 'own') return [];
-      return [{ ...MIDI_GUIDE, source: midiGuideSource(s.rows), changes: d.changed ? changedLine(d.changed) : `Imported into My devices on ${day(d.created)}` }];
+      return dated([{ ...EXTENSIONS_ATTRIBUTION, changes: `Adapted from ${s.from}` }]);
+    case 'files': {
+      if (s.credits) return dated(s.credits);
+      const imported = `Imported into My devices on ${day(d.created)}`;
+      return dated([
+        ...(s.rows.from === 'midi-guide' ? [{ ...MIDI_GUIDE, source: midiGuideSource(s.rows), changes: imported }] : []),
+        ...(s.extension.from === 'miditools' ? [{ ...EXTENSIONS_ATTRIBUTION, changes: imported }] : []),
+      ]);
+    }
     case 'general-midi':
       return [];
+  }
+}
+
+const isCredit = (a: unknown): a is Attribution => {
+  if (!a || typeof a !== 'object') return false;
+  const o = a as Record<string, unknown>;
+  const keys = Object.keys(o);
+  const text = ['work', 'creator', 'licence', 'licence_url', 'source', 'changes'];
+  return text.every((k) => typeof o[k] === 'string' && o[k] !== '') && (o.notice === undefined || typeof o.notice === 'string') && keys.every((k) => text.includes(k) || k === 'notice');
+};
+
+/** Credits written as JSON (a contribution's ATTRIBUTION.json, a `.mtdevice`'s Attribution line); null when they aren't. */
+export function parseCredits(text: string): Attribution[] | null {
+  try {
+    const v: unknown = JSON.parse(text);
+    return Array.isArray(v) && v.length > 0 && v.every(isCredit) ? v.map((a) => ({ ...a })) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -283,28 +316,80 @@ export interface ImportProblem {
   message: string;
 }
 
-/** The notes line a bare `.mtdevice` export carries its attribution in; dropped again when the file is imported. */
+/**
+ * The notes line a bare `.mtdevice` export carries its credits in, as JSON after this prefix; read back and dropped
+ * when the file is imported.
+ */
 export const ATTRIBUTION_NOTE = 'Attribution: ';
+/** The end of a contribution's machine-readable credits file name, next to ATTRIBUTION.txt. */
+export const CREDITS_FILE = 'ATTRIBUTION.json';
 
 const isMtdevice = (f: CsvFile) => /\.mtdevice$/i.test(f.name) || f.text.trimStart().startsWith('{');
+const isCredits = (f: CsvFile) => f.name.endsWith(CREDITS_FILE);
+
+/** The credits on a `.mtdevice`'s Attribution line; undefined without one, null when it can't be read. */
+function lineCredits(notes: readonly string[] | undefined): Attribution[] | null | undefined {
+  const line = (notes ?? []).find((n) => n.startsWith(ATTRIBUTION_NOTE));
+  return line === undefined ? undefined : parseCredits(line.slice(ATTRIBUTION_NOTE.length));
+}
+
+/** The answers an import needs from the user, given the files: records restore as they are; credits answer both. */
+export interface ImportNeeds {
+  /** Export all records: they restore exactly, and no question applies. */
+  records: boolean;
+  /** Where the CSV rows come from. */
+  rows: boolean;
+  /** Where the `.mtdevice` comes from. */
+  extension: boolean;
+}
+
+export function importNeeds(files: readonly CsvFile[]): ImportNeeds {
+  const records = files.some((f) => f.name.startsWith(`${RECORDS_FOLDER}/`) && f.name.endsWith('.json'));
+  const mtdevices = files.filter((f) => /\.mtdevice$/i.test(f.name));
+  const credited =
+    files.some(isCredits) ||
+    mtdevices.some((f) => {
+      try {
+        return !!lineCredits((JSON.parse(f.text) as DeviceExtension).notes);
+      } catch {
+        return false;
+      }
+    });
+  return { records, rows: !records && !credited && files.some((f) => /\.csv$/i.test(f.name)), extension: !records && !credited && mtdevices.length > 0 };
+}
+
+/** The answers to the import's questions; null where the user gave none. */
+export interface ImportAnswers {
+  rows: RowsFrom | null;
+  extension: ExtensionFrom | null;
+}
 const MIDI_GUIDE_COMMIT = /^[0-9a-f]{40}$/;
 
 /**
  * (d) A device from files: MIDI Guide CSV (a `<Device>.csv` for CCs, a `<Device>.triggers.csv` for notes, told apart
- * by their header) and at most one `.mtdevice` extension, as Contribute exports them. Where the rows come from is the
- * user's answer (`rows`), needed whenever there are rows: it decides the attribution. Every problem is listed (wrong
- * header, a number that isn't whole, rows for two devices, an extension core's schema refuses, a row it refuses); a
- * device is only made from files without problems.
+ * by their header), at most one `.mtdevice` extension and the credits they carry, as Contribute exports them. The
+ * credits decide the attribution; without them the user's answers do, needed for rows and for a `.mtdevice`. Every
+ * problem is listed (wrong header, a number that isn't whole, rows for two devices, an extension core's schema
+ * refuses, a row it refuses); a device is only made from files without problems.
  */
-export function fromFiles(files: readonly CsvFile[], rows: RowsFrom | null, opts: StartOptions): { device: MyDevice } | { problems: ImportProblem[] } {
+export function fromFiles(files: readonly CsvFile[], answers: ImportAnswers, opts: StartOptions): { device: MyDevice } | { problems: ImportProblem[] } {
   const problems: ImportProblem[] = [];
   if (!files.length) return { problems: [{ file: null, message: 'No file chosen.' }] };
+  const { rows } = answers;
+  let credits: Attribution[] | null = null;
+  let carried: Attribution[] | null = null;
   let controls: { file: string; manufacturer: string; device: string; rows: MidiGuideControl[] } | null = null;
   let triggers: { file: string; manufacturer: string; device: string; rows: MidiGuideTrigger[] } | null = null;
   let ext: { file: string; value: DeviceExtension } | null = null;
   for (const f of files) {
     const text = f.text.replace(/^﻿/, '');
     try {
+      if (isCredits(f)) {
+        if (credits) throw new Error('a second credits file');
+        credits = parseCredits(text);
+        if (!credits) throw new Error('not a list of credits: the file can’t be read, so the credits would be lost');
+        continue;
+      }
       if (isMtdevice(f)) {
         if (ext) throw new Error(`a second .mtdevice file (${ext.file} is one already)`);
         let value: DeviceExtension;
@@ -313,6 +398,9 @@ export function fromFiles(files: readonly CsvFile[], rows: RowsFrom | null, opts
         } catch {
           throw new Error('not a .mtdevice file: it is not JSON');
         }
+        const line = lineCredits(value.notes);
+        if (line === null) throw new Error('its Attribution line can’t be read, so the credits would be lost');
+        carried = line ?? null;
         const notes = (value.notes ?? []).filter((n) => !n.startsWith(ATTRIBUTION_NOTE));
         const { notes: _n, created: _c, ...rest } = value;
         const checked = validateExtension({ ...rest, ...(notes.length ? { notes } : {}) }, f.name);
@@ -342,7 +430,9 @@ export function fromFiles(files: readonly CsvFile[], rows: RowsFrom | null, opts
   if (controls && triggers && (controls.manufacturer !== triggers.manufacturer || controls.device !== triggers.device)) {
     problems.push({ file: triggers.file, message: `This file is for ${triggers.manufacturer} ${triggers.device}, ${controls.file} for ${controls.manufacturer} ${controls.device}.` });
   }
-  if (parts.length && !rows) problems.push({ file: null, message: 'Say where the CC and note rows come from: MIDI Guide, or your own data.' });
+  credits ??= carried;
+  if (parts.length && !rows && !credits) problems.push({ file: null, message: 'Say where the CC and note rows come from: MIDI Guide, or your own data.' });
+  if (ext && !answers.extension && !credits) problems.push({ file: ext.file, message: 'Say where the extension comes from: Miditools device extensions, or your own data.' });
   if (rows?.from === 'midi-guide' && rows.repository?.trim() && !/^https:\/\//.test(rows.repository.trim())) problems.push({ file: null, message: 'The MIDI Guide repository is a link starting with https://.' });
   if (problems.length) return { problems };
   if (!parts.length && !ext) return { problems: [{ file: null, message: 'No CSV or .mtdevice file among the files chosen.' }] };
@@ -356,12 +446,16 @@ export function fromFiles(files: readonly CsvFile[], rows: RowsFrom | null, opts
     identity: idFor(parts[0].manufacturer, parts[0].device),
     sources: [{ about: [...(controls ? ['controls'] : []), ...(triggers ? ['triggers'] : [])], source: started, status: 'untested' }],
   };
-  const from: RowsFrom = rows ?? { from: 'own' };
+  // Carried credits stand for the rows too: a MIDI Guide credit there gives the version.
+  const guide = credits?.find((a) => a.work === MIDI_GUIDE.work);
+  const fromCredit = guide && /^(https:\/\/\S+)\/tree\/([0-9a-f]{40})$/.exec(guide.source);
+  const from: RowsFrom = credits ? (guide ? { from: 'midi-guide', ...(fromCredit ? { repository: fromCredit[1], commit: fromCredit[2] } : {}) } : { from: 'own' }) : (rows ?? { from: 'own' });
   const commit = from.from === 'midi-guide' ? from.commit?.trim() : undefined;
   const repo = from.from === 'midi-guide' ? from.repository?.trim() : undefined;
   const { manufacturer, model } = extension.identity;
   // A full commit of a named repository is a MIDI Guide pin, as the build's devices have.
   const pin = parts.length && repo && commit && MIDI_GUIDE_COMMIT.test(commit) ? { repository: repo, commit, path: `${manufacturer}/${model}` } : null;
+  const extFrom: ExtensionFrom = ext ? (answers.extension ?? { from: 'own' }) : { from: 'own' };
   const d: MyDevice = {
     app: 'miditools',
     kind: MY_DEVICE_KIND,
@@ -372,13 +466,14 @@ export function fromFiles(files: readonly CsvFile[], rows: RowsFrom | null, opts
     modified: opts.now.toISOString(),
     changed: null,
     started,
-    source: { kind: 'files', rows: parts.length ? from : { from: 'own' } },
+    source: { kind: 'files', rows: parts.length ? from : { from: 'own' }, extension: extFrom, credits },
     pin,
     controlsCsv: '',
     triggersCsv: '',
     extension,
   };
-  // The CSV text is kept as read (no rewrite): the device column must already match the extension's identity.
+  // The CSV is written again from its parsed rows (the same rows, LF line endings); its device column must match the
+  // extension's identity.
   const out: MyDevice = { ...d, controlsCsv: controls ? writeMidiGuideControls(controls) : '', triggersCsv: triggers ? writeMidiGuideTriggers(triggers) : '' };
   try {
     resolveMyDevice(out);

@@ -6,7 +6,7 @@ import { controlsCsvOf, EXTENSIONS_ATTRIBUTION, extensionFromProfile, midiGuideA
 import type { DeviceProfile } from '@miditools/core';
 import { resolveAll } from '../../../scripts/profiles';
 import { contributionFiles, contributionZip, missingFacts, mtdeviceText, upstreamCorrections } from '../src/contribute';
-import { fromBuiltIn, resolveMyDevice } from '../src/mine';
+import { fromBuiltIn, fromFiles, importNeeds, resolveMyDevice } from '../src/mine';
 
 const ROOT = join(__dirname, '../../../profiles');
 const PIN = { repository: 'https://github.com/pencilresearch/midi', commit: 'b'.repeat(40), path: 'Acme/Box' };
@@ -87,8 +87,9 @@ describe('exports', () => {
 
   test('the files of one contribution: CSV parts it has, the extension, the attribution', () => {
     const files = contributionFiles(profile(), extensionFromProfile(profile()), now);
-    expect(files.map((f) => f.name)).toEqual(['Acme/Box.csv', 'Acme/Box.mtdevice', 'Acme/Box ATTRIBUTION.txt', 'Acme/Box UPSTREAM-TODO.txt']);
-    expect(files[3].data).toBe('TODO(upstream): MIDI Guide has CC 33 where the manual says 0x21. (notes)\n');
+    expect(files.map((f) => f.name)).toEqual(['Acme/Box.csv', 'Acme/Box.mtdevice', 'Acme/Box ATTRIBUTION.txt', 'Acme/Box ATTRIBUTION.json', 'Acme/Box UPSTREAM-TODO.txt']);
+    expect(JSON.parse(files[3].data as string)).toEqual(profile().attribution);
+    expect(files[4].data).toBe('TODO(upstream): MIDI Guide has CC 33 where the manual says 0x21. (notes)\n');
     expect(files[0].data).toBe('manufacturer,device,section,parameter_name,parameter_description,cc_msb,cc_lsb,cc_min_value,cc_max_value,cc_default_value,nrpn_msb,nrpn_lsb,nrpn_min_value,nrpn_max_value,nrpn_default_value,orientation,notes,usage\nAcme,Box,,Cutoff,,74,,,,,,,,,,,,\n');
     expect(files[2].data).toContain('CC BY-SA 4.0');
     expect(triggersCsvOf(profile())).toBeNull();
@@ -100,9 +101,35 @@ describe('exports', () => {
     const ext = extensionFromProfile(profile());
     const notes = JSON.parse(mtdeviceText(ext, now, profile().attribution)).notes as string[];
     expect(notes.filter((n) => n.startsWith('Attribution: '))).toEqual([
-      `Attribution: MIDI Guide, Pencil Research and contributors, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), source https://github.com/pencilresearch/midi/tree/${'b'.repeat(40)}, changes: CSV rows converted to JSON and combined with Miditools device extensions; rows replaced by overrides are listed in base.overrides.; Miditools device extensions, Miditools contributors, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), source https://github.com/parrotlife-nl/miditools/tree/main/profiles, changes: Resolved into one file per device.`,
+      `Attribution: [{"work":"MIDI Guide","creator":"Pencil Research and contributors","licence":"CC BY-SA 4.0","licence_url":"https://creativecommons.org/licenses/by-sa/4.0/","source":"https://github.com/pencilresearch/midi/tree/${'b'.repeat(40)}","changes":"CSV rows converted to JSON and combined with Miditools device extensions; rows replaced by overrides are listed in base.overrides.","notice":"LICENSE-midi-guide.txt"},{"work":"Miditools device extensions","creator":"Miditools contributors","licence":"CC BY-SA 4.0","licence_url":"https://creativecommons.org/licenses/by-sa/4.0/","source":"https://github.com/parrotlife-nl/miditools/tree/main/profiles","changes":"Resolved into one file per device."}]`,
     ]);
     expect(JSON.parse(mtdeviceText(ext, now, [])).notes.some((n: string) => n.startsWith('Attribution: '))).toBe(false);
+  });
+
+  test('a contribution ZIP imported again keeps its credits, without asking', async () => {
+    const copy = fromBuiltIn(profile(), { key: 'dsrc', now: new Date('2026-12-01T00:00:00Z') });
+    const p = resolveMyDevice(copy);
+    const blob = await contributionZip(contributionFiles(p, copy.extension, now), p.attribution, async () => 'LICENCE TEXT');
+    const entries = (await unzipFiles(new Uint8Array(await blob.arrayBuffer()))).map((f) => ({ name: f.name, text: new TextDecoder().decode(f.bytes) }));
+    const kept = entries.filter((e) => /\.(csv|mtdevice)$/i.test(e.name) || e.name.endsWith('ATTRIBUTION.json'));
+    expect(importNeeds(kept)).toEqual({ records: false, rows: false, extension: false });
+    const r = fromFiles(kept, { rows: null, extension: null }, { key: 'dback', now: new Date('2026-12-03T00:00:00Z') });
+    if (!('device' in r)) throw new Error(JSON.stringify(r.problems));
+    const back = resolveMyDevice(r.device);
+    expect(back.attribution).toEqual([
+      {
+        work: 'MIDI Guide',
+        creator: 'Pencil Research and contributors',
+        licence: 'CC BY-SA 4.0',
+        licence_url: 'https://creativecommons.org/licenses/by-sa/4.0/',
+        source: `https://github.com/pencilresearch/midi/tree/${'b'.repeat(40)}`,
+        changes: 'CSV rows converted to JSON and combined with Miditools device extensions; rows replaced by overrides are listed in base.overrides.',
+        notice: 'LICENSE-midi-guide.txt',
+      },
+      { work: 'Miditools device extensions', creator: 'Miditools contributors', licence: 'CC BY-SA 4.0', licence_url: 'https://creativecommons.org/licenses/by-sa/4.0/', source: 'https://github.com/parrotlife-nl/miditools/tree/main/profiles', changes: 'Resolved into one file per device.' },
+    ]);
+    expect(back.base.midi_guide).toEqual(PIN);
+    expect(back.controls).toEqual(p.controls);
   });
 
   test('the ZIP carries MIDI Guide’s licence text, fetched from beside the profiles, once, only when MIDI Guide is credited', async () => {

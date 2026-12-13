@@ -5,12 +5,11 @@
  */
 import { attributionText, controlsCsvOf, MIDI_GUIDE_NOTICE, PROFILES_PATH, safeName, todoLines, triggersCsvOf, validateExtension, zipFiles } from '@miditools/core';
 import type { Attribution, DeviceExtension, DeviceProfile, NamedFile, TodoLine } from '@miditools/core';
-import { ATTRIBUTION_NOTE } from './mine';
+import { ATTRIBUTION_NOTE, CREDITS_FILE } from './mine';
 import { profileSectionSources, sectionHasData, type ProfileSection } from './provenance';
 
-/** The attribution in one line: each work, its creator, licence and link, source and changes. */
-export const attributionLine = (list: readonly Attribution[]): string =>
-  ATTRIBUTION_NOTE + list.map((a) => `${a.work}, ${a.creator}, ${a.licence} (${a.licence_url}), source ${a.source}, changes: ${a.changes}`).join('; ');
+/** The credits as one notes line: the prefix, then the credits as JSON, so an import reads them back exactly. */
+export const attributionLine = (list: readonly Attribution[]): string => ATTRIBUTION_NOTE + JSON.stringify(list);
 
 /**
  * The extension as `.mtdevice` text: the envelope with today's `created`, checked with core's schema first. With
@@ -25,7 +24,7 @@ export function mtdeviceText(ext: DeviceExtension, now: Date, attribution: reado
 /** File names as MIDI Guide and profiles/ lay them out: `<Manufacturer>/<Device>.csv`. */
 export function contributionNames(p: Pick<DeviceProfile, 'manufacturer' | 'model'>) {
   const stem = `${safeName(p.manufacturer)}/${safeName(p.model)}`;
-  return { csv: `${stem}.csv`, triggers: `${stem}.triggers.csv`, mtdevice: `${stem}.mtdevice`, attribution: `${stem} ATTRIBUTION.txt`, upstream: `${stem} UPSTREAM-TODO.txt` };
+  return { csv: `${stem}.csv`, triggers: `${stem}.triggers.csv`, mtdevice: `${stem}.mtdevice`, attribution: `${stem} ATTRIBUTION.txt`, credits: `${stem} ${CREDITS_FILE}`, upstream: `${stem} UPSTREAM-TODO.txt` };
 }
 
 /**
@@ -41,7 +40,8 @@ export function contributionFiles(p: DeviceProfile, ext: DeviceExtension, now: D
     ...(csv ? [{ name: names.csv, data: csv }] : []),
     ...(trig ? [{ name: names.triggers, data: trig }] : []),
     { name: names.mtdevice, data: mtdeviceText(ext, now) },
-    ...(p.attribution.length ? [{ name: names.attribution, data: attributionText(p.attribution) }] : []),
+    // The text for people, the JSON for an import, which keeps the credits exactly.
+    ...(p.attribution.length ? [{ name: names.attribution, data: attributionText(p.attribution) }, { name: names.credits, data: JSON.stringify(p.attribution, null, 2) + '\n' }] : []),
     ...(upstream.length ? [{ name: names.upstream, data: upstream.map((t) => `${t.text} (${t.where})`).join('\n') + '\n' }] : []),
   ];
 }
