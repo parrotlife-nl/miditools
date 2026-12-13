@@ -3,6 +3,7 @@ export * from './types';
 export * from './csv';
 export { ProfileError, schemaProblems, sourcePathProblems } from './schema';
 export * from './resolve';
+export * from './export';
 export * from './lookup';
 export * from './identity';
 export { matchBytePattern } from './pattern';
