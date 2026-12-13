@@ -63,6 +63,8 @@ test('self-test and clock stability on simulated ports', async ({ page }) => {
   // The setup's description is the user's own words and is kept.
   await page.locator('#setup-description').fill('Scarlett 18i8, 1 m DIN cables, no hub');
   await page.locator('#setup-description').blur();
+  // The save is async: reload only once it is done, or the reload can win the race.
+  await expect(page.locator('#status')).toContainText('Saved the description');
 
   // Runs are kept per setup: after a reload the last verdict is still there.
   await page.reload();
