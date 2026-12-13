@@ -38,7 +38,7 @@ import { TAP_CLICKS, TapTest, type TapResult } from './calibration/taptest';
 import { takeEvents } from './files';
 import { TEMPO_MAX_PCT, TEMPO_MIN_PCT, clampTempoPct, nextTempoPct, type Key, type Subdivision, type TakeResult, type WaitResult } from './judge';
 import { playedNotes, progressFile, parseProgress, takeBars, takeCsv, takeJson, takeMidi } from './progress/exports';
-import { contentHash, gridKey, isWaitResult, judgeData, pieceKey, summarize, summarizeWait, type FullTake, type PieceHistory, type TakeMeta, type TakeSummary } from './progress/record';
+import { contentHash, gridKey, isWaitResult, judgeData, pieceKey, summarize, summarizeWait, type FullTake, type PieceHistory, type PieceSettings, type TakeMeta, type TakeSummary } from './progress/record';
 import { ProgressError, loadFullTakes, loadHistory, loadSettings, mergeAll, readAll, saveSettings, saveTake } from './progress/store';
 import { progressSection, takeName } from './progress/view';
 import { drawReplay } from './view/replay';
@@ -50,6 +50,8 @@ import { EXPLAIN, barShades, takeReport } from './take/report';
 import { Transport, type LoopSetup, type PassReport, type PlayerTake, type TakeData, type TakeEnd, type ViewNote } from './transport';
 import { draw, readPalette, type Palette } from './view/falling';
 import { fitRange, keyboard, lanes, type Column } from './view/geometry';
+import { NotationView } from './view/notationview';
+import { NOTATION_MARK } from './view/notation';
 
 type Mode = 'notes' | 'timing';
 const BROWSER = 'browser';
@@ -68,6 +70,8 @@ const STORAGE_NEARLY_FULL = 0.9;
 
 /** What the main area shows: the falling notes, or a panel in their place (DESIGN.md: states of one layout). */
 type View = 'play' | 'progress' | 'shelf' | 'calibrate';
+/** How the part is shown in the main area (§7), switched with V and remembered per piece (§12). */
+type MainView = PieceSettings['view'];
 type TapState = { kind: 'idle' } | { kind: 'running'; taps: number } | { kind: 'done'; result: TapResult; saved: boolean } | { kind: 'error'; text: string };
 
 export interface PracticeTestHook {
@@ -129,6 +133,8 @@ export class App {
   private silentPass: number | null = null;
   private problem: { kind: 'unplugged'; name: string } | { kind: 'file'; text: string } | null = null;
   private view: View = 'play';
+  private mainView: MainView = 'falling';
+  private readonly notation = new NotationView();
   /** SHA-256 of the open file: with the rows you play, the key of the piece's history (§12). */
   private fileHash: string | null = null;
   private history: PieceHistory | null = null;
@@ -164,6 +170,7 @@ export class App {
     main: HTMLElement;
     canvas: HTMLCanvasElement;
     state: HTMLElement;
+    why: HTMLElement;
     panel: HTMLElement;
     take: HTMLElement;
     file: HTMLInputElement;
@@ -239,13 +246,16 @@ export class App {
       main: h('main', { id: 'main' }),
       canvas,
       state: h('div', { id: 'view-state' }),
+      why: h('p', { id: 'notation-why', role: 'status', hidden: true }),
       panel: h('section', { id: 'panel', hidden: true }),
       take: h('aside', { id: 'take', 'aria-label': 'Take', hidden: true }),
       file,
       importFile,
     };
     const e = this.els;
-    e.main.append(canvas, e.state, e.panel);
+    this.notation.el.hidden = true;
+    this.notation.onChange = () => this.render();
+    e.main.append(canvas, this.notation.el, e.why, e.state, e.panel);
     e.strip.append(e.bars);
     this.stripEvents();
     e.app.append(e.top, e.notice, e.strip, e.part, e.main, e.take, file, importFile);
@@ -269,7 +279,10 @@ export class App {
       ev.preventDefault();
       void this.openFile(f);
     });
-    new ResizeObserver(() => this.paint()).observe(e.main);
+    new ResizeObserver(() => {
+      this.notation.relayout();
+      this.paint();
+    }).observe(e.main);
 
     this.render();
     void this.hub.requestIfGranted();
@@ -333,6 +346,7 @@ export class App {
       if (saved && this.song === song) {
         for (const r of song.rows) if (saved.roles[r.id]) this.roles[r.id] = saved.roles[r.id];
         this.strictness = saved.strictness;
+        this.mainView = saved.view;
       }
     } catch (err) {
       this.settingsProblem = errText(err);
@@ -349,7 +363,7 @@ export class App {
 
   private saveSettings() {
     if (!this.song || !this.fileHash || this.settingsProblem) return;
-    saveSettings({ file: this.fileHash, roles: { ...this.roles }, view: 'falling', strictness: this.strictness }).catch((err) => {
+    saveSettings({ file: this.fileHash, roles: { ...this.roles }, view: this.mainView, strictness: this.strictness }).catch((err) => {
       if (err instanceof ProgressError) {
         this.settingsProblem = err.message;
         this.render();
@@ -387,8 +401,25 @@ export class App {
       this.layoutColumns();
     }
     this.transport.showPart(this.viewNotes);
+    this.notation.clear();
+    if (this.mainView === 'notation') this.prepareNotation();
     this.render();
     void this.loadHistory();
+  }
+
+  /** Engrave the part for the notation view; it says why when it can't, and falling notes show instead (§16). */
+  private prepareNotation() {
+    void this.notation.prepare(this.song, this.roles, this.drums, this.viewNotes);
+  }
+
+  /** Falling notes or notation (§5: one key, V); remembered with the piece's settings. */
+  private setMainView(v: MainView) {
+    if (v === this.mainView) return;
+    this.mainView = v;
+    if (v === 'notation' && this.notation.empty) this.prepareNotation();
+    this.notation.relayout();
+    this.saveSettings();
+    this.render();
   }
 
   private layoutColumns() {
@@ -683,8 +714,11 @@ export class App {
       if (this.transport.running) return;
       e.preventDefault();
       this.setWait(!this.wait);
+    } else if (e.key === 'v' || e.key === 'V') {
+      e.preventDefault();
+      this.setMainView(this.mainView === 'notation' ? 'falling' : 'notation');
     }
-    // V stays free for switching the view (proposal §8); R and M are core's record and marker (Core spec §7).
+    // R and M are core's record and marker (Core spec §7).
   }
 
   // ------------------------------------------------------------------ panels in the main area
@@ -1147,6 +1181,16 @@ export class App {
   private paint() {
     const c = this.els?.canvas;
     if (!c) return;
+    const score = this.mainView === 'notation' && this.notation.ready;
+    c.hidden = score;
+    this.notation.el.hidden = !score;
+    if (score) {
+      const now = this.transport.running ? this.transport.position(this.clock.now()) : this.transport.restPosition;
+      this.paintHead(now);
+      const loop = this.transport.setup?.loop ?? null;
+      this.notation.paint(this.transport.frame(now, -Infinity, Infinity), loop ? { start: loop.start, end: loop.end } : null, this.transport.running);
+      return;
+    }
     const w = this.els.main.clientWidth;
     const hgt = this.els.main.clientHeight;
     if (!w || !hgt) return;
@@ -1337,6 +1381,19 @@ export class App {
         'button',
         { class: 'btn', type: 'button', id: 'open-file', disabled: running, onclick: () => this.els.file.click() },
         'Open file…',
+      ),
+      h(
+        'button',
+        {
+          class: 'btn',
+          type: 'button',
+          id: 'view-toggle',
+          'aria-pressed': String(this.mainView === 'notation'),
+          'aria-keyshortcuts': 'V',
+          title: 'Show the part as notation instead of falling notes (V switches back and forth)',
+          onclick: () => this.setMainView(this.mainView === 'notation' ? 'falling' : 'notation'),
+        },
+        'Notation',
       ),
       this.viewButton('shelf', 'Shelf', 'MIDI files other tools put on the shared shelf, to open as a part'),
       this.viewButton('progress', 'Progress', 'Score over takes for this piece, replay, export and import'),
@@ -1558,12 +1615,21 @@ export class App {
     const out = h('span', { class: 'num small' }, `${this.lookAheadS} s`);
     this.els.main.querySelector('.look')?.remove();
     this.els.main.querySelector('.legend')?.remove();
+    const score = this.mainView === 'notation' && this.notation.ready;
+    // In notation the fallback (or the engraving under way) is said in plain words over the falling notes (§16).
+    const why = this.mainView !== 'notation' ? null : this.notation.loading ? 'Writing out the score…' : this.notation.fallback ? `Notation can’t show this part. ${this.notation.fallback} Falling notes show it instead.` : null;
+    this.els.why.textContent = why ?? '';
+    this.els.why.hidden = !why || !!msg;
     this.els.main.append(
-      h('div', { class: 'look' }, h('label', { for: 'look-ahead', class: 'small dim' }, 'Look-ahead'), look, out),
+      ...(score ? [] : [h('div', { class: 'look' }, h('label', { for: 'look-ahead', class: 'small dim' }, 'Look-ahead'), look, out)]),
       h(
         'div',
         { class: 'legend small', 'aria-label': 'Grades' },
-        ...(['pending', 'on', 'close', 'off', 'missed'] as const).map((g) => h('span', { class: 'lg-item' }, h('span', { class: `lg lg-${g}`, 'aria-hidden': 'true' }), GRADE_NAMES[g])),
+        ...(score ? (['on', 'close', 'off', 'missed'] as const) : (['pending', 'on', 'close', 'off', 'missed'] as const)).map((g) =>
+          h('span', { class: 'lg-item' }, h('span', { class: score ? `lg lg-nt lg-nt-${NOTATION_MARK[g]}` : `lg lg-${g}`, 'aria-hidden': 'true' }), GRADE_NAMES[g]),
+        ),
+        score ? h('span', { class: 'lg-item' }, h('span', { class: 'lg lg-nt lg-nt-extra', 'aria-hidden': 'true' }), 'Wrong note') : null,
+        score ? h('span', { class: 'lg-item' }, h('span', { class: 'lg lg-nt lg-nt-tick', 'aria-hidden': 'true' }), 'Early / late') : null,
       ),
     );
   }

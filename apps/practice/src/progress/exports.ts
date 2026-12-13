@@ -240,7 +240,7 @@ export function progressProblems(v: Record<string, unknown>): string[] {
     else if (!barsOk(d.bars)) out.push(`takes[${i}] has damaged bars`);
   });
   v.settings.forEach((s, i) => {
-    if (!isObj(s) || typeof s.file !== 'string' || !isObj(s.roles) || !STRICT.includes(s.strictness as Strictness)) out.push(`settings[${i}] is damaged`);
+    if (!isObj(s) || typeof s.file !== 'string' || !isObj(s.roles) || !STRICT.includes(s.strictness as Strictness) || (s.view !== 'falling' && s.view !== 'notation')) out.push(`settings[${i}] is damaged`);
   });
   return out;
 }

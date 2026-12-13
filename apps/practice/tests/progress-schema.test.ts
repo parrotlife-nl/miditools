@@ -143,4 +143,20 @@ describe('.mtprogress against its schema', () => {
     expect(problems(missing, SCHEMA)).toEqual(['$.takes[0].take.data: missing bars']);
     expect(() => parseProgress(JSON.stringify(missing))).toThrow('takes[0] has damaged bars');
   });
+
+  test('settings name their view: falling notes or notation; any other is refused on import', () => {
+    const v = JSON.parse(exported());
+    v.settings[0].view = 'notation';
+    expect(parseProgress(JSON.stringify(v)).settings[0].view).toBe('notation');
+    v.settings[0].view = 'sideways';
+    expect(() => parseProgress(JSON.stringify(v))).toThrow('settings[0] is damaged');
+  });
+
+  test('an export with view "notation" passes the schema, and another view does not', () => {
+    const v = JSON.parse(exported());
+    v.settings[0].view = 'notation';
+    expect(problems(v, SCHEMA)).toEqual([]);
+    v.settings[0].view = 'sideways';
+    expect(problems(v, SCHEMA).length).toBeGreaterThan(0);
+  });
 });
