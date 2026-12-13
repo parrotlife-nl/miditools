@@ -44,13 +44,24 @@ test('CCs are grouped under their MIDI Guide section', async ({ page }) => {
   const eg = page.locator('#sec-controls').getByRole('group', { name: 'EG' });
   await expect(eg.getByRole('heading')).toHaveText('EG · section');
   await expect(eg.getByRole('row').filter({ hasText: 'EG attack' }).getByRole('cell').nth(1)).toHaveText('CC 20');
+});
 
-  // Contribute lists the devices MIDI Guide has no file for yet, from the published list.
+test('Contribute lists the devices not in MIDI Guide yet, with where their chart is', async ({ page }) => {
   const todo = JSON.parse(readFileSync(new URL('../profiles/upstream-todo.json', import.meta.url), 'utf8')) as { devices: { manufacturer: string; model: string; chart: { manual: string; edition?: string; pages?: string } }[] };
-  const first = todo.devices.find((d) => d.chart.edition && d.chart.pages)!;
-  const entry = page.locator('#sec-contribute').getByRole('list', { name: 'Not in MIDI Guide yet' }).getByRole('listitem').filter({ hasText: `${first.manufacturer} ${first.model} (` });
+  const first = todo.devices.find((d) => d.chart.edition && d.chart.pages);
+  const noChart = todo.devices.find((d) => !d.chart.pages);
+  expect(first).toBeDefined();
+  expect(noChart).toBeDefined();
+
+  await page.goto('/profiles/#/device/xd');
+  const list = page.locator('#sec-contribute').getByRole('list', { name: 'Not in MIDI Guide yet' });
+  const entry = list.getByRole('listitem').filter({ hasText: `${first!.manufacturer} ${first!.model}: ` });
   await expect(entry).toHaveCount(1);
-  for (const part of [first.chart.manual, first.chart.edition!, first.chart.pages!]) await expect(entry).toContainText(part);
+  for (const part of [first!.chart.manual, `edition ${first!.chart.edition}`, `PDF pages ${first!.chart.pages}`]) await expect(entry).toContainText(part);
+  const without = list.getByRole('listitem').filter({ hasText: `${noChart!.manufacturer} ${noChart!.model}: ` });
+  await expect(without).toContainText(noChart!.chart.manual);
+  await expect(without).toContainText('this manual has no MIDI chart');
+  await expect(without).not.toContainText('PDF pages');
 });
 
 test('an unknown device id shows the designed state', async ({ page }) => {

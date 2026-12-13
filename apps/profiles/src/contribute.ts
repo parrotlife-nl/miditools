@@ -125,6 +125,21 @@ export function missingFacts(p: DeviceProfile): MissingItem[] {
 
 /** Where a device not in MIDI Guide yet has its MIDI chart: the manual, its edition and PDF pages, or that it has none. */
 export function chartText(chart: UpstreamTodoDevice['chart']): string {
-  const manual = chart.edition ? `${chart.manual} (${chart.edition})` : chart.manual;
-  return chart.pages ? `${manual}, PDF pages ${chart.pages}` : `${manual}: this manual has no MIDI chart`;
+  const manual = chart.edition ? `${chart.manual}, edition ${chart.edition}` : chart.manual;
+  return chart.pages ? `${manual}, PDF pages ${chart.pages}` : `${manual}; this manual has no MIDI chart`;
+}
+
+/** `load` run once and its result kept; a failure is not kept, so the next call loads again. */
+export function onceUntilFailure<T>(load: () => Promise<T>): () => Promise<T> {
+  let kept: Promise<T> | null = null;
+  return () => {
+    if (!kept) {
+      const p = load();
+      p.catch(() => {
+        if (kept === p) kept = null;
+      });
+      kept = p;
+    }
+    return kept;
+  };
 }
