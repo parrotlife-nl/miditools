@@ -24,9 +24,9 @@
   },
   "sequencer": { "pattern_steps": [1, 16], "patterns": 8 },
   "sources": [
-    { "about": "controls", "source": "MIDI Guide commit 215c64e (profiles/midi-guide/source.json)", "status": "community" },
-    { "about": "engine.note_range, timing (clock and short-message reception)", "source": "KORG volca bass MIDI Implementation Chart, Ver. 1.01 (2013-06-10), p. 1: Note Number (recognized 0-127), Velocity, notes *1-*3", "status": "documentation" },
-    { "about": "engine, sequencer, timing (global parameters, MIDI channel, SYNC jacks)", "source": "KORG volca bass Owner's Manual, English section, PDF p. 1 (a folded sheet without printed page numbers): Introduction (3 VCOs), MIDI IN and SYNC IN/OUT jacks, MEMORY button (8 sequences), STEP MODE and active step mode (steps 1-16), Specifying global parameter settings, Main Specifications", "status": "documentation" }
+    { "about": ["controls"], "source": "MIDI Guide commit 215c64e (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": ["engine.note_range", "timing"], "detail": "timing: clock and short-message reception", "source": "KORG volca bass MIDI Implementation Chart, Ver. 1.01 (2013-06-10), p. 1: Note Number (recognized 0-127), Velocity, notes *1-*3", "status": "documentation" },
+    { "about": ["engine", "sequencer", "timing"], "detail": "timing: global parameters, MIDI channel, SYNC jacks", "source": "KORG volca bass Owner's Manual, English section, PDF p. 1 (a folded sheet without printed page numbers): Introduction (3 VCOs), MIDI IN and SYNC IN/OUT jacks, MEMORY button (8 sequences), STEP MODE and active step mode (steps 1-16), Specifying global parameter settings, Main Specifications", "status": "documentation" }
   ],
   "notes": [
     "TODO: the shortest pattern: pattern_steps 1 is read from active step mode (steps switched off are skipped); neither manual states a minimum.",

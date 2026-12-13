@@ -30,10 +30,10 @@
   },
   "sequencer": { "pattern_steps": [1, 16], "patterns": 16, "tracks": 1 },
   "sources": [
-    { "about": "controls", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
-    { "about": "engine.polyphony", "source": "KORG volca fm specifications (3 voices)", "status": "documentation" },
-    { "about": "storage, timing", "source": "Librarian proposal §7.2", "status": "untested" },
-    { "about": "sequencer", "source": "KORG volca fm Owner's Manual EFGSCJ (2016-04-06), English section, PDF p. 3 (a folded sheet without printed page numbers): MEMORY buttons (16 memory locations for sequences), ACTIVE STEP (steps turned off are skipped), FUNC + WARP ACT.STEP (fewer than 16 active steps stretched to the time of 16 steps)", "status": "documentation" }
+    { "about": ["controls"], "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": ["engine.polyphony"], "source": "KORG volca fm specifications (3 voices)", "status": "documentation" },
+    { "about": ["storage", "timing"], "source": "Librarian proposal §7.2", "status": "untested" },
+    { "about": ["sequencer"], "source": "KORG volca fm Owner's Manual EFGSCJ (2016-04-06), English section, PDF p. 3 (a folded sheet without printed page numbers): MEMORY buttons (16 memory locations for sequences), ACTIVE STEP (steps turned off are skipped), FUNC + WARP ACT.STEP (fewer than 16 active steps stretched to the time of 16 steps)", "status": "documentation" }
   ],
   "notes": [
     "TODO: note range, velocity response and clock behaviour (sync in or MIDI clock) from the Owner's Manual.",

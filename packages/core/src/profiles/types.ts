@@ -167,7 +167,10 @@ export interface ProfileTiming {
 }
 
 export interface ProfileSource {
-  about: string;
+  /** Dotted paths into the profile the source speaks for, such as `engine.polyphony` or `timing`; checked by `sourcePathProblems`. */
+  about: string[];
+  /** What the paths can't say: page references, which part of a section, explanations. */
+  detail?: string;
   source: string;
   status: VerificationStatus;
 }

@@ -26,8 +26,8 @@
     ]
   },
   "sources": [
-    { "about": "controls", "source": "MIDI Guide commit 215c64e (profiles/midi-guide/source.json)", "status": "community" },
-    { "about": "engine, timing", "source": "Make Noise 0-COAST manual: p. 5 (single voice: polyphony 1), p. 11 (MIDI and CV/Gate controllers, all channels by default), p. 12-14 (Program buttons and pages: arpeggiator, legato, MIDI Learn, MIDI B CV and gate, MIDI Clock), p. 15 (portamento CC 5 and 65, PGM page CCs 102-119), p. 16 (MIDI input on mini-jack)", "status": "documentation" }
+    { "about": ["controls"], "source": "MIDI Guide commit 215c64e (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": ["engine", "timing"], "source": "Make Noise 0-COAST manual: p. 5 (single voice: polyphony 1), p. 11 (MIDI and CV/Gate controllers, all channels by default), p. 12-14 (Program buttons and pages: arpeggiator, legato, MIDI Learn, MIDI B CV and gate, MIDI Clock), p. 15 (portamento CC 5 and 65, PGM page CCs 102-119), p. 16 (MIDI input on mini-jack)", "status": "documentation" }
   ],
   "notes": [
     "TODO: send the portamento rows (CC 5 time, CC 65 on/off, p. 15) upstream to MIDI Guide; the pinned CSV has neither.",
