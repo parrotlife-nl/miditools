@@ -66,17 +66,17 @@ function profile(): DeviceProfile {
     model: 'Box',
     identity: { id: 'test', manufacturer: 'Acme', model: 'Box' },
     controls: [
-      { parameter_name: 'BD Tune', cc_msb: 20, cc_min_value: 0, cc_max_value: 127 },
-      { parameter_name: 'SD Tune', cc_msb: 25 },
-      { section: 'Filter', parameter_name: 'Cutoff', cc_msb: 74, cc_lsb: 106, cc_min_value: 0, cc_max_value: 127 },
-      { parameter_name: 'Master Level', cc_msb: 7 },
-      { section: 'Filter', parameter_name: 'Resonance', nrpn_msb: 1, nrpn_lsb: 5, nrpn_min_value: 0, nrpn_max_value: 255 },
-      { section: 'Amp', parameter_name: 'BD Tune', cc_msb: 90 },
+      { parameter_name: 'BD Tune', cc_msb: 20, cc_min_value: 0, cc_max_value: 127, origin: 'midi_guide' },
+      { parameter_name: 'SD Tune', cc_msb: 25, origin: 'midi_guide' },
+      { section: 'Filter', parameter_name: 'Cutoff', cc_msb: 74, cc_lsb: 106, cc_min_value: 0, cc_max_value: 127, origin: 'midi_guide' },
+      { parameter_name: 'Master Level', cc_msb: 7, origin: 'midi_guide' },
+      { section: 'Filter', parameter_name: 'Resonance', nrpn_msb: 1, nrpn_lsb: 5, nrpn_min_value: 0, nrpn_max_value: 255, origin: 'midi_guide' },
+      { section: 'Amp', parameter_name: 'BD Tune', cc_msb: 90, origin: 'midi_guide' },
     ],
     triggers: [
-      { section: 'Default note map', sound_name: 'Bass drum', note_number_min_value: 36, note_number_max_value: 36, note_number_default_value: 36 },
-      { sound_name: 'Toms', note_number_min_value: 41, note_number_max_value: 45 },
-      { section: 'Default note map', sound_name: 'Snare drum', note_number_default_value: 38 },
+      { section: 'Default note map', sound_name: 'Bass drum', note_number_min_value: 36, note_number_max_value: 36, note_number_default_value: 36, origin: 'midi_guide' },
+      { sound_name: 'Toms', note_number_min_value: 41, note_number_max_value: 45, origin: 'midi_guide' },
+      { section: 'Default note map', sound_name: 'Snare drum', note_number_default_value: 38, origin: 'midi_guide' },
     ],
     voices: {
       kick_alt: { name: 'Bass drum (alt)', note: 35, controls: [{ name: 'BD Tune', cc: 20 }] },
@@ -86,7 +86,8 @@ function profile(): DeviceProfile {
     },
     sources: [],
     notes: [],
-    base: { midi_guide: null, overrides: [] },
+    base: { midi_guide: { repository: 'https://github.com/pencilresearch/midi', commit: '0123456789abcdef0123456789abcdef01234567', path: 'Acme/Box' }, overrides: [] },
+    layers: { midi_guide: true, extension: false, overrides: 0 },
     attribution: [],
   };
 }

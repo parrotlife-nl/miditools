@@ -252,6 +252,22 @@ Miditools' edge: your own files and gear, keys and pads equally, real timing ana
 - After the build: the structured test with real gear (*Core and conventions* §9).
 - **Usability test:** two or three musicians who haven't seen the tool, without help: open a MIDI file, pick their part, calibrate, play a take, find their worst bars, loop them slowed down, see their progress. Target: under five minutes and no questions.
 
+**User goals.** Each is an end-to-end test with a large, real-size file (a full song of several tracks, 3–5 minutes):
+
+1. "Open a song's MIDI file, pick the bassline, play it on my keyboard at 70 % and see which bars I got wrong."
+2. "Play a groove on my drum machine's pads against the click and see whether I'm tight and whether I push or pull, per drum."
+3. "Loop my worst four bars and speed them up each pass until I get them right."
+4. "Calibrate once with the click through browser audio, come back later, and see my progress on the same piece at the same tempo."
+
+**Guessing features:** none. Matching, grades and scores are fixed rules (§9), tested with the cases above.
+
+**Test devices** (for Core to provide as simulated ports):
+
+- A **player**: plays a `<case>.take.mid` as live input on a chosen port, with the offsets, misses, extras and double triggers it contains, from the accelerated clock.
+- **Pad crosstalk**: a second hit on another voice 2–8 ms after a hard hit, at a set level.
+- **Audio delay**: the click reaches the player a set number of ms late, for the calibration tap test.
+- A **receiver** on the output port that records backing notes, click and clock with their times.
+
 ## 18. Desktop app (later)
 
 See *Core and conventions* §12. Native MIDI timestamps let the On grade be trusted at the tight end, and virtual ports let a DAW send a part straight in; no changes to Practice itself.

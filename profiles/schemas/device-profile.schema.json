@@ -4,7 +4,7 @@
   "title": "Miditools resolved device profile",
   "description": "The merged view every tool reads (Profiles proposal §4): MIDI Guide rows (controls, triggers) with the extension and overrides applied, voices resolved to notes and controls. Published at /data/profiles/<version>/<id>.json.",
   "type": "object",
-  "required": ["app", "kind", "schemaVersion", "id", "manufacturer", "model", "identity", "controls", "triggers", "voices", "sources", "notes", "base", "attribution"],
+  "required": ["app", "kind", "schemaVersion", "id", "manufacturer", "model", "identity", "controls", "triggers", "voices", "sources", "notes", "base", "layers", "attribution"],
   "additionalProperties": false,
   "properties": {
     "app": { "const": "miditools" },
@@ -14,8 +14,8 @@
     "manufacturer": { "type": "string", "minLength": 1 },
     "model": { "type": "string", "minLength": 1 },
     "identity": { "$ref": "device-extension.schema.json#/$defs/identity" },
-    "controls": { "type": "array", "items": { "$ref": "device-extension.schema.json#/$defs/control" } },
-    "triggers": { "type": "array", "items": { "$ref": "device-extension.schema.json#/$defs/trigger" } },
+    "controls": { "type": "array", "items": { "$ref": "#/$defs/control" } },
+    "triggers": { "type": "array", "items": { "$ref": "#/$defs/trigger" } },
     "programs": {
       "type": "array",
       "description": "Program names, where known (General MIDI's 128).",
@@ -86,9 +86,67 @@
         "overrides": { "type": "array", "items": { "type": "string" }, "description": "Upstream pull requests of the overrides applied." }
       }
     },
+    "layers": {
+      "type": "object",
+      "description": "Which layers the profile was built from.",
+      "required": ["midi_guide", "extension", "overrides"],
+      "additionalProperties": false,
+      "properties": {
+        "midi_guide": { "type": "boolean", "description": "MIDI Guide rows (controls or triggers CSV) were used." },
+        "extension": { "type": "boolean", "description": "Miditools data was used: an extension file, or a profile Miditools writes itself (General MIDI)." },
+        "overrides": { "type": "integer", "minimum": 0, "description": "Number of overrides applied." }
+      }
+    },
     "attribution": { "type": "array", "items": { "$ref": "#/$defs/attribution" } }
   },
   "$defs": {
+    "origin": {
+      "enum": ["midi_guide", "override", "extension"],
+      "description": "Where a row comes from: midi_guide the pinned MIDI Guide CSV, unchanged; override an override's row (replacing the MIDI Guide row with the same section and name, or adding one); extension Miditools' own data (General MIDI; extension files carry no rows)."
+    },
+    "control": {
+      "description": "A MIDI Guide control row (the extension schema's control) with where it comes from.",
+      "type": "object",
+      "required": ["parameter_name", "origin"],
+      "additionalProperties": false,
+      "properties": {
+        "section": { "$ref": "device-extension.schema.json#/$defs/control/properties/section" },
+        "parameter_name": { "$ref": "device-extension.schema.json#/$defs/control/properties/parameter_name" },
+        "parameter_description": { "$ref": "device-extension.schema.json#/$defs/control/properties/parameter_description" },
+        "cc_msb": { "$ref": "device-extension.schema.json#/$defs/control/properties/cc_msb" },
+        "cc_lsb": { "$ref": "device-extension.schema.json#/$defs/control/properties/cc_lsb" },
+        "cc_min_value": { "$ref": "device-extension.schema.json#/$defs/control/properties/cc_min_value" },
+        "cc_max_value": { "$ref": "device-extension.schema.json#/$defs/control/properties/cc_max_value" },
+        "cc_default_value": { "$ref": "device-extension.schema.json#/$defs/control/properties/cc_default_value" },
+        "nrpn_msb": { "$ref": "device-extension.schema.json#/$defs/control/properties/nrpn_msb" },
+        "nrpn_lsb": { "$ref": "device-extension.schema.json#/$defs/control/properties/nrpn_lsb" },
+        "nrpn_min_value": { "$ref": "device-extension.schema.json#/$defs/control/properties/nrpn_min_value" },
+        "nrpn_max_value": { "$ref": "device-extension.schema.json#/$defs/control/properties/nrpn_max_value" },
+        "nrpn_default_value": { "$ref": "device-extension.schema.json#/$defs/control/properties/nrpn_default_value" },
+        "orientation": { "$ref": "device-extension.schema.json#/$defs/control/properties/orientation" },
+        "notes": { "$ref": "device-extension.schema.json#/$defs/control/properties/notes" },
+        "usage": { "$ref": "device-extension.schema.json#/$defs/control/properties/usage" },
+        "origin": { "$ref": "#/$defs/origin" }
+      }
+    },
+    "trigger": {
+      "description": "A MIDI Guide note row (the extension schema's trigger) with where it comes from.",
+      "type": "object",
+      "required": ["sound_name", "origin"],
+      "additionalProperties": false,
+      "properties": {
+        "section": { "$ref": "device-extension.schema.json#/$defs/trigger/properties/section" },
+        "sound_name": { "$ref": "device-extension.schema.json#/$defs/trigger/properties/sound_name" },
+        "sound_description": { "$ref": "device-extension.schema.json#/$defs/trigger/properties/sound_description" },
+        "midi_channel": { "$ref": "device-extension.schema.json#/$defs/trigger/properties/midi_channel" },
+        "note_number_min_value": { "$ref": "device-extension.schema.json#/$defs/trigger/properties/note_number_min_value" },
+        "note_number_max_value": { "$ref": "device-extension.schema.json#/$defs/trigger/properties/note_number_max_value" },
+        "note_number_default_value": { "$ref": "device-extension.schema.json#/$defs/trigger/properties/note_number_default_value" },
+        "comments": { "$ref": "device-extension.schema.json#/$defs/trigger/properties/comments" },
+        "velocity_usage": { "$ref": "device-extension.schema.json#/$defs/trigger/properties/velocity_usage" },
+        "origin": { "$ref": "#/$defs/origin" }
+      }
+    },
     "attribution": {
       "type": "object",
       "description": "Creator, licence, link and modification notice of a work the data comes from (CC BY-SA 4.0 §3(a)).",
