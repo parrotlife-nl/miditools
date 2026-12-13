@@ -7,7 +7,6 @@ import {
   deleteMyDevice,
   deviceProblems,
   deviceRows,
-  extensionFromProfile,
   fromBuiltIn,
   fromFiles,
   myDeviceAttribution,
@@ -268,16 +267,6 @@ describe('keys and routes', () => {
     expect(parseRoute(mineEditHref('dabc'))).toEqual({ page: 'mine-edit', key: 'dabc' });
     // A built-in id and a My device key never share a route.
     expect(parseRoute('#/device/dabc')).toEqual({ page: 'device', id: 'dabc' });
-  });
-});
-
-describe('an extension from a resolved profile', () => {
-  test('a voice whose note two rows play keeps its number; one with a name of its own keeps it', () => {
-    const p = builtIn();
-    p.triggers.push({ sound_name: 'Kick 2', midi_channel: 10, note_number_default_value: 36, origin: 'midi_guide' });
-    expect(extensionFromProfile(p).voices?.kick).toEqual({ trigger: 'Kick', controls: ['Kick/Level'] });
-    p.voices.kick.name = 'Boom';
-    expect(extensionFromProfile(p).voices?.kick).toEqual({ name: 'Boom', note: 36, controls: ['Kick/Level'] });
   });
 });
 

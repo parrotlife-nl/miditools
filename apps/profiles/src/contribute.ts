@@ -3,22 +3,10 @@
  * to MIDI Guide, the extension as a `.mtdevice` file for a pull request to Miditools, the attribution CC BY-SA 4.0
  * asks to travel with both, and a checklist of what is still missing. Everything is read from the profile's data.
  */
-import { MIDI_GUIDE_NOTICE, PROFILES_PATH, safeName, validateExtension, writeMidiGuideControls, writeMidiGuideTriggers, zipFiles } from '@miditools/core';
-import type { Attribution, DeviceExtension, DeviceProfile, NamedFile } from '@miditools/core';
-import { ATTRIBUTION_NOTE, profileRows } from './mine';
+import { attributionText, controlsCsvOf, MIDI_GUIDE_NOTICE, PROFILES_PATH, safeName, todoLines, triggersCsvOf, validateExtension, zipFiles } from '@miditools/core';
+import type { Attribution, DeviceExtension, DeviceProfile, NamedFile, TodoLine } from '@miditools/core';
+import { ATTRIBUTION_NOTE } from './mine';
 import { profileSectionSources, sectionHasData, type ProfileSection } from './provenance';
-
-/** The profile's CC rows as a MIDI Guide `<Device>.csv`; null when it has none. */
-export function controlsCsvOf(p: DeviceProfile): string | null {
-  const { controls } = profileRows(p);
-  return controls.length ? writeMidiGuideControls({ manufacturer: p.manufacturer, device: p.model, rows: controls }) : null;
-}
-
-/** The profile's note rows as a MIDI Guide `<Device>.triggers.csv`; null when it has none. */
-export function triggersCsvOf(p: DeviceProfile): string | null {
-  const { triggers } = profileRows(p);
-  return triggers.length ? writeMidiGuideTriggers({ manufacturer: p.manufacturer, device: p.model, rows: triggers }) : null;
-}
 
 /** The attribution in one line: each work, its creator, licence and link, source and changes. */
 export const attributionLine = (list: readonly Attribution[]): string =>
@@ -32,17 +20,6 @@ export function mtdeviceText(ext: DeviceExtension, now: Date, attribution: reado
   const { app, kind, schemaVersion, created: _old, notes, ...rest } = ext;
   const all = [...(notes ?? []).filter((n) => !n.startsWith(ATTRIBUTION_NOTE)), ...(attribution.length ? [attributionLine(attribution)] : [])];
   return JSON.stringify(validateExtension({ app, kind, schemaVersion, created: now.toISOString(), ...rest, ...(all.length ? { notes: all } : {}) }), null, 2) + '\n';
-}
-
-/** The attribution as text, one block per work, from the profile's attribution data (CC BY-SA 4.0 §3(a)). */
-export function attributionText(list: readonly Attribution[]): string {
-  return (
-    list
-      .map((a) =>
-        [`${a.work}`, `Creator: ${a.creator}`, `Licence: ${a.licence} (${a.licence_url})`, `Source: ${a.source}`, `Changes: ${a.changes}`, ...(a.notice ? [`Licence text: ${a.notice}`] : [])].join('\n'),
-      )
-      .join('\n\n') + '\n'
-  );
 }
 
 /** File names as MIDI Guide and profiles/ lay them out: `<Manufacturer>/<Device>.csv`. */
@@ -93,30 +70,10 @@ export async function contributionZip(files: readonly NamedFile[], attribution: 
 
 // ---- what is missing ----
 
-export interface TodoLine {
-  /** Where in the profile the line is: "notes", "storage route 1", "timing hints". */
-  where: string;
-  text: string;
-}
-
-const isTodo = (n: string) => n.startsWith('TODO');
 /** The marker of a TODO line that asks for a correction upstream (PM decision, #149). */
 export const UPSTREAM_TODO = 'TODO(upstream):';
 /** A TODO line without its marker, as shown. */
 export const todoText = (n: string) => n.replace(/^TODO(\(upstream\))?:?\s*/, '');
-
-/** Every line that starts with TODO: the profile's notes, its storage routes' and recipes' notes, its timing hints. */
-export function todoLines(p: DeviceProfile): TodoLine[] {
-  const out: TodoLine[] = p.notes.filter(isTodo).map((text) => ({ where: 'notes', text }));
-  (p.storage?.routes ?? []).forEach((r, i) => {
-    for (const text of (r.notes ?? []).filter(isTodo)) out.push({ where: `storage route ${i + 1}`, text });
-    for (const [item, rec] of [...Object.entries(r.sysex_storage_recipes ?? {}), ...Object.entries(r.file_storage_recipes ?? {})]) {
-      for (const text of (rec?.notes ?? []).filter(isTodo)) out.push({ where: `storage route ${i + 1}, ${item} storage recipe`, text });
-    }
-  });
-  for (const text of (p.timing?.hints ?? []).filter(isTodo)) out.push({ where: 'timing hints', text });
-  return out;
-}
 
 /** TODO lines marked `TODO(upstream):` (PM decision #149: listed here, no upstream PRs). */
 export const upstreamCorrections = (p: DeviceProfile): TodoLine[] => todoLines(p).filter((t) => t.text.startsWith(UPSTREAM_TODO));

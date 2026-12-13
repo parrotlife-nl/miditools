@@ -7,6 +7,7 @@
  */
 import {
   EXTENSIONS_ATTRIBUTION,
+  extensionFromProfile,
   generalMidi,
   midiGuideAttribution,
   parseCsvRecords,
@@ -15,6 +16,7 @@ import {
   ProfileError,
   profileIdFor,
   PROFILES_VERSION,
+  profileRows,
   storeDelete,
   storeGet,
   storeKeys,
@@ -24,7 +26,7 @@ import {
   writeMidiGuideControls,
   writeMidiGuideTriggers,
 } from '@miditools/core';
-import type { Attribution, DeviceExtension, DeviceIdentity, DeviceProfile, ExtensionVoice, MidiGuideControl, MidiGuidePin, MidiGuideTrigger, ProfileControl, ProfileTrigger } from '@miditools/core';
+import type { Attribution, DeviceExtension, DeviceIdentity, DeviceProfile, DeviceRows, ExtensionVoice, MidiGuideControl, MidiGuidePin, MidiGuideTrigger } from '@miditools/core';
 import { deviceName } from './model';
 import { resolveProfile } from './resolve';
 
@@ -69,11 +71,6 @@ export interface MyDevice {
   extension: DeviceExtension;
 }
 
-export interface DeviceRows {
-  controls: MidiGuideControl[];
-  triggers: MidiGuideTrigger[];
-}
-
 /** A stored record that is not opened: another schema version, or not a My device record at all. */
 export interface RefusedRecord {
   key: string;
@@ -91,16 +88,6 @@ export class MyDeviceVersionError extends Error {
 export const newKey = (now = Date.now(), rand = Math.random): string => `d${now.toString(36)}${Math.floor(rand() * 36 ** 4).toString(36).padStart(4, '0')}`;
 
 // ---- rows ----
-
-const ownRows = <T extends { origin?: unknown }>(r: T): Omit<T, 'origin'> => {
-  const { origin: _origin, ...row } = r;
-  return row;
-};
-
-/** A resolved profile's rows as MIDI Guide rows (without where each came from). */
-export function profileRows(p: DeviceProfile): DeviceRows {
-  return { controls: p.controls.map((r: ProfileControl) => ownRows(r)), triggers: p.triggers.map((r: ProfileTrigger) => ownRows(r)) };
-}
 
 export function deviceRows(d: Pick<MyDevice, 'controlsCsv' | 'triggersCsv'>): DeviceRows {
   return {
@@ -206,62 +193,6 @@ export function deviceProblems(d: Resolvable, isVoiceId: (id: string) => boolean
     out.push(...lines.map((message) => ({ field: problemField(message), message })));
   }
   return out;
-}
-
-// ---- an extension from a resolved profile ----
-
-/** "name" when unique among the rows, else "section/name" (core's reference rule); null when even that is ambiguous. */
-function rowRef<T>(rows: readonly T[], row: T, name: (r: T) => string, section: (r: T) => string | undefined): string | null {
-  if (rows.filter((r) => name(r) === name(row)).length === 1) return name(row);
-  const ref = `${section(row) ?? ''}/${name(row)}`;
-  return rows.filter((r) => `${section(r) ?? ''}/${name(r)}` === ref).length === 1 ? ref : null;
-}
-
-const trigName = (r: MidiGuideTrigger) => r.sound_name;
-const trigSection = (r: MidiGuideTrigger) => r.section;
-const ctlName = (r: MidiGuideControl) => r.parameter_name;
-const ctlSection = (r: MidiGuideControl) => r.section;
-
-/**
- * The extension a resolved profile was built from, as far as the profile shows it: identity, sections, sources and
- * notes as they are; each voice points at its MIDI Guide note row when exactly one row plays its note on its channel
- * (else it keeps the note number), and at its control rows by reference. Resolving the profile's rows with it gives
- * the same voices again.
- */
-export function extensionFromProfile(p: DeviceProfile): DeviceExtension {
-  const voices: Record<string, ExtensionVoice> = {};
-  for (const [id, v] of Object.entries(p.voices)) {
-    const def: ExtensionVoice = {};
-    let defaultName = id;
-    if (v.note !== null) {
-      const plays = p.triggers.filter((t) => (t.note_number_default_value ?? t.note_number_min_value) === v.note && t.midi_channel === v.channel);
-      const row = plays.length === 1 ? plays[0] : plays.find((t) => t.sound_name === v.name);
-      const ref = row ? rowRef(p.triggers, row, trigName, trigSection) : null;
-      if (row && ref) {
-        def.trigger = ref;
-        defaultName = row.sound_name;
-      } else def.note = v.note;
-    }
-    const controls = v.controls.flatMap((c) => {
-      const row = p.controls.find((r) => r.parameter_name === c.name && r.cc_msb === c.cc && (c.nrpn ? r.nrpn_msb === c.nrpn[0] && r.nrpn_lsb === c.nrpn[1] : true));
-      const ref = row ? rowRef(p.controls, row, ctlName, ctlSection) : null;
-      return ref ? [ref] : [];
-    });
-    voices[id] = { ...(v.name !== defaultName ? { name: v.name } : {}), ...def, ...(controls.length ? { controls } : {}) };
-  }
-  return {
-    app: 'miditools',
-    kind: 'device-extension',
-    schemaVersion: 1,
-    identity: { ...p.identity },
-    ...(Object.keys(voices).length ? { voices } : {}),
-    ...(p.engine ? { engine: structuredClone(p.engine) } : {}),
-    ...(p.sequencer ? { sequencer: structuredClone(p.sequencer) } : {}),
-    ...(p.storage ? { storage: structuredClone(p.storage) } : {}),
-    ...(p.timing ? { timing: structuredClone(p.timing) } : {}),
-    ...(p.sources.length ? { sources: structuredClone(p.sources) } : {}),
-    ...(p.notes.length ? { notes: [...p.notes] } : {}),
-  };
 }
 
 // ---- starting a device ----

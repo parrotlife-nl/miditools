@@ -2,11 +2,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { EXTENSIONS_ATTRIBUTION, midiGuideAttribution, parseCsvRecords, PROFILES_VERSION, unzipFiles, validateExtension } from '@miditools/core';
+import { controlsCsvOf, EXTENSIONS_ATTRIBUTION, extensionFromProfile, midiGuideAttribution, parseCsvRecords, PROFILES_VERSION, triggersCsvOf, unzipFiles, validateExtension } from '@miditools/core';
 import type { DeviceProfile } from '@miditools/core';
 import { resolveAll } from '../../../scripts/profiles';
-import { attributionText, contributionFiles, contributionZip, controlsCsvOf, missingFacts, mtdeviceText, todoLines, triggersCsvOf, upstreamCorrections } from '../src/contribute';
-import { extensionFromProfile, fromBuiltIn, resolveMyDevice } from '../src/mine';
+import { contributionFiles, contributionZip, missingFacts, mtdeviceText, upstreamCorrections } from '../src/contribute';
+import { fromBuiltIn, resolveMyDevice } from '../src/mine';
 
 const ROOT = join(__dirname, '../../../profiles');
 const PIN = { repository: 'https://github.com/pencilresearch/midi', commit: 'b'.repeat(40), path: 'Acme/Box' };
@@ -85,14 +85,6 @@ describe('exports', () => {
     expect(parsed.identity).toEqual({ id: 'box', manufacturer: 'Acme', model: 'Box', sysex_manufacturer_id: [65] });
   });
 
-  test('the attribution comes from the profile’s attribution data, CC BY-SA 4.0 with MIDI Guide credited', () => {
-    const text = attributionText(profile().attribution);
-    expect(text).toContain('MIDI Guide\nCreator: Pencil Research and contributors\nLicence: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)\n');
-    expect(text).toContain(`Source: https://github.com/pencilresearch/midi/tree/${'b'.repeat(40)}\n`);
-    expect(text).toContain('Licence text: LICENSE-midi-guide.txt');
-    expect(text).toContain('Miditools device extensions\nCreator: Miditools contributors\nLicence: CC BY-SA 4.0');
-  });
-
   test('the files of one contribution: CSV parts it has, the extension, the attribution', () => {
     const files = contributionFiles(profile(), extensionFromProfile(profile()), now);
     expect(files.map((f) => f.name)).toEqual(['Acme/Box.csv', 'Acme/Box.mtdevice', 'Acme/Box ATTRIBUTION.txt', 'Acme/Box UPSTREAM-TODO.txt']);
@@ -127,15 +119,6 @@ describe('exports', () => {
 });
 
 describe('what is missing', () => {
-  test('TODO lines from notes, storage routes and timing hints, each with where it is', () => {
-    expect(todoLines(profile())).toEqual([
-      { where: 'notes', text: 'TODO(upstream): MIDI Guide has CC 33 where the manual says 0x21.' },
-      { where: 'notes', text: 'TODO: note range' },
-      { where: 'storage route 1', text: 'TODO: dump recipes' },
-      { where: 'timing hints', text: 'TODO: menu path for clock in' },
-    ]);
-  });
-
   test('known upstream corrections are exactly the lines marked TODO(upstream):', () => {
     expect(upstreamCorrections(profile())).toEqual([{ where: 'notes', text: 'TODO(upstream): MIDI Guide has CC 33 where the manual says 0x21.' }]);
     // Words alone never make a line an upstream correction.

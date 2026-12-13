@@ -2,13 +2,13 @@
  * Profiles (Profiles proposal §7): Browse and Device. Reads only the published index and profiles through core's
  * loader, so browsing needs no Web MIDI and works in every browser; only Test on the device asks for MIDI.
  */
-import { download, formatBytes, GENERAL_MIDI_ID, MidiHub, noteExport, ProfileError, PROFILES_VERSION, profileLoader, Scheduler } from '@miditools/core';
+import { download, extensionFromProfile, formatBytes, GENERAL_MIDI_ID, MidiHub, noteExport, ProfileError, PROFILES_VERSION, profileLoader, Scheduler } from '@miditools/core';
 import type { DeviceExtension, DeviceProfile, DeviceType, ProfileIndex, ProfileLoader, VerificationStatus } from '@miditools/core';
 import { exportReminderBanner, h, mountStorageView } from '@miditools/ui';
 import { contributePanel } from './contribute-panel';
 import { devicePage, SECTION_NAV, sectionId, statusBadge, type MinePage } from './device';
 import { DeviceEditor } from './editor';
-import { deleteMyDevice, extensionFromProfile, fromBuiltIn, listMyDevices, loadMyDevice, MyDeviceVersionError, newKey, renameMyDevice, resolveMyDevice, saveEdit, saveMyDevice, type MyDevice, type MyDeviceList } from './mine';
+import { deleteMyDevice, fromBuiltIn, listMyDevices, loadMyDevice, MyDeviceVersionError, newKey, renameMyDevice, resolveMyDevice, saveEdit, saveMyDevice, type MyDevice, type MyDeviceList } from './mine';
 import { allDevicesZip, minePage, type MineFocus, type MinePage as MinePageHandle } from './mine-page';
 import { browse, deviceName, deviceTypes, EMPTY_BROWSE, KNOWN_LABEL, KNOWN_ORDER, STATUS_LABEL, statusesPresent, TYPE_LABEL, type BrowseState } from './model';
 import { BROWSE_HREF, deviceHref, MINE_HREF, mineEditHref, mineHref, parseRoute, type Route } from './route';

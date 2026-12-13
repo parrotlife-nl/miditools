@@ -1,8 +1,8 @@
 /** The Contribute section of a device page (Profiles proposal §7): exports, attribution, what's missing. */
-import { download } from '@miditools/core';
+import { attributionText, controlsCsvOf, download, triggersCsvOf } from '@miditools/core';
 import type { DeviceExtension, DeviceProfile } from '@miditools/core';
 import { h } from '@miditools/ui';
-import { attributionText, contributionFiles, contributionNames, contributionZip, controlsCsvOf, missingFacts, mtdeviceText, needsNotice, todoText, triggersCsvOf, upstreamCorrections, type FetchText } from './contribute';
+import { contributionFiles, contributionNames, contributionZip, missingFacts, mtdeviceText, needsNotice, todoText, upstreamCorrections, type FetchText } from './contribute';
 import { sectionId } from './device';
 
 export interface ContributeOptions {
