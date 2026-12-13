@@ -7,7 +7,9 @@
     "id": "tb3",
     "manufacturer": "Roland",
     "model": "TB-3",
-    "sysex_manufacturer_id": [65]
+    "sysex_manufacturer_id": [65],
+    "sysex_model_id": [0, 0, 123],
+    "identity_reply": "F0 7E 10 06 02 41 xx 02 00 00 xx xx xx xx F7"
   },
   "voices": {
     "bass": { "name": "Bass", "controls": ["Cutoff", "Resonance", "(Env mod) pad X", "Accent", "Effect", "Tuning"] }
@@ -29,7 +31,24 @@
   "storage": {
     "routes": [
       { "type": "files", "items": ["pattern"], "level": "keep", "notes": ["USB drive mode, pattern backup since firmware 1.10."] },
-      { "type": "sysex", "items": ["sound"], "level": "read", "notes": ["Roland publishes the SysEx implementation (RQ1/DT1).", "TODO: recipes from the TB-3 MIDI Implementation."] }
+      {
+        "type": "sysex", "items": ["sound"], "level": "read",
+        "sysex_storage_recipes": {
+          "sound": {
+            "request": "F0 41 {device} 00 00 7B 11 00 20 00 00 00 00 00 21 {checksum} F7",
+            "response": "F0 41 {device} 00 00 7B 12 00 20 00 00 {data} {checksum} F7",
+            "length": 46,
+            "checksum": { "type": "roland", "from": 7 },
+            "write": "F0 41 {device} 00 00 7B 12 00 20 00 00 {data} {checksum} F7",
+            "notes": [
+              "The Patch block (address 00 20 00 00, size 21H): oscillator switches and mixer levels at 00-07, decay at 10H, volume at 20H; the other bytes are reserved. It is the sound being played, not a memory slot: the MIDI Implementation gives no slot addresses, so request and write ignore the slot.",
+              "Patch Distortion (00 20 10 00, size 07H), Patch EFX1 (00 20 20 00, size 1AH) and Patch EFX2 (00 20 30 00) need a request each, so they are not part of this item.",
+              "The patch has no name in the address map."
+            ]
+          }
+        },
+        "notes": ["Device ID 10H when sending; it receives 10H and 7FH.", "Writing sets the sound being played; storing it in the TB-3's memory is done on the unit."]
+      }
     ]
   },
   "timing": {
@@ -41,7 +60,8 @@
     { "about": "controls", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
     { "about": "engine, voices", "source": "MIDAS device profile tb3.json, from the Roland TB-3 MIDI Implementation v1.10", "status": "documentation" },
     { "about": "engine.clock_sync, timing.follow_clock, slide as legato", "source": "MIDAS, checked on the unit", "status": "hardware" },
-    { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" },
+    { "about": "storage.routes level, files route", "source": "Librarian proposal §7.2", "status": "untested" },
+    { "about": "identity.sysex_model_id, identity.identity_reply, storage sysex_storage_recipes", "source": "Roland TB-3 MIDI Implementation, Version 1.10, Jul. 04, 2014, read 2026-12-13: p. 1 Identity Request, Data Request 1 RQ1 (11H), Data set 1 DT1 (12H), device ID 10H/7FH, model ID 00H 00H 7BH; p. 2 Identity Reply, Parameter Address Map 'Patch' (00 20 00 00, total size 00 00 00 21); p. 5 checksum calculation and its two worked examples", "status": "documentation" },
     { "about": "sequencer", "source": "Roland TB-3 Owner's Manual (static.roland.com/assets/media/pdf/TB-3_OM.pdf, a two-page leaflet without printed page numbers), PDF p. 1: 'What is a pattern?' (64 patterns, 8 patterns x 8 banks), 'What is step?' (16 steps, changeable in the range 1-32), 'Selecting a triplet grid' (off: 16th note, on: 8th-note triplet)", "status": "documentation" }
   ],
   "notes": [
@@ -49,6 +69,6 @@
     "Accent: velocity 100 to 127 turns accent on; CC 16 sets the accent amount.",
     "Slide is legato: overlapping notes glide. Pattern slide (CC 102) and pattern accent (CC 103) act on the internal sequencer only.",
     "Decay has no CC (SysEx only).",
-    "TODO: SysEx model id and Identity Reply (TB-3 MIDI Implementation)."
+    "Identity Reply: the MIDI Implementation's data bytes (p. 2) give device family code 41H 02H and software revision 00H 03H 00H 00H, while its byte list gives 7BH 02H and 00H 03H 01H 00H; identity_reply leaves the disagreeing bytes open (xx). TODO: check on the unit."
   ]
 }
