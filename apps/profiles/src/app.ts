@@ -2,8 +2,8 @@
  * Profiles (Profiles proposal §7): Browse and Device. Reads only the published index and profiles through core's
  * loader, so browsing needs no Web MIDI and works in every browser; only Test on the device asks for MIDI.
  */
-import { download, extensionFromProfile, formatBytes, GENERAL_MIDI_ID, MidiHub, noteExport, ProfileError, PROFILES_VERSION, profileLoader, Scheduler } from '@miditools/core';
-import type { DeviceExtension, DeviceProfile, DeviceType, ProfileIndex, ProfileLoader, VerificationStatus } from '@miditools/core';
+import { createScheduler, download, extensionFromProfile, formatBytes, GENERAL_MIDI_ID, MidiHub, noteExport, pageClock, ProfileError, PROFILES_VERSION, profileLoader } from '@miditools/core';
+import type { DeviceExtension, DeviceProfile, DeviceType, ProfileIndex, ProfileLoader, Scheduler, VerificationStatus } from '@miditools/core';
 import { exportReminderBanner, h, mountStorageView } from '@miditools/ui';
 import { contributePanel } from './contribute-panel';
 import { devicePage, SECTION_NAV, sectionId, statusBadge, type MinePage } from './device';
@@ -71,7 +71,10 @@ export class App {
   private test: TestPanel | null = null;
   /** The current device page's SysEx sandbox; it sends through the Test on the device ports. */
   private sandbox: SandboxPanel | null = null;
-  /** The page's one scheduler (Core spec §4.2), made with the first device page; device pages share it. */
+  /**
+   * The page's one scheduler (Core spec §4.2), made with the first device page; device pages share it. It runs on the
+   * page clock: ?simspeed=N makes it N times faster, so tests on the simulated device never wait on real time.
+   */
   private scheduler: Scheduler | null = null;
   /** The current or last device page's simulated device, for the test hook: it outlives the page that made it. */
   private lastSim: TestPanel['sim'] | null = null;
@@ -350,7 +353,7 @@ export class App {
   /** A device page with Test on the device, the SysEx sandbox and Contribute; `mine` for a My device. */
   private showDevice(profile: DeviceProfile, back: HTMLElement, ext: DeviceExtension, opts: { mine?: MinePage; onCopy?: () => void }): void {
     this.endTest();
-    this.scheduler ??= new Scheduler();
+    this.scheduler ??= createScheduler(pageClock(location.search));
     const test = new TestPanel(this.midiHub(), profile, { scheduler: this.scheduler, onChange: () => this.sandbox?.portsChanged() });
     this.test = test;
     this.sandbox = new SandboxPanel(profile, { scheduler: this.scheduler, ports: () => test.sysexPorts(), channel: () => test.midiChannel });
