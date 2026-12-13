@@ -204,6 +204,16 @@ const STRICT: Strictness[] = ['relaxed', 'normal', 'strict'];
 const INPUTS = ['part', 'grid', 'wait'];
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** A take's bars: null, or the first bar's number, the start of each and the end of the last (or null). */
+const barsOk = (b: unknown) =>
+  b === null ||
+  (isObj(b) &&
+    Number.isInteger(b.first) &&
+    (b.first as number) >= 1 &&
+    Array.isArray(b.starts) &&
+    b.starts.every((t) => typeof t === 'number') &&
+    (b.end === null || typeof b.end === 'number'));
+
 /** What is wrong with the content of a progress file, as in profiles/schemas/mtprogress.schema.json; empty when fine. */
 export function progressProblems(v: Record<string, unknown>): string[] {
   const out: string[] = [];
@@ -227,6 +237,7 @@ export function progressProblems(v: Record<string, unknown>): string[] {
     if (!isObj(d) || !isObj(d.input) || !INPUTS.includes(d.input.kind as string) || !Array.isArray(d.played) || !Array.isArray(d.releases) || typeof d.latencyMs !== 'number')
       out.push(`takes[${i}] has no played notes or judge input`);
     else if (!(d.played as unknown[]).every((p) => isObj(p) && typeof p.t === 'number' && typeof p.velocity === 'number')) out.push(`takes[${i}] has a damaged played note`);
+    else if (!barsOk(d.bars)) out.push(`takes[${i}] has damaged bars`);
   });
   v.settings.forEach((s, i) => {
     if (!isObj(s) || typeof s.file !== 'string' || !isObj(s.roles) || !STRICT.includes(s.strictness as Strictness)) out.push(`settings[${i}] is damaged`);

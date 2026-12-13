@@ -122,10 +122,26 @@
     },
     "data": {
       "type": "object",
-      "required": ["input", "played", "releases", "latencyMs", "precisionFloorMs"],
+      "required": ["input", "bars", "played", "releases", "latencyMs", "precisionFloorMs"],
       "additionalProperties": false,
       "properties": {
         "input": { "$ref": "#/$defs/input" },
+        "bars": {
+          "description": "The bars the take played, for its MIDI file: the number of the first, the start of each on the take's timeline, and the end of the last (null when not known). null for takes against the grid and Wait takes.",
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["first", "starts", "end"],
+              "additionalProperties": false,
+              "properties": {
+                "first": { "type": "integer", "minimum": 1 },
+                "starts": { "type": "array", "items": { "$ref": "#/$defs/ms" } },
+                "end": { "$ref": "#/$defs/msOrNull" }
+              }
+            }
+          ]
+        },
         "played": {
           "type": "array",
           "description": "Note-ons as received, before calibration.",

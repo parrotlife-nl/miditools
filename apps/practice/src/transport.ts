@@ -53,7 +53,7 @@ import {
   type WaitResult,
   type WaitState,
 } from './judge';
-import { loopPart, passBarStarts, type BarRange } from './loop';
+import { loopPart, passBarStarts, rangeMs, type BarRange } from './loop';
 import type { Role, Song } from './song';
 import { demoStream, demoTake } from './sim/demotake';
 import { GuardedOutput } from './sound/guard';
@@ -230,6 +230,8 @@ export class Transport {
   private final: TakeResult | null = null;
   private finalById = new Map<number, NoteResult>();
   private until: number | null = null;
+  /** End of the piece's last bar on a plain take's timeline (ms at the tempo %), for its bars in the exported file. */
+  private lastBarEnd: number | null = null;
   private chords: Chord[] = [];
   private waitState: WaitState = startWait();
   private wrongAt: { t: number; key: number }[] = [];
@@ -287,6 +289,7 @@ export class Transport {
     this.segs = [];
     this.wrongAt = [];
     this.sound = setup.sound;
+    this.lastBarEnd = null;
     const song = setup.song;
     const rate = setup.grid ? 1 : clampTempoPct(setup.tempoPct) / 100;
     this.liveGrid = setup.grid ? new LiveGrid({ strictness: setup.strictness, latencyMs: setup.latencyMs, ...setup.grid }) : null;
@@ -353,6 +356,8 @@ export class Transport {
     else if (song && !setup.wait) {
       const expected = atTempo(setup.expected, rate * 100);
       this.passes.push(this.pass(1, rate * 100, this.segs[0], { tempoPct: rate * 100, origin: 0, end: Infinity, expected, barStarts: song.barStarts.map((b) => b / rate) }, -Infinity, Infinity));
+      // The exported MIDI file times its last bar from this end; without it a one-bar file has no tempo to keep.
+      if (song.barStarts.length) this.lastBarEnd = rangeMs({ from: 0, to: song.barStarts.length - 1 }, tempo, meterMap, meter0).end / rate;
       const last = expected.length ? expected[expected.length - 1].t : 0;
       const endAt = origin + Math.max(song.durationMs / rate, last + offWindowMs(setup.strictness)) + END_TAIL_MS;
       this.timers.push(this.clock.at(endAt, () => this.finish(endAt, false)));
@@ -670,7 +675,7 @@ export class Transport {
     const input: JudgeInput = s.grid
       ? { kind: 'grid', subdivision: s.grid.subdivision, bpm: s.grid.bpm }
       : { kind: 'part', expected: [...p.plan.expected], barStarts: [...p.barStarts], from: -Infinity, to: Infinity, until };
-    const bars = s.grid ? null : { first: 1, starts: [...p.plan.barStarts], end: null };
+    const bars = s.grid ? null : { first: 1, starts: [...p.plan.barStarts], end: this.lastBarEnd };
     const data: TakeData = { input, bars, played: this.played.slice(), releases: this.releases.slice(), latencyMs: s.latencyMs, precisionFloorMs: s.precisionFloorMs };
     this.onEnd({ kind: 'judged', result, played: this.played.slice(), until, data });
   }

@@ -3,7 +3,7 @@
  * unreadable settings, the tap test's refusals, duplicate ids in an imported file, best per tempo by mode, and writes
  * that arrive together. Expected values are worked out by hand from the inputs written here.
  */
-import { readMidiFile, storeGet, storePut } from '@miditools/core';
+import { VirtualClock, createScheduler, readMidiFile, storeGet, storePut } from '@miditools/core';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
 import { TAP_MIN_TAPS, clickTimes, tapResult } from '../src/calibration/taptest';
@@ -12,6 +12,11 @@ import { bestPerTempo } from '../src/progress/line';
 import type { FullTake, TakeMeta, TakeSummary } from '../src/progress/record';
 import { loadFullTakes, loadHistory, mergeAll, saveSettings, saveTake } from '../src/progress/store';
 import { replaySize } from '../src/view/replay';
+import { defaultRoles, partNotes, readSong } from '../src/song';
+import { Transport, type TakeEnd, type TakeSetup } from '../src/transport';
+import { note, smf } from './fixtures.build';
+
+type Ev2 = Parameters<typeof smf>[0][number][number];
 
 const META: TakeMeta = { id: 't1', date: '2026-12-01T10:00:00.000Z', mode: 'notes', wait: false, strictness: 'normal', tempoPct: 60, pass: 1, partial: false };
 
@@ -219,4 +224,29 @@ test('best take per tempo keeps the modes apart, as the line does', () => {
     ['notes', 'c', 2],
     ['timing', 'b', 1],
   ]);
+});
+
+test('a plain take of a one-bar file at 100 BPM keeps its tempo in the MIDI file', () => {
+  // 100 BPM = 600,000 µs a quarter, 4/4: the one bar runs 0–2400 ms. Notes on beats 1 and 2 (ticks 0 and 480).
+  const tempo100: Ev2 = [0, { meta: true, type: 'setTempo', microsecondsPerBeat: 600000 }];
+  const fourFour: Ev2 = [0, { meta: true, type: 'timeSignature', numerator: 4, denominator: 4, metronome: 24, thirtyseconds: 8 }];
+  const song = readSong(smf([[tempo100, fourFour], [...note(0, 240, 36), ...note(480, 240, 38)]]), 'one.mid');
+  const clock = new VirtualClock(10_000);
+  const transport = new Transport(createScheduler(clock), clock);
+  const ends: TakeEnd[] = [];
+  transport.onEnd = (e) => ends.push(e);
+  const roles = defaultRoles(song.rows);
+  const expected = partNotes(song, roles);
+  const setup: TakeSetup = {
+    song, roles, expected, grid: null, strictness: 'normal', countInBars: 0, metronome: false, tempoPct: 100, loop: null, wait: false,
+    latencyMs: 0, precisionFloorMs: 0, input: null, sound: null, clockOutput: null, player: null,
+  };
+  transport.start(setup, expected.map((e) => ({ id: e.id, t: e.t, end: e.t + 100, key: Number(e.key), track: 0 })));
+  clock.advance(20_000);
+  const end = ends[0];
+  if (end?.kind !== 'judged') throw new Error(`expected a judged take, got ${end?.kind}`);
+  expect(end.data.bars).toEqual({ first: 1, starts: [0], end: 2400 });
+  const f = takeMidi({ ...META, tempoPct: 100, pass: null, drums: true, meters: [[4, 4]], data: { ...end.data, ...played([0, 36, 200], [600, 38, 800]) } }, 'one');
+  expect(tempos(f)).toEqual([[0, 600000]]);
+  expect(notes(f).filter((n) => n[1] === 'noteOn').map((n) => n[0])).toEqual([0, 480]);
 });
