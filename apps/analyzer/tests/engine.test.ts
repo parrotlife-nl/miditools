@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { AnalysisEngine, analyzeEvents, fileToInputs, type EngineInput } from '../src/engine';
 import { ROOT, stream, streamFile } from './helpers';
+import { END_MS, session60 } from './session60';
 import { chordSymbol, keyGuess, keySig, MODE_STEPS, numeral } from '../src/engine/theory';
 import { parseNumeral, TEMPLATES, vocabulary } from '@miditools/core';
 
@@ -214,44 +215,53 @@ describe('file streaming', () => {
 });
 
 describe('speed', () => {
-  test('a 60-minute dense session: snapshots stay cheap', () => {
-    const BEAT = 500;
-    const bars = 1800;
-    const rnd = noise(7);
-    const events: EngineInput[] = [{ port: 'seq', t: 0, bytes: [0xfa] }];
-    for (let i = 0; i <= bars * 96; i++) events.push({ port: 'seq', t: (i * BEAT) / 24, bytes: [0xf8] });
-    const chords = [[48, 52, 55], [53, 57, 60], [55, 59, 62], [57, 60, 64]];
-    for (let b = 0; b < bars; b++) {
-      const t0 = b * 4 * BEAT;
-      for (let s = 0; s < 16; s++) {
-        const t = t0 + (s * BEAT) / 4 + 3 * rnd();
-        events.push({ port: 'seq', t, bytes: [0x99, 42, 70 + (s % 4 === 0 ? 30 : 0)] }, { port: 'seq', t: t + 30, bytes: [0x89, 42, 0] });
-        if (s % 4 === 0) events.push({ port: 'seq', t, bytes: [0x99, 36, 110] }, { port: 'seq', t: t + 30, bytes: [0x89, 36, 0] });
-        if (s % 8 === 4) events.push({ port: 'seq', t, bytes: [0x99, 38, 100] }, { port: 'seq', t: t + 30, bytes: [0x89, 38, 0] });
-        if (s % 2 === 0) events.push({ port: 'seq', t: t + 5, bytes: [0x92, 36 + (s % 3), 90] }, { port: 'seq', t: t + 200, bytes: [0x82, 36 + (s % 3), 0] });
-      }
-      for (const p of chords[b % 4]) events.push({ port: 'seq', t: t0, bytes: [0x90, p, 80] }, { port: 'seq', t: t0 + 4 * BEAT - 10, bytes: [0x80, p, 0] });
-    }
-    events.sort((a, b) => a.t - b.t);
+  // Snapshots stay cheap over a long session because the figures over the whole session are recomputed once per
+  // bar, not on every snapshot. What a snapshot still does every time is one pass over histories that grow by one
+  // point per beat or per bar. Both are counted here instead of timed, so a busy machine can't fail it; the
+  // wall-clock figure is the opt-in test in speed.bench.test.ts (BENCH=1).
+  test('a 60-minute dense session: the whole-session figures are recomputed at most once per bar', () => {
+    const events = session60();
     const engine = new AnalysisEngine({ window: 'all' });
+    const inner = engine as unknown as { notesSection: (...a: unknown[]) => void; clockCache: unknown; tempoHistory: unknown[]; jitterHistory: unknown[] };
+    const notesSection = inner.notesSection.bind(engine);
+    let sections = 0;
+    inner.notesSection = (...a) => {
+      sections++;
+      notesSection(...a);
+    };
     let i = 0;
-    const times: number[] = [];
-    const end = bars * 4 * BEAT;
-    // Live: input in 100 ms chunks and a snapshot after each, as the worker does; timed over the last minutes.
-    for (let t = 0; t <= end; t += 100) {
+    let snapshots = 0;
+    let clockFigures = 0;
+    // Live: input in 100 ms chunks and a snapshot after each, as the worker does; counted over the last 2 minutes.
+    const counted = END_MS - 120000;
+    for (let t = 0; t <= END_MS; t += 100) {
       const chunk: EngineInput[] = [];
       while (i < events.length && events[i].t <= t) chunk.push(events[i++]);
       engine.push(chunk);
-      if (t < end - 120000 && t % 10000 !== 0) continue;
-      const a = performance.now();
+      if (t < counted && t % 10000 !== 0) continue;
+      if (t === counted) sections = 0;
+      const before = inner.clockCache;
       engine.snapshot(t);
-      if (t >= end - 120000) times.push(performance.now() - a);
+      if (t >= counted) {
+        snapshots++;
+        if (inner.clockCache !== before) clockFigures++;
+      }
     }
-    const mean = times.reduce((x, y) => x + y, 0) / times.length;
-    const last = engine.snapshot(end);
+    // 2 minutes at 120 BPM in 4/4 are 60 bars: one recompute per bar, plus one for the bar already begun.
+    expect(snapshots).toBe(1201);
+    expect(sections).toBeLessThanOrEqual(61);
+    expect(clockFigures).toBeLessThanOrEqual(61);
+    // Not zero: a renamed private field or method would otherwise leave the counts at 0 and pass.
+    expect(sections).toBeGreaterThan(0);
+    expect(clockFigures).toBeGreaterThan(0);
+    // The histories every snapshot filters: one tempo point per beat (7200 beats) and one jitter point per bar.
+    expect(inner.tempoHistory.length).toBeGreaterThan(0);
+    expect(inner.tempoHistory.length).toBeLessThanOrEqual(7201);
+    expect(inner.jitterHistory.length).toBeGreaterThan(0);
+    expect(inner.jitterHistory.length).toBeLessThanOrEqual(1801);
+    const last = engine.snapshot(END_MS);
     expect(last.activity.totals.notes).toBeGreaterThan(50000);
     expect(last.tempo.bpm!).toBeCloseTo(120, 3);
-    expect(mean).toBeLessThan(20);
   }, 120000);
 });
 
