@@ -17,6 +17,7 @@
 import { exchangeSysex, type SysexPorts } from '../midi/exchange';
 import type { MidiMessage } from '../midi/types';
 import type { TimerClock } from '../scheduler/clock';
+import type { ProfileProblem } from './schema';
 import type { FileStorageRecipe, ProfileStorage, StorageChecksum, StorageNameLocation, StoragePacking, SysexStorageRecipe } from './types';
 
 /** A storage recipe that cannot be used as written (a broken template, a value that does not fit). */
@@ -550,24 +551,28 @@ export function matchStorageFile(recipe: FileStorageRecipe, path: string): { slo
 // Validation: what the schema cannot say.
 
 /** Problems with the storage recipes of a profile's `storage` section (empty when every recipe is usable). */
-export function storageRecipeProblems(storage: ProfileStorage | undefined): string[] {
-  const out: string[] = [];
+export function storageRecipeProblems(storage: ProfileStorage | undefined): ProfileProblem[] {
+  const out: ProfileProblem[] = [];
+  // The message names where the problem was found; the path can point further in.
+  const push = (where: string, path: string, why: string) => out.push({ path, message: `${where}: ${why}` });
   (storage?.routes ?? []).forEach((route, r) => {
     const at = `storage.routes[${r}]`;
     const sysex = Object.entries(route.sysex_storage_recipes ?? {});
     const files = Object.entries(route.file_storage_recipes ?? {});
-    if (sysex.length && route.type === 'files') out.push(`${at}: a files route has file_storage_recipes, not sysex_storage_recipes`);
-    if (files.length && route.type !== 'files') out.push(`${at}: a ${route.type} route has sysex_storage_recipes, not file_storage_recipes`);
-    for (const [item] of [...sysex, ...files]) {
-      if (!route.items.includes(item as never)) out.push(`${at}: a storage recipe for ${item}, which the route does not list in items`);
+    if (sysex.length && route.type === 'files') push(at, `${at}.sysex_storage_recipes`, 'a files route has file_storage_recipes, not sysex_storage_recipes');
+    if (files.length && route.type !== 'files') push(at, `${at}.file_storage_recipes`, `a ${route.type} route has sysex_storage_recipes, not file_storage_recipes`);
+    for (const [map, recipes] of [['sysex_storage_recipes', sysex], ['file_storage_recipes', files]] as const) {
+      for (const [item] of recipes) {
+        if (!route.items.includes(item as never)) push(at, `${at}.${map}.${item}`, `a storage recipe for ${item}, which the route does not list in items`);
+      }
     }
     for (const [item, recipe] of sysex) {
       const where = `${at}.sysex_storage_recipes.${item}`;
-      const problem = (why: string) => out.push(`${where}: ${why}`);
-      if (route.type === 'sysex' && (!recipe.request || !recipe.response)) problem('a sysex route reads: give request and response');
+      const problem = (field: string | null, why: string) => push(where, field ? `${where}.${field}` : where, why);
+      if (route.type === 'sysex' && (!recipe.request || !recipe.response)) problem(null, 'a sysex route reads: give request and response');
       if (route.type === 'receive_only') {
-        if (recipe.request || recipe.response) problem('a receive_only route cannot be read: no request or response');
-        if (!recipe.write) problem('a receive_only route needs write');
+        if (recipe.request || recipe.response) problem(null, 'a receive_only route cannot be read: no request or response');
+        if (!recipe.write) problem(null, 'a receive_only route needs write');
       }
       const templates: [TemplateKind, string | undefined][] = [
         ['request', recipe.request],
@@ -580,30 +585,31 @@ export function storageRecipeProblems(storage: ProfileStorage | undefined): stri
         try {
           toks[kind] = parseTemplate(text, kind);
         } catch (err) {
-          problem((err as Error).message);
+          problem(kind, (err as Error).message);
         }
       }
       for (const kind of ['request', 'response', 'write'] as const) {
         const ts = toks[kind];
         if (!ts) continue;
         const i = ts.findIndex((t) => t.k === 'checksum');
-        if (i >= 0 && !recipe.checksum) problem(`the ${kind} has {checksum}: give checksum`);
+        if (i >= 0 && !recipe.checksum) problem(kind, `the ${kind} has {checksum}: give checksum`);
         if (i >= 0 && recipe.checksum && ts.slice(0, i).reduce((n, t) => n + tokWidth(t), 0) <= recipe.checksum.from && !ts.slice(0, i).some((t) => t.k === 'data')) {
-          problem(`checksum.from ${recipe.checksum.from} is not before the ${kind}'s {checksum}`);
+          problem('checksum.from', `checksum.from ${recipe.checksum.from} is not before the ${kind}'s {checksum}`);
         }
       }
-      if (recipe.checksum && toks.response && !toks.response.some((t) => t.k === 'checksum')) problem('checksum is given but the response has no {checksum}');
+      if (recipe.checksum && toks.response && !toks.response.some((t) => t.k === 'checksum')) problem('response', 'checksum is given but the response has no {checksum}');
       const messages = recipe.messages ?? 1;
-      if (Array.isArray(recipe.length) && recipe.length.length !== messages) problem(`length lists ${recipe.length.length} messages, messages says ${messages}`);
-      if (toks.write?.some((t) => t.k === 'data') && messages > 1) problem('a write with {data} carries one message; an item of several messages is restored by sending its dump back');
-      if (recipe.name && !recipe.response) problem('name needs a response to read the data from');
+      if (Array.isArray(recipe.length) && recipe.length.length !== messages) problem('length', `length lists ${recipe.length.length} messages, messages says ${messages}`);
+      if (toks.write?.some((t) => t.k === 'data') && messages > 1) problem('write', 'a write with {data} carries one message; an item of several messages is restored by sending its dump back');
+      if (recipe.name && !recipe.response) problem('name', 'name needs a response to read the data from');
     }
     for (const [item, recipe] of files) {
-      for (const text of [recipe.folder, recipe.file]) {
+      const where = `${at}.file_storage_recipes.${item}`;
+      for (const field of ['folder', 'file'] as const) {
         try {
-          parseFileTemplate(text);
+          parseFileTemplate(recipe[field]);
         } catch (err) {
-          out.push(`${at}.file_storage_recipes.${item}: ${(err as Error).message}`);
+          push(where, `${where}.${field}`, (err as Error).message);
         }
       }
     }

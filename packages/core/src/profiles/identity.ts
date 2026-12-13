@@ -11,7 +11,7 @@ export function matchIdentity(reply: ArrayLike<number>, pattern: string): boolea
   try {
     return matchBytePattern(reply, pattern);
   } catch (err) {
-    throw new ProfileError(`Not an Identity Reply pattern: ${pattern}`, [(err as Error).message]);
+    throw new ProfileError(`Not an Identity Reply pattern: ${pattern}`, [{ path: null, message: (err as Error).message }]);
   }
 }
 
