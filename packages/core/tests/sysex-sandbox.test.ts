@@ -251,6 +251,7 @@ describe('the Roland TB-3 profile in the sandbox', () => {
     controlsCsv: readFileSync(join(repo, 'midi-guide/Roland/TB-3.csv'), 'utf8'),
     pin: { repository: source.repository, commit: source.commit, path: 'Roland/TB-3' },
     extension: JSON.parse(readFileSync(join(repo, 'extensions/Roland/TB-3.mtdevice'), 'utf8')),
+    attribution: [],
   });
   const recipe = tb3.storage!.routes!.find((r) => r.sysex_storage_recipes?.sound)!.sysex_storage_recipes!.sound!;
   // A Patch block of 33 bytes: 00, 01, … 20H.

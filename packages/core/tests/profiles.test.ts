@@ -39,7 +39,7 @@ import {
   writeMidiGuideControls,
   writeMidiGuideTriggers,
 } from '@miditools/core';
-import type { DeviceProfile } from '@miditools/core';
+import type { DeviceProfile, ProfileInputs } from '@miditools/core';
 import { profileIndex, publishedFiles, resolveAll } from '../../../scripts/profiles';
 
 const ROOT = decodeURIComponent(new URL('../../..', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1').replace(/\/$/, '');
@@ -183,9 +183,11 @@ describe('resolving', () => {
     expect(ccName(p, 20)).toBe('BD Tune');
   });
 
-  test('MIDI Guide rows without a pin are refused: the profile could not credit them', () => {
-    expect(() => resolveProfile({ controlsCsv: tr8sCsv, triggersCsv: tr8sTriggers })).toThrow(/MIDI Guide rows need the pin/);
-    expect(() => resolveProfile({ triggersCsv: tr8sTriggers })).toThrow(/MIDI Guide rows need the pin/);
+  test('CSV rows without a pin are refused: a missing pin is never read as the user\'s own rows', () => {
+    // The type already demands the pin; these calls are what an untyped caller could still send.
+    const noPin = { controlsCsv: tr8sCsv, triggersCsv: tr8sTriggers } as unknown as ProfileInputs;
+    expect(() => resolveProfile(noPin)).toThrow(/CSV rows need a pin/);
+    expect(() => resolveProfile({ triggersCsv: tr8sTriggers, pin: undefined } as unknown as ProfileInputs)).toThrow(/CSV rows need a pin/);
   });
 
   test('a voice pointing at a row that is not there fails with the reason', () => {
@@ -193,7 +195,7 @@ describe('resolving', () => {
     ext.voices.kick.trigger = 'Default note map/Kick';
     ext.voices.snare.controls = ['SD Nope'];
     ext.engine.cc_types['Nope'] = { type: 'switch' };
-    expect(() => resolveProfile({ controlsCsv: tr8sCsv, triggersCsv: tr8sTriggers, pin, extension: ext })).toThrow(
+    expect(() => resolveProfile({ controlsCsv: tr8sCsv, triggersCsv: tr8sTriggers, pin, extension: ext, attribution: [] })).toThrow(
       /trigger "Default note map\/Kick" matches 0[\s\S]*control "SD Nope" matches 0[\s\S]*cc_types: "Nope"/,
     );
   });
@@ -202,9 +204,9 @@ describe('resolving', () => {
     const xdCsv = read(join(PROFILES, 'midi-guide/KORG/minilogue xd.csv'));
     const ext = JSON.parse(read(join(PROFILES, 'extensions/KORG/minilogue xd.mtdevice')));
     ext.voices.synth.controls = ['Voice mode depth'];
-    expect(() => resolveProfile({ controlsCsv: xdCsv, pin: { ...pin, path: 'KORG/minilogue xd' }, extension: ext })).toThrow(/"Voice mode depth" matches 2/);
+    expect(() => resolveProfile({ controlsCsv: xdCsv, pin: { ...pin, path: 'KORG/minilogue xd' }, extension: ext, attribution: [] })).toThrow(/"Voice mode depth" matches 2/);
     ext.voices.synth.controls = ['VCF/Cutoff'];
-    expect(resolveProfile({ controlsCsv: xdCsv, pin: { ...pin, path: 'KORG/minilogue xd' }, extension: ext }).voices.synth.controls).toEqual([{ name: 'Cutoff', cc: 43 }]);
+    expect(resolveProfile({ controlsCsv: xdCsv, pin: { ...pin, path: 'KORG/minilogue xd' }, extension: ext, attribution: [] }).voices.synth.controls).toEqual([{ name: 'Cutoff', cc: 43 }]);
   });
 
   test('an override replaces MIDI Guide rows and the extension sections, and records its upstream pull request', () => {
@@ -218,7 +220,7 @@ describe('resolving', () => {
       triggers: [{ section: 'Default note map', sound_name: 'Bass drum', midi_channel: 10, note_number_min_value: 24, note_number_max_value: 24, note_number_default_value: 24 }],
       engine: { polyphony: 12 },
     };
-    const p = resolveProfile({ controlsCsv: tr8sCsv, triggersCsv: tr8sTriggers, pin, extension: tr8sExt(), overrides: [override] });
+    const p = resolveProfile({ controlsCsv: tr8sCsv, triggersCsv: tr8sTriggers, pin, extension: tr8sExt(), overrides: [override], attribution: [] });
     expect(ccName(p, 21)).toBe('BD Tune');
     expect(ccName(p, 3)).toBe('New One');
     expect(p.voices.kick.note).toBe(24);
