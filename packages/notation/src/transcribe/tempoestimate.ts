@@ -5,6 +5,10 @@
  *
  * Players drift and breathe, so nothing here assumes one tempo across the take: the pulse comes from the intervals
  * between nearby onsets, and a tracker follows it through the take. The estimate is the take's average tempo.
+ *
+ * Swing that divides the beat evenly (2:1 into triplets, 3:1 into 16ths) leaves every onset on a pulse grid. Lighter
+ * or odder swing (1.3:1, 1.5:1, 2.5:1) doesn't: the shortest interval is the short eighth, which divides nothing. Such
+ * a take is read on a grid of beats instead, its off-beats all at one phase of the beat, late of the middle.
  */
 import { beatsOf, type Meter, type RawRecording } from '@miditools/core';
 
@@ -15,7 +19,8 @@ export interface TempoEstimate {
   origin: number;
   /**
    * Half and double the tempo, for the octave a take can't settle by itself (eighths at 72 read as 144); in simple
-   * meters also the other division of the beat, 2/3 or 3/2 of it (even triplets at 100 read as eighths at 150).
+   * meters also the other division of the beat, 2/3 or 3/2 of it (even triplets at 100 read as eighths at 150). Not
+   * for a take read on swung beats: its long and short eighths already settle the division.
    */
   alternatives: number[];
 }
@@ -49,6 +54,18 @@ const START_TRIES = 3;
 const FIT_BARS = 2;
 /** An onset this close to that line always counts for it, however tight the others are. */
 const FIT_FLOOR_MS = 5;
+/** A swung beat lasts this many short eighths: 2.3 at 1.3:1, 2.5 at 1.5:1, 3.5 at 2.5:1. */
+const SWING_SPAN = [2, 4];
+/**
+ * Where a swung off-beat may sit in the beat: from 1.22:1 to 4:1. Off-beats nearer the middle are straight eighths
+ * pushed around by rubato, not swing.
+ */
+const SWING_PHASE = [0.55, 0.8];
+/** Off-beats this close to their median phase are one swing; this share of them must be, or it is no swing. */
+const SWING_TOL = 0.06;
+const SWING_CLUSTER = 0.8;
+/** A swung take has at least this share of its onset weight on the beats. */
+const SWING_ON_BEAT = 0.4;
 
 interface Onset {
   t: number;
@@ -78,11 +95,8 @@ function onsetsOf(raw: RawRecording, drumChannels: number[]): Onset[] {
 const binOf = (ms: number) => Math.round((ms - MIN_IOI) / BIN_MS);
 const msOf = (bin: number) => MIN_IOI + bin * BIN_MS;
 
-/**
- * The pulse (tatum): the shortest interval that recurs strongly between nearby onsets. Its multiples recur too, but
- * an interval shorter than the pulse doesn't, apart from ornaments, which the peak threshold leaves out.
- */
-function pulseOf(on: Onset[]): number | null {
+/** How often each interval recurs between nearby onsets, weighted and smoothed over a player's timing spread. */
+function intervalsOf(on: Onset[]): number[] {
   const size = binOf(MAX_IOI) + 1;
   const hist = new Array<number>(size).fill(0);
   for (let i = 0; i < on.length; i++)
@@ -90,14 +104,21 @@ function pulseOf(on: Onset[]): number | null {
       const d = on[j].t - on[i].t;
       if (d >= MIN_IOI) hist[binOf(d)] += on[i].w * on[j].w;
     }
-  const smooth = hist.map((_, b) => {
+  return hist.map((_, b) => {
     let s = 0;
     for (let k = -3 * SPREAD_BINS; k <= 3 * SPREAD_BINS; k++) s += (hist[b + k] ?? 0) * Math.exp(-(k * k) / (2 * SPREAD_BINS * SPREAD_BINS));
     return s;
   });
+}
+
+/**
+ * The pulse (tatum): the shortest interval that recurs strongly between nearby onsets. Its multiples recur too, but
+ * an interval shorter than the pulse doesn't, apart from ornaments, which the peak threshold leaves out.
+ */
+function pulseOf(smooth: number[]): number | null {
   const top = Math.max(...smooth);
   if (!(top > 0)) return null;
-  for (let b = 1; b < size - 1; b++) {
+  for (let b = 1; b < smooth.length - 1; b++) {
     if (smooth[b] >= PULSE_PEAK * top && smooth[b] >= smooth[b - 1] && smooth[b] >= smooth[b + 1]) return msOf(b);
   }
   return null;
@@ -179,9 +200,51 @@ function pulsesPerBeat(on: Onset[], slot: number[], pulseMs: number, compound: b
     const sorted = share.map((x) => x / total).sort((a, b) => a - b);
     if (sorted[0] < 0.08 && sorted[1] > 0.25) groups = [3];
   }
-  const likely = compound ? LIKELY_COMPOUND : LIKELY_SIMPLE;
-  const rate = 60000 / pulseMs;
+  return likeliest(groups, 60000 / pulseMs, compound ? LIKELY_COMPOUND : LIKELY_SIMPLE);
+}
+
+/** Of these groupings of pulses at `rate` per minute, the one whose beat is nearest the likely tempo. */
+function likeliest(groups: number[], rate: number, likely: number): number {
   return groups.reduce((b, g) => (Math.abs(Math.log2(rate / g / likely)) < Math.abs(Math.log2(rate / b / likely)) ? g : b));
+}
+
+/**
+ * A grid of swung beats, for a take whose pulse grid misses its off-beats: the beat is either the pulse itself (only
+ * some beats carry an off-beat) or the strongest interval of 2 to 4 pulses (the pulse is the short eighth). The
+ * off-beats count as on the grid when nearly all sit at one phase of the beat, in the swing range. Returns the grid,
+ * the slots of the on-beat onsets (the off-beats get none) and the share on the grid, or null for no swing.
+ */
+function swingOf(on: Onset[], smooth: number[], pulse: number, total: number): [number[], number[], number] | null {
+  const beats = [pulse];
+  let peak = -1;
+  for (let b = binOf(pulse * SWING_SPAN[0]); b < Math.min(smooth.length - 1, binOf(pulse * SWING_SPAN[1])); b++)
+    if (smooth[b] >= smooth[b - 1] && smooth[b] >= smooth[b + 1] && (peak < 0 || smooth[b] > smooth[peak])) peak = b;
+  if (peak >= 0) beats.push(msOf(peak));
+  let best: [number[], number[], number] | null = null;
+  for (const beat of beats)
+    for (let start = 0; start < Math.min(START_TRIES, on.length); start++) {
+      const grid = track(on, beat, start);
+      if (grid.length < 2) continue;
+      const slot = slotsOf(on, grid);
+      const onBeat = on.reduce((s, o, i) => s + (slot[i] >= 0 ? o.w : 0), 0) / total;
+      if (onBeat < SWING_ON_BEAT) continue;
+      const offs: { w: number; phase: number }[] = [];
+      let k = 0;
+      on.forEach((o, i) => {
+        if (slot[i] >= 0) return;
+        while (k + 1 < grid.length && grid[k + 1] <= o.t) k++;
+        if (k + 1 < grid.length && o.t >= grid[k]) offs.push({ w: o.w, phase: (o.t - grid[k]) / (grid[k + 1] - grid[k]) });
+      });
+      if (!offs.length) continue;
+      const median = offs.map((x) => x.phase).sort((a, b) => a - b)[offs.length >> 1];
+      if (median < SWING_PHASE[0] || median > SWING_PHASE[1]) continue;
+      const offW = offs.reduce((s, x) => s + x.w, 0);
+      const swungW = offs.reduce((s, x) => s + (Math.abs(x.phase - median) <= SWING_TOL ? x.w : 0), 0);
+      if (swungW < SWING_CLUSTER * offW) continue;
+      const share = onBeat + swungW / total;
+      if (share >= MIN_ON_GRID && (!best || share > best[2])) best = [grid, slot, share];
+    }
+  return best;
 }
 
 /** The least-squares line through (pulse index, time) points, or null for fewer than two distinct indices. */
@@ -199,7 +262,8 @@ function lineOf(pts: number[][]): ((k: number) => number) | null {
 export function estimateTempo(raw: RawRecording, meter: Meter, drumChannels: number[] = [9]): TempoEstimate | null {
   const on = onsetsOf(raw, drumChannels);
   if (on.length < MIN_ONSETS) return null;
-  const pulse = pulseOf(on);
+  const smooth = intervalsOf(on);
+  const pulse = pulseOf(smooth);
   if (!pulse) return null;
   const total = on.reduce((s, o) => s + o.w, 0);
   let grid: number[] = [];
@@ -211,11 +275,17 @@ export function estimateTempo(raw: RawRecording, meter: Meter, drumChannels: num
     const share = on.reduce((s, o, i) => s + (sl[i] >= 0 ? o.w : 0), 0) / total;
     if (share > onGrid) [grid, slot, onGrid] = [g, sl, share];
   }
-  if (onGrid < MIN_ON_GRID || grid.length < 2) return null;
-  const avgPulse = (grid[grid.length - 1] - grid[0]) / (grid.length - 1);
   const { beats, len } = beatsOf(meter);
   const compound = len === 720;
-  const per = pulsesPerBeat(on, slot, avgPulse, compound, beats);
+  let swing = false;
+  if (onGrid < MIN_ON_GRID && !compound) {
+    const sw = swingOf(on, smooth, pulse, total);
+    if (sw) [grid, slot, onGrid, swing] = [...sw, true];
+  }
+  if (onGrid < MIN_ON_GRID || grid.length < 2) return null;
+  const avgPulse = (grid[grid.length - 1] - grid[0]) / (grid.length - 1);
+  // A swung grid's pulse is the beat, or the eighth when the 16ths swing.
+  const per = swing ? likeliest([1, 2, 4], 60000 / avgPulse, LIKELY_SIMPLE) : pulsesPerBeat(on, slot, avgPulse, compound, beats);
   // The downbeat: the pulse of the bar where low drums, bass and accents fall most.
   const slots = beats * per;
   const weight = new Array<number>(slots).fill(0);
@@ -240,5 +310,5 @@ export function estimateTempo(raw: RawRecording, meter: Meter, drumChannels: num
   while (origin > on[0].t + avgPulse / 4) origin -= barMs;
   const bpm = (60000 / (avgPulse * per)) * (len / 480);
   const round = (x: number) => Math.round(x * 10) / 10;
-  return { bpm: round(bpm), origin, alternatives: [round(bpm / 2), round(bpm * 2), ...(compound ? [] : [round(per === 3 ? bpm * 1.5 : (bpm * 2) / 3)])] };
+  return { bpm: round(bpm), origin, alternatives: [round(bpm / 2), round(bpm * 2), ...(compound || swing ? [] : [round(per === 3 ? bpm * 1.5 : (bpm * 2) / 3)])] };
 }

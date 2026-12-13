@@ -218,8 +218,8 @@ describe('tempo estimation without clock on swung takes', () => {
     expectSwing(estimateTempo(take(swung(8, 1), 100, 1000, 8), FOUR), 100, 1, [50, 200, 66.7], true);
   });
 
-  test('02 light swing 1.5:1 at 100: 100', () => {
-    expectSwing(estimateTempo(take(swung(8, 1.5), 100, 1000, 8), FOUR), 100, 1, [50, 200]);
+  test('02 light swing 1.5:1 at 100: 100, with half and double only', () => {
+    expectSwing(estimateTempo(take(swung(8, 1.5), 100, 1000, 8), FOUR), 100, 1, [50, 200], true);
   });
 
   test('03 light swing 1.5:1 at 120: 120', () => {
