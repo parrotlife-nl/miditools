@@ -1,26 +1,36 @@
 /**
  * Metronome and count-in (Core spec §4.6): a click on every beat of the meter in force, accent on beat 1 of each
- * bar, following a tempo map and a meter map, scheduled on the shared scheduler. The caller makes the sound (the
- * built-in synth, or a MIDI note), so this stays testable without audio.
+ * bar, following a tempo map and a meter map, scheduled on the shared scheduler. The beats are the piece's, played
+ * through the take's segments (a loop pass, a slower tempo, a wait), so the accents stay on the piece's own bar lines
+ * wherever a segment starts. The caller makes the sound (the built-in synth, or a MIDI note), so this stays testable
+ * without audio.
  */
 import { PPQ } from '../model/fraction';
 import { beatsOf } from '../model/music';
 import type { Meter } from '../model/raw';
-import type { EventSource, Scheduler, ScheduleHandle, ScheduledEvent } from '../scheduler/scheduler';
+import type { Scheduler, ScheduleHandle, ScheduledEvent } from '../scheduler/scheduler';
 import { barSeries } from '../timeline/bars';
+import { SegmentFeed, beatsFrom, type PieceEvent, type Segment } from '../timeline/segments';
 import { tickToMs, type TempoMap } from '../timeline/tempo';
 
 /** Play one click at `t` (performance.now() ms, up to the scheduler's look-ahead from now). */
 export type ClickFn = (t: number, accent: boolean) => void;
 
 export interface MetronomePlan {
-  /** Time of tick 0 (bar 1, beat 1), ms on the performance.now() timeline. */
-  origin: number;
+  /**
+   * The take's timeline, at least one segment; a plain run from bar 1 is `[{ at: origin, from: 0, to: Infinity,
+   * rate: 1 }]`. Read live: the caller may grow the last segment's `to` or push segments while running, as long as
+   * what it adds starts after what the scheduler has already been handed.
+   */
+  segments: readonly Segment[];
   /** Tempo changes in ticks; the first entry is at tick 0. A fixed tempo is `[{ at: 0, bpm }]`. */
   tempo: TempoMap;
   /** Meter changes in ticks; the first entry is at tick 0. A change takes effect at the next bar line, as in `buildBars`. */
   meterMap: { at: number; meter: Meter }[];
-  /** Bars of count-in before `origin` (0, 1 or 2), at the tempo and meter of tick 0. The count-in always clicks, whatever `enabled` says. */
+  /**
+   * Bars of count-in before the first segment's `at` (0, 1 or 2), once, not per pass: at the tempo and meter of the
+   * bar the first segment starts in, scaled by its rate. The count-in always clicks, whatever `enabled` says.
+   */
   countInBars?: number;
 }
 
@@ -29,30 +39,11 @@ export function beatMs(bpm: number, meter: Meter): number {
   return (beatsOf(meter).len / PPQ) * (60000 / bpm);
 }
 
-interface Click {
-  t: number;
-  accent: boolean;
-  countIn: boolean;
-}
-
-/** Every click of a plan in time order: the count-in, then every beat from `origin` on, without end. */
-function* clicks(plan: MetronomePlan): Generator<Click, void> {
-  const meters = [...plan.meterMap].sort((a, b) => a.at - b.at);
-  if (!plan.tempo.length || plan.tempo[0].at !== 0) throw new Error('Metronome: the tempo map needs an entry at tick 0.');
-  if (!meters.length || meters[0].at !== 0) throw new Error('Metronome: the meter map needs an entry at tick 0.');
-  const meter0 = meters[0].meter;
-  const { beats } = beatsOf(meter0);
-  const len0 = beatMs(plan.tempo[0].bpm, meter0);
-  const countIn = Math.max(0, Math.round(plan.countInBars ?? 0)) * beats;
-  for (let k = 0; k < countIn; k++) yield { t: plan.origin - (countIn - k) * len0, accent: k % beats === 0, countIn: true };
-  for (const bar of barSeries(meter0, meters)) {
-    const { beats: n, len } = beatsOf(bar.meter);
-    for (let j = 0; j < n; j++) yield { t: plan.origin + tickToMs(bar.start + j * len, plan.tempo), accent: j === 0, countIn: false };
-  }
-}
+/** Times this close count as equal (float rounding of tempo maths), as in `beatsFrom`. */
+const EPS = 1e-6;
 
 export class Metronome {
-  /** Whether beats after the count-in click; can change while running. */
+  /** Whether beats after the count-in click; read as each click fires, so it can change while running. */
   enabled = false;
   /** A click this late is skipped rather than played out of time, ms. */
   maxLateMs = 15;
@@ -63,34 +54,39 @@ export class Metronome {
     private click: ClickFn,
   ) {}
 
-  /** Count-in, then a click on every beat from `origin` until stopped. Replaces a running plan. */
+  /** Count-in, then a click on every beat of the piece through the segments until stopped. Replaces a running plan. */
   start(plan: MetronomePlan) {
     this.stop();
-    const series = clicks(plan);
-    // Pulled lazily: the series has no end, and only what falls within the look-ahead is handed over.
-    let next: Click | void = series.next().value;
-    const src: EventSource = {
-      get done() {
-        return !next;
-      },
-      pull: (before) => {
-        const out: ScheduledEvent[] = [];
-        while (next && next.t < before) {
-          const c = next;
-          out.push({
-            t: c.t,
-            call: (at) => {
-              if (!c.countIn && !this.enabled) return;
-              if (this.scheduler.now() - at > this.maxLateMs) return;
-              this.click(at, c.accent);
-            },
-          });
-          next = series.next().value;
-        }
-        return out;
-      },
+    const tempo = plan.tempo;
+    const meters = [...plan.meterMap].sort((a, b) => a.at - b.at);
+    if (!tempo.length || tempo[0].at !== 0) throw new Error('Metronome: the tempo map needs an entry at tick 0.');
+    if (!meters.length || meters[0].at !== 0) throw new Error('Metronome: the meter map needs an entry at tick 0.');
+    const seg0 = plan.segments[0];
+    if (!seg0) throw new Error('Metronome: the plan needs at least one segment.');
+    const meter0 = meters[0].meter;
+
+    const fire = (accent: boolean, countIn: boolean) => (at: number) => {
+      if (!countIn && !this.enabled) return;
+      if (this.scheduler.now() - at > this.maxLateMs) return;
+      this.click(at, accent);
     };
-    this.handle = this.scheduler.add(src);
+
+    // The bar the first segment starts in sets the count-in: its length in ms over its beats, at the segment's rate.
+    let bar = { startMs: 0, endMs: 0, beats: 4 };
+    for (const b of barSeries(meter0, meters)) {
+      const endMs = tickToMs(b.start + b.length, tempo);
+      if (endMs <= seg0.from + EPS) continue;
+      bar = { startMs: tickToMs(b.start, tempo), endMs, beats: beatsOf(b.meter).beats };
+      break;
+    }
+    const countBeat = (bar.endMs - bar.startMs) / bar.beats / seg0.rate;
+    const countBeats = Math.max(0, Math.round(plan.countInBars ?? 0)) * bar.beats;
+    const countIn: ScheduledEvent[] = Array.from({ length: countBeats }, (_, k) => ({ t: seg0.at - (countBeats - k) * countBeat, call: fire(k % bar.beats === 0, true) }));
+
+    const beats = function* (from: number): Generator<PieceEvent> {
+      for (const b of beatsFrom(from, tempo, meters, meter0)) yield { s: b.s, call: fire(b.accent, false) };
+    };
+    this.handle = this.scheduler.add(new SegmentFeed(plan.segments, beats, countIn));
   }
 
   stop() {

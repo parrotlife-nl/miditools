@@ -405,7 +405,7 @@ export class App {
     const countMs = this.countIn ? beats * beatMs(this.settings.bpm, this.settings.meter) : 0;
     this.rec = this.newRec(now, false);
     this.rec.origin = now + countMs + 50;
-    this.metro.start({ origin: this.rec.origin, tempo: [{ at: 0, bpm: this.settings.bpm }], meterMap: [{ at: 0, meter: this.settings.meter }], countInBars: this.countIn ? 1 : 0 });
+    this.metro.start({ segments: [{ at: this.rec.origin, from: 0, to: Infinity, rate: 1 }], tempo: [{ at: 0, bpm: this.settings.bpm }], meterMap: [{ at: 0, meter: this.settings.meter }], countInBars: this.countIn ? 1 : 0 });
     this.transport = this.countIn ? 'countin' : 'recording';
     this.resetForTake();
     if (this.countIn) setTimeout(() => {
