@@ -205,7 +205,7 @@ describe('schema and validation', () => {
     try {
       validateExtension(extension(storage as ProfileStorage));
     } catch (err) {
-      return (err as ProfileError).problems.join('\n');
+      return (err as ProfileError).problems.map((p) => p.message).join('\n');
     }
     return '';
   };

@@ -7,7 +7,7 @@ import { EXTENSIONS_ATTRIBUTION, GENERAL_MIDI_ID, profileIdFor } from '@miditool
 import type { DeviceProfile, ProfileSource, VerificationStatus } from '@miditools/core';
 
 export type ProfileSection = 'identity' | 'voices' | 'controls' | 'triggers' | 'programs' | 'engine' | 'sequencer' | 'storage' | 'timing';
-export type FactOrigin = 'general_midi' | 'midi_guide' | 'extension' | 'override' | 'none';
+export type FactOrigin = 'general_midi' | 'midi_guide' | 'extension' | 'override' | 'mine' | 'none';
 
 const STATUS_ORDER: VerificationStatus[] = ['hardware', 'documentation', 'community', 'untested'];
 
@@ -61,10 +61,20 @@ export function hasExtensionLayer(p: DeviceProfile): boolean {
 /** Sections whose data is MIDI Guide rows: the ones an override corrects. */
 const ROW_SECTIONS: ProfileSection[] = ['controls', 'triggers', 'programs'];
 
-/** Where one section of the profile comes from and how far it is verified. */
-export function sectionProvenance(p: DeviceProfile, section: ProfileSection): SectionProvenance {
+/**
+ * Where one section of the profile comes from and how far it is verified. A My device (`mine`) is the user's own data
+ * whatever it started from: its facts are as checked as its sources say, untested where none speaks; rows that started
+ * from a MIDI Guide copy stay community data.
+ */
+export function sectionProvenance(p: DeviceProfile, section: ProfileSection, mine = false): SectionProvenance {
   const sources = profileSectionSources(p, section);
   const statuses = new Set(sources.map((s) => s.status));
+  if (mine) {
+    const has = sectionHasData(p, section);
+    if (has && p.base.midi_guide && ROW_SECTIONS.includes(section)) statuses.add('community');
+    if (has && statuses.size === 0) statuses.add('untested');
+    return { origin: has ? 'mine' : 'none', overrides: [], sources, statuses: has ? STATUS_ORDER.filter((s) => statuses.has(s)) : [] };
+  }
   let origin: FactOrigin;
   if (!sectionHasData(p, section)) origin = 'none';
   else if (p.id === GENERAL_MIDI_ID) origin = 'general_midi';
@@ -89,5 +99,6 @@ export const ORIGIN_LABEL: Record<FactOrigin, string> = {
   midi_guide: 'MIDI Guide',
   extension: 'Miditools extension',
   override: 'Override',
+  mine: 'My device',
   none: 'Nothing yet',
 };

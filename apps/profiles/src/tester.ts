@@ -121,6 +121,8 @@ interface Held {
   off: number[];
   until: number;
   handle: ScheduleHandle;
+  /** The scheduler already gave the Note Off to the port (up to the look-ahead early): it goes out on time by itself. */
+  handed: boolean;
 }
 
 /**
@@ -139,12 +141,17 @@ export class DeviceTester {
   private held = new Map<string, Held>();
   private identity: AbortController | null = null;
   private disposed = false;
+  private readonly offSent: () => void;
 
   constructor(private readonly options: TesterOptions) {
     this.output = options.output;
     this.input = options.input;
     this.channel = options.channel;
     this.scheduler = options.scheduler;
+    this.offSent = this.scheduler.onSent((e) => {
+      if (e.output !== this.output || !e.data) return;
+      for (const h of this.held.values()) if (h.until === e.t && h.off.length === e.data.length && h.off.every((b, i) => b === e.data![i])) h.handed = true;
+    });
   }
 
   private now(): number {
@@ -170,7 +177,9 @@ export class DeviceTester {
     this.held.get(key)?.handle.cancel();
     this.scheduler.send(this.output, on, t);
     const until = t + TEST_NOTE_MS;
-    this.held.set(key, { off, until, handle: this.scheduler.send(this.output, off, until) });
+    const held: Held = { off, until, handle: { cancel: () => undefined }, handed: false };
+    this.held.set(key, held);
+    held.handle = this.scheduler.send(this.output, off, until);
     this.log(`${label} · channel ${ch} · velocity ${TEST_VELOCITY} · ${TEST_NOTE_MS} ms`, [on, off]);
   }
 
@@ -227,11 +236,13 @@ export class DeviceTester {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.offSent();
     this.identity?.abort();
     const now = this.now();
     for (const h of this.held.values()) h.handle.cancel();
     for (const h of this.held.values()) {
-      if (h.until <= now) continue;
+      // A Note Off the port already holds goes out on time (within the look-ahead); sending another would double it.
+      if (h.until <= now || h.handed) continue;
       try {
         this.output.send(h.off);
       } catch {
