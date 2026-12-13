@@ -4,7 +4,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { EXTENSIONS_ATTRIBUTION, generalMidi, MIDI_GUIDE_NOTICE, PROFILES_VERSION, resolveProfile, UPSTREAM_TODO_FILE, validateUpstreamTodo } from '../packages/core/src/profiles/index';
+import { ATTRIBUTION_NOTE, EXTENSIONS_ATTRIBUTION, generalMidi, MIDI_GUIDE_NOTICE, PROFILES_VERSION, resolveProfile, UPSTREAM_TODO_FILE, validateUpstreamTodo } from '../packages/core/src/profiles/index';
 export { PROFILES_PATH } from '../packages/core/src/profiles/index';
 import type { DeviceProfile, MidiGuidePin, ProfileIndex, VerificationStatus } from '../packages/core/src/profiles/index';
 
@@ -30,6 +30,11 @@ export function resolveAll(root: string): DeviceProfile[] {
   // An override corrects a base; one for a device that has none would be dropped without a word.
   const orphans = overrides.filter((o) => !paths.includes(o));
   if (orphans.length) throw new Error(`Overrides without a MIDI Guide file or extension: ${orphans.join(', ')}`);
+  // The Attribution line is an export convention; a repository file's credit comes from the resolver.
+  const reserved = [...exts.map((p) => `extensions/${p}`), ...overrides.map((p) => `overrides/${p}`)].filter((f) =>
+    ((json(join(root, `${f}.mtdevice`)) as { notes?: string[] }).notes ?? []).some((n) => n.startsWith(ATTRIBUTION_NOTE)),
+  );
+  if (reserved.length) throw new Error(`Notes starting with "${ATTRIBUTION_NOTE}" are reserved for exported files: ${reserved.join(', ')}`);
   const out = [generalMidi()];
   for (const path of paths) {
     const csv = join(root, 'midi-guide', `${path}.csv`);
