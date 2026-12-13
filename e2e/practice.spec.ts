@@ -237,9 +237,10 @@ test('a two-bar loop of loop-speed-trainer with the speed trainer: each pass jud
     mkdirSync(SHOTS, { recursive: true });
     await page.screenshot({ path: `${SHOTS}/practice-aids.png` });
   }
-  // The take ends after four passes: the fifth, at 95 %, has nothing played. It is named, not scored, and the
-  // fourth stays on screen; with no score the tempo stays.
-  await expect(panel.locator('#take-silent')).toHaveText('Nothing played in pass 5.');
+  // The take ends after four passes: the fifth, at 95 %, and every later one have nothing played. They are named,
+  // not scored, and the fourth stays on screen; with no score the tempo stays. At 20× a silent pass lasts about
+  // 200 ms, so which one is named by the time this is read depends on the machine's load: any from the fifth on.
+  await expect(panel.locator('#take-silent')).toHaveText(/^Nothing played in pass ([5-9]|[1-9]\d+)\.$/);
   await expect(panel.locator('h2')).toHaveText('Pass 4');
   await page.keyboard.press('Space');
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();

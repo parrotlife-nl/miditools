@@ -268,8 +268,8 @@ describe('loop passes near the loop’s end, silent passes and the MIDI clock at
     { t: t + 50, data: [0x80, key, 0] },
   ];
 
-  function loop90(events: { t: number; data: number[] }[]) {
-    const r = rig(song);
+  function loop90(events: { t: number; data: number[] }[], part = song) {
+    const r = rig(part);
     let pct = 90;
     const scores: (number | null)[] = [];
     r.transport.start(
@@ -293,28 +293,70 @@ describe('loop passes near the loop’s end, silent passes and the MIDI clock at
     return { ...r, scores, pct: () => pct };
   }
 
-  test('the trainer decides on the settled part of the pass: every note on time with 40 ms latency raises 90 to 95', () => {
-    // At 90 % the notes are due at 0, 533.3, 1066.7, 1600 and 2000; the pass ends at 2133.3. Played 40 ms late on
-    // the raw clock (the calibrated latency), so every one is On. The tempo is settled at 2133.3 − 100 = 2033.3, when
-    // the last note (raw 2040) has not arrived: it is not settled (2000 + 90 Off window > 2033.3 − 40 − 50), so it
-    // counts neither way, and the four settled notes score 100.
+  // The tempo is settled at the pass's end − 50 = 2083.3 ms, before the cutoff ((2000 + 2133.3) / 2 = 2066.7) and its
+  // 50 ms margin. With 40 ms latency, notes due up to 2083.3 − 40 − 50 − 90 (Off window) = 1903.3 are settled then:
+  // those due at 0, 533.3, 1066.7 and 1600; the one due at 2000 is not.
+
+  test('a pass the settled part cannot decide: its full score decides, from the pass after next', () => {
+    // Every note On (raw = due + 40). Settled: 4 On, 1 open: 80 if it is missed, 100 if On, so undecided. Pass 2
+    // keeps 90 %; pass 1's full score (100) raises pass 3 to 95.
     const r = loop90([0, 480, 960, 1440, 1800].flatMap((t) => on(t * k + 40)));
     r.clock.advanceTo(r.transport.origin + 2133.3 + 300);
-    expect(r.scores[0]).toBe(100);
-    expect(r.pct()).toBe(95);
-    // The panel has the whole pass: 5 On.
+    expect(r.scores).toEqual([null]);
+    expect(r.pct()).toBe(90);
     expect(r.passes[0].result.summary.grades.on).toBe(5);
     expect(r.passes[0].result.summary.score).toBe(100);
+    // Pass 2's tempo is settled at 2 × 2133.3 − 100 ms.
+    r.clock.advanceTo(r.transport.origin + 2 * 2133.3 + 300);
+    expect(r.scores).toEqual([null, 100]);
+    expect(r.pct()).toBe(95);
   });
 
-  test('an extra note that has arrived counts, so it keeps the tempo even near the pass’s end', () => {
-    // As above, plus a wrong 61 at raw 1990 (calibrated 1950), in by 2033.3: settled 4 On over 4 + 1 extra = 80.
+  test('the last note not played: reported 80, so the tempo never goes up', () => {
+    // 4 On, the note due at 2000 not played. Settled 4 On, 1 open: undecided at the time; the full pass is 4 / 5 = 80.
+    const r = loop90([0, 480, 960, 1440].flatMap((t) => on(t * k + 40)));
+    r.clock.advanceTo(r.transport.origin + 2 * 2133.3 + 300);
+    expect(r.passes[0].result.summary.score).toBe(80);
+    expect(r.scores).toEqual([null, 80]);
+    expect(r.pct()).toBe(90);
+  });
+
+  test('an extra note that has arrived keeps the tempo at once: below 90 even with the open note On', () => {
+    // A wrong 61 at raw 1990 (calibrated 1950), in by 2083.3: settled 4 On + 1 extra, 1 open. With the open note On:
+    // 5 / (5 + 1) = 83.33 < 90, so the tempo stays, decided now.
     const r = loop90([...[0, 480, 960, 1440, 1800].flatMap((t) => on(t * k + 40)), ...on(1990, 61)]);
     r.clock.advanceTo(r.transport.origin + 2133.3 + 300);
-    expect(r.scores[0]).toBe(80);
+    expect(r.scores[0]).toBeCloseTo(500 / 6, 9);
     expect(r.pct()).toBe(90);
     // The whole pass: 5 On over 5 + 1 = 83.33.
     expect(r.passes[0].result.summary.score).toBeCloseTo(500 / 6, 9);
+  });
+
+  // 10 notes 160 apart (0 … 1440) and one at 1800; at 90 % due at 0 … 1600 and 2000.
+  const DENSE = [...Array.from({ length: 10 }, (_, i) => i * 160), 1800];
+  const dense = readSong(smf([conductor(), [[0, { meta: true, type: 'trackName', text: 'Piano' }], ...DENSE.flatMap((t) => note(t, 60, 60))]]), 'dense.mid');
+
+  test('a pass whose settled part is 90 or more is still not raised early: its full score raises the pass after next', () => {
+    // 10 settled On, 1 open: 90.91 even with it missed, but extras may still come, so the decision waits.
+    const r = loop90(DENSE.flatMap((t) => on(t * k + 40)), dense);
+    r.clock.advanceTo(r.transport.origin + 2133.3 + 300);
+    expect(r.scores).toEqual([null]);
+    expect(r.pct()).toBe(90);
+    expect(r.passes[0].result.summary.score).toBe(100);
+    r.clock.advanceTo(r.transport.origin + 2 * 2133.3 + 300);
+    expect(r.scores).toEqual([null, 100]);
+    expect(r.pct()).toBe(95);
+  });
+
+  test('wrong notes played between the decision and the cutoff pull the pass below 90: no raise', () => {
+    // As above, plus wrong 61 and 63 at raw 2090 and 2095 (calibrated 2050, 2055): after the decision (2083.3), before
+    // the cutoff (2066.7). Full pass: 11 On over 11 + 2 = 84.62, so the tempo stays.
+    const r = loop90([...DENSE.flatMap((t) => on(t * k + 40)), ...on(2090, 61), ...on(2095, 63)], dense);
+    r.clock.advanceTo(r.transport.origin + 2 * 2133.3 + 300);
+    expect(r.passes[0].result.summary.score).toBeCloseTo(1100 / 13, 9);
+    expect(r.scores[0]).toBeNull();
+    expect(r.scores[1]).toBeCloseTo(1100 / 13, 9);
+    expect(r.pct()).toBe(90);
   });
 
   test('a pass with nothing played is not a take: not reported, the trainer gets no score', () => {
@@ -339,7 +381,8 @@ describe('loop passes near the loop’s end, silent passes and the MIDI clock at
     r.clock.advanceTo(o + 1920 + 100);
     const at = (t: number) => receiver.received.filter((m) => Math.abs(m.t - t) < 1e-6).map((m) => m.data);
     // Bar 2 starts one 4/4 bar in, 16 sixteenths: Song Position 16 (LSB 16, MSB 0).
-    expect(at(o)).toEqual([[0xfa], [0xf8]]);
+    // The loop starts at bar 2: Song Position there and Continue, not Start (which means bar 1).
+    expect(at(o)).toEqual([[0xf2, 16, 0], [0xfb], [0xf8]]);
     expect(at(o + 1900)).toEqual([[0xf8]]);
     expect(at(o + 1920)).toEqual([[0xfc], [0xf2, 16, 0], [0xfb], [0xf8]]);
     expect(at(o + 1940)).toEqual([[0xf8]]);

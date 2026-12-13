@@ -28,6 +28,7 @@ import {
 import {
   LiveGrid,
   LiveJudge,
+  SPEED_TRAINER_PASS_SCORE,
   atTempo,
   calibrate,
   chordsOf,
@@ -63,8 +64,11 @@ export const LEAD_MS = 300;
 export const END_TAIL_MS = 500;
 /** A pass is judged this long after its cutoff, so a note stamped just before it has surely arrived. */
 export const PASS_GRACE_MS = 50;
-/** The next pass's tempo is settled at least this long before it starts, so its first events go out on time. */
-export const PASS_LEAD_MS = 100;
+/**
+ * The next pass's tempo is settled at least this long before it starts; its events are handed over at once, so they
+ * still go out on time. Short, so a loop whose last note is 200 ms or more before its end is decided on the full pass.
+ */
+export const PASS_LEAD_MS = 50;
 /** A click this late is skipped rather than played out of time, ms (as core's Metronome). */
 const CLICK_MAX_LATE_MS = 15;
 
@@ -160,6 +164,8 @@ interface Pass {
   result: TakeResult | null;
   /** Over with no note played in its window: not a take (§13), not reported. */
   silent: boolean;
+  /** Its score sets the tempo of the pass after next: it could not be known in time for the next one. */
+  deferred: boolean;
 }
 
 const FOUR_FOUR = { count: 4, unit: 4 };
@@ -286,7 +292,11 @@ export class Transport {
       // Gated at the last planned pass's end: the next pass's Stop, Song Position and Continue go before its pulses.
       this.handles.push(this.scheduler.add({ get done() { return mc.done; }, pull: (before: number) => mc.pull(Math.min(before, this.clockUntil)) }));
       this.clockTempos(this.segs[0]);
-      mc.start(origin);
+      // Start means bar 1: a take from a later bar (a loop) sets Song Position there and continues instead.
+      if (this.startTick > 0) {
+        mc.songPosition(this.startTick / (PPQ / 4), origin);
+        mc.continue(origin);
+      } else mc.start(origin);
     }
     if (setup.input) this.stopListening = setup.input.addListener((m) => this.receive(m));
     setup.player?.port.play(setup.player.events, origin);
@@ -361,6 +371,7 @@ export class Transport {
       live: new LiveJudge(plan.expected, { strictness: s.strictness, latencyMs: s.latencyMs }),
       result: null,
       silent: false,
+      deferred: false,
     };
   }
 
@@ -394,7 +405,18 @@ export class Transport {
     this.timers.push(
       this.clock.at(decideAt, () => {
         if (!this.running) return;
-        this.addPass(loop, loop.nextTempo(this.decision(p, decideAt)));
+        // Once one pass is late, every later one is too, so each pass's score is used once and in order.
+        const prev = this.passes[this.passes.indexOf(p) - 1];
+        let score: number | null;
+        if (prev?.deferred) {
+          score = prev.result?.summary.score ?? null;
+          p.deferred = true;
+        } else {
+          const d = this.decision(p, decideAt);
+          p.deferred = d === undefined;
+          score = d ?? null;
+        }
+        this.addPass(loop, loop.nextTempo(score));
       }),
       this.clock.at(closeAt, () => {
         if (!this.running) return;
@@ -421,12 +443,14 @@ export class Transport {
   }
 
   /**
-   * The score the speed trainer goes by, at clock time `at`. Once the whole pass can be judged (its cutoff and the
-   * arrival margin have passed) it is the pass's score. Before that only its settled part counts: expected notes
-   * whose Off window closed by `at` − latency − margin, and every played note that has arrived; a note not yet
-   * settled counts neither as missed nor as extra. Null when nothing was played, or nothing is settled yet.
+   * The score the speed trainer goes by at clock time `at` (§8), or undefined when it is not known yet. Once the whole
+   * pass can be judged (its cutoff and the arrival margin have passed) it is the pass's score. Before that it is known
+   * only when it is below 90 even with every open note On (expected notes whose Off window closed by `at` − latency −
+   * margin are settled, the rest open; every played note that has arrived counts): notes still to come can only add
+   * extras, which lower it. A raise is never decided early, since those extras have no bound. Null when nothing was
+   * played.
    */
-  private decision(p: Pass, at: number): number | null {
+  private decision(p: Pass, at: number): number | null | undefined {
     if (!this.passTake(p).notes.length) return null;
     const r = this.judgePass(p);
     const s = this.setup!;
@@ -434,8 +458,12 @@ export class Transport {
     const settledBy = at - this.origin - s.latencyMs - PASS_GRACE_MS;
     const off = offWindowMs(s.strictness);
     const settled = r.notes.filter((n) => n.expected.t + off <= settledBy);
-    const denom = settled.length + r.extras.length;
-    return denom ? (100 * settled.reduce((c, n) => c + n.credit, 0)) / denom : null;
+    const open = r.notes.length - settled.length;
+    const denom = r.notes.length + r.extras.length;
+    if (!denom) return null;
+    const high = (100 * (settled.reduce((c, n) => c + n.credit, 0) + open)) / denom;
+    if (high < SPEED_TRAINER_PASS_SCORE) return high;
+    return undefined;
   }
 
   private lastPass(): Pass | null {
