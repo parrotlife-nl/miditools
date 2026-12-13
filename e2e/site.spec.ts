@@ -26,3 +26,12 @@ test('the start page links to Toolbox', async ({ page }) => {
   await expect(page).toHaveURL(/\/toolbox\/$/);
   await expect(page).toHaveTitle('Toolbox · Miditools');
 });
+
+test('the start page links to Profiles', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Profiles' }).click();
+  await expect(page).toHaveURL(/\/profiles\/$/);
+  await expect(page).toHaveTitle('Profiles · Miditools');
+  await page.locator('#status').getByRole('link', { name: 'Miditools' }).click();
+  await expect(page).toHaveURL(/\/$/);
+});
