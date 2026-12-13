@@ -89,6 +89,7 @@ Same interface as hardware, deterministic with a `seed`. Delays and jitter take 
 - `createSysexDevice({ rules, replyDelay, gapMs, deviceId, channel, storage })`: answers requests from a table (hex
   text, `??` wildcards); Identity Reply by default. `storage: [{ recipe, items: [{ slot, bank?, data }] }]` makes it
   answer a storage recipe's dump requests with packed, checksummed dumps (`buildStorageDump`) of the unpacked `data`.
+  Without `deviceId` it answers on `SIMULATED_DEVICE_ID` (0x10).
 - `createFollower({ offset, pulsesPerNote, startResponseMs, tempoLagBeats })`: follows clock sent to its output,
   plays notes on its input. `startResponseMs`: first note no earlier than that after Start. `tempoLagBeats`: notes
   inside a beat keep the old tempo for that many beats after a tempo change. `setPulsesPerNote(n)` changes the grid between runs.
