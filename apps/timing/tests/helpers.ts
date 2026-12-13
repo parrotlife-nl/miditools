@@ -1,6 +1,6 @@
 /** Running a runner on a VirtualClock: virtual time is advanced in steps until the run is done. */
 import type { Progress, RunContext, Runner, RunOutcome } from '../src/runners/api';
-import { createScheduler } from '../src/runners/common';
+import { createScheduler } from '@miditools/core';
 import type { VirtualClock } from '@miditools/core';
 
 export interface VirtualRunOptions {

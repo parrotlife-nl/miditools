@@ -1,8 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { plannedDuration, RUNNERS } from '../src/runners';
-import { createClockSource, createFollower, createLoopback, MidiHub, seededRandom, VirtualClock, type TimerClock } from '@miditools/core';
-import { createScheduler } from '../src/runners/common';
-import { AcceleratedClock } from '../src/sim/accelerated';
+import { AcceleratedClock, createClockSource, createScheduler, createFollower, createLoopback, MidiHub, seededRandom, VirtualClock, type TimerClock } from '@miditools/core';
 import { createDriftPair } from '../src/sim/driftpair';
 import { createSimulatedRig, isSimulated, SIMULATED_PORT_NAMES } from '../src/sim/rig';
 import type { ClockStabilityResult, DriftResult, FollowResult, RoundTripResult, SelfTestResult } from '../src/types';
