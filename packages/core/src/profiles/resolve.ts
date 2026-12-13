@@ -3,26 +3,26 @@
  * for the repository's devices and in the browser for user-made ones, so it is pure: callers hand in file contents.
  */
 import { parseMidiGuideControls, parseMidiGuideTriggers } from './csv';
-import { ProfileError, schemaProblems, sourcePathProblems, validateFile } from './schema';
+import { locatedSchemaProblems, ProfileError, sourcePathProblems, validateFile, type ProfileProblem } from './schema';
 import { storageRecipeProblems } from './storage';
 import type { Attribution, DeviceExtension, DeviceProfile, ProfileIndex, MidiGuidePin, ProfileControl, ProfileSource, ProfileTrigger, ResolvedVoice, RowOrigin } from './types';
 
 export const PROFILE_SCHEMA_VERSION = 1;
 
 /** Every `sources[].about` path that names no place in a profile. */
-const sourcesProblems = (sources: readonly ProfileSource[] | undefined) =>
-  (sources ?? []).flatMap((s, i) => s.about.flatMap((path) => sourcePathProblems(path).map((p) => `sources[${i}].about: ${p}`)));
+const sourcesProblems = (sources: readonly ProfileSource[] | undefined): ProfileProblem[] =>
+  (sources ?? []).flatMap((s, i) => s.about.flatMap((path) => sourcePathProblems(path).map((p) => ({ path: `sources[${i}].about`, message: `sources[${i}].about: ${p}` }))));
 
 /** Checks a parsed `.mtdevice` file (extension or override) against its schema and the rules the schema can't express. */
 export function validateExtension(value: unknown, what = 'Device extension'): DeviceExtension {
   const ext = validateFile<DeviceExtension>(value, 'device-extension.schema.json', ['device-extension', 'device-override'], what);
-  const problems: string[] = [];
-  if (ext.kind === 'device-override' && !ext.upstream) problems.push('an override needs upstream: the MIDI Guide pull request that carries the correction');
+  const problems: ProfileProblem[] = [];
+  if (ext.kind === 'device-override' && !ext.upstream) problems.push({ path: null, message: 'an override needs upstream: the MIDI Guide pull request that carries the correction' });
   if (ext.kind === 'device-extension' && (ext.controls || ext.triggers)) {
-    problems.push('controls and triggers belong in MIDI Guide; only an override (with its upstream pull request) may carry rows');
+    problems.push({ path: ext.controls ? 'controls' : 'triggers', message: 'controls and triggers belong in MIDI Guide; only an override (with its upstream pull request) may carry rows' });
   }
   for (const [id, v] of Object.entries(ext.voices ?? {})) {
-    if (v.trigger !== undefined && v.note !== undefined) problems.push(`voice ${id}: give trigger or note, not both`);
+    if (v.trigger !== undefined && v.note !== undefined) problems.push({ path: `voices.${id}`, message: `voice ${id}: give trigger or note, not both` });
   }
   problems.push(...storageRecipeProblems(ext.storage), ...sourcesProblems(ext.sources));
   if (problems.length) throw new ProfileError(`${what} is refused`, problems);
@@ -131,11 +131,13 @@ export function resolveProfile(inputs: ProfileInputs): DeviceProfile {
   }
   const guidePin = csvRows ? (inputs.pin ?? null) : null;
   const id = ext?.identity.id ?? profileIdFor(model);
-  const problems: string[] = [];
+  // Problems that come from combining the inputs belong to no one place in the profile: their path is null.
+  const problems: ProfileProblem[] = [];
+  const problem = (path: string | null, message: string) => problems.push({ path, message });
   for (const f of [controlsFile, triggersFile]) {
-    if (f && (f.manufacturer !== manufacturer || f.device !== model)) problems.push(`CSV rows are for ${f.manufacturer} ${f.device}, the identity says ${manufacturer} ${model}`);
+    if (f && (f.manufacturer !== manufacturer || f.device !== model)) problem(null, `CSV rows are for ${f.manufacturer} ${f.device}, the identity says ${manufacturer} ${model}`);
   }
-  for (const o of overrides) if (o.identity.id !== id) problems.push(`override for ${o.identity.id} applied to ${id}`);
+  for (const o of overrides) if (o.identity.id !== id) problem(null, `override for ${o.identity.id} applied to ${id}`);
 
   const from = (origin: RowOrigin) => <T>(r: T) => ({ ...r, origin });
   const csvOrigin: RowOrigin = guidePin ? 'midi_guide' : 'extension';
@@ -162,18 +164,18 @@ export function resolveProfile(inputs: ProfileInputs): DeviceProfile {
     let name = def.name;
     if (def.trigger !== undefined) {
       const rows = findRows(triggers, def.trigger, (r) => r.sound_name, (r) => r.section);
-      if (rows.length !== 1) problems.push(`voice ${vid}: trigger "${def.trigger}" matches ${rows.length} MIDI Guide note rows, needs exactly 1`);
+      if (rows.length !== 1) problem(`voices.${vid}.trigger`, `voice ${vid}: trigger "${def.trigger}" matches ${rows.length} MIDI Guide note rows, needs exactly 1`);
       else {
         note = rows[0].note_number_default_value ?? rows[0].note_number_min_value ?? null;
         channel = rows[0].midi_channel;
         name ??= rows[0].sound_name;
-        if (note === null) problems.push(`voice ${vid}: trigger "${def.trigger}" has no note number`);
+        if (note === null) problem(`voices.${vid}.trigger`, `voice ${vid}: trigger "${def.trigger}" has no note number`);
       }
     }
-    const vcontrols = (def.controls ?? []).flatMap((ref) => {
+    const vcontrols = (def.controls ?? []).flatMap((ref, j) => {
       const rows = findRows(controls, ref, (r) => r.parameter_name, (r) => r.section);
       if (rows.length !== 1) {
-        problems.push(`voice ${vid}: control "${ref}" matches ${rows.length} MIDI Guide rows, needs exactly 1`);
+        problem(`voices.${vid}.controls[${j}]`, `voice ${vid}: control "${ref}" matches ${rows.length} MIDI Guide rows, needs exactly 1`);
         return [];
       }
       const r = rows[0];
@@ -189,12 +191,12 @@ export function resolveProfile(inputs: ProfileInputs): DeviceProfile {
   const engine = pick('engine');
   for (const ref of Object.keys(engine?.cc_types ?? {})) {
     const n = findRows(controls, ref, (r) => r.parameter_name, (r) => r.section).length;
-    if (n !== 1) problems.push(`engine.cc_types: "${ref}" matches ${n} MIDI Guide rows, needs exactly 1`);
+    if (n !== 1) problem(`engine.cc_types.${ref}`, `engine.cc_types: "${ref}" matches ${n} MIDI Guide rows, needs exactly 1`);
   }
   const range = engine?.note_range;
-  if (range && range[0] > range[1]) problems.push('engine.note_range: low above high');
+  if (range && range[0] > range[1]) problem('engine.note_range', 'engine.note_range: low above high');
   for (const [reg, r] of Object.entries(engine?.registers ?? {})) {
-    if (r && range && (r[0] < range[0] || r[1] > range[1])) problems.push(`engine.registers.${reg} lies outside note_range`);
+    if (r && range && (r[0] < range[0] || r[1] > range[1])) problem(`engine.registers.${reg}`, `engine.registers.${reg} lies outside note_range`);
   }
 
   const profile: DeviceProfile = {
@@ -218,7 +220,7 @@ export function resolveProfile(inputs: ProfileInputs): DeviceProfile {
     layers: { midi_guide: guidePin !== null, extension: ext !== null, overrides: overrides.length },
     attribution: [...(guidePin ? [midiGuideAttribution(guidePin)] : []), ...(inputs.attribution ?? [])],
   };
-  problems.push(...schemaProblems(profile, 'device-profile.schema.json'));
+  problems.push(...locatedSchemaProblems(profile, 'device-profile.schema.json'));
   if (problems.length) throw new ProfileError(`Profile ${id} does not resolve`, problems);
   return profile;
 }

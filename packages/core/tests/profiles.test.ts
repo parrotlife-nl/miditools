@@ -121,7 +121,7 @@ describe('profile files validate against their schemas', () => {
       expect.unreachable();
     } catch (e) {
       expect(e).toBeInstanceOf(ProfileError);
-      const problems = (e as ProfileError).problems.join('\n');
+      const problems = (e as ProfileError).problems.map((p) => p.message).join('\n');
       expect(problems).toMatch(/\/identity\/id: "TB-3" does not match/);
       expect(problems).toMatch(/\/engine\/polyphony: below 1/);
       expect(problems).toMatch(/unknown key surprise/);

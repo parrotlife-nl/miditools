@@ -299,6 +299,15 @@ overrides }`, two booleans and the number of overrides applied (General MIDI: `{
 `validateProfile`, `validateProfileIndex` and `validateVocabulary` check the envelope first and refuse another `schemaVersion` with a clear
 message, then the JSON Schema in `profiles/schemas/`. `parseMidiGuideControls` / `writeMidiGuideControls` (and the
 `Triggers` pair) read and write MIDI Guide CSV unchanged, for imports and upstream contributions.
+**Refusals** (`ProfileError`): `e.problems` lists every reason as `{ path, message }`, and `e.message` is the
+first line with each problem's message on its own indented line below. `path` is the JSON path of the place the
+problem is about, in dotted keys and `[i]` indices (`engine.polyphony`, `sources[2].about`,
+`voices.snare.controls[0]`, `storage.routes[0].sysex_storage_recipes.sound.response`); a map key goes after its dot
+as it is, spaces and dots included (`engine.cc_types.VCO 1 wave`). `null` means the whole file: a problem with the
+root object, another kind or `schemaVersion` (thrown with no list, so the one problem is the message itself), or inputs
+that disagree with each other while resolving (CSV rows for another device, an override for another id). A missing
+key sits at the object that lacks it (`(root): missing layers` has path null).
+`locatedSchemaProblems(value, file)` gives schema problems with their paths; `schemaProblems` only their messages.
 **Taking a profile apart** (`src/profiles/export.ts`): `profileRows(p)` gives its rows without `origin`; `controlsCsvOf(p)` /
 `triggersCsvOf(p)` write them as MIDI Guide CSV (null without rows); `extensionFromProfile(p)` rebuilds the extension
 (voices by note row and control reference), which resolves with those CSVs and the profile's pin back to the same profile;
