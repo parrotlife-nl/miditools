@@ -266,16 +266,18 @@ export class App {
   /**
    * Saves one setup to core's shared list; with `current`, it becomes the site's current setup. A saved setup gets
    * only the fields Timing edits, under core's lock, so what another tool wrote meanwhile (Practice's audio latency)
-   * stays.
+   * stays. True once saved; false when storage is off or saving failed.
    */
-  private async persistSetup(setup: Setup = this.setup, current = false): Promise<void> {
-    if (this.storageOff) return;
+  private async persistSetup(setup: Setup = this.setup, current = false): Promise<boolean> {
+    if (this.storageOff) return false;
     try {
       const saved = await updateSetup(setup.id, timingEdits(setup));
       if (!saved) await saveSetup(setup, { makeCurrent: current });
       else if (current) await setCurrentSetup(setup.id);
+      return true;
     } catch (e) {
       this.savingFailed(e);
+      return false;
     }
   }
 
@@ -1009,7 +1011,12 @@ export class App {
     text.value = this.setup.description;
     text.addEventListener('change', () => {
       this.setup.description = text.value.trim();
-      void this.persistSetup();
+      // Saving is async: say when it is done, so nobody (or no test) leaves the page before it is.
+      void this.persistSetup().then((ok) => {
+        if (!ok) return;
+        this.message = 'Saved the description';
+        this.renderStatus();
+      });
     });
     const rt = this.setup.roundTripMs;
     return h(
