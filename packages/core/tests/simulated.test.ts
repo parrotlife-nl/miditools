@@ -5,6 +5,7 @@ import {
   createFollower,
   createLoopback,
   createSysexDevice,
+  SIMULATED_DEVICE_ID,
   DemoSequencer,
   formatBytes,
   IDENTITY_REQUEST,
@@ -180,6 +181,17 @@ describe('SysEx device', () => {
     expect(got[0].timeStamp).toBe(108);
     expect(formatBytes(got[0].data)).toBe('F0 7E 10 06 02 00 20 32 34 24 02 00 01 02 03 04 F7');
     expect(dev.requests).toHaveLength(1);
+  });
+
+  test('without deviceId it answers on SIMULATED_DEVICE_ID, 0x10, and ignores a request for another id', () => {
+    expect(SIMULATED_DEVICE_ID).toBe(0x10);
+    const clock = new VirtualClock();
+    const dev = createSysexDevice({ clock, sysex: true, replyDelay: 0, identity: { manufacturer: [0x41], family: 1, model: 2, version: [0, 0, 0, 0] } });
+    const got = collect(dev.input);
+    dev.output.send([0xf0, 0x7e, 0x11, 0x06, 0x01, 0xf7], 0);
+    dev.output.send([0xf0, 0x7e, 0x10, 0x06, 0x01, 0xf7], 10);
+    clock.advanceTo(100);
+    expect(got.map((m) => formatBytes(m.data))).toEqual(['F0 7E 10 06 02 41 01 00 02 00 00 00 00 00 F7']);
   });
 
   test('answers from a fixture table with wildcards and multi-message replies; ignores the rest', () => {
