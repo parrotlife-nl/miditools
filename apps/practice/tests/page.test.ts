@@ -9,7 +9,7 @@ import { LiveJudge, calibrate, judge, type ExpectedNote, type PlayedNote, type T
 import { demoTake } from '../src/sim/demotake';
 import { defaultRoles, drumLanes, partNotes, playsDrums, readSong, rowName } from '../src/song';
 import { EXPLAIN, barShades, pushPullText, rangeSize, takeReport } from '../src/take/report';
-import { GRADE_MARK, trackPattern } from '../src/view/falling';
+import { GRADE_MARK, NOTE_STYLE, trackPattern } from '../src/view/falling';
 import { fitRange, keyboard, lanes, mix, noteRect, timeY } from '../src/view/geometry';
 import { conductor, note, smf } from './fixtures.build';
 
@@ -192,6 +192,8 @@ describe('take panel', () => {
     expect(r.pushPull).toBe('on the beat');
     // Bar 1 is perfect and left out.
     expect(r.worst).toEqual(['bar 2: 4 misses, 2 extra notes']);
+    // Its "Loop these bars" button loops bar 2.
+    expect(r.worstRanges).toEqual([{ from: 2, to: 2 }]);
     // Bar 2: credit 4 ÷ (8 + 2) = 40.
     expect(barShades(result, 3)).toEqual([
       { bar: 1, score: 100, missed: 0, label: 'Bar 1: 100' },
@@ -265,6 +267,11 @@ describe('grade marks and track patterns', () => {
   test('every grade has its own mark, so none rests on colour alone', () => {
     expect(GRADE_MARK).toEqual({ pending: 'pending', on: 'fill', close: 'tick', off: 'hollow', missed: 'cross' });
     expect(new Set(Object.values(GRADE_MARK)).size).toBe(5);
+  });
+
+  test('a note still to play and an Off note differ in shape: a solid block with its hit edge against a ring', () => {
+    expect(NOTE_STYLE[GRADE_MARK.pending]).toEqual({ fill: 'dim', ring: 0, onset: true });
+    expect(NOTE_STYLE[GRADE_MARK.off]).toEqual({ fill: 'none', ring: 2, onset: false });
   });
 
   test('played tracks get a pattern each, the first none', () => {

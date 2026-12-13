@@ -21,12 +21,13 @@ import {
 } from '@miditools/core';
 import { h, noteName, select } from '@miditools/ui';
 import { takeEvents } from './files';
-import type { PlayedNote, Subdivision, TakeResult } from './judge';
+import { TEMPO_MAX_PCT, TEMPO_MIN_PCT, atTempo, clampTempoPct, nextTempoPct, type Subdivision, type TakeResult, type WaitResult } from './judge';
+import { STRIP_KEYS, barAt, loopPart, rangeMs, rangeOf, rangeText, stripKey, stripPosition, type BarRange, type StripKey, type StripSelection } from './loop';
 import { demoTake } from './sim/demotake';
 import { ROLES, defaultRoles, drumLanes, partNotes, playsDrums, readSong, type Role, type Song } from './song';
 import { BrowserSound, MidiSound, type Sound } from './sound/sound';
 import { EXPLAIN, barShades, takeReport } from './take/report';
-import { Transport, type TakeEnd, type ViewNote } from './transport';
+import { Transport, type LoopSetup, type PassReport, type TakeEnd, type ViewNote } from './transport';
 import { draw, readPalette, type Palette } from './view/falling';
 import { fitRange, keyboard, lanes, type Column } from './view/geometry';
 
@@ -36,14 +37,25 @@ const BROWSER = 'browser';
 const GRID_BPM = 120;
 /** Keyboard shown against the grid, where any key or pad may be played: C2 to C7. */
 const GRID_RANGE: [number, number] = [36, 96];
-const GRADE_NAMES = { on: 'On', close: 'Close', off: 'Off', missed: 'Missed' } as const;
+const GRADE_NAMES = { pending: 'To play', on: 'On', close: 'Close', off: 'Off', missed: 'Missed' } as const;
+/** Tempo step of the +/− keys and the tempo field, % (proposal §8). */
+const TEMPO_STEP_PCT = 5;
+/** Loop passes the simulated player's demo take plays. */
+const DEMO_PASSES = 4;
+const FOUR_FOUR = { count: 4, unit: 4 };
 const ROLE_LABELS: Record<Role, string> = { play: 'Play', backing: 'Backing', mute: 'Mute' };
 
 export interface PracticeTestHook {
   /** The take the simulated player plays (a `.take.mid`'s bytes), instead of the demo take; null for the demo. */
   setTake(bytes: number[] | null): void;
-  /** The last judged take's summary, or null. */
+  /** The last judged take's (or loop pass's) summary, or null. */
   summary(): TakeResult['summary'] | null;
+  /** The finished passes of the last loop: tempo % and score of each. */
+  passes(): { n: number; tempoPct: number; score: number | null }[];
+  /** The last wait-mode take, or null. */
+  wait(): Pick<WaitResult, 'advanced' | 'done' | 'wrong' | 'score' | 'notesPct'> | null;
+  /** The tempo % as set. */
+  tempo(): number;
   running(): boolean;
   /** Offer a simulated MIDI output ("Receiver (simulated)"), as if a device were plugged in. */
   addOutput(): void;
@@ -71,8 +83,19 @@ export class App {
   private lookAheadS = 3;
   private latencyMs: number | null = null;
   private floorMs = 0;
+  private tempoPct = 100;
+  private loopOn = false;
+  /** The bars chosen on the strip; the whole piece is looped when none are. */
+  private loopSel: StripSelection | null = null;
+  private dragging = false;
+  private trainer = false;
+  private wait = false;
   private testTake: PlayerEvent[] | null = null;
-  private last: { result: TakeResult; played: PlayedNote[]; partialUntil: number | null } | null = null;
+  private last:
+    | { kind: 'take'; result: TakeResult; partial: boolean; tempoPct: number; /** The loop pass, 1-based; null for a plain take. */ pass: number | null }
+    | { kind: 'wait'; result: WaitResult; partial: boolean; tempoPct: number }
+    | null = null;
+  private passes: PassReport[] = [];
   private problem: { kind: 'unplugged'; name: string } | { kind: 'file'; text: string } | null = null;
   private columns: Column[] = [];
   private columnsWidth = 0;
@@ -85,6 +108,8 @@ export class App {
     top: HTMLElement;
     notice: HTMLElement;
     strip: HTMLElement;
+    bars: HTMLElement;
+    head: HTMLElement;
     part: HTMLElement;
     main: HTMLElement;
     canvas: HTMLCanvasElement;
@@ -99,13 +124,21 @@ export class App {
     this.hub.add(this.player);
     this.transport = new Transport(createScheduler(this.clock), this.clock);
     this.transport.onEnd = (e) => this.ended(e);
+    this.transport.onPass = (p) => this.passed(p);
     this.transport.onInput = () => this.paint();
   }
 
   get testHook(): PracticeTestHook {
     return {
       setTake: (bytes) => (this.testTake = bytes ? takeEvents(Uint8Array.from(bytes)) : null),
-      summary: () => this.last?.result.summary ?? null,
+      summary: () => (this.last?.kind === 'take' ? this.last.result.summary : null),
+      passes: () => this.passes.map((p) => ({ n: p.n, tempoPct: p.tempoPct, score: p.result.summary.score })),
+      wait: () => {
+        if (this.last?.kind !== 'wait') return null;
+        const { advanced, done, wrong, score, notesPct } = this.last.result;
+        return { advanced, done, wrong, score, notesPct };
+      },
+      tempo: () => this.tempoPct,
       running: () => this.transport.running,
       addOutput: () => this.hub.add(createReceiver({ clock: this.clock }).output),
       unplugPlayer: () => {
@@ -127,7 +160,9 @@ export class App {
       app: h('div', { id: 'app' }),
       top: h('header', { class: 'top' }),
       notice: h('div', { id: 'notice', role: 'status' }),
-      strip: h('div', { id: 'overview', 'aria-label': 'Overview' }),
+      strip: h('div', { id: 'overview', tabindex: 0, role: 'group', 'aria-keyshortcuts': 'ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home End Escape' }),
+      bars: h('div', { class: 'ov-bars' }),
+      head: h('div', { class: 'ov-head', 'aria-hidden': 'true', hidden: true }),
       part: h('section', { id: 'partbar', 'aria-label': 'Part' }),
       main: h('main', { id: 'main' }),
       canvas,
@@ -137,6 +172,8 @@ export class App {
     };
     const e = this.els;
     e.main.append(canvas, e.state);
+    e.strip.append(e.bars);
+    this.stripEvents();
     e.app.append(e.top, e.notice, e.strip, e.part, e.main, e.take, file);
     root.append(e.app);
 
@@ -180,6 +217,8 @@ export class App {
       this.song = readSong(new Uint8Array(await f.arrayBuffer()), f.name);
       this.roles = defaultRoles(this.song.rows);
       this.problem = null;
+      this.loopSel = null;
+      this.loopOn = false;
     } catch (err) {
       this.problem = { kind: 'file', text: `Could not open ${f.name}: ${err instanceof Error ? err.message : String(err)}` };
     }
@@ -262,17 +301,53 @@ export class App {
     return out ? new MidiSound(this.transport.scheduler, out) : null;
   }
 
+  /** The bars on the strip: one entry per bar of the piece. */
+  private barCount(): number {
+    const song = this.song;
+    return song ? Math.max(1, song.barStarts.filter((t) => t < song.durationMs).length) : 0;
+  }
+
+  private meterMap() {
+    const meters = this.song?.meters ?? [];
+    return meters[0]?.at === 0 ? meters : [{ at: 0, meter: FOUR_FOUR }, ...meters];
+  }
+
+  /** The bars looped: those chosen on the strip, else the whole piece. */
+  private loopRange(): BarRange {
+    return this.loopSel ? rangeOf(this.loopSel) : { from: 0, to: this.barCount() - 1 };
+  }
+
+  private loopSpan(r: BarRange) {
+    const map = this.meterMap();
+    return rangeMs(r, this.song!.tempo, map, map[0].meter);
+  }
+
   play() {
     if (!this.canPlay()) return;
     const input = this.hub.input(this.inputId);
     const song = this.song;
     const expected = song ? partNotes(song, this.roles) : [];
-    const grid = this.grid ? { subdivision: this.subdivision, bpm: GRID_BPM } : null;
+    const grid = this.grid ? { subdivision: this.subdivision, bpm: (GRID_BPM * this.tempoPct) / 100 } : null;
+    const wait = !!song && this.wait && this.mode === 'notes';
+    let loop: LoopSetup | null = null;
+    if (song && this.loopOn && !wait) {
+      const range = this.loopRange();
+      loop = {
+        range,
+        ...this.loopSpan(range),
+        nextTempo: (score) => {
+          if (this.trainer) this.tempoPct = nextTempoPct(this.tempoPct, score);
+          this.render();
+          return this.tempoPct;
+        },
+      };
+    }
     let playerEvents: PlayerEvent[] | null = null;
-    if (input === this.player) playerEvents = this.testTake ?? (grid ? gridDemo(GRID_BPM, this.subdivision) : demoTake(expected, this.drums));
+    if (input === this.player) playerEvents = this.testTake ?? this.demo(expected, grid, loop);
     const out: MidiOutputPort | null = this.outputId !== BROWSER ? this.hub.output(this.outputId) : null;
     this.problem = this.problem?.kind === 'file' ? this.problem : null;
     this.last = null;
+    this.passes = [];
     this.transport.start(
       {
         song,
@@ -282,12 +357,15 @@ export class App {
         strictness: this.strictness,
         countInBars: this.countIn,
         metronome: this.metronome,
+        tempoPct: this.tempoPct,
+        loop,
+        wait,
         latencyMs: this.audioLatencyMs,
         // The simulated player's timestamps are exact.
         precisionFloorMs: input === this.player ? 0 : this.floorMs,
         input,
         sound: this.sound(),
-        clockOutput: this.sendClock ? out : null,
+        clockOutput: this.sendClock && !wait ? out : null,
         player: playerEvents ? { port: this.player, events: playerEvents } : null,
       },
       this.viewNotes,
@@ -296,13 +374,57 @@ export class App {
     this.loop();
   }
 
+  /** The simulated player's demo take: the part (or a few passes of the loop) at the tempo %, a little behind. */
+  private demo(expected: ReturnType<typeof partNotes>, grid: { subdivision: Subdivision; bpm: number } | null, loop: LoopSetup | null): PlayerEvent[] {
+    if (grid) return gridDemo(grid.bpm, this.subdivision);
+    if (loop) {
+      const part = loopPart(expected, this.song!.barStarts, loop.range, loop);
+      const len = loop.end - loop.start;
+      const passes = Array.from({ length: DEMO_PASSES }, (_, k) => part.expected.map((n) => ({ ...n, t: n.t + k * len }))).flat();
+      return demoTake(atTempo(passes, this.tempoPct), this.drums);
+    }
+    return demoTake(atTempo(expected, this.wait ? 100 : this.tempoPct), this.drums);
+  }
+
   stop() {
     this.transport.stop();
   }
 
   private ended(e: TakeEnd) {
-    if (e.kind === 'judged') this.last = { result: e.result, played: e.played, partialUntil: e.until };
+    if (e.kind === 'judged') this.last = { kind: 'take', result: e.result, partial: e.until !== null, tempoPct: this.transport.setup?.tempoPct ?? 100, pass: null };
+    if (e.kind === 'wait') this.last = { kind: 'wait', result: e.result, partial: e.partial, tempoPct: this.transport.setup?.tempoPct ?? 100 };
     this.render();
+  }
+
+  /** A loop pass is over: it is a take of its own (§9.4), shown at once while the loop goes on. */
+  private passed(p: PassReport) {
+    this.last = { kind: 'take', result: p.result, partial: false, tempoPct: p.tempoPct, pass: p.n };
+    this.passes = this.transport.passReports();
+    this.render();
+  }
+
+  private setTempo(pct: number) {
+    this.tempoPct = clampTempoPct(pct);
+    this.render();
+  }
+
+  private setLoop(on: boolean) {
+    if (!this.song) return;
+    this.loopOn = on;
+    if (on) this.wait = false;
+    this.render();
+  }
+
+  private setWait(on: boolean) {
+    if (!this.song || this.mode !== 'notes') return;
+    this.wait = on;
+    if (on) this.loopOn = false;
+    this.render();
+  }
+
+  /** Tempo can change between loop passes (from the next pass); everything else waits for the take to end. */
+  private get tempoLocked() {
+    return this.transport.running && !this.transport.setup?.loop;
   }
 
   private onKey(e: KeyboardEvent) {
@@ -319,7 +441,80 @@ export class App {
       e.preventDefault();
       if (this.transport.running) this.transport.abort('restart');
       this.play();
+    } else if (e.key === '+' || e.key === '=' || e.key === '-' || e.key === '_') {
+      if (this.tempoLocked) return;
+      e.preventDefault();
+      this.setTempo(this.tempoPct + (e.key === '+' || e.key === '=' ? TEMPO_STEP_PCT : -TEMPO_STEP_PCT));
+    } else if (e.key === 'l' || e.key === 'L') {
+      if (this.transport.running) return;
+      e.preventDefault();
+      this.setLoop(!this.loopOn);
+    } else if (e.key === 'w' || e.key === 'W') {
+      if (this.transport.running) return;
+      e.preventDefault();
+      this.setWait(!this.wait);
     }
+    // V stays free for switching the view (proposal §8); R and M are core's record and marker (Core spec §7).
+  }
+
+  // ------------------------------------------------------------------ the overview strip
+
+  private stripEvents() {
+    const { strip, bars } = this.els;
+    const barUnder = (ev: PointerEvent) => {
+      const r = bars.getBoundingClientRect();
+      return barAt(ev.clientX, r.left, r.width, this.barCount());
+    };
+    bars.addEventListener('pointerdown', (ev) => {
+      if (!this.song || this.transport.running || ev.button !== 0) return;
+      ev.preventDefault();
+      strip.focus();
+      const b = barUnder(ev);
+      this.loopSel = { anchor: b, cursor: b };
+      this.dragging = true;
+      bars.setPointerCapture(ev.pointerId);
+      this.renderStrip();
+    });
+    bars.addEventListener('pointermove', (ev) => {
+      if (!this.dragging || !this.loopSel) return;
+      const b = barUnder(ev);
+      if (b === this.loopSel.cursor) return;
+      this.loopSel = { ...this.loopSel, cursor: b };
+      this.renderStrip();
+    });
+    const end = () => {
+      if (!this.dragging) return;
+      this.dragging = false;
+      this.setLoop(true);
+    };
+    bars.addEventListener('pointerup', end);
+    bars.addEventListener('pointercancel', end);
+    strip.addEventListener('keydown', (ev) => {
+      if (!this.song || this.transport.running || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (STRIP_KEYS.includes(ev.key)) {
+        ev.preventDefault();
+        this.loopSel = stripKey(this.loopSel, ev.key as StripKey, ev.shiftKey, this.barCount());
+        this.setLoop(true);
+      } else if (ev.key === 'Escape' && this.loopSel) {
+        ev.preventDefault();
+        this.loopSel = null;
+        this.setLoop(false);
+      }
+    });
+  }
+
+  /** The playhead on the strip, moved every frame of a take. */
+  private paintHead(pos: number) {
+    const song = this.song;
+    const head = this.els.head;
+    if (!song || !this.transport.running) {
+      head.hidden = true;
+      return;
+    }
+    const count = this.barCount();
+    const end = this.loopSpan({ from: count - 1, to: count - 1 }).end;
+    head.hidden = false;
+    head.style.left = `${(stripPosition(pos, song.barStarts, count, end) * 100).toFixed(3)}%`;
   }
 
   // ------------------------------------------------------------------ drawing
@@ -352,7 +547,8 @@ export class App {
     if (!ctx) return;
     this.palette ??= readPalette(this.els.app);
     const look = this.lookAheadS * 1000;
-    const now = this.transport.running ? this.clock.now() - this.transport.origin : -look * 0.1;
+    const now = this.transport.running ? this.transport.position(this.clock.now()) : this.transport.restPosition - look * 0.1;
+    this.paintHead(now);
     const frame = this.transport.frame(now, now - 2000, now + look);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     draw(ctx, w, hgt, frame, { columns: this.columns, lookAheadMs: look, drums: !!this.song && this.drums, laneNames: this.laneNames, palette: this.palette });
@@ -380,6 +576,7 @@ export class App {
 
   private renderTop() {
     const running = this.transport.running;
+    const waitOn = !!this.song && this.wait && this.mode === 'notes';
     const hw = this.inputs().filter((p) => p.kind !== 'simulated');
     if (!this.inputChosen || !this.hub.input(this.inputId)) this.inputId = (hw[0] ?? this.player).id;
     const outputs = this.hub.outputs().filter((p) => p.state === 'connected');
@@ -432,8 +629,12 @@ export class App {
       field('Output', 'output', outputSel),
       h(
         'label',
-        { class: 'check', title: 'Send MIDI clock and Start/Stop on the output, so a drum machine or sequencer follows' },
-        h('input', { type: 'checkbox', id: 'send-clock', checked: this.sendClock, disabled: running || this.outputId === BROWSER, onchange: (ev: Event) => (this.sendClock = (ev.target as HTMLInputElement).checked) }),
+        {
+          class: 'check',
+          // Wait mode holds the timeline for as long as you take: there is no steady clock to send.
+          title: waitOn ? 'No MIDI clock in wait mode: playback waits for you, so there is no steady tempo to send' : 'Send MIDI clock and Start/Stop on the output, so a drum machine or sequencer follows',
+        },
+        h('input', { type: 'checkbox', id: 'send-clock', checked: this.sendClock && !waitOn, disabled: running || this.outputId === BROWSER || waitOn, onchange:(ev: Event) => (this.sendClock = (ev.target as HTMLInputElement).checked) }),
         'Clock',
       ),
       h('span', { class: 'sep' }),
@@ -505,6 +706,9 @@ export class App {
         ),
       ),
       h('span', { class: 'sep' }),
+      this.tempoField(),
+      this.aidsFields(),
+      h('span', { class: 'sep' }),
       h(
         'button',
         { class: 'btn', type: 'button', id: 'open-file', disabled: running, onclick: () => this.els.file.click() },
@@ -515,6 +719,54 @@ export class App {
     ));
   }
 
+  private tempoField(): HTMLElement {
+    const input = h('input', {
+      type: 'number',
+      id: 'tempo',
+      class: 'num',
+      min: TEMPO_MIN_PCT,
+      max: TEMPO_MAX_PCT,
+      step: TEMPO_STEP_PCT,
+      value: this.tempoPct,
+      disabled: this.tempoLocked,
+      'aria-keyshortcuts': '+ -',
+      title: this.transport.running ? 'Applies from the next pass' : 'Tempo of the whole take: backing, click and the notes you play. Grading windows stay in ms.',
+    });
+    input.addEventListener('change', () => {
+      const v = Number(input.value);
+      if (Number.isFinite(v)) this.setTempo(v);
+      else this.render();
+    });
+    return h('div', { class: 'field' }, h('label', { for: 'tempo' }, 'Tempo'), input, h('span', { class: 'small dim' }, '%'));
+  }
+
+  /** Loop, speed trainer and wait mode (§8). */
+  private aidsFields(): HTMLElement {
+    const running = this.transport.running;
+    const song = !!this.song;
+    const timing = this.mode === 'timing';
+    const check = (id: string, label: string, checked: boolean, disabled: boolean, onchange: (v: boolean) => void, extra: Record<string, string> = {}) =>
+      h(
+        'label',
+        { class: 'check', ...extra },
+        h('input', { type: 'checkbox', id, checked, disabled, onchange: (ev: Event) => onchange((ev.target as HTMLInputElement).checked) }),
+        label,
+      );
+    const range = song && this.loopOn ? h('span', { class: 'small num', id: 'loop-range' }, rangeText(this.loopRange())) : null;
+    return h(
+      'div',
+      { class: 'aids' },
+      check('loop', 'Loop', this.loopOn, running || !song, (v) => this.setLoop(v), { 'aria-keyshortcuts': 'L', title: 'Loop the bars chosen on the overview strip (all bars when none are chosen)' }),
+      range,
+      check('trainer', 'Speed trainer', this.trainer, running || !this.loopOn, (v) => {
+        this.trainer = v;
+        this.render();
+      }, { title: `After a pass scoring 90 or more the tempo goes up ${TEMPO_STEP_PCT}% until 100%` }),
+      check('wait', 'Wait', this.wait && !timing, running || !song || timing, (v) => this.setWait(v), { 'aria-keyshortcuts': 'W', title: 'Playback stops at each chord until you play it; scores notes only' }),
+      timing && song ? h('span', { class: 'small dim', id: 'wait-why' }, 'Wait needs Notes + timing: Timing mode judges only when you play.') : null,
+    );
+  }
+
   /** Audio output latency to subtract: only with the browser's sound; MIDI gear plays what it receives (§9.6). */
   private get audioLatencyMs(): number {
     return this.outputId === BROWSER ? (this.latencyMs ?? 0) : 0;
@@ -522,9 +774,10 @@ export class App {
 
   private setStrictness(s: Strictness) {
     this.strictness = s;
-    if (this.last) {
-      const r = this.transport.rejudge(s, this.last.played, this.last.partialUntil);
+    if (this.last?.kind === 'take') {
+      const r = this.transport.rejudge(s);
       if (r) this.last = { ...this.last, result: r };
+      this.passes = this.transport.passReports();
     }
     this.render();
   }
@@ -561,26 +814,44 @@ export class App {
 
   private renderStrip() {
     const song = this.song;
+    const strip = this.els.strip;
     if (!song) {
-      this.els.strip.replaceChildren();
-      this.els.strip.hidden = true;
+      this.els.bars.replaceChildren();
+      strip.hidden = true;
       return;
     }
-    this.els.strip.hidden = false;
-    const count = Math.max(1, song.barStarts.filter((t) => t < song.durationMs).length);
-    const shades = this.last && !this.grid ? barShades(this.last.result, count) : null;
-    this.els.strip.replaceChildren(
+    strip.hidden = false;
+    const count = this.barCount();
+    const shades = this.last?.kind === 'take' && !this.grid ? barShades(this.last.result, count) : null;
+    const sel = this.loopSel ? rangeOf(this.loopSel) : null;
+    const loop = this.loopOn ? this.loopRange() : sel;
+    strip.setAttribute(
+      'aria-label',
+      `Overview of ${count} bars. ${loop ? `${this.loopOn ? 'Looping' : 'Chosen'}: ${rangeText(loop)}. ` : ''}Drag across bars or use the arrow keys (Shift to extend) to choose bars to loop; Escape clears.`,
+    );
+    strip.classList.toggle('looping', this.loopOn);
+    this.els.bars.replaceChildren(
       ...Array.from({ length: count }, (_, i) => {
         const s = shades?.[i];
+        const inLoop = !!loop && i >= loop.from && i <= loop.to;
         const el = h(
           'div',
-          { class: 'ov-bar', title: s?.label ?? `Bar ${i + 1}`, 'aria-label': s?.label ?? `Bar ${i + 1}`, role: 'img', 'data-missed': s?.missed ? 'yes' : undefined },
+          {
+            class: 'ov-bar',
+            title: s?.label ?? `Bar ${i + 1}`,
+            'aria-label': s?.label ?? `Bar ${i + 1}`,
+            role: 'img',
+            'data-bar': i + 1,
+            'data-missed': s?.missed ? 'yes' : undefined,
+            'data-loop': inLoop ? (i === loop!.from && i === loop!.to ? 'only' : i === loop!.from ? 'first' : i === loop!.to ? 'last' : 'in') : undefined,
+          },
           i % 4 === 0 ? h('span', { class: 'ov-num' }, String(i + 1)) : null,
         );
         if (s && s.score !== null) el.style.setProperty('--q', String(Math.round(s.score)));
         if (s && s.score !== null) el.classList.add('judged');
         return el;
       }),
+      this.els.head,
     );
   }
 
@@ -637,7 +908,7 @@ export class App {
       h(
         'div',
         { class: 'legend small', 'aria-label': 'Grades' },
-        ...(['on', 'close', 'off', 'missed'] as const).map((g) => h('span', { class: 'lg-item' }, h('span', { class: `lg lg-${g}`, 'aria-hidden': 'true' }), GRADE_NAMES[g])),
+        ...(['pending', 'on', 'close', 'off', 'missed'] as const).map((g) => h('span', { class: 'lg-item' }, h('span', { class: `lg lg-${g}`, 'aria-hidden': 'true' }), GRADE_NAMES[g])),
       ),
     );
   }
@@ -645,10 +916,17 @@ export class App {
   private renderTake() {
     const last = this.last;
     const el = this.els.take;
-    if (!last || this.transport.running) {
+    // A loop shows each pass as it ends; a plain take waits until it is over (§13: numbers come after the take).
+    if (!last || (this.transport.running && !this.transport.setup?.loop)) {
       el.hidden = true;
       el.replaceChildren();
       this.els.app.classList.remove('with-take');
+      return;
+    }
+    el.hidden = false;
+    this.els.app.classList.add('with-take');
+    if (last.kind === 'wait') {
+      this.renderWaitTake(last.result, last.partial, last.tempoPct);
       return;
     }
     const song = this.song;
@@ -663,16 +941,35 @@ export class App {
       precisionFloorMs: this.transport.setup?.precisionFloorMs ?? 0,
     });
     const s = last.result.summary;
-    el.hidden = false;
-    this.els.app.classList.add('with-take');
+    const running = this.transport.running;
+    const loopThese = (r: { from: number; to: number }) =>
+      song
+        ? h(
+            'button',
+            {
+              class: 'btn small-btn',
+              type: 'button',
+              disabled: running,
+              'aria-label': `Loop ${rangeText({ from: r.from - 1, to: r.to - 1 })}`,
+              onclick: () => {
+                this.loopSel = { anchor: r.from - 1, cursor: r.to - 1 };
+                this.setLoop(true);
+                this.play();
+              },
+            },
+            'Loop these bars',
+          )
+        : null;
     el.replaceChildren(...nodes(
-      h('h2', {}, last.partialUntil !== null ? 'Take (stopped early)' : 'Take'),
+      h('h2', {}, last.pass !== null ? `Pass ${last.pass}` : last.partial ? 'Take (stopped early)' : 'Take'),
       h('div', { class: 'score' }, h('span', { class: 'readout num', id: 'take-score' }, rep.score), h('span', { class: 'dim' }, 'Score')),
       h('p', { class: 'small dim', id: 'take-score-why' }, EXPLAIN.score),
       h('p', { class: 'small dim' }, `${s.grades.on} On · ${s.grades.close} Close · ${s.grades.off} Off · ${s.grades.missed} missed · ${s.extras} extra`),
       h(
         'dl',
         { class: 'kv' },
+        h('dt', {}, 'Tempo'),
+        h('dd', {}, h('span', { class: 'num', id: 'take-tempo' }, `${last.tempoPct}%`)),
         h('dt', {}, 'Notes'),
         h('dd', {}, h('span', { class: 'num', id: 'take-notes' }, rep.notes), h('div', { class: 'small dim', id: 'take-notes-why' }, EXPLAIN.notes)),
         h('dt', {}, 'Timing'),
@@ -681,8 +978,25 @@ export class App {
         h('dd', {}, h('span', { class: 'num', id: 'take-pushpull' }, rep.pushPull), h('div', { class: 'small dim', id: 'take-pushpull-why' }, EXPLAIN.pushPull)),
       ),
       rep.verdict.reason ? h('p', { class: 'small dim' }, rep.verdict.reason) : null,
+      this.passes.length
+        ? h(
+            'table',
+            { class: 'data', id: 'take-passes' },
+            h('caption', {}, 'Passes'),
+            h('thead', {}, h('tr', {}, ...['Pass', 'Tempo', 'Score'].map((c) => h('th', { scope: 'col' }, c)))),
+            h(
+              'tbody',
+              {},
+              ...this.passes.map((p) =>
+                h('tr', {}, h('th', { scope: 'row', class: 'num' }, String(p.n)), h('td', { class: 'num' }, `${p.tempoPct}%`), h('td', { class: 'num' }, p.result.summary.score === null ? '–' : String(Math.round(p.result.summary.score)))),
+              ),
+            ),
+          )
+        : null,
       h('h3', {}, 'Worst bars'),
-      rep.worst.length ? h('ul', { class: 'worst', id: 'take-worst' }, ...rep.worst.map((w) => h('li', {}, w))) : h('p', { class: 'dim', id: 'take-worst' }, 'Every bar scored 100.'),
+      rep.worst.length
+        ? h('ul', { class: 'worst', id: 'take-worst' }, ...rep.worst.map((w, i) => h('li', {}, h('span', { class: 'worst-line' }, w), loopThese(rep.worstRanges[i]))))
+        : h('p', { class: 'dim', id: 'take-worst' }, 'Every bar scored 100.'),
       rep.groups.length
         ? h(
             'table',
@@ -693,6 +1007,29 @@ export class App {
           )
         : null,
     ));
+  }
+
+  /** A wait-mode take: notes only, no timing verdict (§8). */
+  private renderWaitTake(r: WaitResult, partial: boolean, tempoPct: number) {
+    const pct = (x: number | null) => (x === null ? '–' : `${Math.round(x)}`);
+    this.els.take.replaceChildren(
+      h('h2', {}, partial ? 'Take in wait mode (stopped early)' : 'Take in wait mode'),
+      h('div', { class: 'score' }, h('span', { class: 'readout num', id: 'take-score' }, pct(r.score)), h('span', { class: 'dim' }, 'Score')),
+      h('p', { class: 'small dim', id: 'take-score-why' }, 'Expected notes played, over all expected and wrong notes, out of 100.'),
+      h('p', { class: 'small', id: 'take-wait' }, 'Wait mode scores notes only: playback waited for you, so timing is not judged.'),
+      h(
+        'dl',
+        { class: 'kv' },
+        h('dt', {}, 'Tempo'),
+        h('dd', {}, h('span', { class: 'num', id: 'take-tempo' }, `${tempoPct}%`)),
+        h('dt', {}, 'Notes'),
+        h('dd', {}, h('span', { class: 'num', id: 'take-notes' }, r.notesPct === null ? '–' : `${Math.round(r.notesPct)}%`), h('div', { class: 'small dim', id: 'take-notes-why' }, EXPLAIN.notes)),
+        h('dt', {}, 'Chords'),
+        h('dd', {}, h('span', { class: 'num', id: 'take-chords' }, `${r.advanced} played`), h('div', { class: 'small dim' }, 'Notes and chords completed; playback waited at each.')),
+        h('dt', {}, 'Wrong'),
+        h('dd', {}, h('span', { class: 'num', id: 'take-wrong' }, String(r.wrong)), h('div', { class: 'small dim' }, 'Notes played that were not in the chord being waited for; they did not move playback on.')),
+      ),
+    );
   }
 }
 

@@ -1,0 +1,257 @@
+/**
+ * The practice aids on the transport, on a virtual clock (proposal §8, §9.4): tempo % over the whole timeline, loop
+ * passes judged one by one with the speed trainer, and wait mode holding the timeline at each chord.
+ */
+import { SimulatedOutput, VirtualClock, createPlayer, createScheduler } from '@miditools/core';
+import { readFileSync } from 'node:fs';
+import { describe, expect, test } from 'vitest';
+import { takeEvents } from '../src/files';
+import { nextTempoPct } from '../src/judge';
+import { defaultRoles, partNotes, readSong, type Song } from '../src/song';
+import type { Sound } from '../src/sound/sound';
+import { LEAD_MS, Transport, type PassReport, type TakeEnd, type TakeSetup } from '../src/transport';
+import { conductor, note, smf } from './fixtures.build';
+
+const FIX = decodeURIComponent(new URL('../../../tests/fixtures/practice/', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1');
+const read = (f: string) => new Uint8Array(readFileSync(FIX + f));
+const START = 10_000;
+
+function rig(song: Song) {
+  const clock = new VirtualClock(START);
+  const transport = new Transport(createScheduler(clock), clock);
+  const ends: TakeEnd[] = [];
+  const passes: PassReport[] = [];
+  transport.onEnd = (e) => ends.push(e);
+  transport.onPass = (p) => passes.push(p);
+  const roles = defaultRoles(song.rows);
+  const expected = partNotes(song, roles);
+  const clicks: [number, boolean][] = [];
+  const notes: [number, number][] = [];
+  const sound: Sound = { note: (key, _v, t) => notes.push([key, t]), message() {}, click: (t, a) => clicks.push([t, a]), silence() {} };
+  const player = createPlayer({ clock });
+  const base: TakeSetup = {
+    song,
+    roles,
+    expected,
+    grid: null,
+    strictness: 'normal',
+    countInBars: 0,
+    metronome: false,
+    tempoPct: 100,
+    loop: null,
+    wait: false,
+    latencyMs: 0,
+    precisionFloorMs: 0,
+    input: player,
+    sound,
+    clockOutput: null,
+    player: null,
+  };
+  const view = expected.map((e) => ({ id: e.id, t: e.t, end: e.t + 200, key: Number(e.key), track: 0 }));
+  return { clock, transport, ends, passes, base, view, player, clicks, notes };
+}
+
+describe('tempo %: the whole timeline slows, the windows stay in ms', () => {
+  // Piano (the part) at 0 and 480; Kit (backing) at 0, 480, 960; 125 BPM.
+  const song = readSong(
+    smf([
+      conductor(),
+      [[0, { meta: true, type: 'trackName', text: 'Piano' }], ...note(0, 240, 60), ...note(480, 240, 64)],
+      [[0, { meta: true, type: 'trackName', text: 'Kit' }], ...note(0, 30, 36, 100, 9), ...note(480, 30, 38, 100, 9), ...note(960, 30, 36, 100, 9)],
+    ]),
+    'a.mid',
+  );
+
+  test('at 50 %: count-in, click, backing and MIDI clock at half speed; notes 30 ms late are Close as at 100 %', () => {
+    const r = rig(song);
+    const sent: [number, number][] = [];
+    const out = new SimulatedOutput({ id: 'o', name: 'o', clock: r.clock }, (d, t) => sent.push([d[0], t]));
+    // Played at 2 × 0 + 30 and 2 × 480 + 30 ms: 30 ms late on the slowed timeline.
+    const events = [30, 990].flatMap((t, i) => [
+      { t, data: [0x90, i ? 64 : 60, 90] },
+      { t: t + 100, data: [0x80, i ? 64 : 60, 0] },
+    ]);
+    r.transport.start({ ...r.base, tempoPct: 50, countInBars: 1, metronome: true, clockOutput: out, player: { port: r.player, events } }, r.view);
+    const o = r.transport.origin;
+    // A beat is 480 ms at 100 %, 960 at 50 %: a bar of count-in is 3840 ms.
+    expect(o).toBe(START + LEAD_MS + 3840);
+    r.clock.advance(30_000);
+    expect(r.clicks.slice(0, 6)).toEqual([
+      [o - 3840, true],
+      [o - 2880, false],
+      [o - 1920, false],
+      [o - 960, false],
+      [o, true],
+      [o + 960, false],
+    ]);
+    expect(r.notes).toEqual([
+      [36, o],
+      [38, o + 960],
+      [36, o + 1920],
+    ]);
+    // 62.5 BPM, 24 pulses a quarter: one every 40 ms from Start.
+    expect(sent.slice(0, 3)).toEqual([
+      [0xfa, o],
+      [0xf8, o],
+      [0xf8, o + 40],
+    ]);
+    const end = r.ends[0];
+    if (end.kind !== 'judged') throw new Error(end.kind);
+    expect(end.result.summary.grades.close).toBe(2);
+    expect(end.result.summary.score).toBeCloseTo(70, 9);
+    expect(end.result.summary.pushPullMs).toBeCloseTo(30, 9);
+    // The view runs in piece time: halfway through the second beat of the take is 720 ms of the piece.
+    expect(r.transport.position(o + 1440)).toBe(720);
+  });
+});
+
+describe('a loop with the speed trainer: loop-speed-trainer', () => {
+  const song = readSong(read('loop-speed-trainer.mid'), 'loop-speed-trainer.mid');
+  const want = JSON.parse(readFileSync(FIX + 'loop-speed-trainer.expected.json', 'utf8')).expect;
+
+  function run() {
+    const r = rig(song);
+    let pct = 80;
+    const nexts: number[] = [];
+    r.transport.start(
+      {
+        ...r.base,
+        tempoPct: pct,
+        metronome: true,
+        loop: {
+          range: { from: 0, to: 1 },
+          start: 0,
+          end: 3840,
+          nextTempo: (score) => {
+            pct = nextTempoPct(pct, score);
+            nexts.push(pct);
+            return pct;
+          },
+        },
+        player: { port: r.player, events: takeEvents(read('loop-speed-trainer.take.mid')) },
+      },
+      r.view,
+    );
+    return { ...r, nexts, pct: () => pct };
+  }
+
+  test('each pass is a take of its own with the fixture’s score and tempo; the trainer ends at 95 %', () => {
+    const r = run();
+    const o = r.transport.origin;
+    // Passes are 4800, 4517.6, 4517.6 and 4266.7 ms long (3840 ms at 80, 85, 85, 90 %); stop inside the fifth.
+    r.clock.advanceTo(o + 4800 + 2 * (3840 / 0.85) + 3840 / 0.9 + 1000);
+    expect(r.passes.map((p) => p.n)).toEqual([1, 2, 3, 4]);
+    expect(r.passes.map((p) => p.tempoPct)).toEqual(want.tempo_pcts);
+    r.passes.forEach((p, i) => expect(p.result.summary.score).toBeCloseTo(want[`score_pass${i + 1}`].value, 2));
+    expect(r.passes.reduce((n, p) => n + p.result.summary.grades.missed, 0)).toBe(want.missed);
+    expect(r.passes.reduce((n, p) => n + p.result.summary.extras, 0)).toBe(want.extras);
+    // The fifth pass was planned after the fourth: 95 %.
+    expect(r.pct()).toBe(want.next_tempo_pct);
+    expect(r.nexts.slice(0, 4)).toEqual([85, 85, 90, 95]);
+    r.transport.stop();
+    // Stopped halfway, the fifth pass is dropped; the four stay.
+    expect(r.ends).toEqual([{ kind: 'loop', passes: 4 }]);
+    expect(r.transport.passReports()).toHaveLength(4);
+  });
+
+  test('the timeline runs on across passes: the click of pass 2 starts where pass 1 ends, at the new tempo', () => {
+    const r = run();
+    const o = r.transport.origin;
+    r.clock.advanceTo(o + 6000);
+    const pass2 = r.clicks.filter(([t]) => t >= o + 4800 - 1e-6).slice(0, 2);
+    // A beat is 480 / 0.85 = 564.706 ms at 85 %.
+    expect(pass2[0][0]).toBeCloseTo(o + 4800, 6);
+    expect(pass2[0][1]).toBe(true);
+    expect(pass2[1][0]).toBeCloseTo(o + 4800 + 480 / 0.85, 6);
+    // Eight clicks in pass 1 (two bars), 600 ms apart.
+    expect(r.clicks.filter(([t]) => t < o + 4800 - 1e-6).map(([t]) => t - o)).toEqual([0, 600, 1200, 1800, 2400, 3000, 3600, 4200]);
+    // The view's position starts again at the loop's start.
+    expect(r.transport.position(o + 4800 + 564.70588235)).toBeCloseTo(480, 4);
+  });
+
+  test('the view shows the current pass’s grades and the next pass coming in, still to play', () => {
+    const r = run();
+    const o = r.transport.origin;
+    // 400 ms before pass 1 ends (piece time 4400 × 0.8 = 3520): its notes up to 3360 (played on time) are On; pass 2's
+    // first note shows at 3840. Notes are 200 ms long in this view, so the one at 2880 still reaches into 3000.
+    r.clock.advanceTo(o + 4400);
+    const f = r.transport.frame(r.transport.position(o + 4400), 3000, 4500);
+    expect(f.notes.map((n) => [n.t, n.status])).toEqual([
+      [2880, 'on'],
+      [3120, 'on'],
+      [3360, 'on'],
+      [3600, 'pending'],
+      [3840, 'pending'],
+      [4080, 'pending'],
+      [4320, 'pending'],
+    ]);
+  });
+});
+
+describe('wait mode: wait-mode', () => {
+  const song = readSong(read('wait-mode.mid'), 'wait-mode.mid');
+  const want = JSON.parse(readFileSync(FIX + 'wait-mode.expected.json', 'utf8')).expect;
+
+  function run() {
+    const r = rig(song);
+    r.transport.start({ ...r.base, wait: true, metronome: true, player: { port: r.player, events: takeEvents(read('wait-mode.take.mid')) } }, r.view);
+    return r;
+  }
+
+  test('scores notes only, as expected.json', () => {
+    const r = run();
+    r.clock.advance(20_000);
+    const end = r.ends[0];
+    if (end.kind !== 'wait') throw new Error(end.kind);
+    expect([end.result.advanced, end.result.done, end.result.wrong]).toEqual([want.advanced, want.done, want.wrong]);
+    expect(end.result.score).toBeCloseTo(want.score.value, 2);
+    expect(end.result.notesPct).toBeCloseTo(want.notes_pct.value, 2);
+    expect(end.partial).toBe(false);
+  });
+
+  test('the timeline holds at each chord until it is played; the click waits with it', () => {
+    const r = run();
+    const o = r.transport.origin;
+    // Chords at 0, 480, 960, 1440 (piece ms); played complete at 0, 610, 1200 and 2400 ms of the take.
+    r.clock.advanceTo(o + 530);
+    expect(r.transport.position(o + 530)).toBe(480);
+    r.clock.advanceTo(o + 700);
+    expect(r.transport.position(o + 700)).toBe(570);
+    r.clock.advanceTo(o + 1150);
+    expect(r.transport.position(o + 1150)).toBe(960);
+    // At 700: 60, 64 and 67 played, 65 still to play; the wrong 61 shows where the timeline was (300).
+    const f = r.transport.frame(570, -2000, 3000);
+    expect(f.notes.map((n) => [n.key, n.status])).toEqual([
+      [60, 'on'],
+      [64, 'on'],
+      [67, 'on'],
+      [65, 'pending'],
+      [62, 'pending'],
+      [65, 'pending'],
+      [69, 'pending'],
+    ]);
+    expect(f.extras).toEqual([{ t: 300, key: 61 }]);
+    r.clock.advance(20_000);
+    // Beats at 0, 480, 960 and 1440 of the piece click when the timeline gets there: 0, 610, 1200, 2400.
+    expect(r.clicks).toEqual([
+      [o, true],
+      [o + 610, false],
+      [o + 1200, false],
+      [o + 2400, false],
+    ]);
+  });
+
+  test('stopped before the last chord: judged over the chords completed', () => {
+    const r = run();
+    const o = r.transport.origin;
+    r.clock.advanceTo(o + 1300);
+    r.transport.stop();
+    const end = r.ends[0];
+    if (end.kind !== 'wait') throw new Error(end.kind);
+    // Chords 60 | 64+67 | 65 done (4 notes), the wrong 61 on the way: 100 × 4 / (4 + 1) = 80.
+    expect(end.partial).toBe(true);
+    expect(end.result.advanced).toBe(3);
+    expect(end.result.wrong).toBe(1);
+    expect(end.result.score).toBeCloseTo(80, 9);
+  });
+});
