@@ -21,13 +21,13 @@ import {
 } from '@miditools/core';
 import { h, noteName, select } from '@miditools/ui';
 import { takeEvents } from './files';
-import { TEMPO_MAX_PCT, TEMPO_MIN_PCT, atTempo, clampTempoPct, nextTempoPct, type Subdivision, type TakeResult, type WaitResult } from './judge';
-import { STRIP_KEYS, barAt, loopPart, rangeMs, rangeOf, rangeText, stripKey, stripPosition, type BarRange, type StripKey, type StripSelection } from './loop';
+import { TEMPO_MAX_PCT, TEMPO_MIN_PCT, clampTempoPct, nextTempoPct, type Subdivision, type TakeResult, type WaitResult } from './judge';
+import { STRIP_KEYS, barAt, rangeMs, rangeOf, rangeText, stripKey, stripPosition, type BarRange, type StripKey, type StripSelection } from './loop';
 import { demoTake } from './sim/demotake';
 import { ROLES, defaultRoles, drumLanes, partNotes, playsDrums, readSong, type Role, type Song } from './song';
 import { BrowserSound, MidiSound, type Sound } from './sound/sound';
 import { EXPLAIN, barShades, takeReport } from './take/report';
-import { Transport, type LoopSetup, type PassReport, type TakeEnd, type ViewNote } from './transport';
+import { Transport, type LoopSetup, type PlayerTake, type PassReport, type TakeEnd, type ViewNote } from './transport';
 import { draw, readPalette, type Palette } from './view/falling';
 import { fitRange, keyboard, lanes, type Column } from './view/geometry';
 
@@ -40,8 +40,6 @@ const GRID_RANGE: [number, number] = [36, 96];
 const GRADE_NAMES = { pending: 'To play', on: 'On', close: 'Close', off: 'Off', missed: 'Missed' } as const;
 /** Tempo step of the +/− keys and the tempo field, % (proposal §8). */
 const TEMPO_STEP_PCT = 5;
-/** Loop passes the simulated player's demo take plays. */
-const DEMO_PASSES = 4;
 const FOUR_FOUR = { count: 4, unit: 4 };
 const ROLE_LABELS: Record<Role, string> = { play: 'Play', backing: 'Backing', mute: 'Mute' };
 
@@ -51,7 +49,7 @@ export interface PracticeTestHook {
   /** The last judged take's (or loop pass's) summary, or null. */
   summary(): TakeResult['summary'] | null;
   /** The finished passes of the last loop: tempo % and score of each. */
-  passes(): { n: number; tempoPct: number; score: number | null }[];
+  passes(): { n: number; tempoPct: number; score: number | null; missed: number; extras: number }[];
   /** The last wait-mode take, or null. */
   wait(): Pick<WaitResult, 'advanced' | 'done' | 'wrong' | 'score' | 'notesPct'> | null;
   /** The tempo % as set. */
@@ -138,7 +136,7 @@ export class App {
     return {
       setTake: (bytes) => (this.testTake = bytes ? takeEvents(Uint8Array.from(bytes)) : null),
       summary: () => (this.last?.kind === 'take' ? this.last.result.summary : null),
-      passes: () => this.passes.map((p) => ({ n: p.n, tempoPct: p.tempoPct, score: p.result.summary.score })),
+      passes: () => this.passes.map((p) => ({ n: p.n, tempoPct: p.tempoPct, score: p.result.summary.score, missed: p.result.summary.grades.missed, extras: p.result.summary.extras })),
       wait: () => {
         if (this.last?.kind !== 'wait') return null;
         const { advanced, done, wrong, score, notesPct } = this.last.result;
@@ -348,8 +346,7 @@ export class App {
         },
       };
     }
-    let playerEvents: PlayerEvent[] | null = null;
-    if (input === this.player) playerEvents = this.testTake ?? this.demo(expected, grid, loop);
+    const playerTake: PlayerTake | null = input !== this.player ? null : this.testTake ? { events: this.testTake } : this.demo(grid);
     const out: MidiOutputPort | null = this.outputId !== BROWSER ? this.hub.output(this.outputId) : null;
     this.problem = this.problem?.kind === 'file' ? this.problem : null;
     this.last = null;
@@ -373,7 +370,7 @@ export class App {
         input,
         sound: this.sound(),
         clockOutput: this.sendClock && !wait ? out : null,
-        player: playerEvents ? { port: this.player, events: playerEvents } : null,
+        player: playerTake ? { port: this.player, ...playerTake } : null,
       },
       this.viewNotes,
     );
@@ -381,16 +378,9 @@ export class App {
     this.loop();
   }
 
-  /** The simulated player's demo take: the part (or a few passes of the loop) at the tempo %, a little behind. */
-  private demo(expected: ReturnType<typeof partNotes>, grid: { subdivision: Subdivision; bpm: number } | null, loop: LoopSetup | null): PlayerEvent[] {
-    if (grid) return gridDemo(grid.bpm, this.subdivision);
-    if (loop) {
-      const part = loopPart(expected, this.song!.barStarts, loop.range, loop);
-      const len = loop.end - loop.start;
-      const passes = Array.from({ length: DEMO_PASSES }, (_, k) => part.expected.map((n) => ({ ...n, t: n.t + k * len }))).flat();
-      return demoTake(atTempo(passes, this.tempoPct), this.drums);
-    }
-    return demoTake(atTempo(expected, this.wait ? 100 : this.tempoPct), this.drums);
+  /** What the simulated player plays without a take file: against the grid a few bars on the beat, else the part. */
+  private demo(grid: { subdivision: Subdivision; bpm: number } | null): PlayerTake {
+    return grid ? { events: gridDemo(grid.bpm, this.subdivision) } : { demo: { drums: this.drums } };
   }
 
   stop() {

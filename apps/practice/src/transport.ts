@@ -39,6 +39,7 @@ import {
   loopPass,
   offWindowMs,
   passCutoff,
+  percent,
   sliceTake,
   startWait,
   waitStep,
@@ -54,6 +55,7 @@ import {
 } from './judge';
 import { loopPart, passBarStarts, type BarRange } from './loop';
 import type { Role, Song } from './song';
+import { demoStream, demoTake } from './sim/demotake';
 import { GuardedOutput } from './sound/guard';
 import type { Sound } from './sound/sound';
 import { SegmentFeed, beatsFrom, clockOf, listStream, pieceAt, segmentAt, type PieceEvent, type Segment } from './timeline';
@@ -105,9 +107,12 @@ export interface TakeSetup {
   sound: Sound | null;
   /** MIDI clock and Start/Stop go here when set (not in wait mode). */
   clockOutput: MidiOutputPort | null;
-  /** The simulated player and the take it plays, from the take's start. */
-  player: { port: SimulatedPlayer; events: readonly PlayerEvent[] } | null;
+  /** The simulated player and what it plays. */
+  player: (PlayerTake & { port: SimulatedPlayer }) | null;
 }
+
+/** What the simulated player plays: a take (times ms from the take's start), or the demo of the part. */
+export type PlayerTake = { events: readonly PlayerEvent[] } | { demo: { drums: boolean } };
 
 export type TakeEnd =
   | { kind: 'judged'; result: TakeResult; played: PlayedNote[]; /** ms of the take it was judged up to, when stopped early. */ until: number | null }
@@ -299,7 +304,7 @@ export class Transport {
       } else mc.start(origin);
     }
     if (setup.input) this.stopListening = setup.input.addListener((m) => this.receive(m));
-    setup.player?.port.play(setup.player.events, origin);
+    this.startPlayer(setup, origin);
 
     if (setup.loop) this.addPass(setup.loop, rate * 100);
     else if (song && !setup.wait) {
@@ -308,6 +313,24 @@ export class Transport {
       const last = expected.length ? expected[expected.length - 1].t : 0;
       const endAt = origin + Math.max(song.durationMs / rate, last + offWindowMs(setup.strictness)) + END_TAIL_MS;
       this.timers.push(this.clock.at(endAt, () => this.finish(endAt, false)));
+    }
+  }
+
+  /**
+   * A take file plays as recorded. The demo follows the timeline like backing, so a loop pass at a new tempo is
+   * played at that tempo; the player gets each note as its segment is planned (emitAt adds to what is queued, where
+   * play() would drop the previous pass's notes still pending). In wait mode the segments hold at each chord until it
+   * is played, so a demo fed through them would never reach it: there the demo plays the part as a fixed take at 100 %.
+   */
+  private startPlayer(setup: TakeSetup, origin: number) {
+    const pl = setup.player;
+    if (!pl) return;
+    if ('events' in pl) pl.port.play(pl.events, origin);
+    else if (setup.wait) pl.port.play(demoTake(setup.expected, pl.demo.drums), origin);
+    else {
+      pl.port.stop();
+      const send = (e: PlayerEvent) => pl.port.emitAt(e.t, e.data);
+      this.handles.push(this.scheduler.add(new SegmentFeed(this.segs, demoStream(setup.expected, pl.demo.drums, send, origin))));
     }
   }
 
@@ -461,7 +484,7 @@ export class Transport {
     const open = r.notes.length - settled.length;
     const denom = r.notes.length + r.extras.length;
     if (!denom) return null;
-    const high = (100 * (settled.reduce((c, n) => c + n.credit, 0) + open)) / denom;
+    const high = percent(settled.reduce((c, n) => c + n.credit, 0) + open, denom);
     if (high < SPEED_TRAINER_PASS_SCORE) return high;
     return undefined;
   }
