@@ -70,7 +70,15 @@ export interface AutosaveStore {
 
 const idbStore: AutosaveStore = {
   put: autosave,
-  remove: () => storeDelete('score', 'current').catch(() => undefined),
+  // Only when a copy is there: deleting stamps the namespace as modified, which the storage view's clear removed.
+  // The read is queued behind any write already issued, so it sees a save that landed after the clear.
+  remove: async () => {
+    try {
+      if ((await storeGet('score', 'current')) !== undefined) await storeDelete('score', 'current');
+    } catch {
+      /* storage unavailable: nothing was saved */
+    }
+  },
 };
 
 /** Saves the project a moment after the last change, and forgets it when the saved copy is deleted. */

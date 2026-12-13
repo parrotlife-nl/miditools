@@ -75,9 +75,10 @@ describe('Autosaver', () => {
     return {
       store: { put: (p: Project) => op(() => (saved = p.score?.meta.title ?? '')), remove: () => op(() => (saved = null)) },
       clear: () => op(() => (saved = null)),
+      // Runs the next write, then lets everything waiting on it (callbacks, the next write being issued) settle.
       step: async () => {
         queue.shift()?.();
-        await Promise.resolve();
+        for (let i = 0; i < 10; i++) await Promise.resolve();
       },
       get saved() {
         return saved;
@@ -119,7 +120,6 @@ describe('Autosaver', () => {
       a.queue();
       vi.advanceTimersByTime(800);
       await st.step();
-      await Promise.resolve();
       expect(st.saved).toBe('take');
       expect(saves).toBe(1);
     } finally {
