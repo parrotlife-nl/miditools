@@ -18,8 +18,8 @@ export function statusBadge(s: VerificationStatus): HTMLElement {
  * the section with its own scope, so a status that covers one fact ("engine.cc_types VCO 1 wave positions") is read
  * next to what it covers rather than as a verdict on the whole section.
  */
-export function provenanceLine(p: DeviceProfile, section: ProfileSection): HTMLElement {
-  const pv = sectionProvenance(p, section);
+export function provenanceLine(p: DeviceProfile, section: ProfileSection, mine = false): HTMLElement {
+  const pv = sectionProvenance(p, section, mine);
   const statuses = pv.origin === 'none' ? [] : pv.statuses.length ? pv.statuses.map(statusBadge) : [h('span', { class: 'status weak', 'data-status': 'none' }, 'No source given')];
   return h(
     'div',
@@ -67,15 +67,15 @@ const MISSING: Record<ProfileSection, string> = {
 };
 
 export const DEVICE_SECTIONS: ProfileSection[] = ['identity', 'voices', 'controls', 'triggers', 'programs', 'engine', 'sequencer', 'storage', 'timing'];
-export const sectionId = (s: ProfileSection | 'sources' | 'notes' | 'test' | 'sandbox') => `sec-${s}`;
+export const sectionId = (s: ProfileSection | 'sources' | 'notes' | 'test' | 'sandbox' | 'contribute') => `sec-${s}`;
 
-function section(p: DeviceProfile, s: ProfileSection, body: () => Child | Child[]): HTMLElement {
+function section(p: DeviceProfile, s: ProfileSection, body: () => Child | Child[], mine: boolean): HTMLElement {
   const has = sectionHasData(p, s);
   return h(
     'section',
     { class: `sec${has ? '' : ' missing'}`, id: sectionId(s), 'aria-labelledby': `${sectionId(s)}-h` },
     h('h2', { id: `${sectionId(s)}-h`, tabindex: -1 }, SECTION_TITLE[s]),
-    provenanceLine(p, s),
+    provenanceLine(p, s, mine),
     has ? body() : h('p', { class: 'empty-sec' }, MISSING[s]),
   );
 }
@@ -378,7 +378,7 @@ function noteItem(n: string): HTMLElement {
 /** The device's MIDI Guide CSV at the pinned commit: the pin's path is manufacturer/device without .csv. */
 export const midiGuideFileUrl = (pin: MidiGuidePin): string => `${pin.repository}/blob/${pin.commit}/${pin.path.split('/').map(encodeURIComponent).join('/')}.csv`;
 
-function sources(p: DeviceProfile): HTMLElement {
+function sources(p: DeviceProfile, mine?: MinePage): HTMLElement {
   const guide = p.base.midi_guide;
   return h(
     'section',
@@ -392,7 +392,17 @@ function sources(p: DeviceProfile): HTMLElement {
       { class: 'group' },
       h('h3', {}, 'Built from'),
       facts([
-        ['MIDI Guide', guide ? h('a', { href: midiGuideFileUrl(guide), rel: 'noopener' }, `${guide.path}.csv @ ${guide.commit.slice(0, 7)}`) : p.id === GENERAL_MIDI_ID ? 'Not used: built-in General MIDI' : 'Not in MIDI Guide'],
+        ...(mine ? [['My device', `${mine.started}. Kept in this browser only.`] as [string, Child]] : []),
+        [
+          'MIDI Guide',
+          guide
+            ? h('a', { href: midiGuideFileUrl(guide), rel: 'noopener' }, `${guide.path}.csv @ ${guide.commit.slice(0, 7)}`, mine ? ' (rows started from it and may be changed here)' : '')
+            : mine
+              ? 'Not from MIDI Guide: the rows are your own'
+              : p.id === GENERAL_MIDI_ID
+                ? 'Not used: built-in General MIDI'
+                : 'Not in MIDI Guide',
+        ],
         ['Overrides', p.base.overrides.length ? h('span', {}, ...p.base.overrides.map((u, i) => [i ? ', ' : '', h('a', { href: u, rel: 'noopener' }, u)]).flat()) : 'None'],
       ]),
     ),
@@ -418,29 +428,55 @@ function notes(p: DeviceProfile): HTMLElement {
 
 const BODY: Record<ProfileSection, (p: DeviceProfile, test?: TestHooks) => HTMLElement> = { identity, voices, controls, triggers, programs, engine, sequencer, storage, timing };
 
-/**
- * The whole device page body; with `test`, the Test on the device section and its Play buttons and sliders, and with
- * `sandbox`, the SysEx sandbox section after it.
- */
-export function devicePage(p: DeviceProfile, test?: TestHooks, sandbox?: { section: HTMLElement }): HTMLElement {
+/** What a My device's page says on top of a built-in's: that it is the user's, how it started, where to edit it. */
+export interface MinePage {
+  label: string;
+  started: string;
+  editHref: string;
+}
+
+export interface DevicePageParts {
+  /** Test on the device; its Play buttons and sliders in the tables. */
+  test?: TestHooks;
+  /** The SysEx sandbox section, after Test on the device. */
+  sandbox?: { section: HTMLElement };
+  /** The Contribute section, after Notes. */
+  contribute?: HTMLElement;
+  /** Set for a My device. */
+  mine?: MinePage;
+}
+
+/** The whole device page body, with the parts given. */
+export function devicePage(p: DeviceProfile, parts: DevicePageParts = {}): HTMLElement {
+  const { test, sandbox, contribute, mine } = parts;
   const page = h(
     'article',
     { class: 'device', 'aria-label': deviceName(p.manufacturer, p.model) },
-    h('header', { class: 'dhead' }, h('h1', {}, deviceName(p.manufacturer, p.model)), p.engine?.device_type ? h('span', { class: 'dim' }, TYPE_LABEL[p.engine.device_type]) : null),
+    h(
+      'header',
+      { class: 'dhead' },
+      h('h1', {}, deviceName(p.manufacturer, p.model)),
+      mine ? h('span', { class: 'chip mine' }, 'My device') : null,
+      p.engine?.device_type ? h('span', { class: 'dim' }, TYPE_LABEL[p.engine.device_type]) : null,
+      mine ? h('a', { class: 'btn', href: mine.editHref }, 'Edit') : null,
+    ),
+    mine && mine.label !== deviceName(p.manufacturer, p.model) ? h('p', { class: 'dim mine-label' }, `In My devices as “${mine.label}”`) : null,
     test ? test.section : null,
     sandbox ? sandbox.section : null,
-    ...DEVICE_SECTIONS.map((s) => section(p, s, () => BODY[s](p, test))),
-    sources(p),
+    ...DEVICE_SECTIONS.map((s) => section(p, s, () => BODY[s](p, test), !!mine)),
+    sources(p, mine),
     notes(p),
+    contribute ?? null,
   );
   test?.bind(page);
   return page;
 }
 
-export const SECTION_NAV: [ProfileSection | 'sources' | 'notes' | 'test' | 'sandbox', string][] = [
+export const SECTION_NAV: [ProfileSection | 'sources' | 'notes' | 'test' | 'sandbox' | 'contribute', string][] = [
   ['test', 'Test on the device'],
   ['sandbox', 'SysEx sandbox'],
   ...DEVICE_SECTIONS.map((s) => [s, SECTION_TITLE[s]] as [ProfileSection, string]),
   ['sources', 'Sources'],
   ['notes', 'Notes'],
+  ['contribute', 'Contribute'],
 ];

@@ -67,7 +67,7 @@ function page(p = profile()) {
   let sandbox: SandboxPanel | null = null;
   const test = new TestPanel(new MidiHub({ sysex: true }), p, { scheduler, onChange: () => sandbox?.portsChanged() });
   sandbox = new SandboxPanel(p, { scheduler, ports: () => test.sysexPorts(), channel: () => test.midiChannel });
-  const el = devicePage(p, test, sandbox);
+  const el = devicePage(p, { test, sandbox });
   document.body.replaceChildren(el);
   const s = test.sim.output;
   const out = el.querySelector<HTMLSelectElement>('#test-out')!;

@@ -111,6 +111,21 @@ describe('notes', () => {
     expect(got.find((g) => g.data[0] === 0x80)!.t).toBe(50);
   });
 
+  test('leaving after the Note Off was handed to the port does not send it twice', async () => {
+    const clock = new VirtualClock();
+    const { output, got } = recorder(clock);
+    const t = tester(clock, output, 1);
+    t.playNote(60);
+    // The Note Off at 300 is handed over from 100 (200 ms look-ahead): the port holds it.
+    await step(clock, 150);
+    t.dispose();
+    await step(clock, 1000);
+    expect(got).toEqual([
+      { t: 0, data: [0x90, 0x3c, 0x64] },
+      { t: 300, data: [0x80, 0x3c, 0x00] },
+    ]);
+  });
+
   test('a changed channel applies to the next note', async () => {
     const clock = new VirtualClock();
     const { output, got } = recorder(clock);
