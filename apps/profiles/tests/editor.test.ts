@@ -1,0 +1,95 @@
+// @vitest-environment jsdom
+/** Editing a My device: a change is saved; problems from core's schema stand next to their fields and nothing is saved. */
+import { describe, expect, test } from 'vitest';
+import type { DeviceProfile } from '@miditools/core';
+import { DeviceEditor } from '../src/editor';
+import { deviceRows, fromCsvFiles, type MyDevice } from '../src/mine';
+import { sectionProvenance } from '../src/provenance';
+
+const CSV = 'manufacturer,device,section,parameter_name,parameter_description,cc_msb,cc_lsb,cc_min_value,cc_max_value,cc_default_value,nrpn_msb,nrpn_lsb,nrpn_min_value,nrpn_max_value,nrpn_default_value,orientation,notes,usage\nAcme,Box,Filter,Cutoff,,74,,0,127,,,,,,,,,\n';
+
+function device(): MyDevice {
+  const r = fromCsvFiles([{ name: 'Box.csv', text: CSV }], { key: 'dedit', now: new Date('2026-12-01T00:00:00Z') });
+  if (!('device' in r)) throw new Error('fixture does not import');
+  return r.device;
+}
+
+function editor() {
+  const saved: MyDevice[] = [];
+  const ed = new DeviceEditor(device(), { save: async (d) => void saved.push(d), cancelHref: '#/mine/dedit' });
+  document.body.replaceChildren(ed.element);
+  const set = (label: string, value: string) => {
+    const el = [...ed.element.querySelectorAll<HTMLInputElement>('input, textarea')].find((i) => i.getAttribute('aria-label') === label || (i.id && ed.element.querySelector(`label[for="${i.id}"]`)?.textContent === label))!;
+    el.value = value;
+    el.dispatchEvent(new Event('input'));
+    return el;
+  };
+  return { ed, saved, set };
+}
+
+describe('editing', () => {
+  test('a renamed CC row is saved as MIDI Guide CSV', async () => {
+    const { ed, saved, set } = editor();
+    set('Parameter name, row 1', 'Filter cutoff');
+    expect(await ed.submit()).toEqual([]);
+    expect(saved).toHaveLength(1);
+    expect(deviceRows(saved[0]).controls).toEqual([{ section: 'Filter', parameter_name: 'Filter cutoff', cc_msb: 74, cc_min_value: 0, cc_max_value: 127 }]);
+    expect(saved[0].controlsCsv.split('\n')[1]).toBe('Acme,Box,Filter,Filter cutoff,,74,,0,127,,,,,,,,,');
+  });
+
+  test('a CC number the schema refuses: said next to the cell, nothing saved', async () => {
+    const { ed, saved, set } = editor();
+    const cc = set('CC MSB, row 1', '300');
+    const problems = await ed.submit();
+    expect(problems).toEqual([{ field: 'controls.0.cc_msb', message: '/controls[0]/cc_msb: above 127' }]);
+    expect(saved).toEqual([]);
+    expect(cc.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(cc.getAttribute('aria-describedby')!)?.textContent).toBe('CC row 1, CC MSB: above 127');
+    expect(ed.element.querySelector('[role="alert"]')?.textContent).toContain('1 problem to fix before saving');
+  });
+
+  test('a number that is not whole and a bad profile id stand next to their fields', async () => {
+    const { ed, saved, set } = editor();
+    set('Polyphony', 'four');
+    const problems = await ed.submit();
+    expect(problems).toEqual([{ field: 'engine.polyphony', message: 'engine.polyphony: “four” is not a whole number' }]);
+    set('Polyphony', '4');
+    const id = set('Profile id', 'Box 2');
+    const again = await ed.submit();
+    expect(again.map((p) => p.field)).toEqual(['identity.id']);
+    expect(id.getAttribute('aria-invalid')).toBe('true');
+    expect(saved).toEqual([]);
+  });
+});
+
+describe('a My device’s provenance', () => {
+  const p = (extra: Partial<DeviceProfile>): DeviceProfile => ({
+    app: 'miditools',
+    kind: 'device-profile',
+    schemaVersion: 1,
+    id: 'box',
+    manufacturer: 'Acme',
+    model: 'Box',
+    identity: { id: 'box', manufacturer: 'Acme', model: 'Box' },
+    controls: [{ parameter_name: 'Cutoff', cc_msb: 74, origin: 'extension' }],
+    triggers: [],
+    voices: {},
+    engine: { polyphony: 2 },
+    sources: [],
+    notes: [],
+    base: { midi_guide: null, overrides: [] },
+    layers: { midi_guide: false, extension: true, overrides: 0 },
+    attribution: [],
+    ...extra,
+  });
+
+  test('“My device”, untested unless a source says otherwise; rows from a MIDI Guide copy stay community data', () => {
+    expect(sectionProvenance(p({}), 'engine', true)).toEqual({ origin: 'mine', overrides: [], sources: [], statuses: ['untested'] });
+    expect(sectionProvenance(p({}), 'controls', true).statuses).toEqual(['untested']);
+    const src = { about: ['engine'], source: 'Manual', status: 'documentation' as const };
+    expect(sectionProvenance(p({ sources: [src] }), 'engine', true).statuses).toEqual(['documentation']);
+    const pinned = p({ base: { midi_guide: { repository: 'https://github.com/pencilresearch/midi', commit: 'c'.repeat(40), path: 'Acme/Box' }, overrides: [] } });
+    expect(sectionProvenance(pinned, 'controls', true).statuses).toEqual(['community']);
+    expect(sectionProvenance(p({}), 'timing', true)).toEqual({ origin: 'none', overrides: [], sources: [], statuses: [] });
+  });
+});

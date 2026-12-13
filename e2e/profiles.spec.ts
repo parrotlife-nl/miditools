@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 
 test('browse, search, open a device and read where its facts come from', async ({ page }) => {
   await page.goto('/profiles/');
@@ -176,4 +177,76 @@ test('SysEx sandbox: a device without SysEx storage recipes says so', async ({ p
   await expect(sbx.getByRole('heading', { name: 'No SysEx storage recipes for this device' })).toBeVisible();
   await expect(sbx).toContainText('files on a card or drive');
   await expect(sbx.getByLabel('Messages to send (hex)')).toBeVisible();
+});
+
+/** A small synthetic MIDI Guide CSV, written for this test. */
+const CSV_HEADER = 'manufacturer,device,section,parameter_name,parameter_description,cc_msb,cc_lsb,cc_min_value,cc_max_value,cc_default_value,nrpn_msb,nrpn_lsb,nrpn_min_value,nrpn_max_value,nrpn_default_value,orientation,notes,usage';
+const BOX_CSV = `${CSV_HEADER}\nAcme,Box Two,Filter,Cutoff,,74,,0,127,,,,,,,,,\nAcme,Box Two,Filter,Resonance,,71,,0,127,,,,,,,,,\n`;
+
+test('My devices: import a CSV, edit a CC name, open its page, export CSV and .mtdevice, delete it', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/profiles/');
+  await page.getByRole('navigation', { name: 'Profiles' }).getByRole('link', { name: 'My devices' }).click();
+  await expect(page).toHaveURL(/#\/mine$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'My devices' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No devices of your own yet' })).toBeVisible();
+  await expect(page.getByText('Kept in this browser only.')).toBeVisible();
+
+  await page.getByLabel('Start from').selectOption({ label: 'A MIDI Guide CSV file' });
+  await page.getByLabel('MIDI Guide CSV files').setInputFiles({ name: 'Box Two.csv', mimeType: 'text/csv', buffer: Buffer.from(BOX_CSV) });
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(page).toHaveURL(/#\/mine\/d[a-z0-9]+\/edit$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Edit Acme Box Two' })).toBeVisible();
+
+  await page.getByLabel('Parameter name, row 1').fill('Filter cutoff');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+
+  await page.getByRole('navigation', { name: 'Profiles' }).getByRole('link', { name: 'My devices' }).click();
+  const mine = page.getByRole('table', { name: 'My devices' });
+  const row = mine.getByRole('row').filter({ hasText: 'Acme Box Two' });
+  await expect(row).toContainText('Imported from Box Two.csv');
+  await row.getByRole('link', { name: 'Acme Box Two', exact: true }).click();
+  await expect(page).toHaveURL(/#\/mine\/d[a-z0-9]+$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Acme Box Two' })).toBeVisible();
+  await expect(page.locator('.dhead')).toContainText('My device');
+  const filter = page.locator('#sec-controls').getByRole('group', { name: 'Filter' });
+  await expect(filter.getByRole('row').filter({ hasText: 'Filter cutoff' }).getByRole('cell').nth(1)).toHaveText('CC 74');
+  await expect(page.locator('#sec-controls')).toContainText('Untested');
+
+  const contribute = page.locator('#sec-contribute');
+  const [csv] = await Promise.all([page.waitForEvent('download'), contribute.getByRole('button', { name: 'CC rows (.csv)' }).click()]);
+  expect(csv.suggestedFilename()).toBe('Box Two.csv');
+  expect(readFileSync((await csv.path())!, 'utf8')).toBe(`${CSV_HEADER}\nAcme,Box Two,Filter,Filter cutoff,,74,,0,127,,,,,,,,,\nAcme,Box Two,Filter,Resonance,,71,,0,127,,,,,,,,,\n`);
+  await expect(contribute.getByRole('button', { name: 'Note rows (.triggers.csv)' })).toBeDisabled();
+
+  const [ext] = await Promise.all([page.waitForEvent('download'), contribute.getByRole('button', { name: 'Extension (.mtdevice)' }).click()]);
+  expect(ext.suggestedFilename()).toBe('Box Two.mtdevice');
+  const json = JSON.parse(readFileSync((await ext.path())!, 'utf8'));
+  expect(json).toMatchObject({
+    app: 'miditools',
+    kind: 'device-extension',
+    schemaVersion: 1,
+    identity: { id: 'boxtwo', manufacturer: 'Acme', model: 'Box Two' },
+    sources: [{ about: ['controls'], source: 'Imported from Box Two.csv', status: 'untested' }],
+  });
+  expect(json.created).toMatch(/^\d{4}-\d\d-\d\d/);
+  await expect(contribute.getByLabel('Attribution')).toContainText('CC BY-SA 4.0');
+  await expect(contribute.getByRole('list', { name: 'What’s missing' })).toContainText('Identity: SysEx manufacturer id');
+
+  await page.getByRole('link', { name: '← My devices' }).click();
+  await row.getByRole('button', { name: 'Delete Acme Box Two' }).click();
+  await row.getByRole('group', { name: 'Confirm delete' }).getByRole('button', { name: 'Delete Acme Box Two' }).click();
+  await expect(page.getByRole('heading', { name: 'No devices of your own yet' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('My devices: a file that is not MIDI Guide CSV shows what is wrong and saves nothing', async ({ page }) => {
+  await page.goto('/profiles/#/mine');
+  await page.getByLabel('MIDI Guide CSV files').setInputFiles({ name: 'notes.csv', mimeType: 'text/csv', buffer: Buffer.from('name,cc\nCutoff,74\n') });
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  const alert = page.getByRole('alert').filter({ hasText: 'These files can’t be imported' });
+  await expect(alert).toContainText('notes.csv: Not a MIDI Guide CC CSV');
+  await expect(page.getByRole('heading', { name: 'No devices of your own yet' })).toBeVisible();
 });
