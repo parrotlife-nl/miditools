@@ -95,7 +95,10 @@
         "default_register": { "enum": ["low", "mid", "high"] },
         "clock_sync": { "type": "boolean", "description": "Needs a streamed MIDI clock to keep time, or benefits from it (tempo-synced LFO, delay)." },
         "accent_velocity": { "type": "integer", "minimum": 1, "maximum": 127 },
-        "velocity_response": { "enum": ["loudness", "accent", "program", "none"] },
+        "velocity_response": {
+          "enum": ["loudness", "accent", "program", "none"],
+          "description": "What a note's velocity changes. loudness: harder playing makes the note louder. accent: notes at or above accent_velocity play accented, softer ones play normally. program: the sound program decides, so it differs from sound to sound. none: every note plays the same however hard it is played. Labels and descriptions for display: VELOCITY_RESPONSE in @miditools/core."
+        },
         "cc_types": {
           "type": "object",
           "description": "Per MIDI Guide control row, where MIDI Guide's orientation is not enough.",

@@ -231,6 +231,7 @@ overrides }`, two booleans and the number of overrides applied (General MIDI: `{
 `validateProfile`, `validateProfileIndex` and `validateVocabulary` check the envelope first and refuse another `schemaVersion` with a clear
 message, then the JSON Schema in `profiles/schemas/`. `parseMidiGuideControls` / `writeMidiGuideControls` (and the
 `Triggers` pair) read and write MIDI Guide CSV unchanged, for imports and upstream contributions.
+`VELOCITY_RESPONSE` gives each `engine.velocity_response` value a label and one plain sentence, so every tool words it the same.
 
 **Vocabulary** (`vocabulary()`, bundled): `vocabularyMode('dorian')` (intervals, MusicXML name; `harmonic_minor`
 exports as `minor`), `modePitchClasses`, `parseNumeral('vii7b5')`, `parseChordSymbol('Am7')`, `swingPreset(58)`,
