@@ -39,8 +39,13 @@ function events(bytes: Uint8Array) {
 const files = midiFiles(ROOT);
 
 describe('round-trip corpus', () => {
-  test('the corpus covers every fixture group', () => {
-    expect(new Set(files.map((f) => f.split('/')[0]))).toEqual(new Set(['midas', 'score', 'toolbox']));
+  test('the corpus covers every fixture group that holds MIDI files', () => {
+    // Groups come from the folder itself, so a new tool's fixtures join the corpus without a change here.
+    const groups = readdirSync(ROOT, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && midiFiles(`${ROOT}/${e.name}`).length)
+      .map((e) => e.name);
+    expect(groups).toContain('toolbox');
+    expect(new Set(files.map((f) => f.split('/')[0]))).toEqual(new Set(groups));
   });
 
   test.each(files)('%s keeps its events through open and export', (f) => {
