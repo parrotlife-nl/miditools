@@ -210,6 +210,12 @@ describe('latency calibration (§9.6): applied once and only once', () => {
     expect(() => calibrate(sliceTake(once, -Infinity, Infinity).notes, 30)).toThrow(TypeError);
   });
 
+  test('a copy of calibrated notes, or raw notes mixed with one, cannot be calibrated again', () => {
+    const once = calibrate([pl(1030, 60)], 30);
+    expect(() => calibrate(once.notes.slice(), 30)).toThrow(TypeError);
+    expect(() => calibrate([pl(2000, 62), ...once.notes], 30)).toThrow(TypeError);
+  });
+
   test('the raw notes are not changed', () => {
     calibrate(raw, 23);
     expect(raw[0].t).toBe(23);

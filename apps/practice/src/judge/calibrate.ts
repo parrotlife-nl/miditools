@@ -17,12 +17,14 @@ export interface CalibratedTake {
   readonly [calibrated]: true;
 }
 
-/** Takes made here, and their notes arrays: neither may be calibrated again. */
+/** Takes made here, their notes arrays and every calibrated note: none may be calibrated again, copied or not. */
 const made = new WeakSet<object>();
 
 /** Subtract `latencyMs` from every played time (a positive latency means the player heard the click late). */
 export function calibrate(played: readonly PlayedNote[], latencyMs: number): CalibratedTake {
-  if (made.has(played as object) || !Array.isArray(played)) throw new TypeError('calibrate: the take is already calibrated');
+  if (made.has(played as object) || !Array.isArray(played) || played.some((p) => made.has(p))) {
+    throw new TypeError('calibrate: the take is already calibrated');
+  }
   if (!Number.isFinite(latencyMs)) throw new RangeError(`calibrate: latencyMs must be a finite number (got ${latencyMs})`);
   const notes = played.map((p) => ({ ...p, t: p.t - latencyMs })).sort((a, b) => a.t - b.t);
   return wrap(notes, latencyMs);
@@ -32,6 +34,7 @@ function wrap(notes: readonly PlayedNote[], latencyMs: number): CalibratedTake {
   const take = Object.freeze({ notes: Object.freeze(notes), latencyMs }) as unknown as CalibratedTake;
   made.add(take);
   made.add(take.notes);
+  for (const n of notes) made.add(n);
   return take;
 }
 
