@@ -4,6 +4,7 @@ import type { DeviceProfile, FileStorageRecipe, MidiGuideControl, MidiGuidePin, 
 import { h, noteName as pitchName } from '@miditools/ui';
 import { controlAddress, deviceName, controlGroups, controlRange, hexBytes, isWeakStatus, STATUS_LABEL, triggerGroups, triggerNotes, TYPE_LABEL } from './model';
 import { ORIGIN_LABEL, sectionHasData, sectionProvenance, sourceAbout, type ProfileSection } from './provenance';
+import type { RowsOrigin } from './mine';
 import type { TestHooks } from './test-panel';
 import { controlSpec, melodicTestNote, triggerNote } from './tester';
 
@@ -395,10 +396,10 @@ function sources(p: DeviceProfile, mine?: MinePage): HTMLElement {
         ...(mine ? [['My device', `${mine.started}. Kept in this browser only.`] as [string, Child]] : []),
         [
           'MIDI Guide',
-          guide
-            ? h('a', { href: midiGuideFileUrl(guide), rel: 'noopener' }, `${guide.path}.csv @ ${guide.commit.slice(0, 7)}`, mine ? ' (rows started from it and may be changed here)' : '')
-            : mine
-              ? 'Not from MIDI Guide: the rows are your own'
+          mine
+            ? mineRowsFact(mine.rows)
+            : guide
+              ? h('a', { href: midiGuideFileUrl(guide), rel: 'noopener' }, `${guide.path}.csv @ ${guide.commit.slice(0, 7)}`)
               : p.id === GENERAL_MIDI_ID
                 ? 'Not used: built-in General MIDI'
                 : 'Not in MIDI Guide',
@@ -433,6 +434,24 @@ export interface MinePage {
   label: string;
   started: string;
   editHref: string;
+  /** Where its rows come from: the resolved profile can't tell (changed rows resolve as the user's own). */
+  rows: RowsOrigin;
+}
+
+const changedOn = (iso: string | null) => (iso ? `; rows changed here on ${iso.slice(0, 10)}` : '');
+
+/** Where a My device's rows come from, in words. */
+export function mineRowsFact(rows: RowsOrigin): Child {
+  switch (rows.kind) {
+    case 'midi-guide':
+      return h('span', {}, 'Started from MIDI Guide ', h('a', { href: midiGuideFileUrl(rows.pin), rel: 'noopener' }, `${rows.pin.path}.csv`), ` @ ${rows.pin.commit.slice(0, 7)}${changedOn(rows.changed)}`);
+    case 'midi-guide-unpinned':
+      return `MIDI Guide, ${rows.source}${changedOn(rows.changed)}`;
+    case 'own':
+      return 'Your own rows';
+    case 'none':
+      return 'No CC or note rows yet';
+  }
 }
 
 export interface DevicePageParts {
