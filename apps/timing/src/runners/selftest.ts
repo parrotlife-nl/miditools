@@ -51,7 +51,11 @@ export const selfTestRunner: Runner = (ctx) =>
         control.end();
         return;
       }
-      session = ownClockSession(ctx, clock.now() + LEAD_MS);
+      // The own clock gets its full 30 s from when it starts: after a stall (a throttled tab, an accelerated clock
+      // catching up) this callback can run past the run's planned end.
+      const start = clock.now() + LEAD_MS;
+      session = ownClockSession(ctx, start);
+      control.setTotal(start + OWN_CLOCK_MS - control.t0);
     });
     return {
       totalMs: output && input ? SELF_TEST_MS : LEAD_MS + LISTEN_ONLY_MS,
