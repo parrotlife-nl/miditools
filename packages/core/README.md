@@ -285,11 +285,13 @@ null) and `name` (when every message matches and the recipe has a name location,
 checksum placement, per-message lengths). The byte pattern code of `identity_reply` is shared: `matchBytePattern`.
 
 **Resolving** (`resolveProfile({ controlsCsv, triggersCsv, pin, extension, overrides })`) merges MIDI Guide rows, an
-extension and overrides into one profile and throws `ProfileError` with every broken reference listed. It runs at
+extension and overrides into one profile and throws `ProfileError` with every broken reference listed. A CSV needs `pin`
+(the type demands it; `undefined` is refused at run time too): the MIDI Guide copy it came from, which the profile
+credits, or `null` when the rows are the user's own (no MIDI Guide base, layer or credit). It runs at
 build time for `profiles/` (`scripts/profiles.ts`; an override in `profiles/overrides/` whose device has no MIDI Guide file or extension fails the build) and in the browser for user-made profiles.
 Every control and trigger row carries `origin` (`RowOrigin`): `midi_guide` (the pinned CSV, unchanged), `override` (an
-override's row, replacing the MIDI Guide row with the same section and name or adding one) or `extension` (Miditools' own
-data: General MIDI; extension files carry no rows). `layers` says what the profile was built from: `{ midi_guide, extension,
+override's row, replacing the row with the same section and name or adding one) or `extension` (Miditools' own rows
+or the user's own CSV rows: General MIDI, or a CSV resolved with `pin: null`; extension files carry no rows). `layers` says what the profile was built from: `{ midi_guide, extension,
 overrides }`, two booleans and the number of overrides applied (General MIDI: `{ false, true, 0 }`). `validateExtension`,
 `validateProfile`, `validateProfileIndex` and `validateVocabulary` check the envelope first and refuse another `schemaVersion` with a clear
 message, then the JSON Schema in `profiles/schemas/`. `parseMidiGuideControls` / `writeMidiGuideControls` (and the

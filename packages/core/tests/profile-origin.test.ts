@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { generalMidi, resolveProfile, schemaProblems } from '../src/profiles/index';
+import { generalMidi, midiGuideAttribution, resolveProfile, schemaProblems } from '../src/profiles/index';
 
 // A stripped-down device, built here so the expected origins can be worked out by hand.
 const CONTROLS =
@@ -69,6 +69,34 @@ describe('row origin and layers', () => {
     const gm = generalMidi();
     expect(gm.layers).toEqual({ midi_guide: false, extension: true, overrides: 0 });
     expect(new Set([...gm.controls, ...gm.triggers].map((r) => r.origin))).toEqual(new Set(['extension']));
+  });
+
+  test("the user's own CSV (pin null) is extension data: no MIDI Guide base, layer or credit; overrides still say override", () => {
+    const p = resolveProfile({ controlsCsv: CONTROLS, triggersCsv: TRIGGERS, pin: null, extension: EXTENSION, overrides: [OVERRIDE] });
+    expect(origins(p.controls, (r: { parameter_name: string }) => r.parameter_name)).toEqual([
+      'Cutoff:extension',
+      'Resonance:override',
+      'Level:extension',
+      'Drive:override',
+    ]);
+    expect(origins(p.triggers, (r: { sound_name: string }) => r.sound_name)).toEqual(['Kick:extension', 'Snare:override']);
+    expect(p.base).toEqual({ midi_guide: null, overrides: ['https://github.com/pencilresearch/midi/pull/2'] });
+    expect(p.layers).toEqual({ midi_guide: false, extension: true, overrides: 1 });
+    expect(p.attribution.map((a) => a.source)).not.toContain(midiGuideAttribution(PIN).source);
+    expect(p.attribution).toHaveLength(1);
+
+    const alone = resolveProfile({ controlsCsv: CONTROLS, pin: null });
+    expect(alone.controls.map((r) => r.origin)).toEqual(['extension', 'extension', 'extension']);
+    expect(alone.base.midi_guide).toBeNull();
+    expect(alone.layers).toEqual({ midi_guide: false, extension: false, overrides: 0 });
+    expect(alone.attribution).toEqual([]);
+  });
+
+  test('a CSV with a pin still credits MIDI Guide', () => {
+    const p = resolveProfile({ controlsCsv: CONTROLS, pin: PIN });
+    expect(p.base.midi_guide).toEqual(PIN);
+    expect(p.attribution).toEqual([midiGuideAttribution(PIN)]);
+    expect(p.attribution[0].source).toBe('https://github.com/pencilresearch/midi/tree/' + 'a'.repeat(40));
   });
 
   test('the schema refuses a resolved row without origin, an unknown origin, and a profile without layers', () => {
