@@ -144,6 +144,7 @@ describe('MIDI Guide CSV', () => {
 describe('resolving', () => {
   const tr8sCsv = read(join(PROFILES, 'midi-guide/Roland/TR-8S.csv'));
   const tr8sTriggers = read(join(PROFILES, 'midi-guide/Roland/TR-8S.triggers.csv'));
+  const pin = { repository: 'https://github.com/pencilresearch/midi', commit: '0123456789abcdef0123456789abcdef01234567', path: 'Roland/TR-8S' };
   const tr8sExt = () => JSON.parse(read(join(PROFILES, 'extensions/Roland/TR-8S.mtdevice')));
 
   test('voices resolve to MIDI Guide notes and controls', () => {
@@ -160,10 +161,17 @@ describe('resolving', () => {
   });
 
   test('MIDI Guide alone gives a usable profile', () => {
-    const p = resolveProfile({ controlsCsv: tr8sCsv, triggersCsv: tr8sTriggers, pin: null });
+    const p = resolveProfile({ controlsCsv: tr8sCsv, triggersCsv: tr8sTriggers, pin });
+    expect(p.base.midi_guide).toEqual(pin);
+    expect(p.layers).toEqual({ midi_guide: true, extension: false, overrides: 0 });
     expect(p.id).toBe('tr8s');
     expect(p.voices).toEqual({});
     expect(ccName(p, 20)).toBe('BD Tune');
+  });
+
+  test('MIDI Guide rows without a pin are refused: the profile could not credit them', () => {
+    expect(() => resolveProfile({ controlsCsv: tr8sCsv, triggersCsv: tr8sTriggers })).toThrow(/MIDI Guide rows need the pin/);
+    expect(() => resolveProfile({ triggersCsv: tr8sTriggers })).toThrow(/MIDI Guide rows need the pin/);
   });
 
   test('a voice pointing at a row that is not there fails with the reason', () => {
@@ -171,7 +179,7 @@ describe('resolving', () => {
     ext.voices.kick.trigger = 'Default note map/Kick';
     ext.voices.snare.controls = ['SD Nope'];
     ext.engine.cc_types['Nope'] = { type: 'switch' };
-    expect(() => resolveProfile({ controlsCsv: tr8sCsv, triggersCsv: tr8sTriggers, extension: ext })).toThrow(
+    expect(() => resolveProfile({ controlsCsv: tr8sCsv, triggersCsv: tr8sTriggers, pin, extension: ext })).toThrow(
       /trigger "Default note map\/Kick" matches 0[\s\S]*control "SD Nope" matches 0[\s\S]*cc_types: "Nope"/,
     );
   });
@@ -180,9 +188,9 @@ describe('resolving', () => {
     const xdCsv = read(join(PROFILES, 'midi-guide/KORG/minilogue xd.csv'));
     const ext = JSON.parse(read(join(PROFILES, 'extensions/KORG/minilogue xd.mtdevice')));
     ext.voices.synth.controls = ['Voice mode depth'];
-    expect(() => resolveProfile({ controlsCsv: xdCsv, extension: ext })).toThrow(/"Voice mode depth" matches 2/);
+    expect(() => resolveProfile({ controlsCsv: xdCsv, pin: { ...pin, path: 'KORG/minilogue xd' }, extension: ext })).toThrow(/"Voice mode depth" matches 2/);
     ext.voices.synth.controls = ['VCF/Cutoff'];
-    expect(resolveProfile({ controlsCsv: xdCsv, extension: ext }).voices.synth.controls).toEqual([{ name: 'Cutoff', cc: 43 }]);
+    expect(resolveProfile({ controlsCsv: xdCsv, pin: { ...pin, path: 'KORG/minilogue xd' }, extension: ext }).voices.synth.controls).toEqual([{ name: 'Cutoff', cc: 43 }]);
   });
 
   test('an override replaces MIDI Guide rows and the extension sections, and records its upstream pull request', () => {
@@ -196,7 +204,7 @@ describe('resolving', () => {
       triggers: [{ section: 'Default note map', sound_name: 'Bass drum', midi_channel: 10, note_number_min_value: 24, note_number_max_value: 24, note_number_default_value: 24 }],
       engine: { polyphony: 12 },
     };
-    const p = resolveProfile({ controlsCsv: tr8sCsv, triggersCsv: tr8sTriggers, extension: tr8sExt(), overrides: [override] });
+    const p = resolveProfile({ controlsCsv: tr8sCsv, triggersCsv: tr8sTriggers, pin, extension: tr8sExt(), overrides: [override] });
     expect(ccName(p, 21)).toBe('BD Tune');
     expect(ccName(p, 3)).toBe('New One');
     expect(p.voices.kick.note).toBe(24);
@@ -317,6 +325,23 @@ describe('published profiles', () => {
     expect((await loader.index()).profiles.length).toBe(all.length);
     await expect(loader.profile('nope')).rejects.toThrow(/HTTP 404/);
     await expect(loader.profile('../x')).rejects.toThrow(/Not a profile id/);
+  });
+
+  test('a failed index load is not kept: the next call fetches again', async () => {
+    let calls = 0;
+    const loader = profileLoader({
+      fetch: async () => {
+        calls++;
+        if (calls === 1) return { ok: false, status: 503, json: async () => null };
+        return { ok: true, status: 200, json: async () => profileIndex(all) };
+      },
+    });
+    await expect(loader.index()).rejects.toThrow(/HTTP 503/);
+    expect((await loader.index()).profiles.length).toBe(all.length);
+    expect(calls).toBe(2);
+    // a good index is cached
+    await loader.index();
+    expect(calls).toBe(2);
   });
 });
 

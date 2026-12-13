@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { EXTENSIONS_ATTRIBUTION } from '@miditools/core';
 import type { DeviceProfile } from '@miditools/core';
-import { profileSectionSources, sectionHasData, sectionProvenance } from '../src/provenance';
+import { profileSectionSources, sectionHasData, sectionProvenance, sourceAbout } from '../src/provenance';
 
 const PIN = { repository: 'https://github.com/pencilresearch/midi', commit: 'abc1234def', path: 'Acme/Box' };
 
@@ -15,12 +15,13 @@ function profile(extra: Partial<DeviceProfile> = {}): DeviceProfile {
     manufacturer: 'Acme',
     model: 'Box',
     identity: { id: 'box', manufacturer: 'Acme', model: 'Box' },
-    controls: [{ parameter_name: 'Cutoff', cc_msb: 74 }],
+    controls: [{ parameter_name: 'Cutoff', cc_msb: 74, origin: 'midi_guide' }],
     triggers: [],
     voices: {},
     sources: [],
     notes: [],
     base: { midi_guide: PIN, overrides: [] },
+    layers: { midi_guide: true, extension: false, overrides: 0 },
     attribution: [],
     ...extra,
   };
@@ -33,18 +34,18 @@ const extended = (extra: Partial<DeviceProfile> = {}) =>
     timing: { hints: ['Turn off Auto Power Off.'] },
     storage: { routes: [{ type: 'sysex', items: ['program'], level: 'read' }] },
     sources: [
-      { about: 'controls', source: 'MIDI Guide', status: 'community' },
-      { about: 'engine, timing', source: 'Owner manual', status: 'documentation' },
-      { about: 'engine.clock_sync, timing.follow_clock', source: 'Checked on the unit', status: 'hardware' },
-      { about: 'storage', source: 'Librarian proposal', status: 'untested' },
-      { about: 'voices (notes)', source: 'Forum post', status: 'untested' },
+      { about: ['controls'], source: 'MIDI Guide', status: 'community' },
+      { about: ['engine', 'timing'], source: 'Owner manual', status: 'documentation' },
+      { about: ['engine.clock_sync', 'timing.follow_clock'], source: 'Checked on the unit', status: 'hardware' },
+      { about: ['storage'], source: 'Librarian proposal', status: 'untested' },
+      { about: ['voices'], detail: 'notes', source: 'Forum post', status: 'untested' },
     ],
     attribution: [EXTENSIONS_ATTRIBUTION],
     ...extra,
   });
 
 describe('sources per section', () => {
-  test('a source belongs to every section its text names, dotted paths included', () => {
+  test('a source belongs to every section its paths start with', () => {
     const p = extended();
     expect(profileSectionSources(p, 'timing').map((s) => s.source)).toEqual(['Owner manual', 'Checked on the unit']);
     expect(profileSectionSources(p, 'engine').map((s) => s.source)).toEqual(['Owner manual', 'Checked on the unit']);
@@ -52,10 +53,16 @@ describe('sources per section', () => {
     expect(profileSectionSources(p, 'sequencer')).toEqual([]);
   });
 
-  test('engine facts named on their own count for the engine', () => {
-    const p = profile({ sources: [{ about: 'controls, velocity_response (scales up to this level)', source: 'x', status: 'community' }] });
+  test('a section path alone and a deeper path both count; a detail never does', () => {
+    const p = profile({ sources: [{ about: ['controls', 'engine.velocity_response'], detail: 'scales up to this timing level', source: 'x', status: 'community' }] });
     expect(profileSectionSources(p, 'engine')).toHaveLength(1);
     expect(profileSectionSources(p, 'controls')).toHaveLength(1);
+    expect(profileSectionSources(p, 'timing')).toEqual([]);
+  });
+
+  test('shown as its paths, then its detail', () => {
+    expect(sourceAbout({ about: ['engine.cc_types'], detail: 'VCO 1 wave positions', source: 'x', status: 'hardware' })).toBe('engine.cc_types — VCO 1 wave positions');
+    expect(sourceAbout({ about: ['engine', 'timing'], source: 'x', status: 'hardware' })).toBe('engine, timing');
   });
 });
 
@@ -65,7 +72,7 @@ describe('section provenance', () => {
   });
 
   test('MIDI Guide rows stay community data even when a stronger source speaks about them', () => {
-    const p = profile({ sources: [{ about: 'controls', source: 'Checked on the unit', status: 'hardware' }] });
+    const p = profile({ sources: [{ about: ['controls'], source: 'Checked on the unit', status: 'hardware' }] });
     expect(sectionProvenance(p, 'controls').statuses).toEqual(['hardware', 'community']);
   });
 
@@ -77,7 +84,7 @@ describe('section provenance', () => {
 
   test('a section with no data comes from nowhere and claims no status, but keeps its sources to list', () => {
     const p = extended();
-    expect(sectionProvenance(p, 'voices')).toEqual({ origin: 'none', overrides: [], sources: [{ about: 'voices (notes)', source: 'Forum post', status: 'untested' }], statuses: [] });
+    expect(sectionProvenance(p, 'voices')).toEqual({ origin: 'none', overrides: [], sources: [{ about: ['voices'], detail: 'notes', source: 'Forum post', status: 'untested' }], statuses: [] });
     expect(sectionProvenance(p, 'sequencer')).toEqual({ origin: 'none', overrides: [], sources: [], statuses: [] });
   });
 
@@ -88,11 +95,11 @@ describe('section provenance', () => {
 
   test('overrides correct MIDI Guide rows; another section only when one of its sources names an override', () => {
     const pr = 'https://github.com/pencilresearch/midi/pull/1';
-    const p = extended({ base: { midi_guide: PIN, overrides: [pr] } });
+    const p = extended({ controls: [{ parameter_name: 'Cutoff', cc_msb: 74, origin: 'override' }], layers: { midi_guide: true, extension: true, overrides: 1 }, base: { midi_guide: PIN, overrides: [pr] } });
     expect(sectionProvenance(p, 'controls').overrides).toEqual([pr]);
     expect(sectionProvenance(p, 'engine').overrides).toEqual([]);
     expect(sectionProvenance(p, 'sequencer').overrides).toEqual([]);
-    const named = extended({ base: { midi_guide: PIN, overrides: [pr] }, sources: [{ about: 'engine.polyphony', source: 'Override of the extension, owner manual p. 3', status: 'documentation' }] });
+    const named = extended({ controls: [{ parameter_name: 'Cutoff', cc_msb: 74, origin: 'override' }], layers: { midi_guide: true, extension: true, overrides: 1 }, base: { midi_guide: PIN, overrides: [pr] }, sources: [{ about: ['engine.polyphony'], source: 'Override of the extension, owner manual p. 3', status: 'documentation' }] });
     expect(sectionProvenance(named, 'engine').overrides).toEqual([pr]);
   });
 
@@ -103,14 +110,14 @@ describe('section provenance', () => {
 
   test('identity with overrides only: the attribution is there, but the identity is MIDI Guide names', () => {
     const pr = 'https://github.com/pencilresearch/midi/pull/1';
-    const overridesOnly = profile({ base: { midi_guide: PIN, overrides: [pr] }, attribution: [EXTENSIONS_ATTRIBUTION] });
+    const overridesOnly = profile({ controls: [{ parameter_name: 'Cutoff', cc_msb: 74, origin: 'override' }], layers: { midi_guide: true, extension: false, overrides: 1 }, base: { midi_guide: PIN, overrides: [pr] }, attribution: [EXTENSIONS_ATTRIBUTION] });
     expect(sectionProvenance(overridesOnly, 'identity').origin).toBe('midi_guide');
-    const withExt = profile({ base: { midi_guide: PIN, overrides: [pr] }, attribution: [EXTENSIONS_ATTRIBUTION], identity: { id: 'box', manufacturer: 'Acme', model: 'Box', sysex_manufacturer_id: [0x41] } });
+    const withExt = profile({ controls: [{ parameter_name: 'Cutoff', cc_msb: 74, origin: 'override' }], layers: { midi_guide: true, extension: true, overrides: 1 }, base: { midi_guide: PIN, overrides: [pr] }, attribution: [EXTENSIONS_ATTRIBUTION], identity: { id: 'box', manufacturer: 'Acme', model: 'Box', sysex_manufacturer_id: [0x41] } });
     expect(sectionProvenance(withExt, 'identity').origin).toBe('extension');
   });
 
   test('rows without a MIDI Guide file came from an override', () => {
-    expect(sectionProvenance(profile({ base: { midi_guide: null, overrides: ['https://example.org/pr/2'] } }), 'controls').origin).toBe('override');
+    expect(sectionProvenance(profile({ controls: [{ parameter_name: 'Cutoff', cc_msb: 74, origin: 'override' }], layers: { midi_guide: false, extension: false, overrides: 1 }, base: { midi_guide: null, overrides: ['https://example.org/pr/2'] } }), 'controls').origin).toBe('override');
   });
 
   test('what the built-in profile has is General MIDI; what it lacks comes from nowhere', () => {
@@ -119,10 +126,12 @@ describe('section provenance', () => {
       manufacturer: 'General MIDI',
       model: 'General MIDI Level 1',
       identity: { id: 'gm', manufacturer: 'General MIDI', model: 'General MIDI Level 1' },
-      triggers: [{ section: 'GM drum map', sound_name: 'Acoustic Bass Drum', midi_channel: 10, note_number_min_value: 35 }],
+      controls: [{ parameter_name: 'Cutoff', cc_msb: 74, origin: 'extension' }],
+      triggers: [{ section: 'GM drum map', sound_name: 'Acoustic Bass Drum', midi_channel: 10, note_number_min_value: 35, origin: 'extension' }],
+      layers: { midi_guide: false, extension: true, overrides: 0 },
       voices: { kick: { name: 'Acoustic Bass Drum', note: 35, controls: [] } },
       engine: { device_type: 'synth', polyphony: 24 },
-      sources: [{ about: 'programs, drum map, polyphony', source: 'GM Level 1', status: 'documentation' }],
+      sources: [{ about: ['programs', 'voices', 'triggers', 'engine.polyphony'], detail: 'the drum map', source: 'GM Level 1', status: 'documentation' }],
       base: { midi_guide: null, overrides: [] },
     });
     expect(sectionProvenance(gm, 'controls')).toEqual({ origin: 'general_midi', overrides: [], sources: [], statuses: [] });

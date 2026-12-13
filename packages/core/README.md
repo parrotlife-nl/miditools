@@ -183,6 +183,13 @@ p.voices; p.engine; p.sequencer; p.storage; p.timing; p.controls; p.triggers; p.
 Voices are keyed by vocabulary ids (`kick`, `hihat_closed`, `bass`, `synth`; `kick_alt` for an alternate sound),
 each with `name`, `note` (null when melodic), MIDI Guide `channel` where given, and its `controls` (name, `cc` or `nrpn`).
 
+Each of `p.sources` has `about`, the dotted paths into the profile it speaks for (`["engine.polyphony", "timing"]`),
+an optional `detail` (page references, which part of a section), `source` and `status`. `validateExtension` and
+`validateProfile` refuse a path that names no place in `device-profile.schema.json`; `sourcePathProblems(path)` gives
+the reasons for one path. A segment under a map (`voices`, `engine.cc_types`, the storage recipes) is a key, checked
+against the map's key rule (`engine.cc_types.VCO 1 wave`); a path goes on through an array into its items
+(`storage.routes.level`).
+
 **Browse** (`searchProfiles(index or entries, query, filters)`): every word of the query must appear in maker plus
 model, case and punctuation ignored (`tr8s` finds TR-8S); filters `manufacturer` (exact), `device_type` (one or a
 list), `verification` (at least one fact at that status) and `known` (all listed). Index order is kept. An index
@@ -223,7 +230,11 @@ checksum placement, per-message lengths). The byte pattern code of `identity_rep
 
 **Resolving** (`resolveProfile({ controlsCsv, triggersCsv, pin, extension, overrides })`) merges MIDI Guide rows, an
 extension and overrides into one profile and throws `ProfileError` with every broken reference listed. It runs at
-build time for `profiles/` (`scripts/profiles.ts`; an override in `profiles/overrides/` whose device has no MIDI Guide file or extension fails the build) and in the browser for user-made profiles. `validateExtension`,
+build time for `profiles/` (`scripts/profiles.ts`; an override in `profiles/overrides/` whose device has no MIDI Guide file or extension fails the build) and in the browser for user-made profiles.
+Every control and trigger row carries `origin` (`RowOrigin`): `midi_guide` (the pinned CSV, unchanged), `override` (an
+override's row, replacing the MIDI Guide row with the same section and name or adding one) or `extension` (Miditools' own
+data: General MIDI; extension files carry no rows). `layers` says what the profile was built from: `{ midi_guide, extension,
+overrides }`, two booleans and the number of overrides applied (General MIDI: `{ false, true, 0 }`). `validateExtension`,
 `validateProfile`, `validateProfileIndex` and `validateVocabulary` check the envelope first and refuse another `schemaVersion` with a clear
 message, then the JSON Schema in `profiles/schemas/`. `parseMidiGuideControls` / `writeMidiGuideControls` (and the
 `Triggers` pair) read and write MIDI Guide CSV unchanged, for imports and upstream contributions.

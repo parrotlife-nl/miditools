@@ -18,12 +18,13 @@ function profile(identity_reply = 'F0 7E 10 06 02 7D xx F7'): DeviceProfile {
     manufacturer: 'Acme',
     model: 'Box',
     identity: { id: 'box', manufacturer: 'Acme', model: 'Box', identity_reply },
-    controls: [{ parameter_name: 'BD Tune', cc_msb: 20, cc_min_value: 0, cc_max_value: 127 }],
-    triggers: [{ sound_name: 'Rim shot', midi_channel: 10, note_number_default_value: 37 }],
+    controls: [{ parameter_name: 'BD Tune', cc_msb: 20, cc_min_value: 0, cc_max_value: 127, origin: 'midi_guide' }],
+    triggers: [{ sound_name: 'Rim shot', midi_channel: 10, note_number_default_value: 37, origin: 'midi_guide' }],
     voices: { kick: { name: 'Bass drum', note: 36, channel: 10, controls: [{ name: 'BD Tune', cc: 20 }] } },
     sources: [],
     notes: [],
     base: { midi_guide: null, overrides: [] },
+    layers: { midi_guide: false, extension: true, overrides: 0 },
     attribution: [],
   };
 }

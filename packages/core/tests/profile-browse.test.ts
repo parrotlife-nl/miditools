@@ -133,7 +133,7 @@ describe('profiles/overrides', () => {
       writeFileSync(join(dir, 'overrides/Roland/TB-3.mtdevice'), new TextEncoder().encode(JSON.stringify(override('tb3', 'TB-3'))));
       const tb3 = resolveAll(dir).find((p) => p.id === 'tb3')!;
       expect(tb3.base.overrides).toEqual(['https://github.com/pencilresearch/midi/pull/1']);
-      expect(tb3.controls.at(-1)).toEqual({ parameter_name: 'Added in test', cc_msb: 3 });
+      expect(tb3.controls.at(-1)).toEqual({ parameter_name: 'Added in test', cc_msb: 3, origin: 'override' });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

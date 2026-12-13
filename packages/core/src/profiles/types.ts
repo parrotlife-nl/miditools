@@ -167,7 +167,10 @@ export interface ProfileTiming {
 }
 
 export interface ProfileSource {
-  about: string;
+  /** Dotted paths into the profile the source speaks for, such as `engine.polyphony` or `timing`; checked by `sourcePathProblems`. */
+  about: string[];
+  /** What the paths can't say: page references, which part of a section, explanations. */
+  detail?: string;
   source: string;
   status: VerificationStatus;
 }
@@ -205,6 +208,33 @@ export interface ResolvedVoice {
   controls: VoiceControl[];
 }
 
+/**
+ * Where a resolved row comes from: `midi_guide` the pinned MIDI Guide CSV, unchanged; `override` an override's row
+ * (replacing a MIDI Guide row with the same section and name, or adding one); `extension` Miditools' own data
+ * (General MIDI; an extension file carries no rows).
+ */
+export type RowOrigin = 'midi_guide' | 'override' | 'extension';
+
+/** A control row of a resolved profile. */
+export interface ProfileControl extends MidiGuideControl {
+  origin: RowOrigin;
+}
+
+/** A trigger row of a resolved profile. */
+export interface ProfileTrigger extends MidiGuideTrigger {
+  origin: RowOrigin;
+}
+
+/** Which layers a resolved profile was built from. */
+export interface ProfileLayers {
+  /** MIDI Guide rows (controls or triggers CSV) were used. */
+  midi_guide: boolean;
+  /** Miditools data: an extension file, or a profile written by Miditools (General MIDI). */
+  extension: boolean;
+  /** Number of overrides applied. */
+  overrides: number;
+}
+
 export interface ProgramName {
   program: number;
   name: string;
@@ -220,8 +250,8 @@ export interface DeviceProfile {
   manufacturer: string;
   model: string;
   identity: DeviceIdentity;
-  controls: MidiGuideControl[];
-  triggers: MidiGuideTrigger[];
+  controls: ProfileControl[];
+  triggers: ProfileTrigger[];
   programs?: ProgramName[];
   voices: Record<string, ResolvedVoice>;
   engine?: ProfileEngine;
@@ -231,6 +261,7 @@ export interface DeviceProfile {
   sources: ProfileSource[];
   notes: string[];
   base: { midi_guide: MidiGuidePin | null; overrides: string[] };
+  layers: ProfileLayers;
   /** Every work the data comes from, with its licence: CC BY-SA 4.0 requires it to travel with the data. */
   attribution: Attribution[];
 }

@@ -45,6 +45,7 @@ function profile(extra: Partial<DeviceProfile> = {}): DeviceProfile {
     sources: [],
     notes: [],
     base: { midi_guide: null, overrides: [] },
+    layers: { midi_guide: false, extension: true, overrides: 0 },
     attribution: [],
     ...extra,
   };
@@ -279,7 +280,7 @@ describe('Identity Request', () => {
 describe('profile defaults', () => {
   test('channel: the voices’ MIDI Guide channel, else the note rows’, else 1', () => {
     expect(defaultChannel(profile({ voices: { kick: { name: 'Bass drum', note: 36, channel: 10, controls: [] } } }))).toBe(10);
-    expect(defaultChannel(profile({ triggers: [{ sound_name: 'Kick', midi_channel: 11, note_number_default_value: 36 }] }))).toBe(11);
+    expect(defaultChannel(profile({ triggers: [{ sound_name: 'Kick', midi_channel: 11, note_number_default_value: 36, origin: 'midi_guide' }] }))).toBe(11);
     expect(defaultChannel(profile())).toBe(1);
   });
 

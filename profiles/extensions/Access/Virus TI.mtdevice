@@ -23,10 +23,10 @@
     ]
   },
   "sources": [
-    { "about": "controls", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
-    { "about": "identity.sysex_manufacturer_id", "source": "MIDI Association manufacturer id list (Access Music)", "status": "documentation" },
-    { "about": "engine.multitimbral_parts", "source": "Access Virus TI manual (16-part multi mode)", "status": "documentation" },
-    { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" }
+    { "about": ["controls"], "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": ["identity.sysex_manufacturer_id"], "source": "MIDI Association manufacturer id list (Access Music)", "status": "documentation" },
+    { "about": ["engine.multitimbral_parts"], "source": "Access Virus TI manual (16-part multi mode)", "status": "documentation" },
+    { "about": ["storage"], "source": "Librarian proposal §7.2", "status": "untested" }
   ],
   "notes": [
     "Polyphony depends on the patches' load on the DSP, so the profile gives none; set it per setup.",

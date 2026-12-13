@@ -229,7 +229,13 @@
       "required": ["about", "source", "status"],
       "additionalProperties": false,
       "properties": {
-        "about": { "type": "string", "minLength": 1, "description": "Which facts: section names or a short description." },
+        "about": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[^.]+)*$" },
+          "description": "Which facts: dotted paths into device-profile.schema.json, such as engine.polyphony or timing. A segment after a map (voices, engine.cc_types, the storage recipes) is its key; a path continues through an array into its items (storage.routes.level). The validator checks every path exists."
+        },
+        "detail": { "type": "string", "minLength": 1, "description": "What the paths can't say: page references, which part of a section, explanations." },
         "source": { "type": "string", "minLength": 1 },
         "status": { "$ref": "#/$defs/status" }
       }

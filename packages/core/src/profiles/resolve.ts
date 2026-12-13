@@ -3,11 +3,15 @@
  * for the repository's devices and in the browser for user-made ones, so it is pure: callers hand in file contents.
  */
 import { parseMidiGuideControls, parseMidiGuideTriggers } from './csv';
-import { ProfileError, schemaProblems, validateFile } from './schema';
+import { ProfileError, schemaProblems, sourcePathProblems, validateFile } from './schema';
 import { storageRecipeProblems } from './storage';
-import type { Attribution, DeviceExtension, DeviceProfile, ProfileIndex, MidiGuideControl, MidiGuidePin, MidiGuideTrigger, ResolvedVoice } from './types';
+import type { Attribution, DeviceExtension, DeviceProfile, ProfileIndex, MidiGuidePin, ProfileControl, ProfileSource, ProfileTrigger, ResolvedVoice, RowOrigin } from './types';
 
 export const PROFILE_SCHEMA_VERSION = 1;
+
+/** Every `sources[].about` path that names no place in a profile. */
+const sourcesProblems = (sources: readonly ProfileSource[] | undefined) =>
+  (sources ?? []).flatMap((s, i) => s.about.flatMap((path) => sourcePathProblems(path).map((p) => `sources[${i}].about: ${p}`)));
 
 /** Checks a parsed `.mtdevice` file (extension or override) against its schema and the rules the schema can't express. */
 export function validateExtension(value: unknown, what = 'Device extension'): DeviceExtension {
@@ -20,7 +24,7 @@ export function validateExtension(value: unknown, what = 'Device extension'): De
   for (const [id, v] of Object.entries(ext.voices ?? {})) {
     if (v.trigger !== undefined && v.note !== undefined) problems.push(`voice ${id}: give trigger or note, not both`);
   }
-  problems.push(...storageRecipeProblems(ext.storage));
+  problems.push(...storageRecipeProblems(ext.storage), ...sourcesProblems(ext.sources));
   if (problems.length) throw new ProfileError(`${what} is refused`, problems);
   return ext;
 }
@@ -28,7 +32,7 @@ export function validateExtension(value: unknown, what = 'Device extension'): De
 /** Checks a resolved profile (a published file, General MIDI, or one resolved in the browser). */
 export function validateProfile(value: unknown, what = 'Device profile'): DeviceProfile {
   const profile = validateFile<DeviceProfile>(value, 'device-profile.schema.json', ['device-profile'], what);
-  const problems = storageRecipeProblems(profile.storage);
+  const problems = [...storageRecipeProblems(profile.storage), ...sourcesProblems(profile.sources)];
   if (problems.length) throw new ProfileError(`${what} is refused`, problems);
   return profile;
 }
@@ -67,8 +71,8 @@ export interface ProfileInputs {
   controlsCsv?: string;
   /** Text of the MIDI Guide `<Device>.triggers.csv`, if any. */
   triggersCsv?: string;
-  /** Which MIDI Guide copy the CSV came from; null for a device MIDI Guide doesn't have. */
-  pin?: MidiGuidePin | null;
+  /** Which MIDI Guide copy the CSV came from; required with a CSV, because the profile must credit it. */
+  pin?: MidiGuidePin;
   extension?: unknown;
   overrides?: unknown[];
 }
@@ -104,6 +108,7 @@ export function resolveProfile(inputs: ProfileInputs): DeviceProfile {
   const manufacturer = ext?.identity.manufacturer ?? controlsFile?.manufacturer ?? triggersFile?.manufacturer;
   const model = ext?.identity.model ?? controlsFile?.device ?? triggersFile?.device;
   if (!manufacturer || !model) throw new ProfileError('A profile needs MIDI Guide data or an extension with an identity');
+  if ((controlsFile || triggersFile) && !inputs.pin) throw new ProfileError('MIDI Guide rows need the pin of the copy they came from, so the profile can credit it');
   const id = ext?.identity.id ?? profileIdFor(model);
   const problems: string[] = [];
   for (const f of [controlsFile, triggersFile]) {
@@ -111,11 +116,12 @@ export function resolveProfile(inputs: ProfileInputs): DeviceProfile {
   }
   for (const o of overrides) if (o.identity.id !== id) problems.push(`override for ${o.identity.id} applied to ${id}`);
 
-  let controls: MidiGuideControl[] = controlsFile?.rows ?? [];
-  let triggers: MidiGuideTrigger[] = triggersFile?.rows ?? [];
+  const from = (origin: RowOrigin) => <T>(r: T) => ({ ...r, origin });
+  let controls: ProfileControl[] = (controlsFile?.rows ?? []).map(from('midi_guide'));
+  let triggers: ProfileTrigger[] = (triggersFile?.rows ?? []).map(from('midi_guide'));
   for (const o of overrides) {
-    controls = merge(controls, o.controls ?? [], controlKey);
-    triggers = merge(triggers, o.triggers ?? [], triggerKey);
+    controls = merge(controls, (o.controls ?? []).map(from('override')), controlKey);
+    triggers = merge(triggers, (o.triggers ?? []).map(from('override')), triggerKey);
   }
 
   // Later layers win per section: overrides correct the extension the same way they correct MIDI Guide.
@@ -186,7 +192,8 @@ export function resolveProfile(inputs: ProfileInputs): DeviceProfile {
     ...(pick('timing') ? { timing: pick('timing') } : {}),
     sources: layers.flatMap((l) => l.sources ?? []),
     notes: layers.flatMap((l) => l.notes ?? []),
-    base: { midi_guide: controlsFile || triggersFile ? inputs.pin ?? null : null, overrides: overrides.map((o) => o.upstream!) },
+    base: { midi_guide: controlsFile || triggersFile ? inputs.pin! : null, overrides: overrides.map((o) => o.upstream!) },
+    layers: { midi_guide: !!(controlsFile || triggersFile), extension: ext !== null, overrides: overrides.length },
     attribution: [],
   };
   if (profile.base.midi_guide) profile.attribution.push(midiGuideAttribution(profile.base.midi_guide));

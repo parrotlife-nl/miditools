@@ -16,13 +16,14 @@ function profile(extra: Partial<DeviceProfile> = {}): DeviceProfile {
     manufacturer: 'Acme',
     model: 'Box Two',
     identity: { id: 'box', manufacturer: 'Acme', model: 'Box Two' },
-    controls: [{ parameter_name: 'Cutoff', cc_msb: 74 }],
+    controls: [{ parameter_name: 'Cutoff', cc_msb: 74, origin: 'midi_guide' }],
     triggers: [],
     voices: {},
     engine: { polyphony: 4, velocity_response: 'loudness' },
-    sources: [{ about: 'engine.cc_types VCO 1 wave positions', source: 'Checked by ear on the unit', status: 'hardware' }],
+    sources: [{ about: ['engine.cc_types'], detail: 'VCO 1 wave positions', source: 'Checked by ear on the unit', status: 'hardware' }],
     notes: [],
     base: { midi_guide: PIN, overrides: [] },
+    layers: { midi_guide: true, extension: true, overrides: 0 },
     attribution: [EXTENSIONS_ATTRIBUTION],
     ...extra,
   };
@@ -42,7 +43,7 @@ describe('provenance line', () => {
     const el = provenanceLine(profile(), 'engine');
     expect(statuses(el)).toEqual(['Checked on hardware']);
     const items = [...el.querySelectorAll('.srcs li')].map((li) => li.textContent);
-    expect(items).toEqual(['engine.cc_types VCO 1 wave positions: Checked by ear on the unit Checked on hardware']);
+    expect(items).toEqual(['engine.cc_types — VCO 1 wave positions: Checked by ear on the unit Checked on hardware']);
   });
 
   test('MIDI Guide rows are community data', () => {
