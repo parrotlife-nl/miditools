@@ -39,6 +39,13 @@ export function barOf(t: number, barStarts: readonly number[]): number {
   return bar;
 }
 
+/**
+ * 100 × part ÷ whole, rounded to 1e-9. Credits (0.7, 0.4) are not exact in floating point, so summing them can leave
+ * a whole score just under its value (10 On + 5 Close of 15 summed as 89.99999999999999), and a score is compared
+ * with thresholds (the speed trainer's 90).
+ */
+export const percent = (part: number, whole: number) => Math.round(((100 * part) / whole) * 1e9) / 1e9;
+
 /** Score, notes %, push/pull, spread and verdict from note results (§9.2). */
 export function summarise(
   notes: readonly NoteResult[],
@@ -65,8 +72,8 @@ export function summarise(
     filtered,
     grades,
     credit,
-    score: denom ? (100 * credit) / denom : null,
-    notesPct: !againstGrid && notes.length ? (100 * offsets.length) / notes.length : null,
+    score: denom ? percent(credit, denom) : null,
+    notesPct: !againstGrid && notes.length ? percent(offsets.length, notes.length) : null,
     pushPullMs: spread?.pushPull ?? null,
     spreadMs: spread?.spread ?? null,
     verdict: spread ? verdict('performance-spread', spread.spread, { samples: spread.n, precisionFloorMs }) : null,
