@@ -30,6 +30,11 @@ Use several inputs and outputs at once; a voice is a port plus a channel. Recogn
 `request` on `ports.output` and resolves with the `count` SysEx messages on `ports.input` that `accept(data, index)`
 takes (default 1, timeout 2000 ms from sending or the last part). Too slow: `SysexTimeoutError` with `received`.
 `paceMs` is the least time between two requests on the same output, kept across calls. Storage recipes read through it.
+Raw mode (`exchangeSysex(ports, request, { until: { quietMs, maxMs }, paceMs, clock, signal })`, for the SysEx sandbox)
+resolves with every SysEx message that arrives once the request is sent, no matching, as `{ t, data }[]` with `t` in ms
+after sending; other messages are ignored. It ends `quietMs` after the last message (or after sending, if none came)
+or at `maxMs` after sending, whichever is first; an empty list is an answer, not an error. It takes its turn in the
+output's queue like any exchange, and `signal` aborts it the same way. `quietMs` must be > 0 and `maxMs` >= `quietMs`.
 
 ### Scheduler (`src/scheduler/`)
 
