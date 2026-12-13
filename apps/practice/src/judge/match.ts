@@ -71,7 +71,14 @@ export function windows(expected: readonly ExpectedNote[], strictness: Strictnes
  * lose (72 at 0 and 120, played −70 and 60: 60 goes to 120, so −70 can still pair with 0).
  */
 export function matchNotes(expected: readonly ExpectedNote[], played: readonly PlayedNote[], strictness: Strictness): Pair[] {
-  const win = windows(expected, strictness);
+  return matchInWindows(expected, played, windows(expected, strictness));
+}
+
+/**
+ * matchNotes with the windows given (`win[i]` belongs to `expected[i]`), so part of a part can be matched with the
+ * windows its neighbours set (live grading, live.ts).
+ */
+export function matchInWindows(expected: readonly ExpectedNote[], played: readonly PlayedNote[], win: readonly { before: number; after: number }[]): Pair[] {
   const byKey = indicesByKey(played);
   const candidates: Pair[] = [];
   expected.forEach((e, ei) => {
