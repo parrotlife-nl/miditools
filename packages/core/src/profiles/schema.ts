@@ -16,6 +16,7 @@ import analyzerBarsSchema from '../../../../profiles/schemas/analyzer-bars.schem
 import analyzerMarkersSchema from '../../../../profiles/schemas/analyzer-markers.schema.json';
 import shelfSchema from '../../../../profiles/schemas/shelf.schema.json';
 import setupsSchema from '../../../../profiles/schemas/setups.schema.json';
+import upstreamTodoSchema from '../../../../profiles/schemas/upstream-todo.schema.json';
 
 type Schema = Record<string, unknown>;
 
@@ -32,6 +33,7 @@ const SCHEMAS: Record<string, Schema> = {
   'analyzer-markers.schema.json': analyzerMarkersSchema,
   'shelf.schema.json': shelfSchema,
   'setups.schema.json': setupsSchema,
+  'upstream-todo.schema.json': upstreamTodoSchema,
 };
 
 const ANNOTATIONS = new Set(['$schema', '$id', '$defs', 'title', 'description', 'default', 'examples']);

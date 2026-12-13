@@ -4,8 +4,8 @@
  */
 import gmData from '../../../../profiles/general-midi/general-midi.json';
 import { version } from '../../../../package.json';
-import { validateProfile, validateProfileIndex } from './resolve';
-import type { CcType, DeviceProfile, MidiGuideControl, ProfileIndex, ResolvedVoice } from './types';
+import { UPSTREAM_TODO_FILE, validateProfile, validateProfileIndex, validateUpstreamTodo } from './resolve';
+import type { CcType, DeviceProfile, MidiGuideControl, ProfileIndex, ResolvedVoice, UpstreamTodo } from './types';
 import { ProfileError } from './schema';
 import { vocabulary } from './vocabulary';
 
@@ -139,4 +139,12 @@ export function profileLoader(opts: { base?: string; fetch?: Fetch } = {}): Prof
       return p;
     },
   };
+}
+
+/** Fetches and validates the published list of devices not in MIDI Guide yet (what Contribute lists beside the TODO(upstream) notes). */
+export async function loadUpstreamTodo(opts: { base?: string; fetch?: Fetch } = {}): Promise<UpstreamTodo> {
+  const url = (opts.base ?? PROFILES_PATH) + UPSTREAM_TODO_FILE;
+  const res = await (opts.fetch ?? ((u: string) => fetch(u)))(url);
+  if (!res.ok) throw new ProfileError(`Could not load ${url} (HTTP ${res.status})`);
+  return validateUpstreamTodo(await res.json());
 }
