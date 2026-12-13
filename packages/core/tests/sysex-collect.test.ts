@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { createSysexDevice, exchangeSysex, VirtualClock, type MidiInputPort, type MidiMessage, type MidiOutputPort } from '../src/index';
+import { createSysexDevice, exchangeSysex, VirtualClock, type MidiInputPort, type MidiMessage, type MidiOutputPort, type TimerClock } from '../src/index';
 
 /** Ports that record what is sent and when, count their listeners, and let a test answer by hand. */
 function fakePorts(clock: VirtualClock) {
@@ -15,6 +15,41 @@ function fakePorts(clock: VirtualClock) {
   const output = { id: 'out', name: 'out', direction: 'output', send: (d: ArrayLike<number>) => sent.push({ t: clock.now(), data: Array.from(d) }) } as unknown as MidiOutputPort;
   const reply = (...data: number[]) => [...listeners].forEach((fn) => fn({ data: Uint8Array.from(data), timeStamp: clock.now() } as MidiMessage));
   return { ports: { input, output }, sent, reply, listening: () => listeners.size };
+}
+
+/** Fake ports whose output's send() runs `during` before returning: a device answering at once, a send that takes time. */
+function answeringPorts(clock: VirtualClock, during: (reply: (...data: number[]) => void) => void) {
+  const f = fakePorts(clock);
+  const output = { ...f.ports.output, send: (d: ArrayLike<number>) => {
+    (f.ports.output as unknown as { send: (d: ArrayLike<number>) => void }).send(d);
+    during(f.reply);
+  } } as unknown as MidiOutputPort;
+  return { ...f, ports: { input: f.ports.input, output } };
+}
+
+/** The clock's timers not yet run or cancelled. */
+function counting(clock: VirtualClock) {
+  let live = 0;
+  const counted: TimerClock = {
+    now: () => clock.now(),
+    at(t, fn) {
+      live++;
+      let open = true;
+      const close = () => {
+        if (open) live--;
+        open = false;
+      };
+      const cancel = clock.at(t, () => {
+        close();
+        fn();
+      });
+      return () => {
+        close();
+        cancel();
+      };
+    },
+  };
+  return { counted, pending: () => live };
 }
 
 const REQ = [0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7];
@@ -158,11 +193,45 @@ describe('exchangeSysex until quiet', () => {
     expect(got.map((m) => [m.t, m.data[1]])).toEqual([[6, 1]]);
   });
 
+  test('a reply while send() is still running is collected, and the line is quiet from it, not from sending', async () => {
+    const clock = new VirtualClock();
+    // send() takes 3 ms and the device answers before it returns.
+    const f = answeringPorts(clock, (reply) => {
+      clock.advance(3);
+      reply(0xf0, 0x01, 0xf7);
+    });
+    const p = exchangeSysex(f.ports, REQ, { clock, until: { quietMs: 10, maxMs: 500 } });
+    const s = track(p);
+    // sent at 0, reply at 3 (send() leaves the clock there): quiet until 13, not 10
+    await step(clock, 0);
+    expect(clock.now()).toBe(3);
+    await step(clock, 9);
+    expect(s.settled).toBe(false);
+    await step(clock, 1);
+    const got = await p;
+    expect(got.map((m) => [m.t, m.data[1]])).toEqual([[3, 1]]);
+    expect(f.listening()).toBe(0);
+  });
+
   test('refuses quietMs <= 0 and maxMs < quietMs', () => {
     const clock = new VirtualClock();
     const f = fakePorts(clock);
     expect(() => exchangeSysex(f.ports, REQ, { clock, until: { quietMs: 0, maxMs: 10 } })).toThrow(RangeError);
     expect(() => exchangeSysex(f.ports, REQ, { clock, until: { quietMs: 20, maxMs: 10 } })).toThrow(RangeError);
     expect(f.sent).toEqual([]);
+  });
+});
+
+describe('exchangeSysex with a reply before send() returns', () => {
+  test('the reply is the answer and no timer is left behind', async () => {
+    const clock = new VirtualClock();
+    const { counted, pending } = counting(clock);
+    const f = answeringPorts(clock, (reply) => reply(0xf0, 0x7e, 0x10, 0x06, 0x02, 0xf7));
+    const p = exchangeSysex(f.ports, REQ, { clock: counted });
+    await step(clock, 0);
+    const got = await p;
+    expect(got.map((m) => hex(m.data))).toEqual(['f0 7e 10 06 02 f7']);
+    expect(f.listening()).toBe(0);
+    expect(pending()).toBe(0);
   });
 });

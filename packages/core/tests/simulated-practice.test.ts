@@ -1,6 +1,6 @@
 /** The simulated devices Practice needs: a player with exact timestamps and pad crosstalk, a tapper, a receiver. */
 import { afterEach, describe, expect, test } from 'vitest';
-import { createPlayer, createReceiver, createTapper, VirtualClock, type MidiInputPort, type MidiMessage } from '../src/index';
+import { createPlayer, createReceiver, createTapper, VirtualClock, type MidiInputPort, type MidiMessage, type TimerClock } from '../src/index';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -11,6 +11,32 @@ function collect(port: MidiInputPort) {
   const got: { t: number; data: number[] }[] = [];
   cleanups.push(port.addListener((m: MidiMessage) => got.push({ t: m.timeStamp, data: [...m.data] })));
   return got;
+}
+
+/** A VirtualClock that counts its timers not yet run or cancelled. */
+function countingClock() {
+  const clock = new VirtualClock();
+  let live = 0;
+  const counted: TimerClock = {
+    now: () => clock.now(),
+    at(t, fn) {
+      live++;
+      let open = true;
+      const close = () => {
+        if (open) live--;
+        open = false;
+      };
+      const cancel = clock.at(t, () => {
+        close();
+        fn();
+      });
+      return () => {
+        close();
+        cancel();
+      };
+    },
+  };
+  return { clock, counted, pending: () => live };
 }
 
 describe('player', () => {
@@ -87,6 +113,32 @@ describe('player', () => {
     ]);
   });
 
+  test('stop() during a crosstalk hit ends it and leaves no timer pending', () => {
+    const { clock, counted, pending } = countingClock();
+    // Delay fixed at 4 ms: the hit on 48 sounds from 4 to 14 (CROSSTALK_GATE_MS 10).
+    const player = createPlayer({ clock: counted, crosstalk: [{ from: 38, to: 48, minVelocity: 80, afterMs: 4, level: 0.5 }] });
+    const got = collect(player);
+    player.play(
+      [
+        { t: 0, data: [0x99, 38, 100] },
+        { t: 2, data: [0x89, 38, 0] },
+        { t: 500, data: [0x99, 38, 100] },
+      ],
+      0,
+    );
+    clock.advanceTo(8);
+    expect(pending()).toBeGreaterThan(0);
+    player.stop();
+    expect(pending()).toBe(0);
+    clock.advanceTo(10_000);
+    expect(got).toEqual([
+      { t: 0, data: [0x99, 38, 100] },
+      { t: 2, data: [0x89, 38, 0] },
+      { t: 4, data: [0x99, 48, 50] },
+      { t: 8, data: [0x89, 48, 0] },
+    ]);
+  });
+
   describe('crosstalk', () => {
     const snareToTom = { from: 38, to: 48, minVelocity: 80, afterMs: { kind: 'uniform', min: 2, max: 8 } as const, level: 0.5 };
     const hits = [
@@ -159,6 +211,42 @@ describe('tapper', () => {
     const mean = errors.reduce((s, e) => s + e, 0) / n;
     // Standard error of the mean: sd / √n = 2 / 20 = 0.1 ms; 0.5 ms is 5 standard errors.
     expect(Math.abs(mean - 5)).toBeLessThan(0.5);
+  });
+
+  test('the same seed and offset give the same tap times; another seed other times', () => {
+    const taps = (seed: number) => {
+      const clock = new VirtualClock();
+      const tapper = createTapper({ clock, audioDelayMs: 20, offset: { kind: 'uniform', min: -10, max: 10 }, seed });
+      const got = collect(tapper.input);
+      for (let k = 0; k < 8; k++) tapper.click(k * 500, false);
+      clock.advanceTo(5000);
+      return got.filter((m) => (m.data[0] & 0xf0) === 0x90).map((m) => m.t);
+    };
+    const first = taps(11);
+    expect(first).toHaveLength(8);
+    expect(taps(11)).toEqual(first);
+    expect(taps(12)).not.toEqual(first);
+  });
+
+  test('stop() drops queued taps and ends a sounding one now, leaving no timer pending', () => {
+    const { clock, counted, pending } = countingClock();
+    const tapper = createTapper({ clock: counted, audioDelayMs: 30 });
+    const got = collect(tapper.input);
+    // Taps at 30, 530, 1030; each sounds for TAP_GATE_MS 20.
+    for (const t of [0, 500, 1000]) tapper.click(t, false);
+    clock.advanceTo(540);
+    tapper.stop();
+    expect(pending()).toBe(0);
+    clock.advanceTo(10_000);
+    expect(got).toEqual([
+      { t: 30, data: [0x99, 37, 100] },
+      { t: 50, data: [0x89, 37, 0] },
+      { t: 530, data: [0x99, 37, 100] },
+      { t: 540, data: [0x89, 37, 0] },
+    ]);
+    // A stop with nothing sounding sends nothing.
+    tapper.stop();
+    expect(got).toHaveLength(4);
   });
 });
 

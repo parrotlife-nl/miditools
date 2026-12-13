@@ -35,6 +35,8 @@ resolves with every SysEx message that arrives once the request is sent, no matc
 after sending; other messages are ignored. It ends `quietMs` after the last message (or after sending, if none came)
 or at `maxMs` after sending, whichever is first; an empty list is an answer, not an error. It takes its turn in the
 output's queue like any exchange, and `signal` aborts it the same way. `quietMs` must be > 0 and `maxMs` >= `quietMs`.
+Both modes listen from just before `send()`: a reply that arrives while `send()` is still running (a device answering
+at once, a send that takes time) is collected like any other, and in raw mode the line is quiet from its arrival.
 
 **Bytes** (`src/midi/bytes.ts`): `parseBytes('F0 7E 7F 06 01 F7')`, `formatBytes(bytes)`. `splitSysex(bytes)` splits a
 typed or pasted byte stream into `{ messages, stray }`: whole F0 … F7 messages, and every other byte in stream order.
@@ -97,9 +99,10 @@ Same interface as hardware, deterministic with a `seed`. Delays and jitter take 
   notes. `crosstalk: [{ from, to, minVelocity, afterMs, level, channel? }]`: a note-on on `from` at `minVelocity` or
   more adds a hit on `to` `afterMs` later at round(velocity × `level`) (none if that rounds to 0), on the source's
   channel unless `channel` is given, with a note-off `CROSSTALK_GATE_MS` (10) later whatever the source's gate.
-- `createTapper({ audioDelayMs, offset, note, channel, velocity, seed })`: `{ input, click }`; pass `click` to the
+- `createTapper({ audioDelayMs, offset, note, channel, velocity, seed })`: `{ input, click, stop }`; pass `click` to the
   `Metronome` as its `ClickFn`; a click at `t` gives a tap at `t + audioDelayMs + offset`, note-off `TAP_GATE_MS` (20) later.
-  Default channel 10, note 37, velocity 100.
+  Default channel 10, note 37, velocity 100. `stop()`, like the player's, drops the taps still queued and sends a
+  note-off now for a tap still sounding.
 - `createReceiver()`: `{ output, received, clear }`; `received` keeps every message sent, `{ t, data }`, with `t` the
   timestamp the tool gave `send` (or the send time without one). A future-timestamped message appears once the clock
   reaches it; `output.clear()` drops it before then.
