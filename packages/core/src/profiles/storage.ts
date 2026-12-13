@@ -161,21 +161,31 @@ export function fillStorageWrite(recipe: SysexStorageRecipe, params: StoragePara
 /** One response byte: a value to match, or null for any byte. */
 type Want = number | null;
 
-/** The response template for `params` as the bytes before {data} and after it. */
-function responseBytes(recipe: SysexStorageRecipe, params: Partial<StorageParams>): { head: Want[]; tail: Want[] } {
-  if (!recipe.response) throw new StorageRecipeError('the storage recipe has no response');
+/**
+ * A template for `params` as the bytes before {data} and after it; a template without {data} is all head. Placeholders
+ * without a value in `params`, `xx` and {checksum} are null (any byte).
+ */
+function templateBytes(text: string, kind: TemplateKind, params: Partial<StorageParams>): { head: Want[]; tail: Want[]; data: boolean } {
   const head: Want[] = [];
   const tail: Want[] = [];
   let side = head;
-  for (const t of parseTemplate(recipe.response, 'response')) {
+  let data = false;
+  for (const t of parseTemplate(text, kind)) {
     if (t.k === 'byte') side.push(t.v);
-    else if (t.k === 'data') side = tail;
-    else if (t.k === 'field') {
+    else if (t.k === 'data') {
+      side = tail;
+      data = true;
+    } else if (t.k === 'field') {
       const v = fieldValue(t, params);
       side.push(...(v === undefined ? Array<Want>(t.width).fill(null) : fieldBytes(t, v)));
     } else side.push(null);
   }
-  return { head, tail };
+  return { head, tail, data };
+}
+
+function responseBytes(recipe: SysexStorageRecipe, params: Partial<StorageParams>): { head: Want[]; tail: Want[] } {
+  if (!recipe.response) throw new StorageRecipeError('the storage recipe has no response');
+  return templateBytes(recipe.response, 'response', params);
 }
 
 /**
@@ -198,6 +208,36 @@ function responseMismatch(recipe: SysexStorageRecipe, message: ArrayLike<number>
  */
 export function matchStorageResponse(recipe: SysexStorageRecipe, message: ArrayLike<number>, params: Partial<StorageParams> = {}): boolean {
   return responseMismatch(recipe, message, params) === null;
+}
+
+/**
+ * Whether one message is the recipe's write (store) message, with the same rules as `matchStorageResponse`. A write
+ * without {data} must match byte for byte, at its exact length. False when the recipe has no write.
+ */
+export function matchStorageWrite(recipe: SysexStorageRecipe, message: ArrayLike<number>, params: Partial<StorageParams> = {}): boolean {
+  if (!recipe.write) return false;
+  const { head, tail, data } = templateBytes(recipe.write, 'write', params);
+  if (data ? message.length < head.length + tail.length : message.length !== head.length) return false;
+  const fits = (want: Want, at: number) => want === null || message[at] === want;
+  if (!head.every((w, i) => fits(w, i))) return false;
+  const start = message.length - tail.length;
+  return tail.every((w, i) => fits(w, start + i));
+}
+
+/**
+ * The write template's fixed start, up to its first placeholder other than {device} and {channel}, which count as any
+ * byte (null). A message that starts with it is a write to this device whatever slot it names, so a raw sender can
+ * refuse it. Null when the recipe has no write.
+ */
+export function storageWriteHead(recipe: SysexStorageRecipe): (number | null)[] | null {
+  if (!recipe.write) return null;
+  const out: (number | null)[] = [];
+  for (const t of parseTemplate(recipe.write, 'write')) {
+    if (t.k === 'byte') out.push(t.v);
+    else if (t.k === 'field' && (t.field === 'device' || t.field === 'channel')) out.push(...Array<null>(t.width).fill(null));
+    else break;
+  }
+  return out;
 }
 
 function layout(recipe: SysexStorageRecipe): { head: number; tail: number } {
