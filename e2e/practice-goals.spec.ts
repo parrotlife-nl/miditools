@@ -49,6 +49,7 @@ type Hook = {
   running(): boolean;
   useTapper(ms: number, offsets?: number[]): void;
   latency(): number | null;
+  groove(): { steps: number; beats: number[]; rows: { id: string; label: string; offsetMs: (number | null)[] }[]; hasZone(row: string, step: number): boolean } | null;
 };
 const hook = <T>(page: Page, f: (h: Hook) => T) => page.evaluate(`(${f.toString()})(window.__practice)`) as Promise<T>;
 
@@ -228,35 +229,39 @@ test('goal 2: a groove on the pads against the click: tight or not, push or pull
   expect(await barLabels(page)).toEqual(stripLabels({ ...want, bars: 112 }));
   await expect(panel.locator('#take-worst li')).toHaveCount(0);
 
-  // The groove strip: one column per drum, one row per 16th of the bar (the groove sits on eighths, all on 16ths).
-  // From goals.build.ts's DRUM_OFFSETS, every bar alike, so each step's mean is its one offset over 112 hits:
-  // kick +10 on 1 (eighth 0 = step 1) and +14 on 3 (eighth 4 = step 9); snare −6 on 2 (step 5) and −10 on 4
-  // (step 13); hat on every eighth i (step 2i + 1), +2 on even eighths (steps 1, 5, 9, 13), −2 on odd (3, 7, 11, 15).
-  // Take times are rounded to 0.1 ms, so the means round to these whole ms. The other steps are empty.
-  const strip = panel.locator('#take-groove table.groove-strip');
-  await expect(strip.locator('thead th')).toHaveText(['Step', ...names]);
-  await expect(strip.locator('tbody th')).toHaveText(['1', '1e', '1&', '1a', '2', '2e', '2&', '2a', '3', '3e', '3&', '3a', '4', '4e', '4&', '4a']);
-  const steps = (want: Record<number, number>) => Array.from({ length: 16 }, (_, i) => (i + 1 in want ? `${want[i + 1]}|112` : '|'));
+  // The groove strip: one strip per drum, 16 steps of a 16th (the groove sits on eighths, all on 16ths), beats on
+  // steps 1, 5, 9, 13. From goals.build.ts's DRUM_OFFSETS, every bar alike, so each step's mean is its one offset
+  // over 112 hits: kick +10 on 1 (eighth 0 = step 1) and +14 on 3 (eighth 4 = step 9); snare −6 on 2 (step 5) and
+  // −10 on 4 (step 13); hat on every eighth i (step 2i + 1), +2 on even eighths (steps 1, 5, 9, 13), −2 on odd
+  // (3, 7, 11, 15). Take times are rounded to 0.1 ms, so the means round to these whole ms. The other steps are empty.
+  const groove = await hook(page, (h) => {
+    const g = h.groove();
+    return g && { steps: g.steps, beats: g.beats, rows: g.rows, zones: g.rows.map((r) => Array.from({ length: g.steps }, (_, i) => g.hasZone(r.id, i))) };
+  });
+  expect(groove).not.toBeNull();
+  expect(groove!.steps).toBe(16);
+  expect(groove!.beats).toEqual([0, 4, 8, 12]);
+  expect(groove!.rows.map((r) => [r.id, r.label])).toEqual(keys.map((k, i) => [k, names[i]]));
   const grooveWant: Record<string, Record<number, number>> = {
     '36': { 1: 10, 9: 14 },
     '38': { 5: -6, 13: -10 },
     '42': { 1: 2, 3: -2, 5: 2, 7: -2, 9: 2, 11: -2, 13: 2, 15: -2 },
   };
-  for (const k of keys) {
-    const got = await strip.locator(`td[data-voice="${k}"]`).evaluateAll((tds) => tds.map((td) => `${td.getAttribute('data-ms') ?? ''}|${td.getAttribute('data-hits') ?? ''}`));
-    expect(got, `groove of ${k}`).toEqual(steps(grooveWant[k]));
+  for (const [i, k] of keys.entries()) {
+    const want = Array.from({ length: 16 }, (_, s) => grooveWant[k][s + 1] ?? null);
+    expect(groove!.rows[i].offsetMs, `groove of ${k}`).toEqual(want);
+    // The shared strip has a step to point at exactly where there were hits.
+    expect(groove!.zones[i], `steps with hits of ${k}`).toEqual(want.map((x) => x !== null));
   }
-  // Direction in text, not colour only: the kick's step 9 reads +14 ×112, the snare's step 13 −10, and a screen
-  // reader hears "14 ms late, 112 hits" and "10 ms early, 112 hits".
-  const cell = (k: string, step: number) => strip.locator(`td[data-voice="${k}"][data-step="${step}"]`);
-  await expect(cell('36', 9).locator('.gs-ms')).toHaveText('+14');
-  await expect(cell('36', 9).locator('.gs-hits')).toHaveText('×112');
-  await expect(cell('38', 13).locator('.gs-ms')).toHaveText('−10');
-  await expect(cell('36', 9).locator('.sr-only')).toHaveText('14 ms late, 112 hits');
-  await expect(cell('38', 13).locator('.sr-only')).toHaveText('10 ms early, 112 hits');
-  await expect(cell('36', 2).locator('.sr-only')).toHaveText('no hits');
-  // Every offset is within the On window (±20 ms at Normal): none is marked beyond it.
-  await expect(strip.locator('td.gs-out')).toHaveCount(0);
+  // On screen: the signed numbers, so early and late are not told by the tick alone.
+  const strip = panel.locator('#take-groove-strip');
+  for (const n of ['+10', '+14', '−6', '−10', '+2', '−2']) await expect(strip).toContainText(n);
+  // Hits per step, a line per drum, steps counted 1 e & a: 112 bars, one hit on each of its steps a bar.
+  await expect(panel.locator('#take-groove-hits li')).toHaveText([
+    `${names[0]}: 112 hits on 1, 3`,
+    `${names[1]}: 112 hits on 2, 4`,
+    `${names[2]}: 112 hits on 1, 1&, 2, 2&, 3, 3&, 4, 4&`,
+  ]);
   expect(errors).toEqual([]);
 });
 

@@ -63,7 +63,7 @@ test('a take of scale-late through the simulated player gives the fixture’s sc
   await expect(panel.locator('table.data tbody tr')).toContainText('Keys');
   // A keys part in Notes + timing: no groove strip (it is for drum parts and takes against the grid, §6.1, §10).
   await expect(panel.locator('#take-groove')).toHaveCount(0);
-  await expect(panel.locator('table.groove-strip')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __practice: { groove(): unknown } }).__practice.groove())).toBeNull();
   // The overview strip has one bar per bar of the piece, coloured after the take.
   await expect(page.locator('.ov-bar.judged')).toHaveCount(2);
   await expect(page.locator('.ov-bar').first()).toHaveAttribute('aria-label', 'Bar 1: 70');

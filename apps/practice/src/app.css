@@ -198,3 +198,4 @@ table.data thead th { color: var(--text-dim); font-weight: 400; }
 .pack-open:hover { text-decoration: underline; }
 .pack-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .pack-open:disabled { color: var(--text-dim); cursor: default; text-decoration: none; }
+.groove-hits { margin: var(--s2) 0 0; padding-left: var(--s4); }

@@ -97,3 +97,16 @@ export function grooveSteps(result: TakeResult, options: { grid?: Subdivision; m
     .map(([key, per]) => ({ key, offsets: per.map((o) => (o.length ? mean(o) : null)), hits: per.map((o) => o.length) }));
   return { grid, steps, voices };
 }
+
+/**
+ * Hits per step of one voice as a line of text, since the shared strip shows offsets only: steps with the same
+ * count are grouped, e.g. "112 hits on 1, 3; 111 hits on 2&". "no hits" when the voice was never played.
+ */
+export function hitsLine(voice: Pick<GrooveVoice, 'hits'>, steps: readonly { label: string }[]): string {
+  const groups = new Map<number, string[]>();
+  voice.hits.forEach((n, i) => {
+    if (n) groups.set(n, [...(groups.get(n) ?? []), steps[i].label]);
+  });
+  if (!groups.size) return 'no hits';
+  return [...groups.entries()].map(([n, at]) => `${n} ${n === 1 ? 'hit' : 'hits'} on ${at.join(', ')}`).join('; ');
+}

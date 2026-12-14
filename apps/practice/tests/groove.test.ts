@@ -3,10 +3,8 @@
  * value is worked out by hand in the comment next to it. Tempo 125 BPM: a beat is 480 ms, a 16th 120 ms, an eighth
  * triplet 160 ms, a 4/4 bar 1920 ms.
  */
-// @vitest-environment jsdom
 import { describe, expect, test } from 'vitest';
-import { calibrate, grooveSteps, judge, judgeGrid, stepGrid, type ExpectedNote, type PlayedNote } from '../src/judge';
-import { grooveStrip, signedMs, stepText } from '../src/view/groovestrip';
+import { calibrate, grooveSteps, hitsLine, judge, judgeGrid, stepGrid, type ExpectedNote, type PlayedNote } from '../src/judge';
 
 const BEAT = 480;
 const BAR = 1920;
@@ -125,47 +123,13 @@ describe('grooveSteps against the grid', () => {
   });
 });
 
-describe('grooveStrip', () => {
-  const steps = [
-    { label: '1', beat: true },
-    { label: '1e', beat: false },
-  ];
-  const draw = () => {
-    const el = document.createElement('div');
-    grooveStrip(el, { steps, voices: [{ id: '36', label: 'Kick', offsets: [12, null], hits: [112, 0] }, { id: '38', label: 'Snare', offsets: [-30.4, 0.2], hits: [3, 1] }], toleranceMs: 20 });
-    return el;
-  };
-
-  test('signed numbers and spoken text say the direction', () => {
-    expect([signedMs(12), signedMs(-8.4), signedMs(0.4), signedMs(-0.4)]).toEqual(['+12', '−8', '0', '0']);
-    expect(stepText(12, 112)).toBe('12 ms late, 112 hits');
-    expect(stepText(-8, 1)).toBe('8 ms early, 1 hit');
-    expect(stepText(0.3, 2)).toBe('on time, 2 hits');
-    expect(stepText(null, 0)).toBe('no hits');
+describe('hitsLine', () => {
+  const steps = ['1', '1e', '1&', '1a', '2'].map((label) => ({ label }));
+  test('steps with the same count are grouped, in step order', () => {
+    expect(hitsLine({ hits: [112, 0, 112, 0, 111] }, steps)).toBe('112 hits on 1, 1&; 111 hits on 2');
   });
-
-  test('a table: voices as column headers, steps as row headers, one cell per step and voice', () => {
-    const t = draw().querySelector('table')!;
-    expect([...t.querySelectorAll('thead th')].map((x) => [x.textContent, x.getAttribute('scope')])).toEqual([['Step', 'col'], ['Kick', 'col'], ['Snare', 'col']]);
-    const rows = [...t.querySelectorAll('tbody tr')];
-    expect(rows.map((r) => [r.querySelector('th')!.textContent, r.querySelector('th')!.getAttribute('scope'), r.classList.contains('gs-beat')])).toEqual([['1', 'row', true], ['1e', 'row', false]]);
-    const cells = rows.map((r) => [...r.querySelectorAll('td')].map((td) => td.querySelector('.sr-only')!.textContent));
-    expect(cells).toEqual([['12 ms late, 112 hits', '30 ms early, 3 hits'], ['no hits', 'on time, 1 hit']]);
-  });
-
-  test('a cell shows the signed ms and the hits; beyond the tolerance it is marked; the tick sits left when early', () => {
-    const tds = [...draw().querySelectorAll('tbody td')] as HTMLElement[];
-    // Kick step 1: +12 within ±20; tick at 50 + 12/40 × 50 = 65 %.
-    expect(tds[0].querySelector('.gs-ms')!.textContent).toBe('+12');
-    expect(tds[0].querySelector('.gs-hits')!.textContent).toBe('×112');
-    expect(tds[0].classList.contains('gs-out')).toBe(false);
-    expect((tds[0].querySelector('.gs-tick') as HTMLElement).style.left).toBe('65%');
-    // Snare step 1: −30 beyond ±20: marked; tick at 50 − 30.4/40 × 50 = 12 %.
-    expect(tds[1].querySelector('.gs-ms')!.textContent).toBe('−30');
-    expect(tds[1].classList.contains('gs-out')).toBe(true);
-    expect((tds[1].querySelector('.gs-tick') as HTMLElement).style.left).toBe('12%');
-    // Kick step 2: empty.
-    expect(tds[2].querySelector('.gs-ms')).toBeNull();
-    expect(tds[2].textContent).toBe('no hits');
+  test('one hit is singular; a voice never played has no hits', () => {
+    expect(hitsLine({ hits: [0, 1, 0, 0, 0] }, steps)).toBe('1 hit on 1e');
+    expect(hitsLine({ hits: [0, 0, 0, 0, 0] }, steps)).toBe('no hits');
   });
 });
