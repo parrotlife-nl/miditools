@@ -15,7 +15,7 @@ function harness(library: Promise<LibraryEntry[]> = Promise.resolve([])) {
   const clock = new VirtualClock();
   const profile = testProfile(8);
   const dev = simulatedDeviceFor(profile, { program: programs(8) }, { clock, sysex: true, writable: false });
-  const device: Device = { key: 't', name: 'Testbox', ports: { input: dev.input, output: dev.output }, simulated: true, state: 'found', profile, deviceId: 0x10 };
+  const device: Device = { key: 't', name: 'Testbox', ports: { input: dev.input, output: dev.output }, output: dev.output, simulated: true, state: 'found', profile, deviceId: 0x10 };
   let connected = true;
   const listeners = new Set<() => void>();
   const ctx: Ctx = {
@@ -31,6 +31,8 @@ function harness(library: Promise<LibraryEntry[]> = Promise.resolve([])) {
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
+    devices: () => [device],
+    exportReminder: () => document.createElement('div'),
   };
   const unplug = () => {
     connected = false;

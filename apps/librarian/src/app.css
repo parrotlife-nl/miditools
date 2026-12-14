@@ -55,6 +55,16 @@ table.grid { border-collapse: collapse; width: 100%; }
 .slot[data-state='failed'] { border-left-color: var(--accent); }
 .slot[data-state='failed'] .slot-state { color: var(--text); }
 
+/* restore and send: anything that writes to a device wears the accent (Librarian proposal §12) */
+.btn.write { border-color: var(--accent); color: var(--text); }
+.btn.write:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); }
+.btn.write:disabled { border-color: var(--line); }
+.confirm-extra { display: flex; gap: var(--s2); align-items: baseline; max-width: 720px; margin: var(--s2) 0; border-left: 2px solid var(--accent); padding-left: var(--s2); cursor: pointer; }
+ul.plain { list-style: none; margin: 0; padding: 0; }
+ul.plain li { padding: var(--s1) 0; }
+.names { columns: 4 160px; margin: 0 0 var(--s3); }
+select { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); min-height: 28px; }
+
 /* library */
 .group { margin-bottom: var(--s5); }
 .counts { font-weight: 600; }
