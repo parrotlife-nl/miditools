@@ -179,7 +179,7 @@ test('goal 1: open a song, pick the bassline, play it at 70 % and see which bars
   await expect(rows).toHaveCount(1);
   await expect(rows.locator('th')).toHaveText('Bass');
   await expect(rows.locator('td').first()).toHaveText('862');
-  // No groove strip for a bass part in Notes + timing: it is for drum parts and takes against the grid.
+  // No groove strip for a bass part in Notes + timing: in Notes + timing it is for drum parts only.
   await expect(panel.locator('#take-groove')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
