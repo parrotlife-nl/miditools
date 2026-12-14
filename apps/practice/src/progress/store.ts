@@ -6,7 +6,7 @@
  * Every record carries PRACTICE_SCHEMA_VERSION; a record of another version is refused with a notice, never
  * migrated, and a piece whose history can't be read is not written to, so nothing is overwritten unseen.
  */
-import { storeDelete, storeGet, storeKeys, storePut } from '@miditools/core';
+import { storeGet, storeKeys, storePut, storeWrite } from '@miditools/core';
 import { FULL_TAKES_KEPT, PRACTICE_SCHEMA_VERSION, reviveData, type FullTake, type PieceHistory, type PieceSettings, type TakeSummary } from './record';
 
 const NS = 'practice';
@@ -39,7 +39,24 @@ function parse<T>(text: string, what: string): T {
   return v as T;
 }
 
-const write = (key: string, value: object) => storePut(NS, key, JSON.stringify({ schemaVersion: PRACTICE_SCHEMA_VERSION, ...value }));
+const recordText = (value: object) => JSON.stringify({ schemaVersion: PRACTICE_SCHEMA_VERSION, ...value });
+const write = (key: string, value: object) => storePut(NS, key, recordText(value));
+const byDate = (a: { date: string; id: string }, b: { date: string; id: string }) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id);
+
+/**
+ * The full takes to delete and the new ones to put so that a piece keeps only its last FULL_TAKES_KEPT: a new take
+ * that would be dropped at once is not put at all (one write can't both put and delete a key).
+ */
+async function keepLast(key: string, added: { id: string; date: string }[]): Promise<{ drop: string[]; keep: Set<string> }> {
+  const here = await loadFullTakes(key);
+  const hereIds = new Set(here.map((t) => t.id));
+  const all = [...here, ...added.filter((t) => !hereIds.has(t.id))].sort(byDate);
+  const dropped = all.slice(0, Math.max(0, all.length - FULL_TAKES_KEPT));
+  return {
+    drop: dropped.filter((t) => hereIds.has(t.id)).map((t) => `${takePrefix(key)}${t.id}`),
+    keep: new Set(added.map((t) => t.id).filter((id) => !dropped.some((t) => t.id === id))),
+  };
+}
 
 // Writes one after another, so two takes ending close together both land in the piece's list.
 let queue: Promise<unknown> = Promise.resolve();
@@ -68,24 +85,25 @@ export async function loadFullTakes(key: string): Promise<FullTake[]> {
     const rec = parse<{ take: FullTake }>(text, 'A saved take');
     takes.push({ ...rec.take, data: reviveData(rec.take.data) });
   }
-  return takes.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  return takes.sort(byDate);
 }
 
-/** Adds a take: its summary to the piece, the take in full, and drops full takes beyond the last FULL_TAKES_KEPT. */
+/**
+ * Adds a take: its summary to the piece, the take in full, and drops full takes beyond the last FULL_TAKES_KEPT, in
+ * one write, so an interruption or a full disk leaves the piece as it was, never a summary without its take.
+ * Another tab saving the same piece at the same moment can still lose one summary: both read the history before
+ * either writes it, and the later write wins (serial() orders writes within this tab only).
+ */
 export function saveTake(key: string, name: string, summary: TakeSummary, full: FullTake): Promise<PieceHistory> {
   return serial(async () => {
     const h = (await loadHistory(key)) ?? { key, name, takes: [] };
     const next: PieceHistory = { key, name, takes: [...h.takes, summary] };
-    await write(`${takePrefix(key)}${full.id}`, { piece: key, take: full });
-    await write(pieceRec(key), { key, name, takes: next.takes });
-    await prune(key);
+    const { drop, keep } = await keepLast(key, [full]);
+    const put: Record<string, string> = { [pieceRec(key)]: recordText({ key, name, takes: next.takes }) };
+    if (keep.has(full.id)) put[`${takePrefix(key)}${full.id}`] = recordText({ piece: key, take: full });
+    await storeWrite(NS, { put, delete: drop });
     return next;
   });
-}
-
-async function prune(key: string) {
-  const full = await loadFullTakes(key);
-  for (const t of full.slice(0, Math.max(0, full.length - FULL_TAKES_KEPT))) await storeDelete(NS, `${takePrefix(key)}${t.id}`);
 }
 
 export async function loadSettings(hash: string): Promise<PieceSettings | null> {
@@ -128,28 +146,37 @@ export async function readAll(): Promise<{ pieces: PieceHistory[]; takes: { piec
 /**
  * Adds imported history to what is here: takes merge by id (a take already here stays as it is), full takes beyond
  * the last FULL_TAKES_KEPT of a piece are dropped, and imported settings fill in only files that have none here.
+ * Everything lands in one write, or nothing does.
  */
 export function mergeAll(data: { pieces: PieceHistory[]; takes: { piece: string; take: FullTake }[]; settings: PieceSettings[] }): Promise<{ pieces: number; takes: number }> {
   return serial(async () => {
     let added = 0;
+    const put: Record<string, string> = {};
+    const drop: string[] = [];
     for (const p of data.pieces) {
       const here = await loadHistory(p.key);
       const ids = new Set(here?.takes.map((t) => t.id) ?? []);
       // A take listed twice (in the file, or already here) is added once.
       const fresh = p.takes.filter((t) => !ids.has(t.id) && (ids.add(t.id), true));
-      const merged = [...(here?.takes ?? []), ...fresh].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+      const merged = [...(here?.takes ?? []), ...fresh].sort(byDate);
       added += merged.length - (here?.takes.length ?? 0);
-      await write(pieceRec(p.key), { key: p.key, name: here?.name ?? p.name, takes: merged });
+      put[pieceRec(p.key)] = recordText({ key: p.key, name: here?.name ?? p.name, takes: merged });
     }
     const haveFull = new Set((await storeKeys(NS)).filter((k) => k.startsWith('take:')));
+    const fresh = new Map<string, { piece: string; take: FullTake }[]>();
     for (const t of data.takes) {
       const k = `${takePrefix(t.piece)}${t.take.id}`;
       if (haveFull.has(k)) continue;
       haveFull.add(k);
-      await write(k, { piece: t.piece, take: t.take });
+      fresh.set(t.piece, [...(fresh.get(t.piece) ?? []), t]);
     }
-    for (const key of new Set(data.takes.map((t) => t.piece))) await prune(key);
-    for (const s of data.settings) if (!(await storeGet(NS, settingsRec(s.file)))) await write(settingsRec(s.file), s);
+    for (const [key, ts] of fresh) {
+      const { drop: d, keep } = await keepLast(key, ts.map((t) => t.take));
+      drop.push(...d);
+      for (const t of ts) if (keep.has(t.take.id)) put[`${takePrefix(key)}${t.take.id}`] = recordText({ piece: t.piece, take: t.take });
+    }
+    for (const s of data.settings) if (!put[settingsRec(s.file)] && !(await storeGet(NS, settingsRec(s.file)))) put[settingsRec(s.file)] = recordText(s);
+    await storeWrite(NS, { put, delete: drop });
     return { pieces: data.pieces.length, takes: added };
   });
 }
