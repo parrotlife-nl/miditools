@@ -384,11 +384,16 @@ await exportReminder('timing');  // { due, lastExport, changedSince }; { after: 
 ```
 
 - `due`: the namespace has records changed since the last export (or never exported) and that export is older than
-  `after` days or never happened. `storePut` and `storeDelete` mark the namespace changed in the same transaction;
+  `after` days or never happened. `storePut`, `storeDelete` and `storeWrite` mark the namespace changed in the same transaction;
   `noteExport` records the time and clears the mark, so no clock comparison is involved.
 - The mark and the export time live under keys `['_meta', ns, …]`, outside every namespace's range: they never show
   up in `storeKeys`, records or bytes. `clearNamespace` removes them with the records.
+- `storeWrite(ns, { put?, delete? })`: puts and deletes in one transaction, so all land or none does (another tab or
+  an interruption never sees half). A key both put and deleted, or a value that isn't a string, is refused before
+  anything is written; empty ops write nothing, not even the changed mark.
 - Tests run against the repository's `tests/fake-indexeddb.ts` (`installFakeIndexedDB()`), a small in-memory IndexedDB.
+  Its transactions are all or nothing; set `quota` (characters of string values) to make a commit fail with
+  `QuotaExceededError` and write nothing.
 
 ## Shared shelf (`src/shelf/`)
 

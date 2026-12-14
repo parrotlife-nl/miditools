@@ -12,6 +12,7 @@ import {
   storeGet,
   storeKeys,
   storePut,
+  storeWrite,
 } from '@miditools/core';
 import { installFakeIndexedDB, type FakeIndexedDB } from '../../../tests/fake-indexeddb';
 
@@ -169,5 +170,59 @@ describe('storage view and export reminders', () => {
     } finally {
       if (saved) Object.defineProperty(globalThis.navigator, 'storage', saved);
     }
+  });
+});
+
+describe('storeWrite', () => {
+  const changed = (ns: string) => fake.databases.get(STORAGE_DB)!.stores.get('records')!.has(JSON.stringify(['_meta', ns, 'modified']));
+  const seed = async () => {
+    await storePut('practice', 'sum:1', 's0');
+    await storePut('practice', 'full:0', 'f0');
+    await noteExport('practice');
+  };
+
+  it('puts and deletes in one call, and marks the namespace changed', async () => {
+    await seed();
+    expect(changed('practice')).toBe(false);
+    await storeWrite('practice', { put: { 'sum:1': 's1', 'full:1': 'f1' }, delete: ['full:0', 'absent'] });
+    expect(await storeKeys('practice')).toEqual(['full:1', 'sum:1']);
+    expect(await storeGet('practice', 'sum:1')).toBe('s1');
+    expect(await storeGet('practice', 'full:1')).toBe('f1');
+    expect(changed('practice')).toBe(true);
+  });
+
+  it('writes nothing when the transaction fails: no put, no delete, no changed mark', async () => {
+    await seed();
+    // 's0' and 'f0' hold 4 characters. Afterwards 's1' and 100 f's would hold 102, over the 50 allowed; the delete and
+    // the first put alone would fit, so writing them one by one would leave half the change.
+    fake.quota = 50;
+    await expect(storeWrite('practice', { put: { 'sum:1': 's1', 'full:1': 'f'.repeat(100) }, delete: ['full:0'] })).rejects.toThrow(/QuotaExceededError/);
+    expect(await storeKeys('practice')).toEqual(['full:0', 'sum:1']);
+    expect(await storeGet('practice', 'sum:1')).toBe('s0');
+    expect(await storeGet('practice', 'full:0')).toBe('f0');
+    expect(changed('practice')).toBe(false);
+  });
+
+  it('empty ops write nothing, not even the changed mark', async () => {
+    await seed();
+    await storeWrite('practice', {});
+    await storeWrite('practice', { put: {}, delete: [] });
+    expect(await storeKeys('practice')).toEqual(['full:0', 'sum:1']);
+    expect(changed('practice')).toBe(false);
+  });
+
+  it('refuses a key both put and deleted, and a value that is not a string, writing nothing', async () => {
+    await seed();
+    await expect(storeWrite('practice', { put: { 'full:0': 'x' }, delete: ['full:0'] })).rejects.toThrow('storeWrite: full:0 both put and deleted');
+    await expect(storeWrite('practice', { put: { 'sum:1': 's1', n: 5 as unknown as string } })).rejects.toThrow('storeWrite: n not a string');
+    expect(await storeGet('practice', 'sum:1')).toBe('s0');
+    expect(await storeGet('practice', 'full:0')).toBe('f0');
+    expect(changed('practice')).toBe(false);
+  });
+
+  it('another namespace is untouched', async () => {
+    await storePut('score', 'current', 'a');
+    await storeWrite('practice', { put: { k: 'v' }, delete: ['current'] });
+    expect(await storeGet('score', 'current')).toBe('a');
   });
 });
