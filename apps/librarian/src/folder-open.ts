@@ -29,15 +29,21 @@ export const STRAY_DROP_TEXT = 'To back up a folder, drop it on the drop zone of
  * not take calls `onStray`. Returns the function that removes the listeners again.
  */
 export function guardWindowDrops(win: Window, onStray: () => void = () => {}): () => void {
-  // Only drags of files and folders: text dragged into a note or tags field is the browser's to drop.
+  // Files and folders are the page's; text dragged into a note or tags field is the browser's to drop. Anything else
+  // (a link from another app) would also make the browser leave the page, so it is taken too, but is no stray folder.
   const files = (e: Event) => Array.from((e as DragEvent).dataTransfer?.types ?? []).includes('Files');
+  const editable = (e: Event) => {
+    const t = e.target as HTMLElement | null;
+    return !!t && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t.isContentEditable === true);
+  };
+  const ours = (e: Event) => files(e) || !editable(e);
   const over = (e: Event) => {
-    if (files(e)) e.preventDefault();
+    if (ours(e)) e.preventDefault();
   };
   const drop = (e: Event) => {
-    if (!files(e)) return;
+    if (!ours(e)) return;
     // The drop zone, below the window, has taken its own drop by now.
-    if (!e.defaultPrevented) onStray();
+    if (files(e) && !e.defaultPrevented) onStray();
     e.preventDefault();
   };
   win.addEventListener('dragover', over);

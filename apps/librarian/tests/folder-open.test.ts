@@ -151,6 +151,21 @@ describe('folder section', () => {
     unguard();
   });
 
+  test('a link dropped outside an input is taken, so the page stays, but is no stray folder', () => {
+    let strays = 0;
+    const unguard = guardWindowDrops(window, () => strays++);
+    const div = document.createElement('div');
+    document.body.replaceChildren(div);
+    const fire = (type: string) => {
+      const e = new Event(type, { cancelable: true, bubbles: true });
+      Object.defineProperty(e, 'dataTransfer', { value: { types: ['text/uri-list', 'text/plain'] } });
+      div.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect([fire('dragover'), fire('drop'), strays]).toEqual([true, true, 0]);
+    unguard();
+  });
+
   test('the button stays the way in for keyboard and screen-reader users; the drop zone takes no focus', async () => {
     const h = harness();
     expect(h.el.querySelector('button')!.textContent).toBe('Open an SD card or drive folder');
