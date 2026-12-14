@@ -113,6 +113,39 @@ describe('mtlib.schema.json', () => {
     expect(backupPaths(backup({ route: 'midi' }))).toEqual(['route']);
   });
 
+  const cardFile = (path: string) => ({ path, size: 1024, sha256: HASH_B, file: `raw/files/${path}` });
+  const card = (extra: Record<string, unknown> = {}) => {
+    const { failed: _, ...b } = backup({ route: 'files', items: [], folder: 'TR-8S card', ...extra });
+    return b;
+  };
+
+  test('a card backup: a folder tree, a file it could not read, and no items, is valid', () => {
+    const b = card({
+      files: [cardFile('ROLAND/TR-8S/BACKUP/x.bin'), cardFile('readme.txt'), cardFile('ROLAND/.hidden/kit 1.prm')],
+      failedFiles: [{ path: 'ROLAND/TR-8S/locked.bin', reason: 'NotReadableError' }],
+    });
+    expect(checkBackup(b)).toEqual(b);
+  });
+
+  test('each refused path form is refused at its path, in files and failedFiles', () => {
+    const bad = ['/ROLAND/x.bin', 'ROLAND//x.bin', 'ROLAND/', './x.bin', 'ROLAND/./x.bin', 'ROLAND/../x.bin', '..', 'ROLAND\\x.bin', ''];
+    const b = card({ files: bad.map((path) => ({ ...cardFile('x.bin'), path })), failedFiles: bad.map((path) => ({ path, reason: 'x' })) });
+    expect(backupPaths(b)).toEqual([...bad.map((_, i) => `files[${i}].path`), ...bad.map((_, i) => `failedFiles[${i}].path`)]);
+  });
+
+  test("a card file's file must sit under raw/files/, its size and hash be well formed, and no key be unknown", () => {
+    const { sha256: _, ...noHash } = cardFile('x.bin');
+    const files = [
+      { ...cardFile('x.bin'), file: 'raw/x.bin' },
+      { ...cardFile('x.bin'), file: 'raw/files/../x.bin' },
+      { ...cardFile('x.bin'), size: -1 },
+      noHash,
+      { ...cardFile('x.bin'), kind: 'patterns' },
+    ];
+    const b = card({ files });
+    expect(backupPaths(b)).toEqual(['files[0].file', 'files[1].file', 'files[2].size', 'files[3]', 'files[4]']);
+  });
+
   test('a missing tags list is refused', () => {
     const { tags: _, ...noTags } = backup();
     expect(backupPaths(noTags)).toEqual([null]);
