@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
 import { afterEach, vi } from 'vitest';
-import { MAX_ZIP_BYTES, MAX_ZIP_ENTRIES, readDroppedTree, readFolder, readFolderTree, simulatedDrop, simulatedFolder, uniqueNames, unzipFiles, writeToFolder, zipFiles, type FolderPicker } from '@miditools/core';
+import { byCodePoint, MAX_ZIP_BYTES, MAX_ZIP_ENTRIES, readDroppedTree, readFolder, readFolderTree, simulatedDrop, simulatedFolder, uniqueNames, unzipFiles, writeToFolder, zipFiles, type FolderPicker } from '@miditools/core';
 
 const text = (b: Uint8Array) => new TextDecoder().decode(b);
 // jsdom's Blob has no arrayBuffer()/text(); FileReader works with it.
@@ -170,9 +170,9 @@ describe('readFolderTree', () => {
     expect(tree.name).toBe('Simulated folder');
     expect(tree.failed).toEqual([]);
     const got = tree.files;
-    expect(got.map((t) => t.path)).toEqual(['a.syx', 'ROLAND/TR-8S/BACKUP/KIT/KIT001.PRM', 'ROLAND/TR-8S/BACKUP/PTN01.PRM']);
-    expect(await Promise.all(got.map(async (t) => [...(await blobBytes(t.file))]))).toEqual([[0xf0, 0x7e, 0xf7], [9], [1, 2, 3]]);
-    expect(got.map((t) => t.file.name)).toEqual(['a.syx', 'KIT001.PRM', 'PTN01.PRM']);
+    expect(got.map((t) => t.path)).toEqual(['ROLAND/TR-8S/BACKUP/KIT/KIT001.PRM', 'ROLAND/TR-8S/BACKUP/PTN01.PRM', 'a.syx']);
+    expect(await Promise.all(got.map(async (t) => [...(await blobBytes(t.file))]))).toEqual([[9], [1, 2, 3], [0xf0, 0x7e, 0xf7]]);
+    expect(got.map((t) => t.file.name)).toEqual(['KIT001.PRM', 'PTN01.PRM', 'a.syx']);
     expect(f.modes).toEqual(['read']);
   });
   it('gives an empty tree for an empty folder, and null when the user cancels', async () => {
@@ -189,8 +189,8 @@ describe('readFolderTree', () => {
       { unreadable: { 'ROLAND/x.bin': 'NotReadableError', 'z.bin': 'NotFoundError' } },
     );
     const tree = (await readFolderTree(picker))!;
-    expect(tree.files.map((t) => t.path)).toEqual(['a.syx', 'ROLAND/b.bin']);
-    expect(text(await blobBytes(tree.files[1]!.file))).toBe('B');
+    expect(tree.files.map((t) => t.path)).toEqual(['ROLAND/b.bin', 'a.syx']);
+    expect(text(await blobBytes(tree.files[0]!.file))).toBe('B');
     expect(tree.failed).toEqual([
       { path: 'ROLAND/x.bin', error: 'NotReadableError' },
       { path: 'z.bin', error: 'NotFoundError' },
@@ -233,12 +233,32 @@ describe('readFolderTree', () => {
     expect(input()?.webkitdirectory).toBe(true);
     expect(tree.name).toBe('Card');
     expect(tree.failed).toEqual([]);
-    expect(tree.files.map((t) => t.path)).toEqual(['a.syx', 'ROLAND/x.prm']);
-    expect(text(await blobBytes(tree.files[1]!.file))).toBe('X');
+    expect(tree.files.map((t) => t.path)).toEqual(['ROLAND/x.prm', 'a.syx']);
+    expect(text(await blobBytes(tree.files[0]!.file))).toBe('X');
   });
   it('without File System Access, a cancelled input gives null', async () => {
     inputCancels();
     expect(await readFolderTree(undefined)).toBeNull();
+  });
+  it('without File System Access, an empty folder is refused: the input has no path to take its name from', async () => {
+    inputReturns([]);
+    await expect(readFolderTree(undefined)).rejects.toMatchObject({ name: 'EmptyFolderError' });
+  });
+  it('sorts paths by code point, the same in every locale: capitals before lower case, U+FF01 before U+1F600', async () => {
+    const paths = ['a.syx', 'B.syx', '_x.syx', '\u{1F600}.syx', '\uFF01.syx', 'a/b.syx', 'a.b'];
+    const want = ['B.syx', '_x.syx', 'a.b', 'a.syx', 'a/b.syx', '\uFF01.syx', '\u{1F600}.syx'];
+    const files = paths.map((path) => ({ path, data: bytes('x') }));
+    expect((await readFolderTree(simulatedFolder(files)))!.files.map((t) => t.path)).toEqual(want);
+    expect((await readDroppedTree(simulatedDrop(files)))!.files.map((t) => t.path)).toEqual(want);
+    inputReturns(paths.map((p) => ['Card/' + p, 'x']));
+    expect((await readFolderTree(undefined))!.files.map((t) => t.path)).toEqual(want);
+  });
+  it('byCodePoint: equal strings, a prefix first, a surrogate pair as one code point', () => {
+    expect(byCodePoint('ab', 'ab')).toBe(0);
+    expect(byCodePoint('ab', 'abc')).toBeLessThan(0);
+    expect(byCodePoint('\u{1F600}', '\uFF01')).toBeGreaterThan(0);
+    expect(byCodePoint('\u{1F600}a', '\u{1F600}b')).toBeLessThan(0);
+    expect(byCodePoint('\u{1F601}', '\u{1F600}')).toBeGreaterThan(0);
   });
 });
 
@@ -256,8 +276,8 @@ describe('readDroppedTree', () => {
     ))!;
     expect(tree.name).toBe('Simulated folder');
     expect(tree.failed).toEqual([]);
-    expect(tree.files.map((t) => t.path)).toEqual(['a.syx', 'ROLAND/TR-8S/BACKUP/KIT/KIT001.PRM', 'ROLAND/TR-8S/BACKUP/PTN01.PRM']);
-    expect(await Promise.all(tree.files.map(async (t) => [...(await blobBytes(t.file))]))).toEqual([[0xf0, 0x7e, 0xf7], [9], [1, 2, 3]]);
+    expect(tree.files.map((t) => t.path)).toEqual(['ROLAND/TR-8S/BACKUP/KIT/KIT001.PRM', 'ROLAND/TR-8S/BACKUP/PTN01.PRM', 'a.syx']);
+    expect(await Promise.all(tree.files.map(async (t) => [...(await blobBytes(t.file))]))).toEqual([[9], [1, 2, 3], [0xf0, 0x7e, 0xf7]]);
   });
   it('reads all 150 files of one directory, past the 100 a single readEntries call gives', async () => {
     const files = Array.from({ length: 150 }, (_, i) => ({ path: `PTN/P${String(i).padStart(3, '0')}.PRM`, data: new Uint8Array([i]) }));

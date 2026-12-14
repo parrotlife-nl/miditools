@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "mtlib.schema.json",
   "title": "Miditools Librarian backup manifest (.mtlib manifest.json)",
-  "description": "The manifest of a Librarian backup: a ZIP .mtlib with manifest.json and the raw messages under raw/, or, for a card or drive folder (route files, items empty), the folder's files under raw/files/. Readers go by each entry's file. Readers also refuse what the schema cannot say: two items for one (type, bank, slot), two items naming one file, two files whose paths differ only in case (FAT cards), a file whose file is not raw/files/ + its path, a listed file missing from the ZIP, an original or a file whose sha256 or size does not match its bytes, and a created that does not parse as a date. Readers refuse another schemaVersion.",
+  "description": "The manifest of a Librarian backup: a ZIP .mtlib with manifest.json and the raw messages under raw/, or, for a card or drive folder (route files, items empty), the folder's files under raw/files/. Readers go by each entry's file. Readers also refuse what the schema cannot say: route files without a files list or with items, folder, files or failedFiles on any other route, two items for one (type, bank, slot), two items naming one file, two files whose paths differ only in case (FAT cards), a file whose file is not raw/files/ + its path, a listed file missing from the ZIP, an original or a file whose sha256 or size does not match its bytes, and a created that does not parse as a date. Readers refuse another schemaVersion.",
   "type": "object",
   "required": ["app", "kind", "schemaVersion", "created", "device", "route", "note", "tags", "items"],
   "additionalProperties": false,
