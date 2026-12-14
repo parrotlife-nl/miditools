@@ -165,7 +165,8 @@ groove.destroy();
 ```
 
 - A step has a hit when it has a velocity or an offset; `velocity: null` (offsets only) leaves out bars and the
-  velocity in labels. Only steps with a hit get a zone (`rect.zone`, `data-key="<row>|<step>"`).
+  velocity in labels. Only steps with a hit get a zone (`rect.zone`, `data-key="<row>|<step>"`). Row ids must be
+  unique: the constructor and `update` throw on a repeated one.
 - Bars rise from the bottom, `max(2, vel/127 × 18)` of 22. The tick sits at the cell centre plus
   `clamp(off/30, −1, 1) × 9`: ±30 ms reaches the edge, left is early. A later or earlier hit is clamped, and its real
   value stays in the label and, with `numbers`, in the visible number (rounded: `+48`, `−12`, `0`). The velocity view
@@ -175,7 +176,9 @@ groove.destroy();
 - Keys (roving tabindex, one zone in the tab order, the last one focused): Left/Right, Home/End along a strip,
   Up/Down to the nearest step of the next strip; at an edge focus stays.
 - Labels: strip `<label>: steps with hits`, zone `<label>, step <n>: velocity <v>, <±ms> ms` (or `, no timing`), and
-  a visually hidden table with every step.
+  a visually hidden table with every step (`Step 1` to `Step <steps>`).
+- Pointing: hover or focus points at a zone. Leaving it or blurring it moves the point to the zone still focused or
+  hovered (so leaving a focused zone keeps its point), and only with neither sends `onPoint(null)`.
 - `update` rebuilds; a point whose zone is gone is let go with `onPoint(null)`. `destroy` removes its listeners and
   empties the element; nothing points afterwards.
 - Tests use `groove.test`: `zone(row, step)`, `key('ArrowRight')` (on the focused zone, else the tab stop),
