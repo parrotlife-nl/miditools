@@ -1,7 +1,8 @@
 /**
  * A small in-memory IndexedDB, just enough for core's storage: open with an upgrade, one transaction at a time,
  * put/get/getAll/delete (key or range)/getAllKeys on an object store, IDBKeyRange.bound, and the IndexedDB key order for number, string
- * and array keys. Callbacks fire on a later microtask, as in a browser.
+ * and array keys. Callbacks fire on a later microtask, as in a browser. A transaction is all or nothing, as in a
+ * browser: its writes land when it commits, and a failed commit (over `quota`) drops every one of them.
  */
 
 type Key = number | string | Key[];
@@ -89,17 +90,38 @@ class FakeTransaction {
   onerror: (() => void) | null = null;
   onabort: (() => void) | null = null;
   error: Error | null = null;
-  constructor(private readonly store: FakeStore) {
-    queueMicrotask(() => this.oncomplete?.());
+  private readonly store: FakeStore;
+  private done = false;
+  // Writes go to a copy, which replaces the records only on commit.
+  constructor(records: Records, writable: boolean, failCommit: (staged: Records) => Error | null) {
+    const staged: Records = new Map(records);
+    this.store = new FakeStore(staged, writable);
+    queueMicrotask(() => {
+      if (this.done) return;
+      const err = writable ? failCommit(staged) : null;
+      if (err) return this.finishAbort(err);
+      this.done = true;
+      records.clear();
+      for (const [k, r] of staged) records.set(k, r);
+      this.oncomplete?.();
+    });
   }
   objectStore() {
     return this.store;
+  }
+  private finishAbort(err: Error) {
+    this.done = true;
+    this.error = err;
+    queueMicrotask(() => this.onabort?.());
   }
 }
 
 class FakeDatabase {
   closed = false;
-  constructor(readonly stores: Map<string, Records>) {}
+  constructor(
+    readonly stores: Map<string, Records>,
+    private readonly failCommit: (staged: Records) => Error | null,
+  ) {}
   createObjectStore(name: string) {
     this.stores.set(name, new Map());
   }
@@ -107,7 +129,7 @@ class FakeDatabase {
     if (this.closed) throw new Error('InvalidStateError: database closed');
     const records = this.stores.get(name);
     if (!records) throw new Error(`NotFoundError: no object store ${name}`);
-    return new FakeTransaction(new FakeStore(records, mode === 'readwrite'));
+    return new FakeTransaction(records, mode === 'readwrite', this.failCommit);
   }
   close() {
     this.closed = true;
@@ -118,6 +140,17 @@ export class FakeIndexedDB {
   readonly databases = new Map<string, { version: number; stores: Map<string, Records> }>();
   /** Makes every open fail, as storage does in some private windows. */
   failOpen = false;
+  /**
+   * Characters of string values the site may keep (null: no limit). A commit that would hold more fails with
+   * QuotaExceededError, as a full disk does, and writes nothing.
+   */
+  quota: number | null = null;
+  private readonly takeCommitFailure = (staged: Records) => {
+    if (this.quota === null) return null;
+    let chars = 0;
+    for (const r of staged.values()) if (typeof r.value === 'string') chars += r.value.length;
+    return chars > this.quota ? new Error('QuotaExceededError') : null;
+  };
   open(name: string, version = 1) {
     const r = new FakeRequest<FakeDatabase>();
     queueMicrotask(() => {
@@ -130,7 +163,7 @@ export class FakeIndexedDB {
       const upgrade = !db || db.version < version;
       if (!db) this.databases.set(name, (db = { version, stores: new Map() }));
       db.version = Math.max(db.version, version);
-      r.result = new FakeDatabase(db.stores);
+      r.result = new FakeDatabase(db.stores, this.takeCommitFailure);
       if (upgrade) r.onupgradeneeded?.();
       r.onsuccess?.();
     });

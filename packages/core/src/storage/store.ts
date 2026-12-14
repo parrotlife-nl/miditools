@@ -58,6 +58,27 @@ export async function storePut(ns: StorageNamespace, key: string, value: string)
   await run('readwrite', (s) => (stampModified(s, ns), s.put(value, [ns, key])));
 }
 
+/**
+ * Puts and deletes in one namespace in one transaction: every one lands or none does, so another tab or an
+ * interruption sees the records before or after, never half. A key both put and deleted is refused (the order would
+ * decide), as is a value that isn't a string; both before anything is written. Empty ops write nothing, not even
+ * the changed mark. Rejects, having written nothing, when the transaction fails.
+ */
+export async function storeWrite(ns: StorageNamespace, ops: { put?: Record<string, string>; delete?: string[] }): Promise<void> {
+  const puts = Object.entries(ops.put ?? {});
+  const deletes = ops.delete ?? [];
+  const both = deletes.filter((k) => Object.hasOwn(ops.put ?? {}, k));
+  if (both.length) throw new Error(`storeWrite: ${both.join(', ')} both put and deleted`);
+  const bad = puts.filter(([, v]) => typeof v !== 'string').map(([k]) => k);
+  if (bad.length) throw new Error(`storeWrite: ${bad.join(', ')} not a string`);
+  if (!puts.length && !deletes.length) return;
+  await run('readwrite', (s) => {
+    stampModified(s, ns);
+    for (const k of deletes) s.delete([ns, k]);
+    return puts.map(([k, v]) => s.put(v, [ns, k]));
+  });
+}
+
 /** Read a string, undefined when absent; rejects when storage is unavailable. */
 export function storeGet(ns: StorageNamespace, key: string): Promise<string | undefined> {
   return run('readonly', (s) => s.get([ns, key]));
