@@ -4,7 +4,7 @@
  * Universal Identity Request, the common first exchange with a device.
  */
 import { parseBytes } from '../midi/bytes';
-import { buildStorageDump, fillStorageRequest, StorageRecipeError } from '../profiles/storage';
+import { buildStorageDump, fillStorageRequest, readStorageWrite, storageChecksumIndex, StorageRecipeError } from '../profiles/storage';
 import type { DeviceProfile, SysexStorageRecipe } from '../profiles/types';
 import { simulatedId, SimulatedInput, SimulatedOutput, type SimulatedPortOptions } from './port';
 import { sampler, seededRandom, type Distribution } from './random';
@@ -23,6 +23,8 @@ export interface SysexRule {
 
 /** Items a simulated device holds for one storage recipe; it answers their dump requests with packed, checksummed dumps. */
 export interface SimulatedStorage {
+  /** The storage item type (sound, pattern, ...), the key `memory` takes. */
+  type: string;
   recipe: SysexStorageRecipe;
   /** Unpacked item data per 0-based slot (and bank). */
   items: { slot: number; bank?: number; data: ArrayLike<number> }[];
@@ -39,6 +41,18 @@ export interface SysexDeviceOptions extends SimulatedPortOptions {
   channel?: number;
   /** Stored items, answered after `rules`. */
   storage?: SimulatedStorage[];
+  /**
+   * True: a received storage write with {data} and a right checksum stores its data for the slot (and bank) it
+   * addresses, and later dump requests for that slot answer it. False: writes are ignored.
+   */
+  writable: boolean;
+  /** True: no reply to this request. `index` counts every request received, from 0. */
+  drop?: (request: Uint8Array, index: number) => boolean;
+  /**
+   * True: every message of this request's storage reply carries a wrong checksum byte ((right + 1) & 7F). Replies
+   * from `rules` and the Identity Reply have no checksum the device knows of and are sent unchanged.
+   */
+  badChecksum?: (request: Uint8Array, index: number) => boolean;
   /** From receiving a request to the reply leaving, ms. Default 5. */
   replyDelay?: Distribution;
   /** Pause between the messages of a multi-message reply, ms. Default 0. */
@@ -53,6 +67,8 @@ export interface SysexDevice {
   input: SimulatedInput;
   /** Every request received, with its time. */
   readonly requests: { t: number; data: Uint8Array }[];
+  /** The unpacked data a slot holds now (initial items and stored writes); undefined for an empty slot. */
+  memory(type: string, slot: number, bank?: number): Uint8Array | undefined;
 }
 
 /** The SysEx device id a simulated device answers to unless `deviceId` says otherwise. */
@@ -87,7 +103,7 @@ function asList(reply: Bytes | Bytes[]): Bytes[] {
 const isIdentityRequest = (deviceId: number) => (r: Uint8Array) =>
   r.length === 6 && r[0] === 0xf0 && r[1] === 0x7e && (r[2] === 0x7f || r[2] === deviceId) && r[3] === 0x06 && r[4] === 0x01 && r[5] === 0xf7;
 
-export function createSysexDevice(options: SysexDeviceOptions = {}): SysexDevice {
+export function createSysexDevice(options: SysexDeviceOptions): SysexDevice {
   const name = options.name ?? 'SysEx device (simulated)';
   const base = options.id ?? simulatedId('sysex');
   const deviceId = options.deviceId ?? SIMULATED_DEVICE_ID;
@@ -100,23 +116,74 @@ export function createSysexDevice(options: SysexDeviceOptions = {}): SysexDevice
   ];
   const compiled = rules.map((r) => ({ test: matcher(r.match), reply: r.reply }));
   const channel = options.channel ?? 1;
-  for (const { recipe, items } of options.storage ?? []) {
-    for (const item of items) {
-      const params = { slot: item.slot, bank: item.bank, deviceId, channel };
-      const request = fillStorageRequest(recipe, params);
-      compiled.push({ test: matcher(request), reply: buildStorageDump(recipe, params, item.data) });
+  const storage = options.storage ?? [];
+  const key = (type: string, slot: number, bank: number | undefined) => `${type}/${bank ?? ''}/${slot}`;
+  // Per storage entry, its slots in the order they were filled; a write to a new slot adds one.
+  const memory = new Map<string, { slot: number; bank?: number; data: Uint8Array }>();
+  const slots = storage.map(() => [] as string[]);
+  const put = (i: number, slot: number, bank: number | undefined, data: ArrayLike<number>) => {
+    const k = key(storage[i].type, slot, bank);
+    if (!memory.has(k)) slots[i].push(k);
+    memory.set(k, { slot, ...(bank !== undefined ? { bank } : {}), data: Uint8Array.from(data) });
+  };
+  storage.forEach((s, i) => s.items.forEach((item) => put(i, item.slot, item.bank, item.data)));
+
+  /** The first storage entry and slot whose dump request this is, answered from memory. */
+  const storageReply = (req: Uint8Array): { recipe: SysexStorageRecipe; replies: Uint8Array[] } | null => {
+    for (const [i, { recipe }] of storage.entries()) {
+      for (const k of slots[i]) {
+        const item = memory.get(k)!;
+        const params = { slot: item.slot, bank: item.bank, deviceId, channel };
+        if (matcher(fillStorageRequest(recipe, params))(req)) return { recipe, replies: buildStorageDump(recipe, params, item.data) };
+      }
     }
-  }
+    return null;
+  };
+
+  /** Stores a write's data; a write without {data}, with a wrong checksum or data that no dump can hold changes nothing. */
+  const store = (req: Uint8Array) => {
+    for (const [i, { recipe }] of storage.entries()) {
+      const w = readStorageWrite(recipe, req, { deviceId, channel });
+      if (!w?.data || !w.checksum) continue;
+      // A template without {slot} addresses the one item it reads, slot 0.
+      const slot = w.slot ?? 0;
+      try {
+        buildStorageDump(recipe, { slot, bank: w.bank, deviceId, channel }, w.data);
+      } catch (e) {
+        if (e instanceof StorageRecipeError) continue;
+        throw e;
+      }
+      put(i, slot, w.bank, w.data);
+      return;
+    }
+  };
+
   const drawDelay = sampler(options.replyDelay ?? 5, seededRandom(options.seed ?? 1));
   const gap = options.gapMs ?? 0;
   const input = new SimulatedInput({ ...options, id: `${base}-in`, name });
   const requests: { t: number; data: Uint8Array }[] = [];
   let lastReply = -Infinity;
   const output = new SimulatedOutput({ ...options, id: `${base}-out`, name }, (data, t) => {
+    const index = requests.length;
     requests.push({ t, data });
+    if (options.writable) store(data);
+    let replies: Bytes[];
     const rule = compiled.find((r) => r.test(data));
-    if (!rule) return;
-    const replies = typeof rule.reply === 'function' ? rule.reply(data) : asList(rule.reply);
+    if (rule) replies = typeof rule.reply === 'function' ? rule.reply(data) : asList(rule.reply);
+    else {
+      const hit = storageReply(data);
+      if (!hit) return;
+      replies = hit.replies;
+      if (options.badChecksum?.(data, index)) {
+        replies = hit.replies.map((m) => {
+          const at = storageChecksumIndex(hit.recipe, m);
+          const out = Uint8Array.from(m);
+          if (at >= 0) out[at] = (out[at] + 1) & 0x7f;
+          return out;
+        });
+      }
+    }
+    if (options.drop?.(data, index)) return;
     let at = Math.max(t + Math.max(0, drawDelay()), lastReply);
     for (const r of replies) {
       input.emitAt(at, parseBytes(r));
@@ -124,7 +191,11 @@ export function createSysexDevice(options: SysexDeviceOptions = {}): SysexDevice
       at += gap;
     }
   });
-  return { output, input, requests };
+  const readMemory = (type: string, slot: number, bank?: number) => {
+    const item = memory.get(key(type, slot, bank));
+    return item ? Uint8Array.from(item.data) : undefined;
+  };
+  return { output, input, requests, memory: readMemory };
 }
 
 /**
@@ -153,8 +224,8 @@ export function profileIdentityReply(profile: Pick<DeviceProfile, 'identity'>, d
  */
 export function simulatedDeviceFor(
   profile: Pick<DeviceProfile, 'id' | 'identity' | 'storage'>,
-  items: Record<string, SimulatedStorage['items']> = {},
-  options: Omit<SysexDeviceOptions, 'identity' | 'storage'> = {},
+  items: Record<string, SimulatedStorage['items']>,
+  options: Omit<SysexDeviceOptions, 'identity' | 'storage'>,
 ): SysexDevice {
   const deviceId = options.deviceId ?? SIMULATED_DEVICE_ID;
   const reply = profileIdentityReply(profile, deviceId);
@@ -162,7 +233,7 @@ export function simulatedDeviceFor(
     const route = profile.storage?.routes?.find((r) => r.sysex_storage_recipes?.[type as keyof typeof r.sysex_storage_recipes]);
     const recipe = route?.sysex_storage_recipes?.[type as keyof NonNullable<typeof route.sysex_storage_recipes>];
     if (!recipe) throw new StorageRecipeError(`${profile.id} has no SysEx storage recipe for "${type}"`);
-    return { recipe, items: list };
+    return { type, recipe, items: list };
   });
   return createSysexDevice({
     name: `${profile.identity.manufacturer} ${profile.identity.model} (simulated)`,

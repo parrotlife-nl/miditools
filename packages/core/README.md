@@ -109,14 +109,25 @@ Same interface as hardware, deterministic with a `seed`. Delays and jitter take 
   sent comes back, respecting send timestamps. `byteMs: DIN_BYTE_MS` (0.32) makes it a DIN cable: messages queue on
   the wire, and with `queueLimitBytes` a message sent while more bytes wait is lost (`overflowed`, apart from `lost`).
 - `simulatedDeviceFor(profile, { sound: [{ slot, data }] }, options)`: a SysEx device for a profile, items keyed by
-  item type and answered through the profile's SysEx storage recipes (a type without one throws `StorageRecipeError`).
+  item type and answered through the profile's SysEx storage recipes (a type without one throws `StorageRecipeError`);
+  `options` are `createSysexDevice`'s without `identity` and `storage`, `writable` required.
   It answers the Identity Request with `profileIdentityReply(profile, deviceId)`: the `identity_reply` pattern with
   `xx` as 00 (as `deviceId` in byte 2) and `..` as nothing, so `findByIdentity` recognises it; without a pattern a
   Universal Identity Reply from `sysex_manufacturer_id` (family, model, version 00); without either no reply.
-- `createSysexDevice({ rules, replyDelay, gapMs, deviceId, channel, storage })`: answers requests from a table (hex
-  text, `??` wildcards); Identity Reply by default. `storage: [{ recipe, items: [{ slot, bank?, data }] }]` makes it
-  answer a storage recipe's dump requests with packed, checksummed dumps (`buildStorageDump`) of the unpacked `data`.
-  Without `deviceId` it answers on `SIMULATED_DEVICE_ID` (0x10).
+- `createSysexDevice({ writable, rules, replyDelay, gapMs, deviceId, channel, storage, drop, badChecksum })`: answers
+  requests from a table (hex text, `??` wildcards); Identity Reply by default. `storage: [{ type, recipe, items: [{
+  slot, bank?, data }] }]` makes it answer a storage recipe's dump requests with packed, checksummed dumps
+  (`buildStorageDump`) of the unpacked `data`. Without `deviceId` it answers on `SIMULATED_DEVICE_ID` (0x10).
+  - `writable` (required): true stores a received write (`readStorageWrite`: it matches the recipe's `write` on the
+    device's id and channel, has {data} and a right checksum) for the slot and bank read from the message where the
+    template has {slot} and {bank} (slot 0 and no bank where it has none); later dump requests for that slot answer
+    the stored data. A write without {data} (a store command), or with data no dump of the recipe can hold, changes
+    nothing. False ignores writes. `memory(type, slot, bank?)` gives a slot's current unpacked data (a copy), or
+    undefined.
+  - `drop(request, index)`: true sends no reply to that request; `index` counts every request received, from 0.
+    A dropped write is still stored.
+  - `badChecksum(request, index)`: true sends a storage reply with each message's checksum byte one higher
+    ((right + 1) & 7F, `storageChecksumIndex`). Replies from `rules` and the Identity Reply are sent unchanged.
 - `createFollower({ offset, pulsesPerNote, startResponseMs, tempoLagBeats })`: follows clock sent to its output,
   plays notes on its input. `startResponseMs`: first note no earlier than that after Start. `tempoLagBeats`: notes
   inside a beat keep the old tempo for that many beats after a tempo change. `setPulsesPerNote(n)` changes the grid between runs.
@@ -267,10 +278,11 @@ fillStorageRequest(recipe, { slot: 300, channel: 1 });      // F0 42 30 00 01 51
 const item = await readStorageItem({ input, output }, recipe, 300, { channel: 1 }); // paced; SysexTimeoutError
 item.messages; item.data; item.name; item.problems;          // unpacked data; wrong lengths and checksums listed
 matchStorageResponse(recipe, msg, { slot: 300, channel: 1 }); checkStorageLength(recipe, msgs);
-verifyStorageChecksum(recipe, msg); storageChecksum('roland', bytes);
+verifyStorageChecksum(recipe, msg); storageChecksum('roland', bytes); storageChecksumIndex(recipe, msg); // -1: none
 checkStorageItem(recipe, msgs, { slot: 300, channel: 1 });    // one verdict for a received item (below)
 matchStorageWrite(recipe, msg, { deviceId: 0x10 });          // is this message the recipe's write?
 storageWriteHead(recipe);                                     // fixed start of the write; null = any byte
+readStorageWrite(recipe, msg, { deviceId: 0x10 });           // { slot?, bank?, data, checksum } or null
 pack7bit(data, '7bit-msb-first'); unpack7bit(packed);         // also '7bit-msb-first-reversed', 'none'
 decodeStorageItem(recipe, msgs); decodeStorageName(recipe, data);
 buildStorageDump(recipe, params, data);                      // what the device sends (tests, the simulated device)

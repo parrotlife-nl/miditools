@@ -200,7 +200,7 @@ async function settle<T>(clock: VirtualClock, p: Promise<T>): Promise<T> {
 describe('simulatedDeviceFor', () => {
   test('answers a dump request through the profile recipe: readStorageItem round trip', async () => {
     const clock = new VirtualClock();
-    const dev = simulatedDeviceFor(bassline, { sound: [{ slot: 0, data: DATA }] }, { clock, sysex: true });
+    const dev = simulatedDeviceFor(bassline, { sound: [{ slot: 0, data: DATA }] }, { clock, sysex: true, writable: false });
     const item = await settle(clock, readStorageItem({ input: dev.input, output: dev.output }, named, 0, { deviceId: 0x10, clock }));
     expect(hex(dev.requests[0].data)).toBe(REQUEST);
     expect(item.messages.map((m) => hex(m.data))).toEqual([DUMP]);
@@ -213,7 +213,7 @@ describe('simulatedDeviceFor', () => {
   test('its Identity Reply is recognised by findByIdentity in a list of two', async () => {
     const ask = async (p: DeviceProfile) => {
       const clock = new VirtualClock();
-      const dev = simulatedDeviceFor(p, {}, { clock, sysex: true });
+      const dev = simulatedDeviceFor(p, {}, { clock, sysex: true, writable: false });
       const [reply] = await settle(clock, exchangeSysex({ input: dev.input, output: dev.output }, Uint8Array.from(IDENTITY_REQUEST), { clock }));
       return reply.data;
     };
@@ -230,17 +230,17 @@ describe('simulatedDeviceFor', () => {
 
   test('without a pattern: a Universal Identity Reply from the manufacturer id; without either: no reply', async () => {
     const clock = new VirtualClock();
-    const maker = simulatedDeviceFor(profile('maker', { sysex_manufacturer_id: [0x41] }), {}, { clock, sysex: true });
+    const maker = simulatedDeviceFor(profile('maker', { sysex_manufacturer_id: [0x41] }), {}, { clock, sysex: true, writable: false });
     const [reply] = await settle(clock, exchangeSysex({ input: maker.input, output: maker.output }, Uint8Array.from(IDENTITY_REQUEST), { clock }));
     expect(hex(reply.data)).toBe('F0 7E 10 06 02 41 00 00 00 00 00 00 00 00 F7');
-    const silent = simulatedDeviceFor(profile('silent', {}), {}, { clock, sysex: true });
+    const silent = simulatedDeviceFor(profile('silent', {}), {}, { clock, sysex: true, writable: false });
     await expect(settle(clock, exchangeSysex({ input: silent.input, output: silent.output }, Uint8Array.from(IDENTITY_REQUEST), { clock, timeoutMs: 100 }))).rejects.toThrow();
     expect(silent.requests).toHaveLength(1);
   });
 
   test('an item type the profile has no recipe for throws', () => {
-    expect(() => simulatedDeviceFor(bassline, { pattern: [{ slot: 0, data: DATA }] })).toThrow(StorageRecipeError);
-    expect(() => simulatedDeviceFor(other, { sound: [{ slot: 0, data: DATA }] })).toThrow('other has no SysEx storage recipe for "sound"');
+    expect(() => simulatedDeviceFor(bassline, { pattern: [{ slot: 0, data: DATA }] }, { writable: false })).toThrow(StorageRecipeError);
+    expect(() => simulatedDeviceFor(other, { sound: [{ slot: 0, data: DATA }] }, { writable: false })).toThrow('other has no SysEx storage recipe for "sound"');
   });
 });
 
@@ -268,7 +268,7 @@ describe('the Roland TB-3 profile in the sandbox', () => {
 
   test('a simulated TB-3 answers readStorageItem with a dump that checkStorageItem passes', async () => {
     const clock = new VirtualClock();
-    const dev = simulatedDeviceFor(tb3, { sound: [{ slot: 0, data: patch }] }, { clock, sysex: true });
+    const dev = simulatedDeviceFor(tb3, { sound: [{ slot: 0, data: patch }] }, { clock, sysex: true, writable: false });
     const item = await settle(clock, readStorageItem({ input: dev.input, output: dev.output }, recipe, 0, { deviceId: 0x10, clock }));
     expect(hex(dev.requests[0].data)).toBe(request);
     expect(item.messages.map((m) => hex(m.data))).toEqual([reply]);

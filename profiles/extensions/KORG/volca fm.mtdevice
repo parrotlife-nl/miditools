@@ -22,7 +22,27 @@
   },
   "storage": {
     "routes": [
-      { "type": "receive_only", "items": ["sound"], "level": "read", "notes": ["Takes standard DX7 voice SysEx: single voices and 32-voice banks. It has no MIDI out, so the library lives on the computer."] }
+      {
+        "type": "receive_only",
+        "items": ["sound"],
+        "level": "read",
+        "sysex_storage_recipes": {
+          "sound": {
+            "write": "F0 43 {channel} 00 01 1B {data} 7F F7",
+            "length": 163,
+            "packing": "none",
+            "pace_ms": 200,
+            "notes": [
+              "A DX7 single-voice dump (format 00, byte count 01 1B = 155): the 155 voice bytes unpacked, one byte each. It sets the voice being played; storing it in a memory slot is done on the unit.",
+              "The byte where a DX7 takes its checksum is 7F here: the volca fm reads it as the operators switched on, and 7F turns all six on (Edisyn sends 7F there for the volca fm instead of the DX7 checksum).",
+              "The voice name is 10 ASCII bytes at offset 145 of the voice data. The recipe cannot give it as name: a receive_only route has no response to read it from.",
+              "The 32-voice bank (format 09, byte count 20 00, 4096 bytes: 32 voices of 128 bytes in the DX7 packed layout, then a checksum over those 4096 bytes) has no item type of its own and its packing is not one the recipe can express, so it is not a recipe here.",
+              "pace_ms 200 is a conservative default: Edisyn pauses 50 ms after sending a voice. TODO: pace_ms untested on hardware."
+            ]
+          }
+        },
+        "notes": ["Takes standard DX7 voice SysEx: single voices and 32-voice banks. It has no MIDI out, so the library lives on the computer."]
+      }
     ]
   },
   "timing": {
@@ -33,6 +53,8 @@
     { "about": ["controls"], "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
     { "about": ["engine.polyphony"], "source": "KORG volca fm specifications (3 voices)", "status": "documentation" },
     { "about": ["storage", "timing"], "source": "Librarian proposal §7.2", "status": "untested" },
+    { "about": ["storage.routes.sysex_storage_recipes.sound"], "source": "Edisyn (https://github.com/eclab/edisyn/tree/d17e89930ece5049c7873e71e7874298bb4db411), edisyn/synth/yamahadx7/YamahaDX7.java: emit() lines 1198-1229 (single-voice dump F0 43 channel 00 01 1B, 155 voice bytes, byte 161 set to 127 for the volca fm, F7), parse() lines 1058-1071 and allParameters lines 788-954 (name: the last 10 of the 155 voice bytes), produceChecksum() lines 1235-1246, emitBank() lines 1469-1487 and recognizeBulk() lines 1291-1303 (32-voice bank F0 43 channel 09 20 00, 4104 bytes), getPauseAfterSendAllParameters() line 1189 (50 ms); edisyn/Synth.java getChannelOut() lines 2766-2772 (channel 0-based)", "status": "community" },
+    { "about": ["storage.routes"], "source": "KORG volca fm MIDI Implementation Chart Ver. 1.01, note *3: System Exclusive received only as YAMAHA DX7 bulk data", "status": "documentation" },
     { "about": ["sequencer"], "source": "KORG volca fm Owner's Manual EFGSCJ (2016-04-06), English section, PDF p. 3 (a folded sheet without printed page numbers): MEMORY buttons (16 memory locations for sequences), ACTIVE STEP (steps turned off are skipped), FUNC + WARP ACT.STEP (fewer than 16 active steps stretched to the time of 16 steps)", "status": "documentation" }
   ],
   "notes": [

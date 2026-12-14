@@ -102,7 +102,7 @@ describe('Roland TB-3 SysEx storage recipe', () => {
 
   test('the simulated TB-3 answers readStorageItem on a virtual clock', async () => {
     const clock = new VirtualClock();
-    const dev = createSysexDevice({ clock, sysex: true, deviceId: 0x10, replyDelay: 5, storage: [{ recipe, items: [{ slot: 0, data: patch }] }] });
+    const dev = createSysexDevice({ clock, sysex: true, writable: false, deviceId: 0x10, replyDelay: 5, storage: [{ type: 'sound', recipe, items: [{ slot: 0, data: patch }] }] });
     const p = readStorageItem({ input: dev.input, output: dev.output }, recipe, 0, { deviceId: 0x10, clock });
     let done = false;
     p.then(
