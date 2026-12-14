@@ -3,13 +3,14 @@
  * slots, progress per slot and a Stop button. A run is saved to the library, a partial one too, saying what it lacks.
  */
 import { PROFILES_VERSION } from '@miditools/core';
-import { exportReminderBanner, h } from '@miditools/ui';
+import { h } from '@miditools/ui';
 import { labelFor, state, type Ctx, type Device } from './common';
 import { missingSlots, runBackup, type BackupResult, type SlotState } from './backup';
 import { runSummary } from './summary';
 import { DEMO_PROFILE } from './demo';
 import { saveBackup } from './library';
 import { makeBackup } from './mtlib';
+import { restorableTypes } from './restore';
 import { readableTypes, slotKey, slotsOf, typeWord, type ReadableType, type SlotRef } from './slots';
 
 const STATE_TEXT: Record<SlotState | 'waiting', string> = {
@@ -45,7 +46,9 @@ export class DeviceView {
     all: h('button', { class: 'btn', type: 'button', onclick: () => void this.backUp(null) }, 'Back up everything'),
     selected: h('button', { class: 'btn', type: 'button', onclick: () => void this.backUp(this.ticked()) }, 'Back up selected'),
     stop: h('button', { class: 'btn', type: 'button', hidden: true, onclick: () => this.stop?.abort() }, 'Stop'),
+    restore: h('button', { class: 'btn', type: 'button', 'aria-expanded': 'false', onclick: () => void this.toggleRestore() }, 'Restore…'),
   };
+  private restorePick = h('section', { class: 'restore-pick', hidden: true, 'aria-label': 'Restore from a backup' });
   private progress = h('div', { class: 'progress', role: 'status', 'aria-live': 'polite' });
   private result = h('div', { class: 'result', tabindex: -1 });
   private reminder = h('div', { class: 'reminder' });
@@ -77,7 +80,8 @@ export class DeviceView {
       ...head,
       h('p', { class: 'dim' }, `${p.manufacturer} ${p.model}${d.firmware ? ` · firmware ${d.firmware}` : ''}${d.simulated ? ' · simulated in this page' : ''}`),
       ...(checklist.length ? [h('section', { class: 'checklist' }, h('h2', {}, 'Before you start'), h('ul', {}, checklist.map((c) => h('li', {}, c))))] : []),
-      h('div', { class: 'actions' }, this.buttons.all, this.buttons.selected, this.buttons.stop),
+      h('div', { class: 'actions' }, this.buttons.all, this.buttons.selected, restorableTypes(p).length ? this.buttons.restore : null, this.buttons.stop),
+      this.restorePick,
       this.progress,
       this.result,
       this.reminder,
@@ -129,6 +133,32 @@ export class DeviceView {
     return el;
   }
 
+  /** Restore…: this device's backups, newest first, each a way into the restore screen. */
+  private async toggleRestore(): Promise<void> {
+    const open = this.restorePick.hidden;
+    this.restorePick.hidden = !open;
+    this.buttons.restore.setAttribute('aria-expanded', String(open));
+    if (!open) return;
+    const p = this.device.profile!;
+    const mine = (await this.ctx.library().catch(() => [])).filter((e) => e.manifest.device.profile === p.id && e.manifest.route === 'sysex' && e.manifest.items.length);
+    if (this.disposed) return;
+    const key = encodeURIComponent(this.device.key);
+    this.restorePick.replaceChildren(
+      h('h2', {}, 'Restore from a backup'),
+      mine.length
+        ? h(
+            'ul',
+            { class: 'plain' },
+            mine.map((e) => {
+              const n = e.manifest.items.length;
+              const tags = e.manifest.tags.length ? ` · ${e.manifest.tags.join(', ')}` : '';
+              return h('li', {}, h('a', { href: `#/restore/${encodeURIComponent(e.id)}/${key}` }, `${new Date(e.manifest.created).toLocaleString()} · ${n} ${typeWord(e.manifest.items[0]!.type, n)}${tags}`));
+            }),
+          )
+        : h('p', { class: 'dim' }, 'There is no backup of this device in the library yet. Back it up first.'),
+    );
+  }
+
   private ticked(): SlotRef[] {
     return [...this.cells.values()].filter((c) => c.box.checked).map((c) => c.ref);
   }
@@ -142,6 +172,7 @@ export class DeviceView {
   private setRunning(running: boolean): void {
     // Once the device is gone there is nothing to back up from until it is opened again.
     this.buttons.all.disabled = running || this.unplugged;
+    this.buttons.restore.disabled = running || this.unplugged;
     this.buttons.stop.hidden = !running;
     for (const c of this.cells.values()) c.box.disabled = running;
     this.updateSelected();
@@ -238,7 +269,7 @@ export class DeviceView {
     const open = saved ? h('a', { class: 'btn', href: `#/backup/${encodeURIComponent(saved)}` }, 'Open in the library') : undefined;
     this.result.replaceChildren(state(sum.title, sum.lines, open));
     this.focusResult();
-    if (saved) exportReminderBanner(this.reminder, 'librarian', () => this.ctx.exportAll());
+    if (saved) this.reminder.replaceChildren(this.ctx.exportReminder());
   }
 }
 

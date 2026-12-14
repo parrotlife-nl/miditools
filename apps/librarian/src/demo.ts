@@ -78,3 +78,39 @@ export function demoPrograms(): Record<string, { slot: number; bank: number; dat
   }
   return { program: list };
 }
+
+/**
+ * The built-in receive-only demo device: a made-up FM synth with MIDI in only, that takes DX7 voice SysEx as the volca
+ * fm does (one voice through its recipe, or a 32-voice bank). It records what it receives, so the page and its tests
+ * can see exactly what was sent.
+ */
+export const DEMO_FM_PROFILE: DeviceProfile = {
+  app: 'miditools',
+  kind: 'device-profile',
+  schemaVersion: 1,
+  id: 'demo-fm',
+  manufacturer: 'Miditools',
+  model: 'Demo FM',
+  identity: { id: 'demo-fm', manufacturer: 'Miditools', model: 'Demo FM' },
+  controls: [],
+  triggers: [],
+  voices: {},
+  storage: {
+    routes: [
+      {
+        type: 'receive_only',
+        items: ['sound'],
+        level: 'keep',
+        sysex_storage_recipes: {
+          sound: { write: 'F0 43 {channel} 00 01 1B {data} 7F F7', length: 163, packing: 'none', pace_ms: 200 },
+        },
+        notes: ['Takes DX7 voices one at a time and 32-voice banks. It has no MIDI out, so the library lives on the computer.'],
+      },
+    ],
+  },
+  sources: [{ about: ['storage'], source: 'Made up for the demo; no real device.', status: 'untested' }],
+  notes: [],
+  base: { midi_guide: null, overrides: [] },
+  layers: { midi_guide: false, extension: true, overrides: 0 },
+  attribution: [],
+};

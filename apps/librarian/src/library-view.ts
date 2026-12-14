@@ -3,11 +3,12 @@
  * imported as .mtlib and deleted without the device connected; and Compare, two backups slot by slot.
  */
 import type { DeviceProfile } from '@miditools/core';
-import { exportReminderBanner, h, mountStorageView } from '@miditools/ui';
+import { h, mountStorageView } from '@miditools/ui';
 import { labelFor, state, type Ctx } from './common';
 import { changeCounts, compareBackups, type SlotComparison } from './compare';
 import { deleteBackup, listBackups, loadBackup, parseTags, saveBackup, updateBackup, type LibraryEntry, type Loaded } from './library';
 import { readMtlib, type Backup, type BackupManifest } from './mtlib';
+import { restorableTypes } from './restore';
 import { readableTypes, slotsOf, typeWord, type SlotRef } from './slots';
 
 const when = (iso: string) => new Date(iso).toLocaleString();
@@ -49,9 +50,8 @@ export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) =
       notice.replaceChildren(state('This file can’t be imported', [message(e)]));
     }
   });
-  const reminder = h('div', {});
+  const reminder = ctx.exportReminder();
   const storage = h('div', {});
-  exportReminderBanner(reminder, 'librarian', () => ctx.exportAll());
   mountStorageView(storage, { ns: 'librarian', onDeleted: () => rerender() });
 
   const byDevice = new Map<string, LibraryEntry[]>();
@@ -166,7 +166,14 @@ export async function backupView(ctx: Ctx, id: string): Promise<HTMLElement> {
     back,
     h('h1', {}, `${deviceName(m)} · ${when(m.created)}`),
     h('p', { class: 'dim' }, [contents(m), m.device.firmware ? `firmware ${m.device.firmware}` : '', m.note, m.tags.length ? `tags: ${m.tags.join(', ')}` : ''].filter(Boolean).join(' · ')),
-    h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(id).catch((x: unknown) => notice.replaceChildren(state('This backup could not be exported', [message(x)]))) }, 'Export .mtlib')),
+    h(
+      'div',
+      { class: 'actions' },
+      h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(id).catch((x: unknown) => notice.replaceChildren(state('This backup could not be exported', [message(x)]))) }, 'Export .mtlib'),
+      // Only a SysEx route with a write recipe can be restored (Librarian §11).
+      m.route === 'sysex' && m.items.length && profile && restorableTypes(profile).length ? h('a', { class: 'btn write', href: `#/restore/${encodeURIComponent(id)}` }, 'Restore…') : null,
+    ),
+    m.route === 'receive_only' ? h('p', { class: 'dim' }, 'Sent to a device that only receives. Nothing was read back from it: this is what was sent. Open the device to send it again.') : null,
     notice,
     m.failed?.length ? state('A partial backup', [`These slots are not in it: ${m.failed.map((f) => `${labelFor(profile, f)} (${f.reason})`).join(', ')}.`]) : null,
     h(

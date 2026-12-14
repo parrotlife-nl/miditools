@@ -1,5 +1,5 @@
 /** What the Librarian's screens share: the device model, the page context, designed states and slot labels. */
-import type { DeviceProfile, SysexPorts, TimerClock } from '@miditools/core';
+import type { DeviceProfile, MidiOutputPort, SysexPorts, TimerClock } from '@miditools/core';
 import { h } from '@miditools/ui';
 import type { LibraryEntry } from './library';
 import { readableTypes, slotLabel, type SlotRef } from './slots';
@@ -8,13 +8,18 @@ import { readableTypes, slotLabel, type SlotRef } from './slots';
 export interface Device {
   key: string;
   name: string;
+  /** Both ways, for reading; null without an input of the same name. */
   ports: SysexPorts | null;
+  /** Where to send, also for a receive-only device, which has no input. */
+  output: MidiOutputPort | null;
   simulated: boolean;
   /** asking: Identity Request out; found: a profile matched; unknown: it answered, no profile; silent: no answer; no-input: no input to hear it. */
   state: 'asking' | 'found' | 'unknown' | 'silent' | 'no-input';
   profile: DeviceProfile | null;
   deviceId: number;
   firmware?: string;
+  /** The musician picked the profile (a receive-only device can't say who it is). */
+  byHand?: boolean;
 }
 
 /** What the screens need from the page. */
@@ -32,6 +37,18 @@ export interface Ctx {
   isConnected(d: Device): boolean;
   /** Runs `fn` after every change to the port list; returns the function that stops it. */
   onPortsChange(fn: () => void): () => void;
+  /** Every device on the Devices screen now. */
+  devices(): Device[];
+  /**
+   * The page's one export reminder, checked again; a screen puts it where it shows it. One for the page, so "Not now"
+   * holds until the page is loaded again, whichever screen it was pressed on.
+   */
+  exportReminder(): HTMLElement;
+  /**
+   * While a run writes to a device (a restore, a send), the page can't be left: the top links are off, a change of
+   * address is undone with `message` shown, and closing the tab asks first. Null lets go. Stop is the way out.
+   */
+  blockLeaving(message: string | null): void;
 }
 
 /** A designed state: a title, lines in musician language, an optional action. */
