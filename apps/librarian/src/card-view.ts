@@ -195,9 +195,10 @@ export class CardView {
       failed,
       signal: stop.signal,
       onProgress: (p) => {
-        bar.value = p.index;
-        line.textContent = `Reading ${p.path} · ${p.index + 1} of ${p.total}`;
-        if (speak(p.index)) spoken.textContent = `Reading file ${p.index + 1} of ${p.total}`;
+        bar.max = p.total;
+        bar.value = p.done;
+        line.textContent = `${p.done} of ${p.total} files read · ${p.path}`;
+        if (speak(p.done)) spoken.textContent = `${p.done} of ${p.total} files read`;
       },
     });
     this.stop = null;

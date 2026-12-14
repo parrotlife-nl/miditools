@@ -1,16 +1,18 @@
 /**
  * Backing up a card or drive folder at Keep level (Librarian proposal §6, §7.6): every file copied byte for byte with
- * its SHA-256, no format knowledge needed. Without the DOM. Files are read and hashed one at a time, so a full card
- * of hundreds of files never holds more than the backup itself; Stop ends the run after the file being read.
+ * its SHA-256, no format knowledge needed. Without the DOM. A few files are read and hashed at once (READ_POOL), so a
+ * full card of hundreds of files never holds more than the backup itself and those few; Stop lets the reads already
+ * started finish and starts no more.
  */
 import { MAX_ZIP_BYTES, type TreeFailure, type TreeFile } from '@miditools/core';
 import { nameKey } from './layout';
 import { FILES_DIR, FOLDER_NOT_LISTED, MTLIB_KIND, MTLIB_MAX_ENTRIES, MTLIB_SCHEMA_VERSION, pathProblem, sha256Hex, type Backup, type BackupDevice, type ManifestFailedFile, type ManifestFile, type ManifestSkippedFile, type SkipReason } from './mtlib';
 
 export interface FolderProgress {
-  /** 0-based position of the file being read. */
-  index: number;
+  /** Files read (or failed) so far, of `total` (the files to read: those left out are not counted); never goes back. */
+  done: number;
   total: number;
+  /** The file just finished. */
   path: string;
   /** Bytes read so far, of `bytesTotal` (the sizes the browser gave). */
   bytesDone: number;
@@ -117,8 +119,17 @@ export function skippedPath(path: string): string {
 }
 
 /**
- * Reads and hashes every file of the tree, in path order. A file the browser can't read goes to `failed` with why,
- * and the run goes on; after Stop the files not yet read go to `failed` too, so the backup still lists every file.
+ * Files read at once. The goal 2 card (297 small files, 3.9 MB) backs up in Chromium in about 1.4 s one at a time,
+ * 0.9 s with 4, 0.5–0.9 s with 8, 0.5 s with 16 and 0.5 s with 32: 16 is where it stops getting faster. At most this
+ * many files are held beyond what the backup keeps.
+ */
+export const READ_POOL = 16;
+
+/**
+ * Reads and hashes every file of the tree, `pool` (READ_POOL) at a time; the results are in path order whatever order
+ * the reads end in. A file the browser can't read goes to `failed` with why, and the run goes on; after Stop the reads
+ * already started finish and are kept, none starts, and the files not read go to `failed` too, so the backup still
+ * lists every file.
  * `failed` holds the parts the browser could not read when the folder was opened (core's FolderTree): they go to
  * `failed` too, a subfolder's (its path ending in "/") under its path without the "/", its reason saying it is a
  * folder (see FOLDER_NOT_LISTED). A path that can't be kept, or that clashes with one before it ignoring case, is
@@ -126,7 +137,7 @@ export function skippedPath(path: string): string {
  */
 export async function backUpFolder(
   tree: readonly TreeFile[],
-  opts: { failed?: readonly TreeFailure[]; signal?: AbortSignal; onProgress?: (p: FolderProgress) => void } = {},
+  opts: { failed?: readonly TreeFailure[]; signal?: AbortSignal; onProgress?: (p: FolderProgress) => void; pool?: number } = {},
 ): Promise<FolderBackupResult> {
   const notOpened = opts.failed ?? [];
   const bytesTotal = folderBytes(tree);
@@ -149,24 +160,36 @@ export async function backUpFolder(
     seen.add(key);
     return false;
   };
+  // What is left out is known from the paths alone; the rest is read, `pool` files at a time, each result in its place.
+  const toRead = tree.filter((t) => !leaveOut(t.path, t.path));
+  type Read = { file: FolderFileRead } | { failed: ManifestFailedFile };
+  const results: Read[] = [];
+  let next = 0;
+  let done = 0;
   let bytesDone = 0;
-  for (let i = 0; i < tree.length; i++) {
-    const { path, file } = tree[i]!;
-    if (leaveOut(path, path)) continue;
-    if (opts.signal?.aborted) {
+  const worker = async (): Promise<void> => {
+    while (next < toRead.length && !opts.signal?.aborted) {
+      const i = next++;
+      const { path, file } = toRead[i]!;
+      try {
+        const data = new Uint8Array(await file.arrayBuffer());
+        results[i] = { file: { path, size: data.length, sha256: await sha256Hex(data), file: FILES_DIR + path, data } };
+      } catch (e) {
+        results[i] = { failed: { path, reason: readReason((e as { name?: string } | null)?.name) } };
+      }
+      bytesDone += file.size;
+      opts.onProgress?.({ done: ++done, total: toRead.length, path, bytesDone, bytesTotal });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(opts.pool ?? READ_POOL, toRead.length)) }, worker));
+  toRead.forEach(({ path }, i) => {
+    const r = results[i];
+    if (!r) {
       out.end = 'stopped';
       out.failed.push({ path, reason: STOPPED_REASON });
-      continue;
-    }
-    opts.onProgress?.({ index: i, total: tree.length, path, bytesDone, bytesTotal });
-    try {
-      const data = new Uint8Array(await file.arrayBuffer());
-      out.files.push({ path, size: data.length, sha256: await sha256Hex(data), file: FILES_DIR + path, data });
-    } catch (e) {
-      out.failed.push({ path, reason: readReason((e as { name?: string } | null)?.name) });
-    }
-    bytesDone += file.size;
-  }
+    } else if ('file' in r) out.files.push(r.file);
+    else out.failed.push(r.failed);
+  });
   for (const f of notOpened) {
     const folder = f.path.endsWith('/');
     const path = folder ? f.path.slice(0, -1) : f.path;

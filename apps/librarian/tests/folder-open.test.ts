@@ -110,17 +110,28 @@ describe('folder section', () => {
     expect(h.opened).toEqual([]);
   });
 
-  test('the window guard takes drags and drops beside the zone, and is gone once removed', () => {
+  test('the window guard takes drags and drops anywhere, says a stray drop, lets the zone open its folder, and is gone once removed', async () => {
     const fire = (type: string) => {
       const e = new Event(type, { cancelable: true, bubbles: true });
       document.body.dispatchEvent(e);
       return e.defaultPrevented;
     };
     expect([fire('dragover'), fire('drop')]).toEqual([false, false]);
-    const unguard = guardWindowDrops(window);
+    let strays = 0;
+    const unguard = guardWindowDrops(window, () => strays++);
     expect([fire('dragover'), fire('drop')]).toEqual([true, true]);
+    expect(strays).toBe(1);
+    // A drop on the zone is the zone's: it opens the folder, and is not a stray.
+    const h = harness();
+    await flush();
+    const e = new Event('drop', { cancelable: true, bubbles: true });
+    Object.defineProperty(e, 'dataTransfer', { value: simulatedDrop([{ path: 'A.PRM', data: text('a') }]) });
+    h.zone.dispatchEvent(e);
+    await flush();
+    expect([h.opened.length, strays]).toEqual([1, 1]);
     unguard();
     expect([fire('dragover'), fire('drop')]).toEqual([false, false]);
+    expect(strays).toBe(1);
   });
 
   test('the button stays the way in for keyboard and screen-reader users; the drop zone takes no focus', async () => {

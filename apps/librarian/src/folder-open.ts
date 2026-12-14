@@ -20,18 +20,26 @@ export function openFailureText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** What the page says when something is dropped anywhere but the Devices screen's drop zone. */
+export const STRAY_DROP_TEXT = 'To back up a folder, drop it on the drop zone of the Devices screen.';
+
 /**
- * While the Devices screen is shown: a folder dropped just beside the drop zone would make the browser leave the page
- * to show it, losing what the page holds, so drags and drops anywhere on the window are taken by the page. Returns the
- * function that removes the listeners again.
+ * For the page's lifetime: a folder dropped anywhere but the drop zone would make the browser leave the page to show
+ * it, losing what the page holds, so drags and drops anywhere on the window are taken by the page. A drop the zone did
+ * not take calls `onStray`. Returns the function that removes the listeners again.
  */
-export function guardWindowDrops(win: Window): () => void {
-  const take = (e: Event) => e.preventDefault();
-  win.addEventListener('dragover', take);
-  win.addEventListener('drop', take);
+export function guardWindowDrops(win: Window, onStray: () => void = () => {}): () => void {
+  const over = (e: Event) => e.preventDefault();
+  const drop = (e: Event) => {
+    // The drop zone, below the window, has taken its own drop by now.
+    if (!e.defaultPrevented) onStray();
+    e.preventDefault();
+  };
+  win.addEventListener('dragover', over);
+  win.addEventListener('drop', drop);
   return () => {
-    win.removeEventListener('dragover', take);
-    win.removeEventListener('drop', take);
+    win.removeEventListener('dragover', over);
+    win.removeEventListener('drop', drop);
   };
 }
 

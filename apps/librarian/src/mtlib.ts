@@ -131,6 +131,15 @@ export const FOLDER_NOT_LISTED = 'a folder that could not be listed';
 /** Whether a failed entry is a subfolder the browser could not list. */
 export const isUnlistedFolder = (f: ManifestFailedFile) => f.reason.startsWith(FOLDER_NOT_LISTED + ':');
 
+/**
+ * The reason the Librarian's first card backups (#275) gave a file whose name matched another's but for case: they
+ * listed it among the files not read, under a path that repeats a kept one. Such a backup is refused, saying so.
+ */
+const EARLIER_CASE_CLASH_REASON = 'another file here has the same name but for upper and lower case, which a memory card can’t tell apart';
+
+export const EARLIER_CASE_CLASH_TEXT =
+  'This backup was made by an earlier version of the Librarian, which listed a file whose name differs from another’s only in capitals as not read. This version can’t open it: make the backup again from the card.';
+
 /** Where a card file is kept in the ZIP. */
 export const FILES_DIR = 'raw/files/';
 
@@ -163,6 +172,14 @@ export class MtlibError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'MtlibError';
+  }
+}
+
+/** A backup refused for EARLIER_CASE_CLASH_TEXT: not damaged, but made in a way this version no longer reads. */
+export class EarlierBackupError extends MtlibError {
+  constructor() {
+    super(EARLIER_CASE_CLASH_TEXT);
+    this.name = 'EarlierBackupError';
   }
 }
 
@@ -289,6 +306,7 @@ export function checkManifest(v: unknown): BackupManifest {
   });
   (m.failedFiles ?? []).forEach((f, i) => {
     const key = nameKey(f.path);
+    if (seenPath.has(key) && f.reason === EARLIER_CASE_CLASH_REASON) throw new EarlierBackupError();
     if (seenPath.has(key)) bad(`file not read ${i + 1} repeats a path listed before it, ignoring case and Unicode form (${f.path})`);
     seenPath.add(key);
   });

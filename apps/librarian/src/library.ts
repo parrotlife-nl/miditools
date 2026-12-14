@@ -4,7 +4,7 @@
  * manifest) and `raw:<id>` (the raw files, base64). Records of another schema version are not loaded (Core spec §4.7).
  */
 import { storeDelete, storeGet, storeKeys, storePut } from '@miditools/core';
-import { checkManifest, MTLIB_SCHEMA_VERSION, type Backup, type BackupManifest } from './mtlib';
+import { checkManifest, EarlierBackupError, MTLIB_SCHEMA_VERSION, type Backup, type BackupManifest } from './mtlib';
 
 const NS = 'librarian';
 export const RECORD_SCHEMA_VERSION = 1;
@@ -21,6 +21,8 @@ export interface LibraryList {
   otherVersion: number;
   /** Records that can't be read as a backup, not shown. */
   damaged: number;
+  /** Card backups made by an earlier version in a way this one no longer reads (EarlierBackupError), not shown. */
+  earlier: number;
 }
 
 const META = 'meta:';
@@ -52,8 +54,11 @@ export async function saveBackup(b: Backup, id = newBackupId(b.manifest.created)
   return id;
 }
 
-/** Why a record can't be loaded: saved by another version of the Librarian, or damaged (not readable as a backup). */
-export type RecordProblem = 'other-version' | 'damaged';
+/**
+ * Why a record can't be loaded: saved by another version of the Librarian, made by an earlier version in a way this one
+ * no longer reads (EARLIER_CASE_CLASH_TEXT), or damaged (not readable as a backup).
+ */
+export type RecordProblem = 'other-version' | 'earlier' | 'damaged';
 
 type Parsed<T> = { ok: T } | { problem: RecordProblem };
 
@@ -70,8 +75,8 @@ function parseMeta(text: string): Parsed<BackupManifest> {
   if (m && typeof m === 'object' && m.schemaVersion !== undefined && m.schemaVersion !== MTLIB_SCHEMA_VERSION) return { problem: 'other-version' };
   try {
     return { ok: checkManifest(v.manifest) };
-  } catch {
-    return { problem: 'damaged' };
+  } catch (e) {
+    return { problem: e instanceof EarlierBackupError ? 'earlier' : 'damaged' };
   }
 }
 
@@ -96,12 +101,13 @@ function parseRaw(text: string, manifest: BackupManifest): Parsed<Map<string, Ui
 /** All backups, newest first, and how many records could not be shown, by why. */
 export async function listBackups(): Promise<LibraryList> {
   const keys = (await storeKeys(NS)).filter((k) => k.startsWith(META));
-  const out: LibraryList = { entries: [], otherVersion: 0, damaged: 0 };
+  const out: LibraryList = { entries: [], otherVersion: 0, damaged: 0, earlier: 0 };
   for (const k of keys) {
     const text = await storeGet(NS, k);
     const r: Parsed<BackupManifest> = text === undefined ? { problem: 'damaged' } : parseMeta(text);
     if ('ok' in r) out.entries.push({ id: k.slice(META.length), manifest: r.ok });
     else if (r.problem === 'other-version') out.otherVersion++;
+    else if (r.problem === 'earlier') out.earlier++;
     else out.damaged++;
   }
   out.entries.sort((a, b) => b.manifest.created.localeCompare(a.manifest.created) || b.id.localeCompare(a.id));

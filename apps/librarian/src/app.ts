@@ -15,10 +15,10 @@ import { ReceiveView } from './receive-view';
 import { RestoreView } from './restore-view';
 import { listBackups, loadBackup, type LibraryEntry } from './library';
 import { backupView, compareView, libraryView } from './library-view';
-import { writeMtlib, type Backup } from './mtlib';
+import { EARLIER_CASE_CLASH_TEXT, writeMtlib, type Backup } from './mtlib';
 import { readableTypes, typeWord } from './slots';
 import { CardView, type OpenCard } from './card-view';
-import { folderSection, guardWindowDrops } from './folder-open';
+import { folderSection, guardWindowDrops, STRAY_DROP_TEXT } from './folder-open';
 import { hasFilesRoute } from './layout';
 import { state, type Ctx, type Device } from './common';
 
@@ -92,7 +92,7 @@ export class App {
   private main = h('main', { id: 'main', tabindex: -1 });
   private statusMsg = h('span', { class: 'msg', role: 'status', 'aria-live': 'polite' });
   private unsubscribe: (() => void)[] = [];
-  /** Removes the window's drop guard (guardWindowDrops); set while the Devices screen is shown. */
+  /** Removes the window's drop guard (guardWindowDrops), set for the page's lifetime. */
   private unguardDrops: (() => void) | null = null;
   /** Bumped on every route change, so a slow load never paints over a newer screen. */
   private ticket = 0;
@@ -181,6 +181,7 @@ export class App {
     this.top.replaceChildren(h('a', { class: 'brand', href: '#/' }, 'Librarian'), h('span', { class: 'dim' }, 'Back up what is stored in your devices'), nav);
     this.top.addEventListener('click', this.onTopClick);
     window.addEventListener('hashchange', this.onHash);
+    this.unguardDrops = guardWindowDrops(window, () => this.status(STRAY_DROP_TEXT));
     this.portsChanged();
     // Without a prompt, and only where access was given before.
     void this.hub.requestIfGranted();
@@ -363,8 +364,6 @@ export class App {
     const ticket = ++this.ticket;
     this.view?.dispose();
     this.view = null;
-    this.unguardDrops?.();
-    this.unguardDrops = null;
     const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
     const page = parts[0] || 'devices';
     const show = (el: HTMLElement) => {
@@ -399,10 +398,7 @@ export class App {
     } else if (page === 'library') libraryView(this.ctx, (focus) => this.route(focus)).then(show, fail);
     else if (page === 'backup') backupView(this.ctx, parts[1] ?? '').then(show, fail);
     else if (page === 'compare') compareView(this.ctx, parts[1] ?? '', parts[2] ?? '').then(show, fail);
-    else {
-      this.unguardDrops = guardWindowDrops(window);
-      this.renderDevices();
-    }
+    else this.renderDevices();
   }
 
   private renderDevices(): void {
@@ -506,7 +502,7 @@ export class App {
 
   private async exportBackup(id: string): Promise<void> {
     const r = await loadBackup(id);
-    if (!('backup' in r)) throw new Error(r.problem === 'missing' ? 'This backup is no longer in the library.' : 'This backup can’t be read, so it can’t be exported.');
+    if (!('backup' in r)) throw new Error(r.problem === 'missing' ? 'This backup is no longer in the library.' : r.problem === 'earlier' ? EARLIER_CASE_CLASH_TEXT : 'This backup can’t be read, so it can’t be exported.');
     download(await writeMtlib(r.backup), fileName(r.backup), 'application/zip');
     await noteExport('librarian');
   }
