@@ -47,6 +47,18 @@ describe('storage view', () => {
     expect(button(el, 'Keep my data')).toBeTruthy();
   });
 
+  it('never shows a total below what the tools store, though the estimate lags behind writes', async () => {
+    // The browser still reports 100 bytes while the tools hold 1536 + 3000 bytes: the total is 4536 bytes, 4.4 KB.
+    stubStorage({ estimate: async () => ({ usage: 100, quota: 1024 ** 3 }), persisted: async () => true });
+    await storePut('timing', 'run:1', 'x'.repeat(1536));
+    await storePut('score', 'current', 'y'.repeat(3000));
+    const el = document.body.appendChild(document.createElement('div'));
+    // One tool's view still counts every tool in the total.
+    mountStorageView(el, { ns: 'timing' });
+    await settle();
+    expect(el.querySelector('.mt-storage-browser')!.textContent).toBe('All Miditools together use 4.4 KB of the 1.0 GB this browser allows.The browser keeps this data until you clear it yourself.');
+  });
+
   it('names the shelf row in a sentence, like the tool rows', async () => {
     await storePut('shelf', 'index', '{}');
     const el = document.body.appendChild(document.createElement('div'));

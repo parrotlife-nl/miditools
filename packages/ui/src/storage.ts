@@ -70,7 +70,9 @@ export function mountStorageView(el: HTMLElement, opts: StorageViewOptions = {})
     const rows = usage.filter((u) => (opts.ns ? u.ns === opts.ns : u.records > 0));
     if (!rows.some((u) => u.records > 0)) root.append(h('p', { class: 'mt-storage-note' }, 'Nothing saved yet.'));
     else root.append(h('ul', { class: 'mt-storage-list' }, rows.map((u) => row(u.ns, u.bytes, u.records))));
-    root.append(browserPart(estimate));
+    // estimate() lags behind IndexedDB writes, so right after a save it can be below what the tools just stored.
+    const stored = usage.reduce((sum, u) => sum + u.bytes, 0);
+    root.append(browserPart(estimate && { ...estimate, usage: Math.max(estimate.usage, stored) }));
   }
 
   function row(ns: StorageNamespace, bytes: number, records: number): HTMLElement {
