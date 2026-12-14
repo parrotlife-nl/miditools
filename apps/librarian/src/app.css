@@ -74,3 +74,5 @@ select { background: var(--frame-2); border: 1px solid var(--line); border-radiu
 #status .msg { color: var(--text); }
 #status a { color: var(--text-dim); }
 .spacer { flex: 1; }
+.drop-zone { border: 1px dashed var(--line); border-radius: 4px; padding: var(--s3); text-align: center; }
+.drop-zone.over { border-color: var(--focus); color: var(--text); }

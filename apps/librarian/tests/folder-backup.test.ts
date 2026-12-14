@@ -3,10 +3,10 @@
  * .mtlib reader refuses, compare file by file, and the layout check. Expected values by hand.
  */
 import { beforeEach, describe, expect, test } from 'vitest';
-import { simulatedFolder, SIMULATED_FOLDER_NAME, validateFile, zipFiles, type FileStorageRecipe, type TreeFile } from '@miditools/core';
+import { readFolderTree, simulatedFolder, SIMULATED_FOLDER_NAME, validateFile, zipFiles, type FileStorageRecipe, type TreeFile } from '@miditools/core';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
 import { folderRunSummary, layoutText, progressAnnouncer } from '../src/card-view';
-import { backUpFolder, CASE_CLASH_REASON, filesText, folderLimitText, makeFolderBackup, pickFolder, saveFailureText, sizeText, STOPPED_REASON, tooBigText } from '../src/folder-backup';
+import { backUpFolder, CASE_CLASH_REASON, filesText, folderLimitText, makeFolderBackup, saveFailureText, sizeText, skippedPath, STOPPED_REASON, tooBigText } from '../src/folder-backup';
 import { byFolder, compareFolders, fileChangeCounts, fileCountsText } from '../src/folder-compare';
 import { checkLayout, normalise } from '../src/layout';
 import { loadBackup, saveBackup } from '../src/library';
@@ -34,10 +34,10 @@ describe('folder backup', () => {
       { path: 'ROLAND/TR-8S/BACKUP/EMPTY.PRM', data: new Uint8Array(0) },
       { path: 'README.TXT', data: text('abc') },
     ]);
-    const picked = await pickFolder(picker);
+    const picked = await readFolderTree(picker);
     expect(picked!.name).toBe(SIMULATED_FOLDER_NAME);
     expect(picked!.files.map((f) => f.path)).toEqual(['README.TXT', 'ROLAND/TR-8S/BACKUP/A.PRM', 'ROLAND/TR-8S/BACKUP/EMPTY.PRM']);
-    const r = await backUpFolder(picked!.files);
+    const r = await backUpFolder(picked!.files, { failed: picked!.failed });
     expect([r.end, r.failed, r.skipped]).toEqual(['finished', [], []]);
     const b = makeFolderBackup({ created: '2026-12-14T10:00:00.000Z', device: DEVICE, folder: picked!.name, result: r });
     expect(b.manifest.files).toEqual([
@@ -54,12 +54,39 @@ describe('folder backup', () => {
     expect(back.raw.get('raw/files/ROLAND/TR-8S/BACKUP/EMPTY.PRM')!.length).toBe(0);
   });
 
-  test('a picked folder with an unreadable file or subfolder is refused, naming them, so no backup leaves part of it out', async () => {
+  test('a picked folder with an unreadable file and an unlistable subfolder is backed up; both go to failedFiles with why', async () => {
     const files = [{ path: 'A.PRM', data: text('abc') }, { path: 'B.PRM', data: text('abc') }, { path: 'LOCKED/C.PRM', data: text('abc') }];
-    await expect(pickFolder(simulatedFolder(files, { unreadable: { 'B.PRM': 'NotReadableError', 'LOCKED/': 'NotAllowedError' } }))).rejects.toThrow(
-      'The browser could not read 2 parts of the folder: B.PRM, LOCKED/. Check the card, then open it again.',
-    );
-    await expect(pickFolder(simulatedFolder(files, { unreadable: { 'B.PRM': 'NotReadableError' } }))).rejects.toThrow('The browser could not read this part of the folder: B.PRM.');
+    const picked = await readFolderTree(simulatedFolder(files, { unreadable: { 'B.PRM': 'NotReadableError', 'LOCKED/': 'NotAllowedError' } }));
+    expect(picked!.failed).toEqual([
+      { path: 'B.PRM', error: 'NotReadableError' },
+      { path: 'LOCKED/', error: 'NotAllowedError' },
+    ]);
+    const r = await backUpFolder(picked!.files, { failed: picked!.failed });
+    expect(r.files.map((f) => f.path)).toEqual(['A.PRM']);
+    // mtlib.schema.json's failedFile path has no trailing "/": the folder is kept under LOCKED, its reason says it is one.
+    expect(r.failed).toEqual([
+      { path: 'B.PRM', reason: 'it changed or went away while it was being read' },
+      { path: 'LOCKED', reason: 'a folder that could not be listed: the browser was not allowed to read it' },
+    ]);
+    const b = makeFolderBackup({ created: '2026-12-14T10:00:00.000Z', device: DEVICE, folder: picked!.name, result: r });
+    expect(b.manifest.failedFiles).toEqual(r.failed);
+    validateFile(asWritten(b.manifest), 'mtlib.schema.json', ['device-backup'], 'This backup');
+    expect((await readMtlib(await writeMtlib(b))).manifest.failedFiles).toEqual(r.failed);
+    expect(folderRunSummary(r)).toEqual({
+      title: '1 of 3 files backed up',
+      lines: ['Saved in the library as a partial backup.', 'Could not be read: B.PRM (it changed or went away while it was being read), LOCKED (a folder that could not be listed: the browser was not allowed to read it).'],
+      save: true,
+    });
+  });
+
+  test('parts that could not be read count against the 19,999-file limit, as files that fail on reading do', async () => {
+    const reads: string[] = [];
+    const files = Array.from({ length: 19998 }, (_, i) => ({ path: `F${String(i).padStart(5, '0')}.WAV`, file: Object.assign(new File([], 'x'), { arrayBuffer: async () => (reads.push('x'), new ArrayBuffer(0)) }) }));
+    const two = [{ path: 'X.WAV', error: 'NotReadableError' }, { path: 'LOCKED/', error: 'NotReadableError' }];
+    expect(folderLimitText(files, two.slice(0, 1))).toBeNull();
+    expect(folderLimitText(files, two)).toBe('This folder holds 20000 files; the Librarian keeps card backups of up to 19999 files. Pick a smaller folder, e.g. the device’s backup folder.');
+    const r = await backUpFolder(files, { failed: two });
+    expect([r.end, reads.length]).toEqual(['too-big', 0]);
   });
 
   test('an unreadable file goes to failedFiles with why, and the others are kept; the manifest still passes the schema', async () => {
@@ -87,11 +114,48 @@ describe('folder backup', () => {
     expect(folderRunSummary(r)).toMatchObject({ title: 'Backup stopped halfway', save: true });
   });
 
-  test('two names differing only in case: the second is not kept; a path with a backslash is left out', async () => {
+  test('two names differing only in case: the second is left out as a case clash; a path with a backslash as an unsafe name; both in skippedFiles', async () => {
     const r = await backUpFolder(tree({ 'KITS/kit1.xml': 'abc', 'KITS/KIT1.XML': 'abd', 'odd\\name.txt': 'x' }));
     expect(r.files.map((f) => f.path)).toEqual(['KITS/kit1.xml']);
-    expect(r.failed).toEqual([{ path: 'KITS/KIT1.XML', reason: CASE_CLASH_REASON }]);
-    expect(r.skipped).toEqual([{ path: 'odd\\name.txt', reason: 'it has a backslash' }]);
+    expect(r.failed).toEqual([]);
+    expect(r.skipped).toEqual([
+      { path: 'KITS/KIT1.XML', reason: 'case-clash', detail: CASE_CLASH_REASON },
+      { path: 'odd\\name.txt', reason: 'unsafe-name', detail: 'it has a backslash' },
+    ]);
+    const b = makeFolderBackup({ created: '2026-12-14T10:00:00.000Z', device: DEVICE, folder: 'CARD', result: r });
+    expect(b.manifest.skippedFiles).toEqual([
+      { path: 'KITS/KIT1.XML', reason: 'case-clash' },
+      { path: 'odd\\name.txt', reason: 'unsafe-name' },
+    ]);
+    expect('failedFiles' in b.manifest).toBe(false);
+    validateFile(asWritten(b.manifest), 'mtlib.schema.json', ['device-backup'], 'This backup');
+    const back = await readMtlib(await writeMtlib(b));
+    expect(back.manifest.skippedFiles).toEqual(b.manifest.skippedFiles);
+    // Never extracted: the ZIP holds manifest.json and the one file kept.
+    expect([...back.raw.keys()]).toEqual(['raw/files/KITS/kit1.xml']);
+    expect(folderRunSummary(r)).toEqual({
+      title: '1 file, 3 bytes backed up',
+      lines: ['Saved in the library.', `Left out of the backup: KITS/KIT1.XML (${CASE_CLASH_REASON}), odd\\name.txt (it has a backslash).`],
+      save: true,
+    });
+  });
+
+  test('a failed part whose name clashes with a file read, or cannot be kept, is left out too', async () => {
+    const r = await backUpFolder(tree({ 'A.PRM': 'abc' }), { failed: [{ path: 'a.prm', error: 'NotReadableError' }, { path: 'x\\y/', error: 'NotReadableError' }] });
+    expect(r.failed).toEqual([]);
+    expect(r.skipped.map(({ path, reason }) => ({ path, reason }))).toEqual([
+      { path: 'a.prm', reason: 'case-clash' },
+      { path: 'x\\y/', reason: 'unsafe-name' },
+    ]);
+  });
+
+  test('a left-out path is kept for display only: control characters become U+FFFD, an empty one is U+FFFD, past 1024 characters it is cut', () => {
+    expect(skippedPath('a\u0000b\u001fc\u007f')).toBe('a\ufffdb\ufffdc\ufffd');
+    expect(skippedPath('')).toBe('\ufffd');
+    const long = skippedPath('😀'.repeat(1100));
+    expect([...long].length).toBe(1024);
+    expect(long.endsWith('😀…')).toBe(true);
+    expect(skippedPath('x'.repeat(1024))).toBe('x'.repeat(1024));
   });
 
   test('progress gives each file and the bytes read so far', async () => {
@@ -164,6 +228,14 @@ describe('a card backup on import', () => {
     await expect(readMtlib(await zipWith({ ...good, files: [{ ...f('A.PRM'), sha256: SHA_EMPTY }] }, ['raw/files/A.PRM']))).rejects.toThrow('its size or fingerprint differs');
   });
 
+  test('skippedFiles on a card backup are read; on a MIDI backup they are refused, also without files or folder', async () => {
+    const skippedFiles = [{ path: 'odd\\name.txt', reason: 'unsafe-name' }, { path: 'KITS/KIT1.XML', reason: 'case-clash' }];
+    expect((await readMtlib(await zipWith({ ...good, skippedFiles }))).manifest.skippedFiles).toEqual(skippedFiles);
+    const { files: _f, folder: _d, ...midi } = good;
+    await expect(readMtlib(await zipWith({ ...midi, route: 'sysex', skippedFiles }))).rejects.toThrow("This backup's manifest is damaged: files of a card in a backup that is not of a card.");
+    await expect(readMtlib(await zipWith({ ...good, skippedFiles: [{ path: 'A', reason: 'other' }] }))).rejects.toThrow("This backup's manifest is damaged: /skippedFiles[0]/reason:");
+  });
+
   test('card files on a MIDI backup, or slots or no file list on a card backup, are refused', async () => {
     await expect(readMtlib(await zipWith({ ...good, route: 'sysex' }))).rejects.toThrow("This backup's manifest is damaged: files of a card in a backup that is not of a card.");
     const { files: _, ...noFiles } = good;
@@ -190,6 +262,36 @@ describe('compare two card backups', () => {
   const A = 'a'.repeat(64);
   const B = 'b'.repeat(64);
 
+  test('a folder one backup could not list: every file under it is not read there, not removed or added', () => {
+    const locked = { path: 'LOCKED', reason: 'a folder that could not be listed: the browser was not allowed to read it' };
+    const older = { files: [file('LOCKED/A.PRM', A), file('LOCKED/SUB/B.PRM', A), file('LOCKEDX.PRM', A)] };
+    const newer = { files: [file('LOCKEDX.PRM', A)], failedFiles: [locked] };
+    const rows = compareFolders(older, newer);
+    expect(rows).toEqual([
+      { path: 'LOCKED/A.PRM', change: 'not-read', missingIn: 'newer', sizeBefore: 3 },
+      { path: 'LOCKED/SUB/B.PRM', change: 'not-read', missingIn: 'newer', sizeBefore: 3 },
+      { path: 'LOCKEDX.PRM', change: 'same', sizeBefore: 3, sizeAfter: 3 },
+    ]);
+    // The other way round: files that appear under it are not read in the older one.
+    expect(compareFolders(newer, older).filter((r) => r.change === 'not-read').map((r) => [r.path, r.missingIn])).toEqual([
+      ['LOCKED/A.PRM', 'older'],
+      ['LOCKED/SUB/B.PRM', 'older'],
+    ]);
+  });
+
+  test('files left out are listed as left out of one backup or both, beside the file kept under the clashing name', () => {
+    const older = { files: [file('KITS/kit1.xml', A)], skippedFiles: [{ path: 'KITS/KIT1.XML', reason: 'case-clash' as const }, { path: 'odd\\name.txt', reason: 'unsafe-name' as const }] };
+    const newer = { files: [file('KITS/kit1.xml', A)], skippedFiles: [{ path: 'odd\\name.txt', reason: 'unsafe-name' as const }, { path: 'bad\\new.txt', reason: 'unsafe-name' as const }] };
+    const rows = compareFolders(older, newer);
+    expect(rows).toEqual([
+      { path: 'bad\\new.txt', change: 'left-out', missingIn: 'newer' },
+      { path: 'KITS/kit1.xml', change: 'same', sizeBefore: 3, sizeAfter: 3 },
+      { path: 'KITS/KIT1.XML', change: 'left-out', missingIn: 'older' },
+      { path: 'odd\\name.txt', change: 'left-out', missingIn: 'both' },
+    ]);
+    expect(fileCountsText(rows)).toBe('0 changed, 0 added, 0 removed, 0 not read in one, 3 left out, 1 the same');
+  });
+
   test('changed, added, removed, the same and not read, matched by path ignoring case; grouped by folder', () => {
     const older = { files: [file('BACKUP/PTN01.PRM', A), file('BACKUP/PTN02.PRM', A), file('BACKUP/KIT01.PRM', A), file('BACKUP/OLD.PRM', A), file('README.TXT', A), file('SYS.PRM', A)] };
     const newer = {
@@ -207,7 +309,7 @@ describe('compare two card backups', () => {
       ['README.TXT', 'changed'],
       ['SYS.PRM', 'not-read'],
     ]);
-    expect(fileChangeCounts(rows)).toEqual({ same: 2, changed: 2, added: 1, removed: 1, 'not-read': 1 });
+    expect(fileChangeCounts(rows)).toEqual({ same: 2, changed: 2, added: 1, removed: 1, 'not-read': 1, 'left-out': 0 });
     expect(byFolder(rows.filter((r) => r.change !== 'same')).map(([f, l]) => [f, l.map((r) => r.path)])).toEqual([
       ['', ['README.TXT', 'SYS.PRM']],
       ['BACKUP', ['BACKUP/NEW.PRM', 'BACKUP/OLD.PRM', 'BACKUP/PTN02.PRM']],
@@ -354,7 +456,7 @@ describe('review fixes: size, wording, compare, Unicode, progress', () => {
     expect(rows).toEqual([{ path: decomposed, change: 'same', sizeBefore: 3, sizeAfter: 3 }]);
     const r = await backUpFolder(tree({ [composed]: 'a', [decomposed]: 'b' }));
     expect(r.files.map((f) => f.path)).toEqual([composed]);
-    expect(r.failed).toEqual([{ path: decomposed, reason: CASE_CLASH_REASON }]);
+    expect(r.skipped).toEqual([{ path: decomposed, reason: 'case-clash', detail: CASE_CLASH_REASON }]);
   });
 
   test('the live progress line speaks every 10 % of the files or every 2 s, not per file', () => {

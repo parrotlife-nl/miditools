@@ -3,7 +3,7 @@
  * the wrong level of a card, so the folders the profile's file recipes name are looked for, and what was picked is
  * explained. Only folders a recipe names are used: without recipes the layout is not known, and nothing is checked.
  */
-import { type DeviceProfile, type FileStorageRecipe, type TreeFile } from '@miditools/core';
+import { type DeviceProfile, type FileStorageRecipe } from '@miditools/core';
 
 export type LayoutCheck =
   /** The profile names no folders. */
@@ -110,11 +110,14 @@ export function checkLayout(paths: readonly string[], picked: string, recipes: r
   return { kind: 'missing', expected, empty: paths.length === 0 };
 }
 
-/** The files with their paths from the card's root, as the check found it; the same files when it changes nothing. */
-export function normalise(files: readonly TreeFile[], check: LayoutCheck): TreeFile[] {
+/**
+ * The files (or failed parts, a subfolder's path ending in "/") with their paths from the card's root, as the check
+ * found it; the same entries when it changes nothing.
+ */
+export function normalise<T extends { path: string }>(entries: readonly T[], check: LayoutCheck): T[] {
   // By whole folders, not characters: a file's spelling of the prefix may differ from the one shown, in case.
   const drop = check.kind === 'above' ? check.prefix.split('/').length - 1 : 0;
-  if (check.kind === 'above') return files.map((f) => ({ path: f.path.split('/').slice(drop).join('/'), file: f.file }));
-  if (check.kind === 'below') return files.map((f) => ({ path: check.prefix + f.path, file: f.file }));
-  return [...files];
+  if (check.kind === 'above') return entries.map((f) => ({ ...f, path: f.path.split('/').slice(drop).join('/') }));
+  if (check.kind === 'below') return entries.map((f) => ({ ...f, path: check.prefix + f.path }));
+  return [...entries];
 }

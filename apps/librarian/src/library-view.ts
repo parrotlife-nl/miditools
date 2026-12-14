@@ -5,7 +5,7 @@
 import { download, safeName, zipFiles, type DeviceProfile } from '@miditools/core';
 import { h, mountStorageView } from '@miditools/ui';
 import { NO_CARD_WRITES } from './card-view';
-import { filesText, sizeText } from './folder-backup';
+import { filesText, sizeText, skipReasonText } from './folder-backup';
 import { byFolder, compareFolders, fileCountsText, type FileComparison } from './folder-compare';
 import { labelFor, state, type Ctx } from './common';
 import { changeCounts, compareBackups, type SlotComparison } from './compare';
@@ -18,9 +18,11 @@ const when = (iso: string) => new Date(iso).toLocaleString();
 const deviceName = (m: BackupManifest) => `${m.device.manufacturer} ${m.device.model}`;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** "64 programs", "63 programs, 1 not read"; for a card, "Folder BACKUP: 297 files, 4.1 MB". */
+/** "64 programs", "63 programs, 1 not read"; for a card, "Folder BACKUP: 297 files, 4.1 MB", then any not read or left out. */
 function contents(m: BackupManifest): string {
-  if (m.route === 'files') return `Folder ${m.folder ?? ''}: ${filesText(m.files ?? [])}${m.failedFiles?.length ? `, ${m.failedFiles.length} not read` : ''}`;
+  if (m.route === 'files') {
+    return `Folder ${m.folder ?? ''}: ${filesText(m.files ?? [])}${m.failedFiles?.length ? `, ${m.failedFiles.length} not read` : ''}${m.skippedFiles?.length ? `, ${m.skippedFiles.length} left out` : ''}`;
+  }
   const types = [...new Set(m.items.map((i) => i.type))];
   const parts = types.map((t) => {
     const n = m.items.filter((i) => i.type === t).length;
@@ -219,6 +221,7 @@ function folderBackupView(ctx: Ctx, id: string, b: Backup, back: HTMLElement): H
     h('p', { class: 'dim' }, NO_CARD_WRITES),
     notice,
     m.failedFiles?.length ? state('A partial backup', [`These files are not in it: ${m.failedFiles.map((f) => `${f.path} (${f.reason})`).join(', ')}.`]) : null,
+    m.skippedFiles?.length ? state('Left out of this backup', [`These files were left out and are not in it: ${m.skippedFiles.map((f) => `${f.path} (${skipReasonText(f.reason)})`).join(', ')}.`]) : null,
     byFolder(m.files ?? []).map(([folder, files]) =>
       h(
         'section',
@@ -251,6 +254,8 @@ function fileChangeText(r: FileComparison): string {
       return 'removed';
     case 'not-read':
       return r.missingIn === 'both' ? 'not read in either backup' : r.missingIn === 'newer' ? 'not read in the newer backup' : 'not read in the older backup';
+    case 'left-out':
+      return r.missingIn === 'both' ? 'left out of both backups' : r.missingIn === 'newer' ? 'left out of the newer backup' : 'left out of the older backup';
   }
 }
 

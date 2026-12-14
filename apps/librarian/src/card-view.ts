@@ -3,10 +3,10 @@
  * device's card and what is missing, then Back up this folder at Keep level with progress and Stop. The Librarian
  * doesn't write to cards yet; a backup can be downloaded as a ZIP and copied back by hand.
  */
-import { PROFILES_VERSION, type DeviceProfile } from '@miditools/core';
+import { PROFILES_VERSION, type DeviceProfile, type FolderTree } from '@miditools/core';
 import { h } from '@miditools/ui';
-import { state, type Ctx } from './common';
-import { backUpFolder, filesText, folderLimitText, makeFolderBackup, saveFailureText, STOPPED_REASON, type FolderBackupResult, type PickedFolder } from './folder-backup';
+import { shownNotes, state, type Ctx } from './common';
+import { backUpFolder, filesText, folderLimitText, makeFolderBackup, saveFailureText, STOPPED_REASON, type FolderBackupResult } from './folder-backup';
 import { checkLayout, fileRecipes, normalise, type LayoutCheck } from './layout';
 import { saveBackup } from './library';
 import type { BackupDevice } from './mtlib';
@@ -19,7 +19,19 @@ export const NO_CARD_WRITES = 'The Librarian doesn’t write to cards yet. To pu
 export interface OpenCard {
   /** Null for Any device. */
   profile: DeviceProfile | null;
-  picked: PickedFolder;
+  /** As core read it: the files, and the parts the browser could not read (kept in the backup as not read). */
+  picked: FolderTree;
+}
+
+/** Paths of unreadable parts named on the card screen; the rest are counted. */
+const FAILED_SHOWN = 5;
+
+/** What the card screen says about the parts of the folder the browser could not read when it was opened. */
+export function notReadText(failed: readonly { path: string }[]): string {
+  const shown = failed.slice(0, FAILED_SHOWN).map((f) => f.path);
+  const more = failed.length - shown.length;
+  const one = failed.length === 1;
+  return `The browser could not read ${one ? 'this part' : `${failed.length} parts`} of the folder: ${shown.join(', ')}${more ? ` and ${more} more` : ''}. The backup lists ${one ? 'it' : 'them'} as not read; check the card and open it again to read ${one ? 'it' : 'them'} too.`;
 }
 
 const list = (names: readonly string[]) => names.join(', ');
@@ -75,7 +87,7 @@ export function layoutText(check: LayoutCheck, model: string, picked: string): {
 export function folderRunSummary(r: FolderBackupResult): { title: string; lines: string[]; save: boolean } {
   const notRead = r.failed.filter((f) => f.reason !== STOPPED_REASON);
   const stopped = r.failed.length - notRead.length;
-  const skipped = r.skipped.length ? [`Left out, their names can’t be kept in a backup: ${r.skipped.map((s) => `${s.path} (${s.reason})`).join(', ')}.`] : [];
+  const skipped = r.skipped.length ? [`Left out of the backup: ${r.skipped.map((s) => `${s.path} (${s.detail})`).join(', ')}.`] : [];
   const failedLine = notRead.length ? [`Could not be read: ${notRead.map((f) => `${f.path} (${f.reason})`).join(', ')}.`] : [];
   const save = r.files.length > 0;
   const saved = save ? ['Saved in the library.'] : ['Nothing was read, so nothing was saved.'];
@@ -121,7 +133,7 @@ export class CardView {
 
   constructor(private readonly card: OpenCard, private readonly ctx: Ctx) {
     this.check = checkLayout(
-      card.picked.files.map((f) => f.path),
+      [...card.picked.files, ...card.picked.failed].map((f) => f.path),
       card.picked.name,
       fileRecipes(card.profile),
     );
@@ -134,13 +146,14 @@ export class CardView {
   async init(): Promise<void> {
     const { profile, picked } = this.card;
     const route = profile?.storage?.routes?.find((r) => r.type === 'files');
-    const before = [...(profile?.storage?.checklist ?? []), ...(route?.notes ?? [])];
+    const before = shownNotes([...(profile?.storage?.checklist ?? []), ...(route?.notes ?? [])]);
     const head = [h('a', { class: 'back', href: '#/' }, '← Devices'), h('h1', {}, `${this.model} · ${picked.name}`)];
     const layout = profile ? layoutText(this.check, profile.model, picked.name) : { title: '', lines: [], button: 'Back up this folder' };
     this.backUpBtn.textContent = layout.button;
     this.el.replaceChildren(
       ...head,
       h('p', { class: 'dim' }, `${filesText(picked.files.map((f) => f.file))} in the folder you picked.`),
+      ...(picked.failed.length ? [h('p', { class: 'dim' }, notReadText(picked.failed))] : []),
       profile ? state(layout.title, layout.lines) : h('p', { class: 'dim' }, 'Every file in the folder is kept as it is, at Keep level: copied byte for byte, nothing read from inside it.'),
       ...(before.length ? [h('section', { class: 'checklist' }, h('h2', {}, 'Before you start'), h('ul', {}, before.map((c) => h('li', {}, c))))] : []),
       h('p', { class: 'dim' }, NO_CARD_WRITES),
@@ -150,7 +163,7 @@ export class CardView {
       this.reminder,
     );
     if (!picked.files.length) this.backUpBtn.disabled = true;
-    const limit = folderLimitText(picked.files);
+    const limit = folderLimitText(picked.files, picked.failed);
     if (limit) {
       this.backUpBtn.disabled = true;
       this.result.replaceChildren(state('This folder is too large', [limit]));
@@ -171,6 +184,7 @@ export class CardView {
     this.stopBtn.hidden = false;
     this.stopBtn.focus();
     const files = normalise(picked.files, this.check);
+    const failed = normalise(picked.failed, this.check);
     const bar = h('progress', { max: files.length, value: 0, 'aria-label': 'Files read' });
     const line = h('span', {}, '');
     // Spoken: the line now and then (progressAnnouncer); shown: every file.
@@ -178,6 +192,7 @@ export class CardView {
     const speak = progressAnnouncer(files.length, () => performance.now());
     this.progress.replaceChildren(line, bar, spoken);
     const r = await backUpFolder(files, {
+      failed,
       signal: stop.signal,
       onProgress: (p) => {
         bar.value = p.index;

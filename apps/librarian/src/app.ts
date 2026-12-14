@@ -18,7 +18,7 @@ import { backupView, compareView, libraryView } from './library-view';
 import { writeMtlib, type Backup } from './mtlib';
 import { readableTypes, typeWord } from './slots';
 import { CardView, type OpenCard } from './card-view';
-import { pickFolder } from './folder-backup';
+import { folderSection } from './folder-open';
 import { hasFilesRoute } from './layout';
 import { state, type Ctx, type Device } from './common';
 
@@ -451,46 +451,18 @@ export class App {
     );
   }
 
-  /**
-   * Open an SD card or drive folder (Librarian proposal §9): the device it is from, then the folder. The picker opens
-   * straight from the click, as browsers require; the device list is loaded before, so the click awaits nothing first.
-   */
+  /** Open an SD card or drive folder (Librarian proposal §9): the device it is from, then the folder (see folderSection). */
   private folderSection(): HTMLElement {
-    const pick = h('select', { id: 'card-device', 'aria-label': 'Which device is the folder from?' }, h('option', { value: '' }, 'Any device (whole folder)'));
-    const notice = h('div', { role: 'alert' });
-    let list: DeviceProfile[] = [];
-    void this.folderProfiles().then((ps) => {
-      list = ps;
-      pick.replaceChildren(...ps.map((p) => h('option', { value: p.id }, `${p.manufacturer} ${p.model}`)), h('option', { value: '' }, 'Any device (whole folder)'));
-      pick.value = this.cardChoice ?? ps[0]?.id ?? '';
-    });
-    pick.addEventListener('change', () => (this.cardChoice = pick.value));
-    const open = h('button', {
-      class: 'btn',
-      type: 'button',
-      onclick: () => {
-        const profile = list.find((p) => p.id === pick.value) ?? null;
-        this.cardChoice = pick.value;
-        notice.replaceChildren();
-        pickFolder().then(
-          (picked) => {
-            if (!picked) return;
-            this.card = { profile, picked };
-            if (this.page() === 'card') this.route();
-            else this.ctx.go('#/card');
-          },
-          (e: unknown) => notice.replaceChildren(state('The folder could not be opened', [message(e)])),
-        );
+    return folderSection({
+      profiles: this.folderProfiles(),
+      choice: this.cardChoice,
+      onChoice: (id) => (this.cardChoice = id),
+      onOpen: (card) => {
+        this.card = card;
+        if (this.page() === 'card') this.route();
+        else this.ctx.go('#/card');
       },
-    }, 'Open an SD card or drive folder');
-    return h(
-      'section',
-      { class: 'group cards' },
-      h('h2', {}, 'SD cards and drive folders'),
-      h('p', { class: 'dim' }, 'Devices that keep their memory on a card, or show up as a USB drive in a backup mode: pick the device, then open the card or drive. The whole folder is kept byte for byte.'),
-      h('div', { class: 'actions' }, pick, open),
-      notice,
-    );
+    });
   }
 
   /**

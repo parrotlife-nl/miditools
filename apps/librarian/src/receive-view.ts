@@ -5,7 +5,7 @@
  */
 import { PROFILES_VERSION } from '@miditools/core';
 import { h } from '@miditools/ui';
-import { state, type Ctx, type Device } from './common';
+import { shownNotes, state, type Ctx, type Device } from './common';
 import { DEMO_FM_PROFILE } from './demo';
 import { isDx7VoiceRecipe } from './dx7';
 import { loadBackup, saveBackup, type LibraryEntry } from './library';
@@ -55,7 +55,7 @@ export class ReceiveView {
         `The ${this.model} has no MIDI out: the Librarian can send to it, but nothing is read back, so it can’t check what the device stored and can’t back it up.`,
         'Everything you send is kept in the library on this computer, so you can send it again.',
       ]),
-      ...(this.t.route.notes ?? []).map((n) => h('p', { class: 'dim' }, n)),
+      ...shownNotes(this.t.route.notes).map((n) => h('p', { class: 'dim' }, n)),
       h('div', { class: 'actions' }, h('label', { for: 'channel' }, 'MIDI channel'), this.channel, h('label', { class: 'btn', for: 'syx' }, 'Open a .syx file…'), this.file, this.stopBtn),
       this.loaded,
       this.progress,

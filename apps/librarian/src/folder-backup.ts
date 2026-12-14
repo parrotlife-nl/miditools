@@ -3,34 +3,9 @@
  * its SHA-256, no format knowledge needed. Without the DOM. Files are read and hashed one at a time, so a full card
  * of hundreds of files never holds more than the backup itself; Stop ends the run after the file being read.
  */
-import { MAX_ZIP_BYTES, readFolderTree, type FolderPicker, type TreeFile } from '@miditools/core';
+import { MAX_ZIP_BYTES, type TreeFailure, type TreeFile } from '@miditools/core';
 import { nameKey } from './layout';
-import { FILES_DIR, MTLIB_KIND, MTLIB_MAX_ENTRIES, MTLIB_SCHEMA_VERSION, pathProblem, sha256Hex, type Backup, type BackupDevice, type ManifestFailedFile, type ManifestFile } from './mtlib';
-
-/** A folder the musician picked: its name and every file under it. */
-export interface PickedFolder {
-  name: string;
-  files: TreeFile[];
-}
-
-/** Paths named in the refusal of a folder with unreadable parts; the rest are counted. */
-const FAILED_SHOWN = 5;
-
-/**
- * Core's readFolderTree; call it from a user gesture. Null when the musician cancels. A folder in which any file or
- * subfolder can't be read is refused, naming them, so no backup silently leaves part of a card out; an empty folder
- * picked through the input is refused by core (EmptyFolderError).
- */
-export async function pickFolder(picker?: FolderPicker): Promise<PickedFolder | null> {
-  const tree = await readFolderTree(picker);
-  if (!tree) return null;
-  if (tree.failed.length) {
-    const shown = tree.failed.slice(0, FAILED_SHOWN).map((f) => f.path);
-    const more = tree.failed.length - shown.length;
-    throw new Error(`The browser could not read ${tree.failed.length === 1 ? 'this part' : `${tree.failed.length} parts`} of the folder: ${shown.join(', ')}${more ? ` and ${more} more` : ''}. Check the card, then open it again.`);
-  }
-  return { name: tree.name, files: tree.files };
-}
+import { FILES_DIR, FOLDER_NOT_LISTED, MTLIB_KIND, MTLIB_MAX_ENTRIES, MTLIB_SCHEMA_VERSION, pathProblem, sha256Hex, type Backup, type BackupDevice, type ManifestFailedFile, type ManifestFile, type ManifestSkippedFile, type SkipReason } from './mtlib';
 
 export interface FolderProgress {
   /** 0-based position of the file being read. */
@@ -46,12 +21,17 @@ export interface FolderFileRead extends ManifestFile {
   data: Uint8Array;
 }
 
+/** A file left out, with why in the musician's words for the run summary; the manifest keeps only the reason. */
+export interface FolderSkip extends ManifestSkippedFile {
+  detail: string;
+}
+
 export interface FolderBackupResult {
   files: FolderFileRead[];
-  /** Files not read: the browser refused, a name clashed ignoring case, or the run was stopped first. */
+  /** Files not read: the browser refused or could not list their folder, or the run was stopped first. */
   failed: ManifestFailedFile[];
-  /** Files whose path can't be kept (see pathProblem), with why; not in the backup at all. */
-  skipped: ManifestFailedFile[];
+  /** Files left out: a path that can't be kept (see pathProblem) or a name that clashes ignoring case; never read. */
+  skipped: FolderSkip[];
   /** The sizes the browser gave for the whole folder, before reading. */
   bytes: number;
   /** too-big: the folder is over MAX_FOLDER_BYTES or MAX_FOLDER_FILES, so nothing was read; `limit` says which. */
@@ -88,11 +68,15 @@ export function tooManyText(count: number): string {
   return `This folder holds ${count} files; the Librarian keeps card backups of up to ${MAX_FOLDER_FILES} files. Pick a smaller folder, e.g. the device’s backup folder.`;
 }
 
-/** Why this folder can't be backed up before anything is read, or null when it fits; checked on open and again on start. */
-export function folderLimitText(tree: readonly TreeFile[]): string | null {
+/**
+ * Why this folder can't be backed up before anything is read, or null when it fits; checked on open and again on start.
+ * Each of the `failed` parts counts as a file, as a file that fails while it is read does, so the manifest's room holds.
+ */
+export function folderLimitText(tree: readonly TreeFile[], failed: readonly TreeFailure[] = []): string | null {
   const bytes = folderBytes(tree);
   if (bytes > MAX_FOLDER_BYTES) return tooBigText(bytes);
-  if (tree.length > MAX_FOLDER_FILES) return tooManyText(tree.length);
+  const count = tree.length + failed.length;
+  if (count > MAX_FOLDER_FILES) return tooManyText(count);
   return null;
 }
 
@@ -105,9 +89,8 @@ export function saveFailureText(e: unknown, bytes: number): string {
   return `This browser refused to store it (a private window can do that): ${msg}`;
 }
 
-/** Why the browser could not read a file, in the musician's words. */
-function readReason(e: unknown): string {
-  const name = (e as { name?: string })?.name;
+/** Why the browser could not read a file, in the musician's words, from the error's name (a DOMException's). */
+function readReason(name: string | undefined): string {
   if (name === 'NotFoundError' || name === 'NotReadableError') return 'it changed or went away while it was being read';
   if (name === 'NotAllowedError' || name === 'SecurityError') return 'the browser was not allowed to read it';
   return 'the browser could not read it';
@@ -115,44 +98,80 @@ function readReason(e: unknown): string {
 
 export const STOPPED_REASON = 'not read: the backup was stopped first';
 export const CASE_CLASH_REASON = 'another file here has the same name but for upper and lower case, which a memory card can’t tell apart';
+export const UNSAFE_NAME_REASON = 'its name can’t be kept in a backup';
+
+/** Why a file was left out, as the backup's screen says it. */
+export const skipReasonText = (r: SkipReason) => (r === 'case-clash' ? CASE_CLASH_REASON : UNSAFE_NAME_REASON);
+
+/** Most characters of a left-out file's path kept (mtlib.schema.json's limit). */
+const SKIPPED_PATH_MAX = 1024;
+
+/**
+ * A left-out file's path as the manifest can keep it, for display only: control characters become U+FFFD, an empty
+ * path is U+FFFD, and a path over 1024 characters is cut, ending in "…".
+ */
+export function skippedPath(path: string): string {
+  const clean = path.replace(/[\u0000-\u001f\u007f]/g, '\ufffd') || '\ufffd';
+  const chars = [...clean];
+  return chars.length <= SKIPPED_PATH_MAX ? clean : chars.slice(0, SKIPPED_PATH_MAX - 1).join('') + '…';
+}
 
 /**
  * Reads and hashes every file of the tree, in path order. A file the browser can't read goes to `failed` with why,
  * and the run goes on; after Stop the files not yet read go to `failed` too, so the backup still lists every file.
+ * `failed` holds the parts the browser could not read when the folder was opened (core's FolderTree): they go to
+ * `failed` too, a subfolder's (its path ending in "/") under its path without the "/", its reason saying it is a
+ * folder (see FOLDER_NOT_LISTED). A path that can't be kept, or that clashes with one before it ignoring case, is
+ * left out (`skipped`) and never read.
  */
-export async function backUpFolder(tree: readonly TreeFile[], opts: { signal?: AbortSignal; onProgress?: (p: FolderProgress) => void } = {}): Promise<FolderBackupResult> {
+export async function backUpFolder(
+  tree: readonly TreeFile[],
+  opts: { failed?: readonly TreeFailure[]; signal?: AbortSignal; onProgress?: (p: FolderProgress) => void } = {},
+): Promise<FolderBackupResult> {
+  const notOpened = opts.failed ?? [];
   const bytesTotal = folderBytes(tree);
   const out: FolderBackupResult = { files: [], failed: [], skipped: [], end: 'finished', bytes: bytesTotal };
   const seen = new Set<string>();
-  const limit = folderLimitText(tree);
+  const limit = folderLimitText(tree, notOpened);
   if (limit) return { ...out, end: 'too-big', limit };
+  /** True when the path is left out (and listed in skipped); else it is kept. */
+  const leaveOut = (path: string, shown: string): boolean => {
+    const why = pathProblem(path);
+    if (why) {
+      out.skipped.push({ path: skippedPath(shown), reason: 'unsafe-name', detail: why });
+      return true;
+    }
+    const key = nameKey(path);
+    if (seen.has(key)) {
+      out.skipped.push({ path: skippedPath(shown), reason: 'case-clash', detail: CASE_CLASH_REASON });
+      return true;
+    }
+    seen.add(key);
+    return false;
+  };
   let bytesDone = 0;
   for (let i = 0; i < tree.length; i++) {
     const { path, file } = tree[i]!;
-    const why = pathProblem(path);
-    if (why) {
-      out.skipped.push({ path, reason: why });
-      continue;
-    }
+    if (leaveOut(path, path)) continue;
     if (opts.signal?.aborted) {
       out.end = 'stopped';
       out.failed.push({ path, reason: STOPPED_REASON });
       continue;
     }
-    const key = nameKey(path);
-    if (seen.has(key)) {
-      out.failed.push({ path, reason: CASE_CLASH_REASON });
-      continue;
-    }
-    seen.add(key);
     opts.onProgress?.({ index: i, total: tree.length, path, bytesDone, bytesTotal });
     try {
       const data = new Uint8Array(await file.arrayBuffer());
       out.files.push({ path, size: data.length, sha256: await sha256Hex(data), file: FILES_DIR + path, data });
     } catch (e) {
-      out.failed.push({ path, reason: readReason(e) });
+      out.failed.push({ path, reason: readReason((e as { name?: string } | null)?.name) });
     }
     bytesDone += file.size;
+  }
+  for (const f of notOpened) {
+    const folder = f.path.endsWith('/');
+    const path = folder ? f.path.slice(0, -1) : f.path;
+    if (leaveOut(path, f.path)) continue;
+    out.failed.push({ path, reason: folder ? `${FOLDER_NOT_LISTED}: ${readReason(f.error)}` : readReason(f.error) });
   }
   return out;
 }
@@ -161,7 +180,7 @@ export interface NewFolderBackup {
   created: string;
   device: BackupDevice;
   folder: string;
-  result: Pick<FolderBackupResult, 'files' | 'failed'>;
+  result: Pick<FolderBackupResult, 'files' | 'failed' | 'skipped'>;
   note?: string;
   tags?: string[];
 }
@@ -184,6 +203,7 @@ export function makeFolderBackup(b: NewFolderBackup): Backup {
       folder: b.folder,
       files: b.result.files.map(({ path, size, sha256, file }) => ({ path, size, sha256, file })),
       ...(b.result.failed.length ? { failedFiles: b.result.failed.map(({ path, reason }) => ({ path, reason })) } : {}),
+      ...(b.result.skipped.length ? { skippedFiles: b.result.skipped.map(({ path, reason }) => ({ path, reason })) } : {}),
     },
     raw,
   };

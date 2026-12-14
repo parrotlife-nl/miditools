@@ -51,6 +51,12 @@ export interface Ctx {
   blockLeaving(message: string | null): void;
 }
 
+/**
+ * The profile notes and checklist lines a screen shows: a line starting with "TODO" (any case, after spaces) is a note
+ * for whoever maintains the profile, not help for the musician.
+ */
+export const shownNotes = (notes: readonly string[] | undefined): string[] => (notes ?? []).filter((n) => !/^todo/i.test(n.trim()));
+
 /** A designed state: a title, lines in musician language, an optional action. */
 export function state(title: string, lines: string[], action?: HTMLElement): HTMLElement {
   return h('div', { class: 'midi-state', role: 'status' }, h('h2', {}, title), ...lines.map((l) => h('p', { class: 'dim' }, l)), action ?? null);

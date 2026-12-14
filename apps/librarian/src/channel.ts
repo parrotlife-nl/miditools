@@ -4,7 +4,7 @@
  * the restore screen uses the same one; until then it is the current setup's channel for that device, else 1.
  */
 import { currentSetup } from '@miditools/core';
-import type { Device } from './common';
+import { shownNotes, type Device } from './common';
 import type { ReadableType } from './slots';
 
 const CHANNEL = /\{channel\b/;
@@ -34,7 +34,7 @@ export function setDeviceChannel(d: Device, channel: number): void {
 
 /** One line for the musician: where the channel is set on the device, when the profile's notes say so. */
 export function channelHelp(d: Device): string {
-  const notes = (d.profile?.storage?.routes ?? []).flatMap((r) => [...(r.notes ?? []), ...Object.values(r.sysex_storage_recipes ?? {}).flatMap((x) => x?.notes ?? [])]);
+  const notes = shownNotes((d.profile?.storage?.routes ?? []).flatMap((r) => [...(r.notes ?? []), ...Object.values(r.sysex_storage_recipes ?? {}).flatMap((x) => x?.notes ?? [])]));
   const where = notes.map((n) => /channel \(([^)]+)\)/i.exec(n)?.[1]).find((w) => !!w);
   return where ? `Pick the MIDI channel the device is set to (on the device: ${where}).` : 'Pick the MIDI channel the device is set to.';
 }
