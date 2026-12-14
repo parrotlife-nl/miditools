@@ -127,7 +127,7 @@ describe('a device whose SysEx carries its MIDI channel', () => {
     const view = new RestoreView(h.ctx, id, 't');
     void view.init();
     await until(h.clock, () => !!view.el.querySelector('button'));
-    expect(view.el.querySelector('.channel-used')!.textContent).toBe('Uses MIDI channel 3, as picked on the device screen.');
+    expect(view.el.querySelector('.channel-used')!.textContent).toBe('Uses MIDI channel 3, set on the device screen.');
     const before = h.dev.requests.length;
     button(view.el, 'Check what will change').click();
     await until(h.clock, () => !!view.el.querySelector('button.write'));

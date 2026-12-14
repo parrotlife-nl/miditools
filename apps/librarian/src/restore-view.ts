@@ -110,7 +110,7 @@ export class RestoreView {
       back,
       h('h1', {}, `Restore · ${d.name}`),
       h('p', { class: 'dim' }, `From the backup of ${when(m.created)}${m.note ? ` · ${m.note}` : ''}${m.tags.length ? ` · tags: ${m.tags.join(', ')}` : ''}`),
-      ...(this.channel !== undefined ? [h('p', { class: 'channel-used' }, `Uses MIDI channel ${this.channel}, as picked on the device screen.`)] : []),
+      ...(this.channel !== undefined ? [h('p', { class: 'channel-used' }, `Uses MIDI channel ${this.channel}, set on the device screen.`)] : []),
       h('p', {}, 'Tick what to restore. Each goes back to its own slot unless you pick another. Nothing is written until you have seen what will change and confirmed.'),
       ...(unusable.length ? [state('Some slots of this backup can’t be restored', unusable.map((u) => `${this.label(u)}: ${u.reason}.`))] : []),
       h(

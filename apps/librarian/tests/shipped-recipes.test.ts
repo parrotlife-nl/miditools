@@ -66,8 +66,20 @@ async function until(clock: VirtualClock, done: () => boolean, maxMs = 200_000) 
 const ALL = { slot: 0, bank: 0, deviceId: 0x10, channel: 1 };
 
 describe('every shipped storage recipe through the Librarian', () => {
-  test('there are shipped recipes to check', () => {
+  test('there are shipped recipes to check, and each goes through backup or the receive-only send', () => {
     expect(shipped.map((s) => s.name)).toEqual(expect.arrayContaining(['KORG/minilogue xd.mtdevice', 'KORG/volca fm.mtdevice', 'Roland/TB-3.mtdevice']));
+    // A recipe the Librarian can neither read nor send would get no test below.
+    expect(shipped.filter((s) => !readableTypes(s.profile).length && !receiveOnlyTypes(s.profile).length).map((s) => s.name)).toEqual([]);
+  });
+
+  test.each(shipped.filter((s) => readableTypes(s.profile).some((t) => t.recipe.write)).map((s) => [s.name, s.profile] as const))('%s: the restore write is filled with what restore passes (slot, bank, device id, channel)', (_, profile: DeviceProfile) => {
+    for (const t of readableTypes(profile).filter((r) => r.recipe.write)) {
+      // restore.ts fills its write with exactly these four; a placeholder beyond them throws here.
+      const params = { slot: 0, bank: t.banks ? 0 : undefined, deviceId: 0x10, channel: 3 };
+      const data = itemData(t.recipe, (d) => [fillStorageWrite(t.recipe, params, d)]);
+      const got = readStorageWrite(t.recipe, fillStorageWrite(t.recipe, params, data), { channel: 3, deviceId: 0x10 });
+      expect(Array.from(got!.data ?? []), `${t.type}: the write carries the item`).toEqual(data);
+    }
   });
 
   test.each(shipped.filter((s) => readableTypes(s.profile).length).map((s) => [s.name, s.profile] as const))('%s: the device screen backs up slot 1 of each type', async (_, profile: DeviceProfile) => {
