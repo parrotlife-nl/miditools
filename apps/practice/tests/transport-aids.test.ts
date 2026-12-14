@@ -133,6 +133,7 @@ describe('a loop with the speed trainer: loop-speed-trainer', () => {
             nexts.push(pct);
             return pct;
           },
+          onTempo: () => {},
         },
         player: { port: r.player, events: takeEvents(read('loop-speed-trainer.take.mid')) },
       },
@@ -271,7 +272,7 @@ describe('loop passes near the loop’s end, silent passes and the MIDI clock at
     { t: t + 50, data: [0x80, key, 0] },
   ];
 
-  function loop90(events: { t: number; data: number[] }[], part = song, more: { timers?: (clock: VirtualClock) => TimerClock; setup?: (clock: VirtualClock) => Partial<TakeSetup> } = {}) {
+  function loop90(events: { t: number; data: number[] }[], part = song, more: { timers?: (clock: VirtualClock) => TimerClock; setup?: (clock: VirtualClock) => Partial<TakeSetup>; onTempo?: (pct: number) => void } = {}) {
     const r = rig(part, more.timers);
     let pct = 90;
     const scores: (number | null)[] = [];
@@ -288,6 +289,7 @@ describe('loop passes near the loop’s end, silent passes and the MIDI clock at
             scores.push(score);
             return (pct = nextTempoPct(pct, score));
           },
+          onTempo: more.onTempo ?? (() => {}),
         },
         player: { port: r.player, events },
         ...more.setup?.(r.clock),
@@ -424,12 +426,40 @@ describe('loop passes near the loop’s end, silent passes and the MIDI clock at
     expect(r.silent).toEqual([2, 3]);
   });
 
+  test('the view callback throws at a pass decision: reported, and the next passes still play at the trainer’s tempo', () => {
+    const errors: unknown[] = [];
+    let calls = 0;
+    // Every note of pass 1 On; the first onTempo (pass 2's tempo, settled at 2033.3 ms) throws, as a failing render would.
+    const r = loop90(
+      [0, 480, 960, 1440, 1800].flatMap((t) => on(t * k + 40)),
+      song,
+      {
+        setup: () => ({ metronome: true }),
+        onTempo: () => {
+          if (++calls === 1) throw new Error('render failed');
+        },
+      },
+    );
+    r.transport.onError = (err) => errors.push(err);
+    const o = r.transport.origin;
+    r.clock.advanceTo(o + 6400);
+    expect(errors.map((e) => (e as Error).message)).toEqual(['render failed']);
+    expect(r.scheduler.stats.late).toBe(0);
+    // As without the throw: pass 1 at 90 % (beat 533.33, pass 2133.33 ms), undecided at 2033.3 so pass 2 keeps 90 %;
+    // pass 1's 100 raises pass 3 (from 4266.67) to 95 %, a beat of 480 / 0.95 = 505.26 ms.
+    const want = [0, 1600 / 3, 3200 / 3, 1600, 6400 / 3, 8000 / 3, 3200, 11200 / 3, 12800 / 3, 12800 / 3 + 9600 / 19, 12800 / 3 + 19200 / 19, 12800 / 3 + 28800 / 19, 12800 / 3 + 38400 / 19];
+    expect(r.clicks.length).toBe(want.length);
+    r.clicks.forEach(([t], i) => expect(t - o).toBeCloseTo(want[i], 6));
+    expect(r.scores).toEqual([null, 100, null]);
+    expect(calls).toBe(3);
+  });
+
   test('at the jump back the MIDI clock sends Stop, Song Position (the loop’s start) and Continue, then pulses on', () => {
     // Loop bar 2 (from 1920) at 100 %: a pass is 1920 ms, a pulse every 20 ms at 125 BPM.
     const two = readSong(smf([conductor(), [[0, { meta: true, type: 'trackName', text: 'Piano' }], ...[0, 1920].flatMap((t) => note(t, 60, 60))]]), 'two.mid');
     const r = rig(two);
     const receiver = createReceiver({ clock: r.clock });
-    r.transport.start({ ...r.base, input: null, clockOutput: receiver.output, loop: { range: { from: 1, to: 1 }, start: 1920, end: 3840, nextTempo: () => 100 } }, r.view);
+    r.transport.start({ ...r.base, input: null, clockOutput: receiver.output, loop: { range: { from: 1, to: 1 }, start: 1920, end: 3840, nextTempo: () => 100, onTempo: () => {} } }, r.view);
     const o = r.transport.origin;
     r.clock.advanceTo(o + 1920 + 100);
     const at = (t: number) => receiver.received.filter((m) => Math.abs(m.t - t) < 1e-6).map((m) => m.data);

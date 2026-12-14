@@ -77,7 +77,7 @@ describe('the demo follows the timeline', () => {
     expect(onCounts).toEqual([10, 9, 13, 13, 14, 9]);
 
     let pct = 80;
-    const r = rig({ tempoPct: 80, loop: { range: { from: 0, to: 1 }, start: 0, end: 3840, nextTempo: (s) => (pct = nextTempoPct(pct, s)) } });
+    const r = rig({ tempoPct: 80, loop: { range: { from: 0, to: 1 }, start: 0, end: 3840, nextTempo: (s) => (pct = nextTempoPct(pct, s)), onTempo: () => {} } });
     // Six passes are at most 6 × 4800 ms long (80 % is the slowest tempo here).
     r.clock.advanceTo(r.transport.origin + PASSES * 4800);
     r.transport.stop();

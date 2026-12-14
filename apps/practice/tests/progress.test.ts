@@ -116,7 +116,7 @@ describe('summaries and kept takes', () => {
   test('a loop pass is kept with its own window and judges again to its result', () => {
     const r = rig('scale-late');
     // Two bars of 1920 ms at 125 BPM, looped; the take plays them once, so pass 1 is judged and pass 2 is silent.
-    r.transport.start({ ...r.base, loop: { range: { from: 0, to: 1 }, start: 0, end: 3840, nextTempo: () => 100 } }, r.view);
+    r.transport.start({ ...r.base, loop: { range: { from: 0, to: 1 }, start: 0, end: 3840, nextTempo: () => 100, onTempo: () => {} } }, r.view);
     r.clock.advance(8000);
     r.transport.stop();
     expect(r.passes).toHaveLength(1);

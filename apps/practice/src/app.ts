@@ -165,6 +165,8 @@ export class App {
   /** The open file's saved settings can't be read: they are not saved over until deleted in the storage view. */
   private settingsProblem: string | null = null;
   private storageWarn: string | null = null;
+  /** A view update during a take failed; the take went on. */
+  private viewProblem: string | null = null;
   private setupInfo: { name: string; roundTripMs?: number; floorMs?: number } | null = null;
   private setupProblem: string | null = null;
   private tapper: Tapper | null = null;
@@ -217,6 +219,10 @@ export class App {
       this.render();
     };
     this.transport.onInput = () => this.paint();
+    // Not drawn from here: the drawing may be what threw. The next render shows it.
+    this.transport.onError = (err) => {
+      this.viewProblem = errText(err);
+    };
   }
 
   get testHook(): PracticeTestHook {
@@ -547,14 +553,15 @@ export class App {
         ...this.loopSpan(range),
         nextTempo: (score) => {
           if (this.trainer) this.tempoPct = nextTempoPct(this.tempoPct, score);
-          this.render();
           return this.tempoPct;
         },
+        onTempo: () => this.render(),
       };
     }
     const playerTake: PlayerTake | null = input !== this.player ? null : this.testTake ? { events: this.testTake } : this.demo(grid);
     const out: MidiOutputPort | null = this.outputId !== BROWSER ? this.hub.output(this.outputId) : null;
     this.problem = this.problem?.kind === 'file' ? this.problem : null;
+    this.viewProblem = null;
     this.last = null;
     this.passes = [];
     this.silentPass = null;
@@ -1634,6 +1641,7 @@ export class App {
     if (this.problem?.kind === 'file') lines.push(notice('This file cannot be played', this.problem.text, true));
     if (this.historyProblem) lines.push(notice('Practice history can’t be read', `${this.historyProblem} Until then, takes of this piece are not saved.`, true));
     if (this.settingsProblem) lines.push(notice('Saved settings of this file can’t be read', `${this.settingsProblem} Until then, part choices and strictness are not saved for this file.`, true));
+    if (this.viewProblem) lines.push(notice('The page could not be updated during the take', `${this.viewProblem} The take went on; reload the page if what it shows looks wrong.`, true));
     if (this.storageWarn) lines.push(notice(this.storageWarn.startsWith('All Miditools') ? 'Storage nearly full' : 'Take not saved', this.storageWarn, true));
     if (status === 'unsupported')
       lines.push(notice('Web MIDI is not available in this browser', 'Safari and iOS have no Web MIDI: open Practice in Chrome, Edge or Firefox to play from your own keyboard or pads. The simulated player works here.'));
