@@ -13,26 +13,23 @@ export interface PickedFolder {
   files: TreeFile[];
 }
 
-const browserPicker = () => (globalThis as unknown as { showDirectoryPicker?: FolderPicker }).showDirectoryPicker;
+/** Paths named in the refusal of a folder with unreadable parts; the rest are counted. */
+const FAILED_SHOWN = 5;
 
 /**
- * Core's readFolderTree, keeping the picked folder's name too (core returns only the files). Call it from a user
- * gesture. With File System Access the name comes from the folder handle; with the `webkitdirectory` input, from the
- * first segment of a file's webkitRelativePath (an empty folder has none: "folder"). Null when the musician cancels.
+ * Core's readFolderTree; call it from a user gesture. Null when the musician cancels. A folder in which any file or
+ * subfolder can't be read is refused, naming them, so no backup silently leaves part of a card out; an empty folder
+ * picked through the input is refused by core (EmptyFolderError).
  */
-export async function pickFolder(picker: FolderPicker | undefined = browserPicker()): Promise<PickedFolder | null> {
-  let name = '';
-  const named: FolderPicker | undefined = picker
-    ? async (o) => {
-        const d = await picker(o);
-        name = d.name;
-        return d;
-      }
-    : undefined;
-  const files = await readFolderTree(named);
-  if (!files) return null;
-  if (!name) name = files[0]?.file.webkitRelativePath.split('/')[0] || 'folder';
-  return { name, files };
+export async function pickFolder(picker?: FolderPicker): Promise<PickedFolder | null> {
+  const tree = await readFolderTree(picker);
+  if (!tree) return null;
+  if (tree.failed.length) {
+    const shown = tree.failed.slice(0, FAILED_SHOWN).map((f) => f.path);
+    const more = tree.failed.length - shown.length;
+    throw new Error(`The browser could not read ${tree.failed.length === 1 ? 'this part' : `${tree.failed.length} parts`} of the folder: ${shown.join(', ')}${more ? ` and ${more} more` : ''}. Check the card, then open it again.`);
+  }
+  return { name: tree.name, files: tree.files };
 }
 
 export interface FolderProgress {

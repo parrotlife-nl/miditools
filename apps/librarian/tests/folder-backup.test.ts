@@ -54,6 +54,14 @@ describe('folder backup', () => {
     expect(back.raw.get('raw/files/ROLAND/TR-8S/BACKUP/EMPTY.PRM')!.length).toBe(0);
   });
 
+  test('a picked folder with an unreadable file or subfolder is refused, naming them, so no backup leaves part of it out', async () => {
+    const files = [{ path: 'A.PRM', data: text('abc') }, { path: 'B.PRM', data: text('abc') }, { path: 'LOCKED/C.PRM', data: text('abc') }];
+    await expect(pickFolder(simulatedFolder(files, { unreadable: { 'B.PRM': 'NotReadableError', 'LOCKED/': 'NotAllowedError' } }))).rejects.toThrow(
+      'The browser could not read 2 parts of the folder: B.PRM, LOCKED/. Check the card, then open it again.',
+    );
+    await expect(pickFolder(simulatedFolder(files, { unreadable: { 'B.PRM': 'NotReadableError' } }))).rejects.toThrow('The browser could not read this part of the folder: B.PRM.');
+  });
+
   test('an unreadable file goes to failedFiles with why, and the others are kept; the manifest still passes the schema', async () => {
     const r = await backUpFolder([...tree({ 'A.PRM': 'abc' }), unreadable('B.PRM'), unreadable('C.PRM', 'NotAllowedError'), ...tree({ 'D.PRM': 'abc' })]);
     expect(r.files.map((f) => f.path)).toEqual(['A.PRM', 'D.PRM']);
