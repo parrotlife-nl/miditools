@@ -132,9 +132,10 @@ export async function exportAllInto(note: HTMLElement, deps: ExportAllDeps): Pro
       preparing = false;
       refresh();
       // The Prepare button was disabled while its part was read, and a browser drops focus from a disabled button:
-      // the next step is this part's Download button. Focus elsewhere on the page is left where it is.
+      // the next step is this part's Download button, or after a failure its Prepare button again, beside the error.
+      // Focus elsewhere on the page is left where it is.
       const at = document.activeElement;
-      if (ready.has(i) && (!at || at === document.body || note.contains(at))) buttons[i]!.focus();
+      if (!at || at === document.body || note.contains(at)) buttons[i]!.focus();
     }
   }
   refresh();

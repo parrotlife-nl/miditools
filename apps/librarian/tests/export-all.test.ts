@@ -4,7 +4,21 @@
  * ZIP, every part handed to the browser, and a failure said, never lost in a rejected promise.
  */
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
+
+/** Set to make core's crc32Blob fail once, as a browser does when a stored file can't be read. */
+let failNextCrc = false;
+vi.mock('@miditools/core', async (original) => {
+  const core = await original<typeof import('@miditools/core')>();
+  return {
+    ...core,
+    crc32Blob: (blob: Blob, o?: Parameters<typeof core.crc32Blob>[1]) => {
+      if (!failNextCrc) return core.crc32Blob(blob, o);
+      failNextCrc = false;
+      return Promise.reject(new DOMException('gone', 'NotReadableError'));
+    },
+  };
+});
 import { exportAllInto } from '../src/export-all';
 import { makeFolderBackup } from '../src/folder-backup';
 import type { Backup } from '../src/mtlib';
@@ -157,6 +171,25 @@ describe('Export all', () => {
     await settle();
     expect(button.textContent).toBe('Download the export again');
     expect(document.activeElement).toBe(other);
+    document.body.replaceChildren();
+  });
+
+  test('a part that fails to be prepared says so and gives focus back to its Prepare button', async () => {
+    const note = document.createElement('div');
+    const other = document.createElement('input');
+    document.body.replaceChildren(note, other);
+    await exportAllInto(note, { backups: async () => [card(1), card(2)], save: () => {}, exported: async () => {} });
+    const button = note.querySelector('button')!;
+    failNextCrc = true;
+    button.focus();
+    button.click();
+    // As above: jsdom keeps focus on a disabled button, so focus goes to the page by way of the other field.
+    other.focus();
+    other.blur();
+    expect(document.activeElement).toBe(document.body);
+    await settle();
+    expect([button.textContent, button.disabled, document.activeElement === button]).toEqual(['Prepare the export', false, true]);
+    expect(note.querySelector('h2')!.textContent).toBe('The export could not be prepared');
     document.body.replaceChildren();
   });
 

@@ -18,7 +18,7 @@ const when = (iso: string) => new Date(iso).toLocaleString();
 const deviceName = (m: BackupManifest) => `${m.device.manufacturer} ${m.device.model}`;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** "64 programs", "63 programs, 1 not read"; for a card, "Folder BACKUP: 297 files, 3.9 MB", then any not read or left out. */
+/** "64 programs", "63 programs, 1 not read"; for a card, "Folder BACKUP: 297 files, 3.8 MB", then any not read or left out. */
 function contents(m: BackupManifest): string {
   if (m.route === 'files') {
     return `Folder ${m.folder ?? ''}: ${filesText(m.files ?? [])}${m.failedFiles?.length ? `, ${m.failedFiles.length} not read` : ''}${m.skippedFiles?.length ? `, ${m.skippedFiles.length} left out` : ''}`;
