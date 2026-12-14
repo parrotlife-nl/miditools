@@ -50,7 +50,8 @@ export interface SysexDeviceOptions extends SimulatedPortOptions {
   drop?: (request: Uint8Array, index: number) => boolean;
   /**
    * True: every message of this request's storage reply carries a wrong checksum byte ((right + 1) & 7F). Replies
-   * from `rules` and the Identity Reply have no checksum the device knows of and are sent unchanged.
+   * from `rules` and the Identity Reply have no checksum the device knows of and are sent unchanged. With a storage
+   * recipe whose response has no checksum, createSysexDevice throws StorageRecipeError.
    */
   badChecksum?: (request: Uint8Array, index: number) => boolean;
   /** From receiving a request to the reply leaving, ms. Default 5. */
@@ -117,6 +118,12 @@ export function createSysexDevice(options: SysexDeviceOptions): SysexDevice {
   const compiled = rules.map((r) => ({ test: matcher(r.match), reply: r.reply }));
   const channel = options.channel ?? 1;
   const storage = options.storage ?? [];
+  // Checked here, not when a reply goes out: the predicate is a function of the request, so only refusing up front
+  // makes sure no fault the test asked for is silently skipped.
+  if (options.badChecksum) {
+    const bare = storage.find((s) => !s.recipe.checksum || !/\{checksum\}/.test(s.recipe.response ?? ''));
+    if (bare) throw new StorageRecipeError(`badChecksum: the "${bare.type}" storage recipe's response has no checksum to make wrong`);
+  }
   const key = (type: string, slot: number, bank: number | undefined) => `${type}/${bank ?? ''}/${slot}`;
   // Per storage entry, its slots in the order they were filled; a write to a new slot adds one.
   const memory = new Map<string, { slot: number; bank?: number; data: Uint8Array }>();
@@ -177,8 +184,9 @@ export function createSysexDevice(options: SysexDeviceOptions): SysexDevice {
       if (options.badChecksum?.(data, index)) {
         replies = hit.replies.map((m) => {
           const at = storageChecksumIndex(hit.recipe, m);
+          if (at < 0) throw new StorageRecipeError('badChecksum: the storage reply has no checksum byte');
           const out = Uint8Array.from(m);
-          if (at >= 0) out[at] = (out[at] + 1) & 0x7f;
+          out[at] = (out[at] + 1) & 0x7f;
           return out;
         });
       }

@@ -208,13 +208,37 @@ describe('GrooveStrip labels and numbers', () => {
   it('the hidden table lists every step', () => {
     mount({ rows: [kick(), hat()] });
     const t = el.querySelector('table.sr-only')!;
-    expect(t.querySelector('caption')!.textContent).toBe('Drum hits per 16th step: average velocity and timing offset (ms)');
+    expect(t.querySelector('caption')!.textContent).toBe('Drum hits per step: average velocity and timing offset (ms)');
     expect([...t.querySelectorAll('thead th')].map((c) => c.textContent)).toEqual(['Drum', 'Step 1', 'Step 2', 'Step 3', 'Step 4', 'Step 5', 'Step 6', 'Step 7', 'Step 8']);
     const body = [...t.querySelectorAll('tbody tr')].map((r) => [...r.children].map((c) => c.textContent));
     expect(body).toEqual([
       ['Kick', '100 / −5', '–', '64 / +15', '–', '127 / +48', '–', '–', '50 / –'],
       ['Hat', '–', '+10', '–', '–', '–', '−31', '–', '–'],
     ]);
+  });
+
+  it('the hidden table of a 12-step strip names no grid and has 12 step columns', () => {
+    // A 12-step grid (eighth triplets in 4/4): one kick hit on the 12th step.
+    const r: GrooveRow = { id: 'k', label: 'Kick', velocity: Array(12).fill(null), offsetMs: Array(12).fill(null) };
+    r.velocity![11] = 90;
+    r.offsetMs[11] = 4;
+    mount({ steps: 12, beats: [0, 3, 6, 9], rows: [r] });
+    const t = el.querySelector('table.sr-only')!;
+    expect(t.querySelector('caption')!.textContent).toBe('Drum hits per step: average velocity and timing offset (ms)');
+    expect([...t.querySelectorAll('thead th')].map((c) => c.textContent)).toEqual([
+      'Drum', 'Step 1', 'Step 2', 'Step 3', 'Step 4', 'Step 5', 'Step 6', 'Step 7', 'Step 8', 'Step 9', 'Step 10', 'Step 11', 'Step 12',
+    ]);
+    expect([...t.querySelectorAll('tbody td')].map((c) => c.textContent).at(-1)).toBe('90 / +4');
+  });
+});
+
+describe('GrooveStrip row ids', () => {
+  it('two rows with one id throw in the constructor and in update, which leaves the strip as it was', () => {
+    const twin = { ...snare(), id: 'k' };
+    expect(() => new GrooveStrip(el, opts({ rows: [kick(), twin] }))).toThrow(/row id "k"/);
+    const p = mount();
+    expect(() => p.update(opts({ rows: [kick(), twin] }))).toThrow(/row id "k"/);
+    expect(label(p.test.zone('s', 3))).toBe('Snare, step 4: velocity 80, ±0 ms');
   });
 });
 
@@ -267,6 +291,34 @@ describe('GrooveStrip pointing and keys', () => {
     const other = new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true });
     document.activeElement!.dispatchEvent(other);
     expect(other.defaultPrevented).toBe(false);
+  });
+
+  it('leaving a focused zone keeps the point; blurring a hovered zone keeps it; letting go of both clears it', () => {
+    const onPoint = vi.fn();
+    const p = mount({ onPoint });
+    const z = zone(p, 'k', 2);
+    z.focus();
+    p.test.hover('k', 2);
+    onPoint.mockClear();
+    z.dispatchEvent(new Event('pointerleave'));
+    expect(onPoint).not.toHaveBeenCalled();
+    p.test.hover('k', 2);
+    onPoint.mockClear();
+    z.blur();
+    expect(onPoint).not.toHaveBeenCalled();
+    z.dispatchEvent(new Event('pointerleave'));
+    expect(onPoint).toHaveBeenCalledTimes(1);
+    expect(onPoint).toHaveBeenLastCalledWith(null);
+  });
+
+  it('leaving a hovered zone while another is focused points back at the focused one', () => {
+    const onPoint = vi.fn();
+    const p = mount({ onPoint });
+    zone(p, 'k', 0).focus();
+    p.test.hover('s', 6);
+    expect(onPoint).toHaveBeenLastCalledWith({ row: 's', step: 6 });
+    zone(p, 's', 6).dispatchEvent(new Event('pointerleave'));
+    expect(onPoint).toHaveBeenLastCalledWith({ row: 'k', step: 0 });
   });
 
   it('blur lets go', () => {

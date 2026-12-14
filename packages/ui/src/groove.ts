@@ -57,12 +57,25 @@ function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string,
 
 type Point = { row: string; step: number };
 
+/** Row ids key the zones (data-key); two rows with one id would answer for each other. */
+function checkRows(rows: GrooveRow[]) {
+  const seen = new Set<string>();
+  for (const r of rows) {
+    if (seen.has(r.id)) throw new Error(`GrooveStrip: row id "${r.id}" is used by more than one row`);
+    seen.add(r.id);
+  }
+}
+
 export class GrooveStrip {
   private opts: GrooveStripOptions;
   /** The zone in the tab order: the last one focused, kept across updates. */
   private tabStop: string | null = null;
   /** The zone whose hover or focus set the current point. */
   private pointing: SVGElement | null = null;
+  /** The zone under the pointer, and the focused zone: the point stays while either still holds it. */
+  private hovered: SVGElement | null = null;
+  private focused: SVGElement | null = null;
+  private readonly points = new WeakMap<SVGElement, Point>();
   /** Removing a focused node may fire blur; while rebuilding that is not the user letting go. */
   private building = false;
   private dead = false;
@@ -89,6 +102,7 @@ export class GrooveStrip {
     private readonly el: HTMLElement,
     opts: GrooveStripOptions,
   ) {
+    checkRows(opts.rows);
     this.opts = opts;
     el.classList.add('mt-groove');
     el.addEventListener('keydown', this.onKey);
@@ -98,6 +112,7 @@ export class GrooveStrip {
 
   update(opts: GrooveStripOptions): void {
     if (this.dead) return;
+    checkRows(opts.rows);
     this.opts = opts;
     this.render();
   }
@@ -111,10 +126,20 @@ export class GrooveStrip {
     this.el.replaceChildren();
     this.el.classList.remove('mt-groove');
     this.pointing = null;
+    this.hovered = null;
+    this.focused = null;
   }
 
   private emit(p: Point | null) {
     if (!this.dead && !this.building) this.opts.onPoint?.(p);
+  }
+
+  /** After leaving or blurring a zone: the point moves to the zone still focused or hovered, or is let go. */
+  private settle() {
+    const next = this.focused ?? this.hovered;
+    if (next === this.pointing) return;
+    this.pointing = next;
+    this.emit(next ? (this.points.get(next) ?? null) : null);
   }
 
   private zones(): SVGElement[] {
@@ -133,6 +158,7 @@ export class GrooveStrip {
     const active = document.activeElement;
     const focusKey = active && this.el.contains(active) ? ((active as SVGElement).dataset?.key ?? null) : null;
     const pointKey = this.pointing && this.el.contains(this.pointing) ? (this.pointing.dataset.key ?? null) : null;
+    const hoverKey = this.hovered && this.el.contains(this.hovered) ? (this.hovered.dataset.key ?? null) : null;
     this.building = true;
     try {
       this.build();
@@ -143,6 +169,9 @@ export class GrooveStrip {
     (zones.find((z) => z.dataset.key === this.tabStop) ?? zones[0])?.setAttribute('tabindex', '0');
     const again = focusKey === null ? undefined : zones.find((z) => z.dataset.key === focusKey);
     const pointed = pointKey === null ? undefined : zones.find((z) => z.dataset.key === pointKey);
+    this.hovered = (hoverKey === null ? undefined : zones.find((z) => z.dataset.key === hoverKey)) ?? null;
+    // Focusing the new node below sets it again.
+    this.focused = null;
     if (pointKey !== null && !pointed) {
       this.pointing = null;
       this.emit(null);
@@ -214,19 +243,29 @@ export class GrooveStrip {
         height: ROW,
       });
       const point = { row: r.id, step: i };
+      this.points.set(zone, point);
       const on = () => {
         this.pointing = zone;
         this.emit(point);
       };
-      const off_ = () => {
+      zone.addEventListener('pointerenter', () => {
+        this.hovered = zone;
+        on();
+      });
+      zone.addEventListener('focus', () => {
+        this.focused = zone;
+        on();
+      });
+      zone.addEventListener('pointerleave', () => {
         if (this.building) return;
-        if (this.pointing === zone) this.pointing = null;
-        this.emit(null);
-      };
-      zone.addEventListener('pointerenter', on);
-      zone.addEventListener('focus', on);
-      zone.addEventListener('pointerleave', off_);
-      zone.addEventListener('blur', off_);
+        if (this.hovered === zone) this.hovered = null;
+        this.settle();
+      });
+      zone.addEventListener('blur', () => {
+        if (this.building) return;
+        if (this.focused === zone) this.focused = null;
+        this.settle();
+      });
       g.append(zone);
     }
     return g;
@@ -257,7 +296,7 @@ export class GrooveStrip {
     return h(
       'table',
       { class: 'sr-only' },
-      h('caption', {}, 'Drum hits per 16th step: average velocity and timing offset (ms)'),
+      h('caption', {}, 'Drum hits per step: average velocity and timing offset (ms)'),
       h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Drum'), Array.from({ length: steps }, (_, i) => h('th', { scope: 'col' }, `Step ${i + 1}`)))),
       h('tbody', {}, rows.map((r) => h('tr', {}, h('th', { scope: 'row' }, r.label), Array.from({ length: steps }, (_, i) => h('td', {}, cell(r, i)))))),
     );
