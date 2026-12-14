@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
 import { afterEach, vi } from 'vitest';
-import { MAX_ZIP_BYTES, MAX_ZIP_ENTRIES, readFolder, uniqueNames, unzipFiles, writeToFolder, zipFiles, type FolderHandle, type FolderPicker } from '@miditools/core';
+import { MAX_ZIP_BYTES, MAX_ZIP_ENTRIES, readFolder, readFolderTree, simulatedFolder, uniqueNames, unzipFiles, writeToFolder, zipFiles, type FolderPicker } from '@miditools/core';
 
 const text = (b: Uint8Array) => new TextDecoder().decode(b);
 // jsdom's Blob has no arrayBuffer()/text(); FileReader works with it.
@@ -75,46 +75,48 @@ describe('zipFiles and unzipFiles', () => {
   });
 });
 
-/** An in-memory folder behind the File System Access shape. */
-function fakeFolder(existing: Record<string, string>, opts: { cancel?: boolean; sub?: string } = {}) {
-  const files = new Map(Object.entries(existing));
+const bytes = (s: string) => new TextEncoder().encode(s);
+const cancelPicker: FolderPicker = async () => {
+  throw new DOMException('The user aborted a request.', 'AbortError');
+};
+/** Records the mode each picker call asks for. */
+const recording = (picker: FolderPicker) => {
   const modes: string[] = [];
-  const handle: FolderHandle = {
-    name: 'Exports',
-    async *values() {
-      for (const [name, body] of files) yield { kind: 'file' as const, name, getFile: async () => new File([body], name) };
-      if (opts.sub) yield { kind: 'directory' as const, name: opts.sub };
-    },
-    async getFileHandle(name) {
-      return {
-        async createWritable() {
-          const parts: BlobPart[] = [];
-          return {
-            write: async (d: BlobPart) => void parts.push(d),
-            close: async () => void files.set(name, text(await blobBytes(new Blob(parts)))),
-          };
-        },
-      };
-    },
-  };
-  const picker: FolderPicker = async ({ mode }) => {
-    modes.push(mode);
-    if (opts.cancel) throw new DOMException('The user aborted a request.', 'AbortError');
-    return handle;
-  };
-  return { files, picker, modes };
-}
+  const p: FolderPicker = (o) => (modes.push(o.mode), picker(o));
+  return { picker: p, modes };
+};
+const contents = async (picker: FolderPicker) =>
+  Object.fromEntries(await Promise.all((await readFolderTree(picker))!.map(async (t) => [t.path, text(await blobBytes(t.file))] as const)));
+/** A webkitdirectory input that reports these files (path = webkitRelativePath) when clicked. */
+const inputReturns = (files: [path: string, body: string][]) => {
+  let input: HTMLInputElement | undefined;
+  vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+    input = this;
+    const list = files.map(([path, body]) => {
+      const f = new File([body], path.split('/').pop()!);
+      Object.defineProperty(f, 'webkitRelativePath', { value: path });
+      return f;
+    });
+    Object.defineProperty(this, 'files', { value: list });
+    this.dispatchEvent(new Event('change'));
+  });
+  return () => input;
+};
+const inputCancels = () =>
+  vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+    this.dispatchEvent(new Event('cancel'));
+  });
 
 describe('writeToFolder', () => {
   it('writes every file, never over one already there', async () => {
-    const f = fakeFolder({ 'beat.mid': 'old' });
+    const f = recording(simulatedFolder([{ path: 'beat.mid', data: bytes('old') }]));
     const r = await writeToFolder([{ name: 'Beat.mid', data: 'new' }, { name: 'bass.mid', data: new Uint8Array([65]) }], f.picker);
-    expect(r).toEqual({ folder: 'Exports', written: ['Beat (2).mid', 'bass.mid'], renamed: 1 });
-    expect(Object.fromEntries(f.files)).toEqual({ 'beat.mid': 'old', 'Beat (2).mid': 'new', 'bass.mid': 'A' });
-    expect(f.modes).toEqual(['readwrite']);
+    expect(r).toEqual({ folder: 'Simulated folder', written: ['Beat (2).mid', 'bass.mid'], renamed: 1 });
+    expect(await contents(f.picker)).toEqual({ 'beat.mid': 'old', 'Beat (2).mid': 'new', 'bass.mid': 'A' });
+    expect(f.modes).toEqual(['readwrite', 'read']);
   });
   it('returns null when the user cancels, and throws where folders cannot be written', async () => {
-    expect(await writeToFolder([{ name: 'a', data: '' }], fakeFolder({}, { cancel: true }).picker)).toBeNull();
+    expect(await writeToFolder([{ name: 'a', data: '' }], cancelPicker)).toBeNull();
     await expect(writeToFolder([{ name: 'a', data: '' }], undefined)).rejects.toThrow(/cannot write into a folder/);
   });
 });
@@ -123,37 +125,66 @@ describe('readFolder', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('without File System Access: a webkitdirectory input, the folder\'s own files only', async () => {
-    const file = (path: string, body: string) => {
-      const f = new File([body], path.split('/').pop()!);
-      Object.defineProperty(f, 'webkitRelativePath', { value: path });
-      return f;
-    };
-    let input: HTMLInputElement | undefined;
-    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
-      input = this;
-      Object.defineProperty(this, 'files', { value: [file('Songs/b.mid', 'B'), file('Songs/old/c.mid', 'C'), file('Songs/a.mid', 'A'), file('Songs/notes.txt', 'x')] });
-      this.dispatchEvent(new Event('change'));
-    });
+    const input = inputReturns([['Songs/b.mid', 'B'], ['Songs/old/c.mid', 'C'], ['Songs/a.mid', 'A'], ['Songs/notes.txt', 'x']]);
     const got = await readFolder(/\.mid$/, undefined);
-    expect(input?.webkitdirectory).toBe(true);
+    expect(input()?.webkitdirectory).toBe(true);
     expect(got!.map((f) => f.webkitRelativePath)).toEqual(['Songs/a.mid', 'Songs/b.mid']);
   });
 
   it('without File System Access, a cancelled input gives null', async () => {
-    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
-      this.dispatchEvent(new Event('cancel'));
-    });
+    inputCancels();
     expect(await readFolder(undefined, undefined)).toBeNull();
   });
 
   it('reads the folder\'s own files, filtered and sorted, without subfolders', async () => {
-    const f = fakeFolder({ 'b.mid': 'B', 'notes.txt': 'x', 'a.MID': 'A' }, { sub: 'old' });
+    const f = recording(
+      simulatedFolder([
+        { path: 'b.mid', data: bytes('B') },
+        { path: 'notes.txt', data: bytes('x') },
+        { path: 'old/c.mid', data: bytes('C') },
+        { path: 'a.MID', data: bytes('A') },
+      ]),
+    );
     const got = await readFolder(/\.midi?$/i, f.picker);
     expect(got!.map((x) => x.name)).toEqual(['a.MID', 'b.mid']);
     expect(text(await blobBytes(got![0]!))).toBe('A');
     expect(f.modes).toEqual(['read']);
   });
   it('returns null when the user cancels', async () => {
-    expect(await readFolder(undefined, fakeFolder({}, { cancel: true }).picker)).toBeNull();
+    expect(await readFolder(undefined, cancelPicker)).toBeNull();
+  });
+});
+
+describe('readFolderTree', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('lists every file under the folder, subfolders included, by path, with its bytes', async () => {
+    const f = recording(
+      simulatedFolder([
+        { path: 'ROLAND/TR-8S/BACKUP/PTN01.PRM', data: new Uint8Array([1, 2, 3]) },
+        { path: 'a.syx', data: new Uint8Array([0xf0, 0x7e, 0xf7]) },
+        { path: 'ROLAND/TR-8S/BACKUP/KIT/KIT001.PRM', data: new Uint8Array([9]) },
+      ]),
+    );
+    const got = (await readFolderTree(f.picker))!;
+    expect(got.map((t) => t.path)).toEqual(['a.syx', 'ROLAND/TR-8S/BACKUP/KIT/KIT001.PRM', 'ROLAND/TR-8S/BACKUP/PTN01.PRM']);
+    expect(await Promise.all(got.map(async (t) => [...(await blobBytes(t.file))]))).toEqual([[0xf0, 0x7e, 0xf7], [9], [1, 2, 3]]);
+    expect(got.map((t) => t.file.name)).toEqual(['a.syx', 'KIT001.PRM', 'PTN01.PRM']);
+    expect(f.modes).toEqual(['read']);
+  });
+  it('gives an empty list for an empty folder, and null when the user cancels', async () => {
+    expect(await readFolderTree(simulatedFolder([]))).toEqual([]);
+    expect(await readFolderTree(cancelPicker)).toBeNull();
+  });
+  it('without File System Access: a webkitdirectory input, paths without the folder\'s own name', async () => {
+    const input = inputReturns([['Card/ROLAND/x.prm', 'X'], ['Card/a.syx', 'A']]);
+    const got = (await readFolderTree(undefined))!;
+    expect(input()?.webkitdirectory).toBe(true);
+    expect(got.map((t) => t.path)).toEqual(['a.syx', 'ROLAND/x.prm']);
+    expect(text(await blobBytes(got[1]!.file))).toBe('X');
+  });
+  it('without File System Access, a cancelled input gives null', async () => {
+    inputCancels();
+    expect(await readFolderTree(undefined)).toBeNull();
   });
 });

@@ -239,7 +239,9 @@ export interface StorageWriteRead {
 
 /**
  * Reads a write (store) message: the {slot} and {bank} it addresses and its unpacked data. Null when the message is not
- * the recipe's write for `params` (matchStorageWrite) or a placeholder that occurs twice holds two values.
+ * the recipe's write for `params` (matchStorageWrite) or a placeholder that occurs twice holds two values: such a
+ * message addresses no one slot. Throws StorageRecipeError for a write template with {checksum} in a recipe without a
+ * checksum, as fillStorageWrite does.
  */
 export function readStorageWrite(recipe: SysexStorageRecipe, message: ArrayLike<number>, params: Partial<StorageParams> = {}): StorageWriteRead | null {
   if (!recipe.write || !matchStorageWrite(recipe, message, params)) return null;
@@ -260,7 +262,8 @@ export function readStorageWrite(recipe: SysexStorageRecipe, message: ArrayLike<
       const v = (t.lsb ? raw.reverse() : raw).reduce((n, b) => n * 128 + b, 0) - t.offset;
       if (read[t.field] !== undefined && read[t.field] !== v) return null;
       read[t.field] = v;
-    } else if (t.k === 'checksum' && recipe.checksum) {
+    } else if (t.k === 'checksum') {
+      if (!recipe.checksum) throw new StorageRecipeError('the template has {checksum} but the recipe no checksum');
       checksum = bytes[at] === storageChecksum(recipe.checksum.type, bytes.slice(recipe.checksum.from, at));
     }
     at += tokWidth(t);

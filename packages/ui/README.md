@@ -153,9 +153,11 @@ import { GrooveStrip } from '@miditools/ui';
 
 const groove = new GrooveStrip(el, {
   steps: 16, beats: [0, 4, 8, 12],
-  rows: [{ id: 'kick', label: 'Kick', title: 'Demo · ch 10, note 36', velocity: [100, null, …], offsetMs: [-5, null, …] }],
+  rows: [{ id: 'kick', label: 'Kick', title: 'Demo · ch 10, note 36', velocity: [100, null, …], offsetMs: [-5, null, …], hits: [4, null, …] }],
   show: 'both',            // 'velocity' | 'timing' | 'both'
-  numbers: true,           // signed ms per step under each strip
+  numbers: 'row',          // 'none' | 'row' | 'staggered': signed ms per step under each strip
+  stepLabels: null,        // or one label per step, e.g. ['1', 'e', '&', 'a', …]; null: "Step n"
+  table: { caption: 'Drum hits per step: average velocity and timing offset (ms)', rowHeader: 'Drum' },
   toleranceMs: 20,         // or null
   empty: 'No drums in this session.',
   onPoint: (p) => roll.point(p),   // { row, step } on hover or focus, null when let go
@@ -165,17 +167,29 @@ groove.destroy();
 ```
 
 - A step has a hit when it has a velocity or an offset; `velocity: null` (offsets only) leaves out bars and the
-  velocity in labels. Only steps with a hit get a zone (`rect.zone`, `data-key="<row>|<step>"`).
+  velocity in labels. Only steps with a hit get a zone (`rect.zone`, `data-key="<row>|<step>"`). Row ids must be
+  unique, and `stepLabels` (when not null) must have `steps` entries: the constructor and `update` throw otherwise.
+- `hits` is required: a count per step (null: none there), or null for the whole row. Counts are not drawn; they end
+  the zone label (`, 3 hits`, `, 1 hit`, `, 0 hits`) and the table cell.
 - Bars rise from the bottom, `max(2, vel/127 × 18)` of 22. The tick sits at the cell centre plus
   `clamp(off/30, −1, 1) × 9`: ±30 ms reaches the edge, left is early. A later or earlier hit is clamped, and its real
   value stays in the label and, with `numbers`, in the visible number (rounded: `+48`, `−12`, `0`). The velocity view
   shows no ticks and no numbers.
+- `numbers: 'row'` draws one aria-hidden line, one number per cell. `'staggered'`, for cells too narrow for a number,
+  draws two aria-hidden lines (`.nums.stagger`): steps 1, 3, 5… on the first, 2, 4, 6… on the second, each in its own
+  grid column (`data-step`, `grid-column`) and widened to two cells by `margin-inline: -50%`, so it stays centred on
+  its step and neighbours on a line just touch.
+- CSS custom property `--mt-groove-name-w` (default `96px`) sets the width of the row-name column.
 - Beyond `toleranceMs` (strictly), the cell, tick, zone and number get class `out` and the label ends in
   `, outside ±<tol> ms`.
 - Keys (roving tabindex, one zone in the tab order, the last one focused): Left/Right, Home/End along a strip,
   Up/Down to the nearest step of the next strip; at an edge focus stays.
-- Labels: strip `<label>: steps with hits`, zone `<label>, step <n>: velocity <v>, <±ms> ms` (or `, no timing`), and
-  a visually hidden table with every step.
+- Labels: strip `<label>: steps with hits`, zone `<label>, <step>: velocity <v>, <±ms> ms` (or `no timing`), then
+  `, outside ±<tol> ms` and `, <n> hits` when they apply; `<step>` is the step label, or `step <n>` with
+  `stepLabels: null`. A visually hidden table has `table.caption`, `table.rowHeader` over the row names, and a column
+  per step headed by its step label (or `Step <n>`).
+- Pointing: hover or focus points at a zone. Leaving it or blurring it moves the point to the zone still focused or
+  hovered (so leaving a focused zone keeps its point), and only with neither sends `onPoint(null)`.
 - `update` rebuilds; a point whose zone is gone is let go with `onPoint(null)`. `destroy` removes its listeners and
   empties the element; nothing points afterwards.
 - Tests use `groove.test`: `zone(row, step)`, `key('ArrowRight')` (on the focused zone, else the tab stop),

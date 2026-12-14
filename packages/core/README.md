@@ -128,6 +128,9 @@ Same interface as hardware, deterministic with a `seed`. Delays and jitter take 
     A dropped write is still stored.
   - `badChecksum(request, index)`: true sends a storage reply with each message's checksum byte one higher
     ((right + 1) & 7F, `storageChecksumIndex`). Replies from `rules` and the Identity Reply are sent unchanged.
+    With `badChecksum` set, a storage recipe whose response has no checksum throws `StorageRecipeError` when the
+    device is created.
+  - Each storage entry keeps its own slots: two item types can use the same slot number.
 - `createFollower({ offset, pulsesPerNote, startResponseMs, tempoLagBeats })`: follows clock sent to its output,
   plays notes on its input. `startResponseMs`: first note no earlier than that after Start. `tempoLagBeats`: notes
   inside a beat keep the old tempo for that many beats after a tempo change. `setPulsesPerNote(n)` changes the grid between runs.
@@ -282,7 +285,7 @@ verifyStorageChecksum(recipe, msg); storageChecksum('roland', bytes); storageChe
 checkStorageItem(recipe, msgs, { slot: 300, channel: 1 });    // one verdict for a received item (below)
 matchStorageWrite(recipe, msg, { deviceId: 0x10 });          // is this message the recipe's write?
 storageWriteHead(recipe);                                     // fixed start of the write; null = any byte
-readStorageWrite(recipe, msg, { deviceId: 0x10 });           // { slot?, bank?, data, checksum } or null
+readStorageWrite(recipe, msg, { deviceId: 0x10 });           // { slot?, bank?, data, checksum }; null also for a placeholder read twice with two values
 pack7bit(data, '7bit-msb-first'); unpack7bit(packed);         // also '7bit-msb-first-reversed', 'none'
 decodeStorageItem(recipe, msgs); decodeStorageName(recipe, data);
 buildStorageDump(recipe, params, data);                      // what the device sends (tests, the simulated device)
@@ -407,6 +410,9 @@ const off = onShelfChange((c) => refresh());   // { type: 'put' | 'rename' | 're
 
 - `zipFiles(files)` → a ZIP `Blob`; `unzipFiles(zip)` → `{ name, bytes }[]`. `unzipFiles` refuses names that could land outside a folder (`..`, a leading `/`, a drive letter, backslashes) and more than `MAX_ZIP_ENTRIES` (1000) files or `MAX_ZIP_BYTES` (256 MiB) unpacked. JSZip is loaded on first use. Repeated names are numbered by `uniqueNames(names, taken?)`: " (2)" before the extension, compared without case.
 - `canWriteFolders()`: true in Chrome and Edge (File System Access). `writeToFolder(files)` writes into a folder the user picks and never overwrites a file already there; it returns `{ folder, written, renamed }`, or null when the user cancels.
-- Call `writeToFolder` and `readFolder` from a user gesture (a click or key handler, before any other `await`); browsers refuse the picker otherwise.
+- Call `writeToFolder`, `readFolder` and `readFolderTree` from a user gesture (a click or key handler, before any other `await`); browsers refuse the picker otherwise.
 - `readFolder(match?)` → the folder's own files (not subfolders), sorted by name; it uses a `webkitdirectory` input where File System Access is missing. Elsewhere, write several files as a ZIP with `download`.
+- `readFolderTree()` → every file under the folder, subfolders included, as `{ path, file }[]` sorted by path; `path` is "/"-separated and relative to the picked folder (`ROLAND/TR-8S/BACKUP/PTN01.PRM`, without the folder's own name). Null when the user cancels; a `webkitdirectory` input where File System Access is missing.
+- Each takes an optional `FolderPicker` last (the browser's by default). `FolderHandle` and `FileEntry` are the parts of File System Access's directory and file handles used: `values()`, `getFileHandle(name, { create })`, `getDirectoryHandle(name, { create })`, `getFile()`, `createWritable()`.
+- Tests: `simulatedFolder([{ path, data }])` → a `FolderPicker` opening an in-memory folder tree (named `SIMULATED_FOLDER_NAME`); every call opens the same tree, so files `writeToFolder` writes are read back by `readFolder` and `readFolderTree`.
 
