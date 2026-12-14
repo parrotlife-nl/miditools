@@ -178,7 +178,7 @@ Practice plays at a share of the file’s tempo: its control is `Speed` (`aria-l
 
 ### 3.4 Transport
 
-**Rule.** Icon buttons, leftmost in the tool bar, in the order Record, Play, Stop, Loop; each 36 × 32 px, with `aria-label` and a title naming its key. Score and Analyzer are the reference (`ICON.rec`, `ICON.play`, `ICON.stop`, `ICON.loop` from `packages/ui`).
+**Rule.** Icon buttons, leftmost in the tool bar, in the order Record, Play, Stop, Loop; each a `.tbtn` (`DESIGN.md`), with `aria-label` and a title naming its key. Score and Analyzer are the reference (`ICON.rec`, `ICON.play`, `ICON.stop`, `ICON.loop` from `packages/ui`).
 
 | Button | aria-label | Title |
 | --- | --- | --- |
@@ -244,10 +244,10 @@ Three places, by how much the state blocks the work:
 | Severity | Place | Component | Example |
 | --- | --- | --- | --- |
 | Blocks the work (nothing to show yet, can't continue) | Centred in the main area | **State card** | No file open; no Web MIDI; nothing recorded |
-| Work continues but something is wrong | **Notice bar** under the tool bar: one line, `--frame-1`, 3px `--accent` left border for problems or `--data` for information, a close button (`Dismiss`) | Notice | Clock lost; device unplugged; nothing coming in; storage nearly full |
+| Work continues but something is wrong | **Notice bar** under the tool bar: one line, marked as a problem or as information (`DESIGN.md`), a close button (`Dismiss`) | Notice | Clock lost; device unplugged; nothing coming in; storage nearly full |
 | It happened and needs nothing | Status bar message | | `Exported the run.` |
 
-State card (shared component; Timing's `states.ts` structure is the reference): heading (`--fs-title`, says what is true: `No MIDI devices found`), one to three short lines (what it means, what to do), at most two buttons (primary first). Solid 1px `--line` border, `--r` radius, max width 560px. One card at a time.
+State card (shared component; Timing's `states.ts` structure is the reference): heading (`--fs-title`, says what is true: `No MIDI devices found`), one to three short lines (what it means, what to do), at most two buttons (primary first). Its look is in `DESIGN.md`. One card at a time.
 
 Notice: starts with the state in bold (`Clock lost.`), then one sentence. One notice at a time; a newer one replaces it; it clears itself when the state ends (`Clock back.` goes to the status bar).
 
@@ -303,7 +303,7 @@ The components (buttons, pressed state, segmented control, chip, badge, verdict,
 - A segmented control is a `role="group"` with an `aria-label`; a removable chip's `×` has `aria-label="Remove <name>"`.
 - The focus ring is defined once, in `tokens.css`.
 
-Popovers (Open, Export, ⚙, MIDI, tool switcher): one open at a time, close on Esc and outside click, return focus to their button, max width 360px.
+Popovers (Open, Export, ⚙, MIDI, tool switcher): one open at a time, close on Esc and outside click, return focus to their button; their look is in `DESIGN.md`.
 
 ## 4. Accessibility
 
