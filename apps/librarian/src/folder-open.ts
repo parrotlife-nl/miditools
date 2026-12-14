@@ -25,12 +25,17 @@ export const STRAY_DROP_TEXT = 'To back up a folder, drop it on the drop zone of
 
 /**
  * For the page's lifetime: a folder dropped anywhere but the drop zone would make the browser leave the page to show
- * it, losing what the page holds, so drags and drops anywhere on the window are taken by the page. A drop the zone did
+ * it, losing what the page holds, so drags and drops of files anywhere on the window are taken by the page. A drop the zone did
  * not take calls `onStray`. Returns the function that removes the listeners again.
  */
 export function guardWindowDrops(win: Window, onStray: () => void = () => {}): () => void {
-  const over = (e: Event) => e.preventDefault();
+  // Only drags of files and folders: text dragged into a note or tags field is the browser's to drop.
+  const files = (e: Event) => Array.from((e as DragEvent).dataTransfer?.types ?? []).includes('Files');
+  const over = (e: Event) => {
+    if (files(e)) e.preventDefault();
+  };
   const drop = (e: Event) => {
+    if (!files(e)) return;
     // The drop zone, below the window, has taken its own drop by now.
     if (!e.defaultPrevented) onStray();
     e.preventDefault();

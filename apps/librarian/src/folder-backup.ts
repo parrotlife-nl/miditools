@@ -1,7 +1,7 @@
 /**
  * Backing up a card or drive folder at Keep level (Librarian proposal §6, §7.6): every file copied byte for byte with
- * its SHA-256, no format knowledge needed. Without the DOM. A few files are read and hashed at once (READ_POOL), so a
- * full card of hundreds of files never holds more than the backup itself and those few; Stop lets the reads already
+ * its SHA-256, no format knowledge needed. Without the DOM. A few files are read and hashed at once (READ_POOL files,
+ * READ_BYTES), so a full card of hundreds of files never holds more than the backup itself and those few; Stop lets the reads already
  * started finish and starts no more.
  */
 import { MAX_ZIP_BYTES, type TreeFailure, type TreeFile } from '@miditools/core';
@@ -126,8 +126,15 @@ export function skippedPath(path: string): string {
 export const READ_POOL = 16;
 
 /**
- * Reads and hashes every file of the tree, `pool` (READ_POOL) at a time; the results are in path order whatever order
- * the reads end in. A file the browser can't read goes to `failed` with why, and the run goes on; after Stop the reads
+ * Most bytes read at once, by the sizes the browser gives before reading: a card's samples run to tens of MB, and 16 of
+ * them in flight could hold hundreds. A file that alone is larger still goes, by itself. The backup keeps every file's
+ * bytes anyway, so a streaming hash would not lower the peak here; it comes with streaming the backup itself.
+ */
+export const READ_BYTES = 64 * 1048576;
+
+/**
+ * Reads and hashes every file of the tree, at most `pool` (READ_POOL) files and READ_BYTES at a time, starting them
+ * in path order; the results are in path order whatever order the reads end in. A file the browser can't read goes to `failed` with why, and the run goes on; after Stop the reads
  * already started finish and are kept, none starts, and the files not read go to `failed` too, so the backup still
  * lists every file.
  * `failed` holds the parts the browser could not read when the folder was opened (core's FolderTree): they go to
@@ -167,21 +174,47 @@ export async function backUpFolder(
   let next = 0;
   let done = 0;
   let bytesDone = 0;
-  const worker = async (): Promise<void> => {
-    while (next < toRead.length && !opts.signal?.aborted) {
-      const i = next++;
-      const { path, file } = toRead[i]!;
-      try {
-        const data = new Uint8Array(await file.arrayBuffer());
-        results[i] = { file: { path, size: data.length, sha256: await sha256Hex(data), file: FILES_DIR + path, data } };
-      } catch (e) {
-        results[i] = { failed: { path, reason: readReason((e as { name?: string } | null)?.name) } };
-      }
-      bytesDone += file.size;
-      opts.onProgress?.({ done: ++done, total: toRead.length, path, bytesDone, bytesTotal });
+  const pool = Math.max(1, Math.floor(opts.pool ?? READ_POOL) || READ_POOL);
+  const readOne = async (i: number): Promise<void> => {
+    const { path, file } = toRead[i]!;
+    try {
+      const data = new Uint8Array(await file.arrayBuffer());
+      results[i] = { file: { path, size: data.length, sha256: await sha256Hex(data), file: FILES_DIR + path, data } };
+    } catch (e) {
+      results[i] = { failed: { path, reason: readReason((e as { name?: string } | null)?.name) } };
     }
   };
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(opts.pool ?? READ_POOL, toRead.length)) }, worker));
+  let inFlight = 0;
+  let bytesInFlight = 0;
+  await new Promise<void>((resolve, reject) => {
+    // Starts the next files while they fit, in path order (a file that doesn't fit waits, and the ones after it too);
+    // runs again whenever a read ends. After Stop nothing starts; it resolves once nothing is in flight.
+    const pump = (): void => {
+      while (next < toRead.length && !opts.signal?.aborted && inFlight < pool) {
+        const size = toRead[next]!.file.size;
+        if (inFlight > 0 && bytesInFlight + size > READ_BYTES) break;
+        const i = next++;
+        inFlight++;
+        bytesInFlight += size;
+        readOne(i)
+          .then(() => {
+            inFlight--;
+            bytesInFlight -= size;
+            bytesDone += size;
+            done++;
+            try {
+              opts.onProgress?.({ done, total: toRead.length, path: toRead[i]!.path, bytesDone, bytesTotal });
+            } catch {
+              // Progress is shown only; a screen that fails to show it must not end the backup.
+            }
+            pump();
+          })
+          .catch(reject);
+      }
+      if (inFlight === 0) resolve();
+    };
+    pump();
+  });
   toRead.forEach(({ path }, i) => {
     const r = results[i];
     if (!r) {

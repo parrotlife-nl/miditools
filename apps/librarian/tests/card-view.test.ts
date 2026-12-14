@@ -22,6 +22,26 @@ const file = (path: string, size: number, read: () => Promise<ArrayBuffer>): Tre
 };
 
 describe('card screen', () => {
+  test('the spoken progress counts only the files read: of 20 entries 10 are left out, so it speaks at every file of 10', async () => {
+    installFakeIndexedDB();
+    let release: (b: ArrayBuffer) => void = () => {};
+    const pending = new Promise<ArrayBuffer>((r) => (release = r));
+    // Ten readable files, two of which hang (R08, R09); ten whose backslash leaves them out.
+    const files = [
+      ...Array.from({ length: 10 }, (_, i) => file(`R${String(i).padStart(2, '0')}.PRM`, 3, () => (i >= 8 ? pending : Promise.resolve(new ArrayBuffer(3))))),
+      ...Array.from({ length: 10 }, (_, i) => file(`X\\${String(i).padStart(2, '0')}.PRM`, 3, () => Promise.resolve(new ArrayBuffer(3)))),
+    ];
+    const v = new CardView({ profile: null, picked: { name: 'SD', files, failed: [] } }, ctx);
+    await v.init();
+    [...v.el.querySelectorAll('button')].find((b) => b.textContent === 'Back up this folder')!.click();
+    for (let i = 0; i < 100 && !v.el.textContent!.includes('8 of 10 files read'); i++) await new Promise((r) => setTimeout(r, 0));
+    // 10 % of 10 files is 1: it speaks at every file, so at 8 it says 8 (with 20 it would still say 7).
+    const live = [...v.el.querySelectorAll('[aria-live]')].find((e) => e.closest('.progress'))!;
+    expect(live.textContent).toBe('8 of 10 files read');
+    release(new ArrayBuffer(3));
+    v.dispose();
+  });
+
   beforeEach(() => installFakeIndexedDB());
 
   test('a folder over 240 MB: its size and the limit are said, and Back up is off', async () => {
@@ -177,6 +197,14 @@ describe('a card backup made by #275 with a case clash among the files not read'
     await expect(readMtlib(await zip(manifest('it changed or went away while it was being read')))).rejects.toThrow(
       "This backup's manifest is damaged: file not read 1 repeats a path listed before it, ignoring case and Unicode form (KITS/KIT1.XML).",
     );
+  });
+
+  test('a #275 backup stopped before the clash (the clashing file recorded as stopped) is refused the same way', async () => {
+    const stopped = 'not read: the backup was stopped first';
+    // A.BIN read, a.bin stopped.
+    await expect(readMtlib(await zip({ ...manifest(stopped), files: [{ path: 'KITS/kit1.xml', size: 3, sha256: SHA_ABC, file: 'raw/files/KITS/kit1.xml' }], failedFiles: [{ path: 'kits/KIT1.xml', reason: stopped }] }))).rejects.toThrow(EARLIER);
+    // Both stopped.
+    await expect(readMtlib(await zipFiles([{ name: 'manifest.json', data: JSON.stringify({ ...manifest(stopped), files: [], failedFiles: [{ path: 'A.BIN', reason: stopped }, { path: 'a.bin', reason: stopped }] }) }]))).rejects.toThrow(EARLIER);
   });
 
   test('in the library: counted apart, and opening it says why', async () => {

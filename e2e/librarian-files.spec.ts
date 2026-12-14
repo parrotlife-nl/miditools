@@ -180,7 +180,9 @@ test('a drop beside the drop zone stays in the page on every screen and says whe
   await expect(page.getByRole('heading', { level: 1, name: 'Devices' })).toBeVisible();
   const taken = () =>
     page.evaluate(() => ['dragover', 'drop'].map((type) => {
+      // A drag of files, as from the file manager.
       const e = new Event(type, { cancelable: true, bubbles: true });
+      Object.defineProperty(e, 'dataTransfer', { value: { types: ['Files'] } });
       document.body.dispatchEvent(e);
       return e.defaultPrevented;
     }));

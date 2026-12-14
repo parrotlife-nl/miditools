@@ -183,25 +183,32 @@ describe('folder backup', () => {
 });
 
 describe('several files read at once', () => {
-  /** Files whose reads end when the test says: `pending` lists the reads started and not yet ended, by path. */
-  function gated(paths: string[]) {
+  /**
+   * Files whose reads end when the test says: `pending` lists the reads started and not yet ended, by path. `sizes`
+   * sets the size the browser gives (by path, default the path's length); the bytes read are the path itself.
+   */
+  function gated(paths: string[], sizes: Record<string, number> = {}) {
     const pending: string[] = [];
     let most = 0;
+    let mostBytes = 0;
     const gates = new Map<string, { ok: () => void; fail: (e: unknown) => void }>();
     const files: TreeFile[] = paths.map((path) => ({
       path,
-      file: Object.assign(new File([text(path)], path), {
+      file: Object.assign(sized(new File([text(path)], path), sizes[path]), {
         arrayBuffer: () =>
           new Promise<ArrayBuffer>((resolve, reject) => {
             pending.push(path);
             most = Math.max(most, pending.length);
+            mostBytes = Math.max(mostBytes, pending.reduce((n, p) => n + (sizes[p] ?? p.length), 0));
             const end = () => pending.splice(pending.indexOf(path), 1);
             gates.set(path, { ok: () => (end(), resolve(text(path).buffer as ArrayBuffer)), fail: (e) => (end(), reject(e)) });
           }),
       }),
     }));
-    return { files, pending, most: () => most, ok: (p: string) => gates.get(p)!.ok(), fail: (p: string, e: unknown) => gates.get(p)!.fail(e) };
+    return { files, pending, most: () => most, mostBytes: () => mostBytes, ok: (p: string) => gates.get(p)!.ok(), fail: (p: string, e: unknown) => gates.get(p)!.fail(e) };
   }
+  const sized = (f: File, size?: number) => (size === undefined ? f : Object.defineProperty(f, 'size', { value: size }));
+  const MiB = 1048576;
   const settle = async () => {
     for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
   };
@@ -229,6 +236,88 @@ describe('several files read at once', () => {
     expect(r.files.map((f) => f.path)).toEqual(['A.PRM', 'C.PRM', 'D.PRM', 'E.PRM', 'F.PRM', 'G.PRM']);
     expect(r.failed).toEqual([{ path: 'B.PRM', reason: 'it changed or went away while it was being read' }]);
     expect(done).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  });
+
+  test('an error in onProgress never ends the backup: every file is still read and kept', async () => {
+    const r = await backUpFolder(tree({ 'A.PRM': 'a', 'B.PRM': 'b', 'C.PRM': 'c' }), {
+      onProgress: () => {
+        throw new Error('the screen went away');
+      },
+    });
+    expect([r.end, r.files.map((f) => f.path), r.failed]).toEqual(['finished', ['A.PRM', 'B.PRM', 'C.PRM'], []]);
+  });
+
+  test('a pool that is not a number, or below 1, still reads every file', async () => {
+    for (const pool of [NaN, 0, -3, 2.5]) {
+      const r = await backUpFolder(tree({ 'A.PRM': 'a', 'B.PRM': 'b' }), { pool });
+      expect(r.files.map((f) => f.path)).toEqual(['A.PRM', 'B.PRM']);
+    }
+  });
+
+  test('three files of 40 MiB: never two in flight (80 MiB is over the 64 MiB cap); one at a time, in path order', async () => {
+    const g = gated(['A.WAV', 'B.WAV', 'C.WAV'], { 'A.WAV': 40 * MiB, 'B.WAV': 40 * MiB, 'C.WAV': 40 * MiB });
+    const run = backUpFolder(g.files);
+    for (const p of ['A.WAV', 'B.WAV', 'C.WAV']) {
+      await settle();
+      expect(g.pending).toEqual([p]);
+      g.ok(p);
+    }
+    const r = await run;
+    expect([g.most(), g.mostBytes()]).toEqual([1, 40 * MiB]);
+    expect(r.files.map((f) => f.path)).toEqual(['A.WAV', 'B.WAV', 'C.WAV']);
+  });
+
+  test('a file of 100 MiB, over the cap by itself, goes alone; the small ones wait for it and then go together', async () => {
+    // 1 MiB each: A and B start; C (100 MiB) waits until nothing is in flight, then goes alone; then D and E.
+    const sizes = { 'A.PRM': MiB, 'B.PRM': MiB, 'C.WAV': 100 * MiB, 'D.PRM': MiB, 'E.PRM': MiB };
+    const g = gated(Object.keys(sizes), sizes);
+    const run = backUpFolder(g.files);
+    await settle();
+    expect(g.pending).toEqual(['A.PRM', 'B.PRM']);
+    g.ok('B.PRM');
+    await settle();
+    expect(g.pending).toEqual(['A.PRM']);
+    g.ok('A.PRM');
+    await settle();
+    expect(g.pending).toEqual(['C.WAV']);
+    g.ok('C.WAV');
+    await settle();
+    expect(g.pending).toEqual(['D.PRM', 'E.PRM']);
+    g.ok('E.PRM');
+    g.ok('D.PRM');
+    const r = await run;
+    expect(g.mostBytes()).toBe(100 * MiB);
+    expect(r.files.map((f) => f.path)).toEqual(['A.PRM', 'B.PRM', 'C.WAV', 'D.PRM', 'E.PRM']);
+  });
+
+  test('many small files: the count limit of 16 holds; their bytes stay far under the cap', async () => {
+    const paths = Array.from({ length: 40 }, (_, i) => `S${String(i).padStart(2, '0')}.PRM`);
+    const g = gated(paths, Object.fromEntries(paths.map((p) => [p, 1000])));
+    let finished = false;
+    const run = backUpFolder(g.files).finally(() => (finished = true));
+    while (!finished) {
+      await settle();
+      expect(g.pending.length).toBeLessThanOrEqual(16);
+      for (const p of [...g.pending]) g.ok(p);
+    }
+    const r = await run;
+    expect([g.most(), g.mostBytes()]).toEqual([16, 16000]);
+    expect(r.files).toHaveLength(40);
+  });
+
+  test('files of 30 MiB: two in flight (60 MiB) fit under the cap, a third (90 MiB) does not', async () => {
+    const sizes = { 'A.WAV': 30 * MiB, 'B.WAV': 30 * MiB, 'C.WAV': 30 * MiB, 'D.WAV': 4 * MiB };
+    const g = gated(Object.keys(sizes), sizes);
+    const run = backUpFolder(g.files);
+    await settle();
+    expect(g.pending).toEqual(['A.WAV', 'B.WAV']);
+    g.ok('A.WAV');
+    await settle();
+    // B and C are 60 MiB; D's 4 MiB makes exactly 64 MiB, which still fits.
+    expect(g.pending).toEqual(['B.WAV', 'C.WAV', 'D.WAV']);
+    for (const p of ['B.WAV', 'C.WAV', 'D.WAV']) g.ok(p);
+    await run;
+    expect(g.mostBytes()).toBe(64 * MiB);
   });
 
   test('Stop with reads in flight: those finish and are kept, none starts, the rest are not read', async () => {
