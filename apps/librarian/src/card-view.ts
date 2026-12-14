@@ -6,7 +6,7 @@
 import { PROFILES_VERSION, type DeviceProfile } from '@miditools/core';
 import { h } from '@miditools/ui';
 import { state, type Ctx } from './common';
-import { backUpFolder, filesText, makeFolderBackup, STOPPED_REASON, type FolderBackupResult, type PickedFolder } from './folder-backup';
+import { backUpFolder, folderBytes, filesText, makeFolderBackup, MAX_FOLDER_BYTES, saveFailureText, STOPPED_REASON, tooBigText, type FolderBackupResult, type PickedFolder } from './folder-backup';
 import { checkLayout, fileRecipes, normalise, type LayoutCheck } from './layout';
 import { saveBackup } from './library';
 import type { BackupDevice } from './mtlib';
@@ -79,11 +79,33 @@ export function folderRunSummary(r: FolderBackupResult): { title: string; lines:
   const failedLine = notRead.length ? [`Could not be read: ${notRead.map((f) => `${f.path} (${f.reason})`).join(', ')}.`] : [];
   const save = r.files.length > 0;
   const saved = save ? ['Saved in the library.'] : ['Nothing was read, so nothing was saved.'];
-  if (r.end === 'stopped') return { title: 'Backup stopped halfway', lines: [`${r.files.length} files read and saved as a partial backup; ${stopped} not read.`, ...failedLine, ...skipped], save };
+  const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`;
+  if (r.end === 'too-big') return { title: 'This folder is too large', lines: [tooBigText(r.bytes)], save: false };
+  if (r.end === 'stopped')
+    return save
+      ? { title: 'Backup stopped halfway', lines: [`${files(r.files.length)} read and saved as a partial backup; ${files(stopped)} not read.`, ...failedLine, ...skipped], save }
+      : { title: 'Backup stopped', lines: [`It stopped before any file was read, so nothing was saved.`, ...failedLine, ...skipped], save };
   if (!save) return { title: 'Nothing could be read', lines: [...saved, ...failedLine, ...skipped], save };
   const total = r.files.length + notRead.length;
-  if (notRead.length) return { title: `${r.files.length} of ${total} files backed up`, lines: ['Saved in the library as a partial backup.', ...failedLine, ...skipped], save };
+  if (notRead.length) return { title: `${r.files.length} of ${files(total)} backed up`, lines: ['Saved in the library as a partial backup.', ...failedLine, ...skipped], save };
   return { title: `${filesText(r.files)} backed up`, lines: [...saved, ...skipped], save };
+}
+
+/**
+ * When the live progress line speaks: the first file, then at most every 10 % of the files or every 2 s, whichever
+ * comes first, so a screen reader is not flooded with one line per file. The end is said by the result.
+ */
+export function progressAnnouncer(total: number, now: () => number): (index: number) => boolean {
+  let lastIndex = -Infinity;
+  let lastTime = -Infinity;
+  const step = Math.max(1, Math.ceil(total / 10));
+  return (index) => {
+    const t = now();
+    if (index - lastIndex < step && t - lastTime < 2000) return false;
+    lastIndex = index;
+    lastTime = t;
+    return true;
+  };
 }
 
 export class CardView {
@@ -92,7 +114,7 @@ export class CardView {
   private disposed = false;
   private readonly backUpBtn = h('button', { class: 'btn', type: 'button', onclick: () => void this.backUp() }, 'Back up this folder');
   private readonly stopBtn = h('button', { class: 'btn', type: 'button', hidden: true, onclick: () => this.stop?.abort() }, 'Stop');
-  private readonly progress = h('div', { class: 'progress', role: 'status', 'aria-live': 'polite' });
+  private readonly progress = h('div', { class: 'progress' });
   private readonly result = h('div', { class: 'result', tabindex: -1 });
   private readonly reminder = h('div', { class: 'reminder' });
   private readonly check: LayoutCheck;
@@ -128,6 +150,11 @@ export class CardView {
       this.reminder,
     );
     if (!picked.files.length) this.backUpBtn.disabled = true;
+    const bytes = folderBytes(picked.files);
+    if (bytes > MAX_FOLDER_BYTES) {
+      this.backUpBtn.disabled = true;
+      this.result.replaceChildren(state('This folder is too large', [tooBigText(bytes)]));
+    }
   }
 
   dispose(): void {
@@ -144,14 +171,18 @@ export class CardView {
     this.stopBtn.hidden = false;
     this.stopBtn.focus();
     const files = normalise(picked.files, this.check);
-    const bar = h('progress', { max: files.length, value: 0 });
+    const bar = h('progress', { max: files.length, value: 0, 'aria-label': 'Files read' });
     const line = h('span', {}, '');
-    this.progress.replaceChildren(line, bar);
+    // Spoken: the line now and then (progressAnnouncer); shown: every file.
+    const spoken = h('span', { class: 'sr', role: 'status', 'aria-live': 'polite' }, '');
+    const speak = progressAnnouncer(files.length, () => performance.now());
+    this.progress.replaceChildren(line, bar, spoken);
     const r = await backUpFolder(files, {
       signal: stop.signal,
       onProgress: (p) => {
         bar.value = p.index;
         line.textContent = `Reading ${p.path} · ${p.index + 1} of ${p.total}`;
+        if (speak(p.index)) spoken.textContent = `Reading file ${p.index + 1} of ${p.total}`;
       },
     });
     this.stop = null;
@@ -167,7 +198,7 @@ export class CardView {
         saved = await saveBackup(makeFolderBackup({ created: new Date().toISOString(), device, folder, result: r }));
       } catch (e) {
         if (this.disposed) return;
-        this.result.replaceChildren(state('The backup could not be saved', ['This browser refused to store it (private window, or storage full).', e instanceof Error ? e.message : String(e)]));
+        this.result.replaceChildren(state('The backup could not be saved', [saveFailureText(e, r.files.reduce((n, f) => n + f.size, 0))]));
         this.focusResult();
         return;
       }

@@ -3,7 +3,7 @@
  * the wrong level of a card, so the folders the profile's file recipes name are looked for, and what was picked is
  * explained. Only folders a recipe names are used: without recipes the layout is not known, and nothing is checked.
  */
-import { matchStorageFile, type DeviceProfile, type FileStorageRecipe, type TreeFile } from '@miditools/core';
+import { type DeviceProfile, type FileStorageRecipe, type TreeFile } from '@miditools/core';
 
 export type LayoutCheck =
   /** The profile names no folders. */
@@ -33,12 +33,25 @@ function expectedFolders(recipes: readonly FileStorageRecipe[]): string[] {
   const out: string[] = [];
   for (const r of recipes) {
     const f = r.folder.replace(/^\/+|\/+$/g, '');
-    if (f && !/[{*]/.test(f) && !out.some((o) => o.toLowerCase() === f.toLowerCase())) out.push(f);
+    if (f && !/[{*]/.test(f) && !out.some((o) => nameKey(o) === nameKey(f))) out.push(f);
   }
   return out;
 }
 
-const lower = (s: string) => s.toLowerCase();
+/** How a path or a folder name is compared: Unicode NFC, then lower case, as FAT cards ignore case. */
+export const nameKey = (s: string) => s.normalize('NFC').toLowerCase();
+
+const segments = (folder: string) => folder.replace(/^\/+|\/+$/g, '').split('/');
+
+/**
+ * Where `folder` (segments) starts in `path` (segments) with at least one more segment after it, or -1. Segments are
+ * compared whole, by nameKey, never by string index: lower-casing can change a string's length ("İ" becomes two code
+ * units), so an index into the lowered path would not point into the original.
+ */
+function folderAt(path: readonly string[], folder: readonly string[], from = 0): number {
+  for (let j = from; j + folder.length < path.length; j++) if (folder.every((f, k) => nameKey(path[j + k]!) === nameKey(f))) return j;
+  return -1;
+}
 
 /**
  * Where the picked folder sits against the card layout the recipes name. `paths` are from the picked folder's root,
@@ -47,40 +60,51 @@ const lower = (s: string) => s.toLowerCase();
 export function checkLayout(paths: readonly string[], picked: string, recipes: readonly FileStorageRecipe[]): LayoutCheck {
   const expected = expectedFolders(recipes);
   if (!expected.length) return { kind: 'unknown' };
-  const lp = paths.map(lower);
-  const under = (prefix: string, f: string) => lp.some((p) => p.startsWith(lower(prefix + f + '/')));
-  const split = (prefix: string) => ({ found: expected.filter((f) => under(prefix, f)), missing: expected.filter((f) => !under(prefix, f)) });
+  const segs = paths.map((p) => p.split('/'));
+  const exp = expected.map(segments);
 
-  const top = split('');
+  const top = { found: expected.filter((_, i) => segs.some((p) => folderAt(p, exp[i]!) === 0)), missing: expected.filter((_, i) => !segs.some((p) => folderAt(p, exp[i]!) === 0)) };
   if (top.found.length) return { kind: 'found', ...top };
 
-  // Deeper in: the part of each path before a device folder.
-  const prefixes = new Map<string, string>();
-  for (let i = 0; i < paths.length; i++) {
-    for (const f of expected) {
-      const at = lp[i]!.indexOf('/' + lower(f) + '/');
-      if (at < 0) continue;
-      const prefix = paths[i]!.slice(0, at + 1);
-      if (!prefixes.has(lower(prefix))) prefixes.set(lower(prefix), prefix);
+  // Deeper in: the folders of each path before a device folder, in their own spelling.
+  const prefixes = new Map<string, string[]>();
+  for (const p of segs) {
+    for (const f of exp) {
+      const at = folderAt(p, f, 1);
+      if (at < 1) continue;
+      const before = p.slice(0, at);
+      const k = before.map(nameKey).join('/');
+      if (!prefixes.has(k)) prefixes.set(k, before);
     }
   }
   if (prefixes.size) {
-    const [only] = [...prefixes.values()];
-    if (prefixes.size === 1 && lp.every((p) => p.startsWith(lower(only!)))) return { kind: 'above', prefix: only!, ...split(only!) };
-    return { kind: 'elsewhere', places: [...prefixes.values()], expected };
+    const places = [...prefixes.values()].map((b) => b.join('/') + '/');
+    if (prefixes.size === 1) {
+      const only = [...prefixes.values()][0]!;
+      const inside = (p: readonly string[]) => p.length > only.length && only.every((s, i) => nameKey(p[i]!) === nameKey(s));
+      if (segs.every(inside)) {
+        const rest = segs.map((p) => p.slice(only.length));
+        const found = expected.filter((_, i) => rest.some((p) => folderAt(p, exp[i]!) === 0));
+        if (found.length) return { kind: 'above', prefix: places[0]!, found, missing: expected.filter((f) => !found.includes(f)) };
+      }
+    }
+    return { kind: 'elsewhere', places, expected };
   }
 
-  // The picked folder may be a device folder (or one on the way to it): its files then match a recipe once the
-  // folders above it are put back in front.
+  // The picked folder may be a device folder (or one on the way to it). Named as the device's folder itself, it is
+  // one, whatever its files are called (the Deluge's factory presets match no numbered recipe); on the way to it, the
+  // rest of the way must be there.
   const below = new Map<string, string>();
-  for (const r of recipes) {
-    const segs = r.folder.replace(/^\/+|\/+$/g, '').split('/');
-    segs.forEach((seg, k) => {
-      if (lower(seg) !== lower(picked) || /[{*]/.test(seg)) return;
-      const prefix = segs.slice(0, k + 1).join('/') + '/';
-      const fits = paths.some((p) => matchStorageFile(r, prefix + p) !== null);
-      if (fits && !below.has(lower(prefix))) below.set(lower(prefix), prefix);
-    });
+  if (paths.length) {
+    for (const f of exp) {
+      f.forEach((seg, k) => {
+        if (nameKey(seg) !== nameKey(picked)) return;
+        const rest = f.slice(k + 1);
+        if (rest.length && !segs.some((p) => folderAt(p, rest) === 0)) return;
+        const prefix = f.slice(0, k + 1).join('/') + '/';
+        if (!below.has(nameKey(prefix))) below.set(nameKey(prefix), prefix);
+      });
+    }
   }
   if (below.size === 1) return { kind: 'below', prefix: [...below.values()][0]!, expected };
   return { kind: 'missing', expected, empty: paths.length === 0 };
@@ -88,7 +112,9 @@ export function checkLayout(paths: readonly string[], picked: string, recipes: r
 
 /** The files with their paths from the card's root, as the check found it; the same files when it changes nothing. */
 export function normalise(files: readonly TreeFile[], check: LayoutCheck): TreeFile[] {
-  if (check.kind === 'above') return files.map((f) => ({ path: f.path.slice(check.prefix.length), file: f.file }));
+  // By whole folders, not characters: a file's spelling of the prefix may differ from the one shown, in case.
+  const drop = check.kind === 'above' ? check.prefix.split('/').length - 1 : 0;
+  if (check.kind === 'above') return files.map((f) => ({ path: f.path.split('/').slice(drop).join('/'), file: f.file }));
   if (check.kind === 'below') return files.map((f) => ({ path: check.prefix + f.path, file: f.file }));
   return [...files];
 }

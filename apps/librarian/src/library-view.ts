@@ -6,7 +6,7 @@ import { download, safeName, zipFiles, type DeviceProfile } from '@miditools/cor
 import { h, mountStorageView } from '@miditools/ui';
 import { NO_CARD_WRITES } from './card-view';
 import { filesText, sizeText } from './folder-backup';
-import { byFolder, compareFolders, fileChangeCounts, type FileComparison } from './folder-compare';
+import { byFolder, compareFolders, fileCountsText, type FileComparison } from './folder-compare';
 import { labelFor, state, type Ctx } from './common';
 import { changeCounts, compareBackups, type SlotComparison } from './compare';
 import { deleteBackup, listBackups, loadBackup, parseTags, saveBackup, updateBackup, type LibraryEntry, type Loaded } from './library';
@@ -250,14 +250,13 @@ function fileChangeText(r: FileComparison): string {
     case 'removed':
       return 'removed';
     case 'not-read':
-      return r.missingIn === 'newer' ? 'not read in the newer backup' : 'not read in the older backup';
+      return r.missingIn === 'both' ? 'not read in either backup' : r.missingIn === 'newer' ? 'not read in the newer backup' : 'not read in the older backup';
   }
 }
 
 /** Two card backups file by file, the files that differ grouped by folder. */
 function folderCompareView(older: BackupManifest, newer: BackupManifest, back: HTMLElement): HTMLElement {
   const rows = compareFolders(older, newer);
-  const n = fileChangeCounts(rows);
   const differ = rows.filter((r) => r.change !== 'same');
   const size = (b?: number) => (b === undefined ? '—' : sizeText(b));
   return h(
@@ -266,7 +265,7 @@ function folderCompareView(older: BackupManifest, newer: BackupManifest, back: H
     back,
     h('h1', {}, `Compare · ${deviceName(newer)}`),
     h('p', { class: 'dim' }, `${older.folder ?? ''}, ${when(older.created)} → ${newer.folder ?? ''}, ${when(newer.created)}`),
-    h('p', { class: 'counts' }, `${n.changed} changed, ${n.added} added, ${n.removed} removed, ${n['not-read']} not read in both, ${n.same} the same`),
+    h('p', { class: 'counts' }, fileCountsText(rows)),
     h('p', { class: 'dim' }, 'Files are matched by their path, ignoring case as memory cards do, and compared by their bytes.'),
     differ.length
       ? byFolder(differ).map(([folder, list]) =>

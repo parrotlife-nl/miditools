@@ -5,9 +5,9 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import { simulatedFolder, SIMULATED_FOLDER_NAME, validateFile, zipFiles, type FileStorageRecipe, type TreeFile } from '@miditools/core';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
-import { folderRunSummary, layoutText } from '../src/card-view';
-import { backUpFolder, CASE_CLASH_REASON, filesText, makeFolderBackup, pickFolder, sizeText, STOPPED_REASON } from '../src/folder-backup';
-import { byFolder, compareFolders, fileChangeCounts } from '../src/folder-compare';
+import { folderRunSummary, layoutText, progressAnnouncer } from '../src/card-view';
+import { backUpFolder, CASE_CLASH_REASON, filesText, makeFolderBackup, MAX_FOLDER_BYTES, pickFolder, saveFailureText, sizeText, STOPPED_REASON, tooBigText } from '../src/folder-backup';
+import { byFolder, compareFolders, fileChangeCounts, fileCountsText } from '../src/folder-compare';
 import { checkLayout, normalise } from '../src/layout';
 import { loadBackup, saveBackup } from '../src/library';
 import { readMtlib, writeMtlib, type BackupManifest, type ManifestFile } from '../src/mtlib';
@@ -239,10 +239,94 @@ describe('layout check', () => {
     expect(layoutText({ kind: 'below', prefix: 'SYNTHS/', expected: ['SYNTHS', 'KITS'] }, 'Deluge', 'SYNTHS').title).toBe('You picked the SYNTHS folder, not the whole card');
   });
 
-  test('a folder named like a device folder whose files match no recipe, another folder, an empty one: missing', () => {
-    expect(checkLayout(['notes.txt'], 'SYNTHS', recipes)).toEqual({ kind: 'missing', expected: ['SYNTHS', 'KITS'], empty: false });
+  test('a folder on the way to a device folder without the rest of the way, another folder, an empty one: missing', () => {
+    expect(checkLayout(['x.txt'], 'DEVICE', deep)).toEqual({ kind: 'missing', expected: ['ROLAND/DEVICE/BACKUP'], empty: false });
+    expect(checkLayout([], 'SYNTHS', recipes)).toEqual({ kind: 'missing', expected: ['SYNTHS', 'KITS'], empty: true });
     expect(checkLayout(['DCIM/IMG_0001.JPG'], 'NO NAME', recipes)).toEqual({ kind: 'missing', expected: ['SYNTHS', 'KITS'], empty: false });
     expect(checkLayout([], 'NO NAME', recipes)).toEqual({ kind: 'missing', expected: ['SYNTHS', 'KITS'], empty: true });
     expect(layoutText({ kind: 'missing', expected: ['SYNTHS', 'KITS'], empty: false }, 'Deluge', 'NO NAME')).toMatchObject({ title: 'This doesn’t look like the Deluge’s card', button: 'Back up anyway' });
   });
+
+  test('picked a device folder whose files match no numbered recipe (named factory presets): still that folder', () => {
+    expect(checkLayout(['000 Rich Saw Bass.XML', 'notes.txt'], 'Synths', recipes)).toEqual({ kind: 'below', prefix: 'SYNTHS/', expected: ['SYNTHS', 'KITS'] });
+  });
+
+  test('a folder name that lower-casing makes longer (İ is two code units in lower case) still gives whole folders', () => {
+    const paths = ['İstanbul/SYNTHS/SYNT001.XML', 'İstanbul/SYNTHS/SYNT002.XML'];
+    const c = checkLayout(paths, 'Backups', recipes);
+    expect(c).toEqual({ kind: 'above', prefix: 'İstanbul/', found: ['SYNTHS'], missing: ['KITS'] });
+    expect(normalise(tree({ [paths[0]!]: 'a' }), c).map((f) => f.path)).toEqual(['SYNTHS/SYNT001.XML']);
+  });
 });
+
+describe('review fixes: size, wording, compare, Unicode, progress', () => {
+  /** A file holding 3 bytes, its reads counted; withSize makes the browser report another size. */
+  const sized = (path: string, reads: string[]): TreeFile => ({
+    path,
+    file: Object.assign(new File([text('abc')], path), { arrayBuffer: async () => (reads.push(path), text('abc').buffer) }),
+  });
+  const withSize = (t: TreeFile, size: number): TreeFile => (Object.defineProperty(t.file, 'size', { value: size }), t);
+
+  test('a folder over 256 MiB is refused before any file is read; one at the limit is read', async () => {
+    const reads: string[] = [];
+    const over = await backUpFolder([withSize(sized('A.WAV', reads), 200 * 1048576), withSize(sized('B.WAV', reads), 56 * 1048576 + 1)]);
+    expect([over.end, over.files.length, over.bytes, reads]).toEqual(['too-big', 0, 256 * 1048576 + 1, []]);
+    expect(folderRunSummary(over)).toEqual({ title: 'This folder is too large', lines: ['This folder holds 257 MB; the Librarian keeps card backups up to 256 MB for now. Pick a smaller folder, e.g. the device’s backup folder.'], save: false });
+    const at = await backUpFolder([withSize(sized('A.WAV', reads), MAX_FOLDER_BYTES)]);
+    expect([at.end, reads]).toEqual(['finished', ['A.WAV']]);
+    expect(tooBigText(300 * 1048576)).toBe('This folder holds 300 MB; the Librarian keeps card backups up to 256 MB for now. Pick a smaller folder, e.g. the device’s backup folder.');
+  });
+
+  test('a save that fails names the cause: too large for the browser, storage full, or what the browser said', () => {
+    expect(saveFailureText(new RangeError('Invalid string length'), 200 * 1048576)).toBe('This backup (200 MB) is too large for this browser to store in one piece. Pick a smaller folder, e.g. the device’s backup folder.');
+    expect(saveFailureText(new DOMException('full', 'QuotaExceededError'), 1)).toBe('This browser’s storage for this site is full. Export and delete older backups in the Library, then try again.');
+    expect(saveFailureText(new Error('nope'), 1)).toBe('This browser refused to store it (a private window can do that): nope');
+  });
+
+  test.todo('card backups over 256 MB: stream the folder into the ZIP and back (memory copies in saveBackup plus core’s MAX_ZIP_BYTES); Core to provide streaming');
+
+  test('stopped before anything was read: nothing saved, and it says so; one file is "1 file"', async () => {
+    const stop = new AbortController();
+    stop.abort();
+    const none = await backUpFolder(tree({ 'A.PRM': 'a' }), { signal: stop.signal });
+    expect(folderRunSummary(none)).toEqual({ title: 'Backup stopped', lines: ['It stopped before any file was read, so nothing was saved.'], save: false });
+    const half = new AbortController();
+    const one = await backUpFolder(tree({ 'A.PRM': 'a', 'B.PRM': 'b' }), { signal: half.signal, onProgress: () => half.abort() });
+    expect(folderRunSummary(one).lines[0]).toBe('1 file read and saved as a partial backup; 1 file not read.');
+  });
+
+  test('a file neither backup could read is listed, as not read in either; the counts say "in one"', () => {
+    const why = 'it changed or went away while it was being read';
+    const rows = compareFolders({ files: [], failedFiles: [{ path: 'A.PRM', reason: why }, { path: 'B.PRM', reason: why }] }, { files: [{ path: 'B.PRM', size: 3, sha256: SHA_ABC, file: 'raw/files/B.PRM' }], failedFiles: [{ path: 'a.prm', reason: why }] });
+    expect(rows).toEqual([
+      { path: 'a.prm', change: 'not-read', missingIn: 'both' },
+      { path: 'B.PRM', change: 'not-read', missingIn: 'older', sizeAfter: 3 },
+    ]);
+    expect(fileCountsText(rows)).toBe('0 changed, 0 added, 0 removed, 1 not read in one, 1 not read in either, 0 the same');
+    expect(fileCountsText([])).toBe('0 changed, 0 added, 0 removed, 0 not read in one, 0 the same');
+  });
+
+  test('a name composed in one backup and decomposed in the other (é) is one file; in one folder the second is a clash', async () => {
+    const composed = 'SONGS/Caf\u00e9.XML';
+    const decomposed = 'SONGS/Cafe\u0301.XML';
+    const rows = compareFolders({ files: [{ path: composed, size: 3, sha256: SHA_ABC, file: `raw/files/${composed}` }] }, { files: [{ path: decomposed, size: 3, sha256: SHA_ABC, file: `raw/files/${decomposed}` }] });
+    expect(rows).toEqual([{ path: decomposed, change: 'same', sizeBefore: 3, sizeAfter: 3 }]);
+    const r = await backUpFolder(tree({ [composed]: 'a', [decomposed]: 'b' }));
+    expect(r.files.map((f) => f.path)).toEqual([composed]);
+    expect(r.failed).toEqual([{ path: decomposed, reason: CASE_CLASH_REASON }]);
+  });
+
+  test('the live progress line speaks every 10 % of the files or every 2 s, not per file', () => {
+    let t = 0;
+    const speak = progressAnnouncer(100, () => t);
+    expect(Array.from({ length: 100 }, (_, i) => i).filter((i) => speak(i))).toEqual([0, 10, 20, 30, 40, 50, 60, 70, 80, 90]);
+    const slow = progressAnnouncer(1000, () => t);
+    t = 0;
+    expect(slow(0)).toBe(true);
+    t = 1999;
+    expect(slow(1)).toBe(false);
+    t = 2000;
+    expect(slow(2)).toBe(true);
+  });
+});
+

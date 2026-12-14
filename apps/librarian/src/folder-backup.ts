@@ -3,7 +3,8 @@
  * its SHA-256, no format knowledge needed. Without the DOM. Files are read and hashed one at a time, so a full card
  * of hundreds of files never holds more than the backup itself; Stop ends the run after the file being read.
  */
-import { readFolderTree, type FolderPicker, type TreeFile } from '@miditools/core';
+import { MAX_ZIP_BYTES, readFolderTree, type FolderPicker, type TreeFile } from '@miditools/core';
+import { nameKey } from './layout';
 import { FILES_DIR, MTLIB_KIND, MTLIB_SCHEMA_VERSION, pathProblem, sha256Hex, type Backup, type BackupDevice, type ManifestFailedFile, type ManifestFile } from './mtlib';
 
 /** A folder the musician picked: its name and every file under it. */
@@ -54,7 +55,36 @@ export interface FolderBackupResult {
   failed: ManifestFailedFile[];
   /** Files whose path can't be kept (see pathProblem), with why; not in the backup at all. */
   skipped: ManifestFailedFile[];
-  end: 'finished' | 'stopped';
+  /** The sizes the browser gave for the whole folder, before reading. */
+  bytes: number;
+  /** too-big: the folder is over MAX_FOLDER_BYTES, so nothing was read (see tooBigText). */
+  end: 'finished' | 'stopped' | 'too-big';
+}
+
+/**
+ * Most bytes a card backup may hold: core's limit for the ZIPs it reads back, so every backup kept can also be
+ * imported again. The whole folder sits in memory while it is backed up and saved, so this also keeps that in bounds.
+ */
+export const MAX_FOLDER_BYTES = MAX_ZIP_BYTES;
+
+/** Sum of the sizes the browser gives, before anything is read. */
+export const folderBytes = (tree: readonly TreeFile[]) => tree.reduce((n, t) => n + t.file.size, 0);
+
+/** Whole MiB, rounded up, so a folder just over the limit never reads as the limit itself. */
+const mib = (bytes: number) => Math.ceil(bytes / 1048576);
+
+/** What the screen says for a folder over MAX_FOLDER_BYTES. */
+export function tooBigText(bytes: number): string {
+  return `This folder holds ${mib(bytes)} MB; the Librarian keeps card backups up to ${MAX_FOLDER_BYTES / 1048576} MB for now. Pick a smaller folder, e.g. the device’s backup folder.`;
+}
+
+/** Why a backup could not be saved, naming the real cause where the browser gives it. */
+export function saveFailureText(e: unknown, bytes: number): string {
+  const name = (e as { name?: string })?.name;
+  const msg = e instanceof Error ? e.message : String(e);
+  if (e instanceof RangeError || /invalid string length|array buffer allocation/i.test(msg)) return `This backup (${mib(bytes)} MB) is too large for this browser to store in one piece. Pick a smaller folder, e.g. the device’s backup folder.`;
+  if (name === 'QuotaExceededError') return 'This browser’s storage for this site is full. Export and delete older backups in the Library, then try again.';
+  return `This browser refused to store it (a private window can do that): ${msg}`;
 }
 
 /** Why the browser could not read a file, in the musician's words. */
@@ -73,9 +103,10 @@ export const CASE_CLASH_REASON = 'another file here has the same name but for up
  * and the run goes on; after Stop the files not yet read go to `failed` too, so the backup still lists every file.
  */
 export async function backUpFolder(tree: readonly TreeFile[], opts: { signal?: AbortSignal; onProgress?: (p: FolderProgress) => void } = {}): Promise<FolderBackupResult> {
-  const out: FolderBackupResult = { files: [], failed: [], skipped: [], end: 'finished' };
+  const bytesTotal = folderBytes(tree);
+  const out: FolderBackupResult = { files: [], failed: [], skipped: [], end: 'finished', bytes: bytesTotal };
   const seen = new Set<string>();
-  const bytesTotal = tree.reduce((n, t) => n + t.file.size, 0);
+  if (bytesTotal > MAX_FOLDER_BYTES) return { ...out, end: 'too-big' };
   let bytesDone = 0;
   for (let i = 0; i < tree.length; i++) {
     const { path, file } = tree[i]!;
@@ -89,7 +120,7 @@ export async function backUpFolder(tree: readonly TreeFile[], opts: { signal?: A
       out.failed.push({ path, reason: STOPPED_REASON });
       continue;
     }
-    const key = path.toLowerCase();
+    const key = nameKey(path);
     if (seen.has(key)) {
       out.failed.push({ path, reason: CASE_CLASH_REASON });
       continue;

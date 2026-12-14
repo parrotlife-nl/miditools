@@ -98,7 +98,7 @@ test('user goal 2: back up a full TR-8S card folder, a month later back it up ag
   for (const box of await backups.getByRole('checkbox').all()) await box.check();
   await page.getByRole('button', { name: 'Compare the two ticked backups' }).click();
 
-  await expect(page.getByText('3 changed, 2 added, 1 removed, 0 not read in both, 293 the same')).toBeVisible();
+  await expect(page.getByText('3 changed, 2 added, 1 removed, 0 not read in one, 293 the same')).toBeVisible();
   const rows = async (folder: string) => (await page.getByRole('table', { name: `Changed files in ${folder}` }).getByRole('row').allInnerTexts()).slice(1).map((r) => r.split('\t').slice(0, 2).join(' '));
   expect(await rows(`${BASE}/KIT`)).toEqual(['KIT010.PRM changed', 'KIT128.PRM removed']);
   expect(await rows(`${BASE}/PATTERN`)).toEqual(['PTN005.PRM changed', 'PTN077.PRM changed']);
@@ -127,7 +127,7 @@ test('user goal 2: back up a full TR-8S card folder, a month later back it up ag
   await backups.getByRole('row').nth(1).getByRole('checkbox').check();
   await backups.getByRole('row').nth(2).getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Compare the two ticked backups' }).click();
-  await expect(page.getByText('0 changed, 0 added, 0 removed, 0 not read in both, 298 the same')).toBeVisible();
+  await expect(page.getByText('0 changed, 0 added, 0 removed, 0 not read in one, 298 the same')).toBeVisible();
 });
 
 test('a folder for Any device is kept whole, without a layout check', async ({ page }, info) => {
