@@ -180,8 +180,8 @@ groove.destroy();
   grid column (`data-step`, `grid-column`) and widened to two cells less 4 px by
   `margin-inline: calc(-50% + var(--s1) / 2)`, so it stays centred on its step and neighbours on a line keep a 4 px
   (`--s1`) gap. A number wider than its box spills evenly on both sides (flex centring). At 13.5 px cells (a 320 px
-  strip with the default name column) two-digit numbers fit their box; a three-digit one (about 28 px) spills, and
-  two three-digit neighbours on a line overlap.
+  strip with the default name column) two-digit numbers fit their box; a three-digit one (28–29 px, by font) spills,
+  coming within 2 px of its neighbours, and two three-digit neighbours on a line overlap.
 - CSS custom property `--mt-groove-name-w` (default `96px`) sets the width of the row-name column.
 - Beyond `toleranceMs` (strictly), the cell, tick, zone and number get class `out` and the label ends in
   `, outside ±<tol> ms`.
