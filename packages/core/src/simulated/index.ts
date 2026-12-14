@@ -9,3 +9,4 @@ export { createFreeRunner, SimulatedFreeRunner, type FreeRunnerOptions } from '.
 export { createPlayer, SimulatedPlayer, CROSSTALK_GATE_MS, type PlayerCrosstalk, type PlayerEvent, type PlayerOptions } from './player';
 export { createTapper, TAP_GATE_MS, type Tapper, type TapperOptions } from './tapper';
 export { createReceiver, type Received, type Receiver } from './receiver';
+export { simulatedFolder, SIMULATED_FOLDER_NAME } from './folder';
