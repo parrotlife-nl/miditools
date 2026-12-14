@@ -64,7 +64,7 @@ function profile(recipe: SysexStorageRecipe | null = RECIPE): DeviceProfile {
 
 /** A device that answers the slot 1 request with `replies` (5 ms later, `gapMs` apart). */
 function device(clock: VirtualClock, replies: number[][], gapMs = 0) {
-  const dev = createSysexDevice({ clock, sysex: true, gapMs, rules: [{ match: [0xf0, 0x7d, 0x10, 0x11, 0x00, 0xf7], reply: replies }] });
+  const dev = createSysexDevice({ clock, sysex: true, writable: false, gapMs, rules: [{ match: [0xf0, 0x7d, 0x10, 0x11, 0x00, 0xf7], reply: replies }] });
   return { dev, ports: { output: dev.output, input: dev.input } };
 }
 
@@ -93,7 +93,7 @@ describe('recipe mode', () => {
   test('the simulated device answers slot 1 and the check is OK, with the decoded name', async () => {
     const clock = new VirtualClock();
     const p = profile();
-    const dev = simulatedDeviceFor(p, simulatedItems(p), { clock, sysex: true });
+    const dev = simulatedDeviceFor(p, simulatedItems(p), { clock, sysex: true, writable: false });
     const read = readRecipe({ output: dev.output, input: dev.input }, RECIPE, PARAMS, { clock });
     await settle(clock);
     const r = await read;
@@ -144,7 +144,7 @@ describe('recipe mode', () => {
 
   test('no answer: no replies and no check', async () => {
     const clock = new VirtualClock();
-    const dev = createSysexDevice({ clock, sysex: true, rules: [] });
+    const dev = createSysexDevice({ clock, sysex: true, writable: false, rules: [] });
     const read = readRecipe({ output: dev.output, input: dev.input }, RECIPE, PARAMS, { clock });
     await settle(clock);
     expect(await read).toMatchObject({ replies: [], check: null });
@@ -165,7 +165,7 @@ describe('raw mode', () => {
 
   test('each message gets its own replies, collected until the line is quiet', async () => {
     const clock = new VirtualClock();
-    const dev = createSysexDevice({ clock, sysex: true, gapMs: 10, rules: [{ match: 'F0 7D 01 F7', reply: ['F0 7D 41 F7', 'F0 7D 42 F7'] }] });
+    const dev = createSysexDevice({ clock, sysex: true, writable: false, gapMs: 10, rules: [{ match: 'F0 7D 01 F7', reply: ['F0 7D 41 F7', 'F0 7D 42 F7'] }] });
     const done = sendRaw({ output: dev.output, input: dev.input }, [Uint8Array.from([0xf0, 0x7d, 0x01, 0xf7]), Uint8Array.from([0xf0, 0x7d, 0x02, 0xf7])], { clock });
     // 5 ms steps, so the second send is seen at its own time.
     for (let i = 0; i < 440; i++) await step(clock, 5);
