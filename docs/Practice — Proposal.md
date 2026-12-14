@@ -8,7 +8,7 @@ Dec 11, 2026 · Build baseline
 
 Practice plays a part you want to learn, from your own MIDI file or a bundled exercise pack, and listens to what you play on any MIDI keyboard, pad controller or drum machine. It shows the part as **falling notes** or as **notation**, judges every note you play against the part, and gives a **score per take** with feedback on which notes you missed, where you were early or late, and how tight you were per voice.
 
-It has two modes: **timing** (play along with a pattern and see how tight you are) and **notes + timing** (learn a part: the right notes at the right time). Keyboard players and players working on timing are equal audiences. Practice aids: wait mode, loop a section, slow down, metronome and count-in. Progress is kept per piece, in the browser.
+It has two modes: **groove** (play along with a pattern and see how tight you are) and **notes and timing** (learn a part: the right notes at the right time). Keyboard players and players working on timing are equal audiences. Practice aids: wait mode, loop a section, slow down, metronome and count-in. Progress is kept per piece, in the browser.
 
 It uses the shared notation package for the notation view and the shared timing statistics and visuals for feedback, and adds note matching, scoring, the practice views and progress tracking. Everything ships in **one release**.
 
@@ -52,7 +52,7 @@ Typical sessions: 10–45 minutes, short loops repeated many times, often slowed
 
 ## 5. Screen layout
 
-- **Top bar:** input ports and status, output for backing and click (browser sound or a MIDI port), mode (timing / notes + timing), strictness, tempo %, count-in, metronome, wait mode, loop on/off, open file or pack.
+- **Top bar:** input ports and status, output for backing and click (browser sound or a MIDI port), mode (groove / notes and timing), strictness, tempo %, count-in, metronome, wait mode, loop on/off, open file or pack.
 - **Part bar:** which tracks or channels you play, which play as backing, which are muted; for drums, which voices you play.
 - **Main view:** falling notes with a keyboard or drum lanes at the bottom, or notation with a moving cursor (§7). Switch with one key.
 - **Overview strip** (below the top bar): the whole piece in miniature, bar numbers, loop range (drag to set), and after a take a colour per bar showing how it went.
@@ -60,7 +60,7 @@ Typical sessions: 10–45 minutes, short loops repeated many times, often slowed
 
 ## 6. Modes
 
-### 6.1 Timing
+### 6.1 Groove
 
 For tightening timing, on pads, drums or keys.
 
@@ -68,7 +68,7 @@ For tightening timing, on pads, drums or keys.
 - **Against the grid:** no pattern, just a click. You choose a subdivision (8ths, 16ths, triplets) and play anything; every note is judged against the nearest grid line. No misses, only timing. Good for steady 16ths on a hi-hat pad or a single key.
 - Feedback per beat position and per voice: the groove strip (from `ui`) (timing offset per step) and push/pull per voice.
 
-### 6.2 Notes + timing
+### 6.2 Notes and timing
 
 For learning a part.
 
@@ -93,7 +93,7 @@ For learning a part.
 
 ## 8. Practice aids and transport
 
-- **Wait mode** (notes + timing only): playback stops at each expected note or chord until it is played; wrong notes are shown but don't advance. Takes in wait mode score notes only.
+- **Wait mode** (notes and timing only): playback stops at each expected note or chord until it is played; wrong notes are shown but don't advance. Takes in wait mode score notes only.
 - **Loop:** drag a range in the overview strip, or use "loop worst bars" after a take. Each pass of the loop counts as one take.
 - **Slow down / speed up:** 25–120%. Optional **speed trainer**: after a pass that scores at least 90, the tempo goes up 5% until 100%.
 - **Metronome and count-in:** count-in of 1 or 2 bars, accent on beat 1, click on or off during the take; volume separate from the backing.
@@ -132,7 +132,7 @@ Against-the-grid takes (§6.1) have no misses or extras; their score is 100 × a
 
 ### 9.3 Matching
 
-- Each expected note pairs with the closest played note of the same pitch (notes + timing) or the same voice (timing mode, drums), within the Off window.
+- Each expected note pairs with the closest played note of the same pitch (notes and timing) or the same voice (groove, drums), within the Off window.
 - The window never reaches beyond half the distance to the neighbouring expected note on that pitch or voice, so pairing stays unambiguous in fast passages.
 - One played note pairs with at most one expected note.
 - **Retrigger filter** for pads: a second hit on the same voice within 8 ms is ignored (pad crosstalk and double triggers), adjustable; it always stays below the flam window (*Core and conventions* §4.4).

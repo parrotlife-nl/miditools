@@ -111,7 +111,7 @@ Anything beyond this goes out through MusicXML.
 
 ### 5.9 UI and design principles
 
-`DESIGN.md` is now shared by all Miditools tools (*Core and conventions* §7). Score uses the light paper variant; the rules below were its origin and still hold for Score.
+`DESIGN.md` and `docs/ui-conventions.md` are shared by all Miditools tools (*Core and conventions* §7) and win where this section differs. Score's paper is the reference for the work surface.
 
 The tool should feel like music software, not a generic web app. The shared `DESIGN.md` holds the rules below; whoever builds the UI (person or AI coding tool) follows it, and reviews are done on screenshots, not code.
 

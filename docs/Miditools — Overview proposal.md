@@ -10,15 +10,15 @@ Musicians with synths, drum machines and keyboards have plenty of instruments bu
 
 ## 2. The seven tools at a glance
 
-| Tool | In one line | Status |
-| --- | --- | --- |
-| **Score** | Turns MIDI into editable sheet music; PDF, MIDI and MusicXML export | Live |
-| **Analyzer** | Live dashboard of what is played: tempo, key, chords, timing, groove | Detailed proposal ready |
-| **Practice** | Learn to play: notes and timing, falling notes or notation, scored per take | Detailed proposal ready |
-| **Toolbox** | Inspect, fix and batch-edit MIDI files: split, merge, transpose, quantize, map to a device | Detailed proposal ready |
-| **Timing** | Measure clock stability, latency and drift of your gear and setup | Detailed proposal ready |
-| **Librarian** | Back up, browse and restore sounds and sequencer patterns of your devices | Detailed proposal ready |
-| **Profiles** | What Miditools knows about each device; the shared device data, built on MIDI Guide | Detailed proposal ready |
+| Tool | In one line |
+| --- | --- |
+| **Score** | Turns MIDI into editable sheet music; PDF, MIDI and MusicXML export |
+| **Analyzer** | Live dashboard of what is played: tempo, key, chords, timing, groove |
+| **Practice** | Learn to play: notes and timing, falling notes or notation, scored per take |
+| **Toolbox** | Inspect, fix and batch-edit MIDI files: split, merge, transpose, quantize, map to a device |
+| **Timing** | Measure clock stability, latency and drift of your gear and setup |
+| **Librarian** | Back up, browse and restore sounds and sequencer patterns of your devices |
+| **Profiles** | What Miditools knows about each device; the shared device data, built on MIDI Guide |
 
 ## 3. Score
 
@@ -41,7 +41,7 @@ Musicians with synths, drum machines and keyboards have plenty of instruments bu
 
 **For:** learning to play keyboard parts, and tightening your timing.
 
-- **Two modes:** *timing* (play along with a pattern, see how tight you are per beat and per voice) and *notes + timing* (learn a part).
+- **Two modes:** *groove* (play along with a pattern, see how tight you are per beat and per voice) and *notes and timing* (learn a part).
 - **Views:** falling notes or real notation (from the shared notation package), with a keyboard or drum lanes at the bottom.
 - **Practice aids:** wait mode, loop a section, slow down, metronome and count-in.
 - **Feedback:** a score per take, misses and timing per voice with the shared timing visuals, progress over takes.

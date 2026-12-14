@@ -134,7 +134,7 @@ site/                start page
 ### 4.7 Files, storage and the shelf
 
 - **Files:** one interface for open, save, folder access (File System Access, in Chrome and Edge only; elsewhere folders are read through a `webkitdirectory` input and written as downloads or a ZIP; the origin-private file system is not a user folder), ZIP (JSZip, MIT), and midicsv-style CSV read and write; native dialogs in the desktop app later.
-- **Storage:** one IndexedDB database, one namespace per tool plus two shared ones (`shelf` for files passed between tools, `setups` for the setup model of §4.3), a schema version per record type; records and files of another version are not loaded, with a notice (no migrations, no backward compatibility). A storage view (space used, delete) and export reminders, because browser storage can be cleared.
+- **Storage:** one IndexedDB database, one namespace per tool plus two shared ones (`shelf` for files passed between tools, `setups` for the setup model of §4.3), a schema version per record type; records and files of another version are not loaded, with a notice (no migrations, no backward compatibility). A storage view (space used, delete) and export reminders, because browser storage can be cleared. UI preferences (collapsed panels, toggles such as the metronome) are not stored data: they live in `localStorage` under `miditools.<tool>.*`, outside the storage view.
 - **Shared shelf:** a list of MIDI files that any tool can put on and any tool can open, with name, source tool, date and (for Librarian files) device and slot. Producers in the first releases: Analyzer, Score, Practice, Toolbox, Librarian.
 
 ## 5. Data and interchange formats
@@ -158,7 +158,7 @@ All own files are JSON, or a ZIP whose `manifest.json` carries the envelope: `{"
 
 | Extension | Kind | Tool |
 | --- | --- | --- |
-| `.mtproj` | Session or score project (raw recording, settings, model, markers) | Score, Analyzer |
+| `.mtproj` | Take or score project (raw recording, settings, model, markers) | Score, Analyzer |
 | `.mtlib` | Device backup (ZIP: manifest, raw, decoded) | Librarian |
 | `.mtrecipe` | Chain of operations | Toolbox |
 | `.mtrun` | Test run or comparison with raw timestamps | Timing |
@@ -200,9 +200,11 @@ One data file in `profiles/vocabulary/`: scale and mode names with intervals (Mu
 
 ## 7. Design
 
-- **`DESIGN.md` is the only source** for tokens and rules. Score uses the light paper variant; all other tools the dark studio variant.
-- System UI and monospace fonts, no web fonts. One data colour (`--data`, blue) and one accent (`--accent`, red) for recording, writing to a device and anything needing attention; never colour alone. Token values live in DESIGN.md only.
-- **Shared keys:** Space play/stop, R record, M marker, L loop, Ctrl/Cmd+Z undo, arrows move the selection or change the selected value (pitch, step). A tool may add keys, never reassign these.
+- **`DESIGN.md` is the only source** for tokens, the app shell's geometry and the visual components; token values live there only. **`docs/ui-conventions.md`** holds the shell's contents, the shared patterns, keys and words, and each tool's changes towards them.
+- One app shell for every tool: app bar with tool switcher, tool bar, optional notice bar, left and right panels, status bar. One dark frame round every tool's work surface; paper (Score's score, Practice's notation) stays black on white.
+- System UI and monospace fonts, no web fonts. One data colour (`--data`, blue) and one accent (`--accent`, red) for recording, writing to a device and anything needing attention; never colour alone.
+- **Shared keys:** Space play/stop, R record, Esc (close the popover, else clear the selection, else stop), M marker, L loop, K metronome, Home back to the start, Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo, Ctrl/Cmd+O open, ? shortcut overlay, [ and ] hide or show the left and right panel, arrows move the selection or change the selected value (pitch, step). A tool may add keys, never reassign these (ui-conventions §5).
+- **Words:** British spelling, with the tool name Analyzer and the terms quantize and humanize as fixed exceptions; sentence case; one word per concept (ui-conventions §7).
 - Musician language; every statistic has a one-line explanation.
 - **Shared designed states:** no MIDI device, permission denied (MIDI or SysEx), Web MIDI not available (Safari, iOS), device unplugged, clock lost, nothing coming in, storage nearly full. Tools that work without Web MIDI (Toolbox, browsing in Profiles) stay usable in Safari and say which features need another browser.
 - Accessibility: real controls, visible focus, keyboard reachable, contrast 4.5:1, charts with a table alternative.
@@ -266,5 +268,6 @@ A Tauri app in the same repository (`apps/desktop`) with native MIDI (`midir`), 
 | 9 | Shared shelf in `core` |
 | 10 | Standards first: SMF, MusicXML, `.syx`, midicsv, MIDI Guide |
 | 11 | Device data and its formats live in Miditools Profiles tool |
+| 12 | One app shell, one set of shared UI components in `ui`, and one set of UI conventions for all seven tools |
 
 

@@ -12,7 +12,7 @@ Miditools: a family of browser MIDI tools (Score, Analyzer, Practice, Timing, Li
 - Start with `docs/Miditools — Core and conventions.md`: it governs everything the tools share, and wins where a tool proposal disagrees.
 - `docs/Miditools — Overview proposal.md` for the big picture; one `docs/<Tool> — Proposal.md` per tool (Score's is `docs/Score — Proposal.md`).
 - How the work is organised (sessions, workstreams, waves, setup): `docs/Miditools — Build plan.md`.
-- UI design: `DESIGN.md`.
+- UI design: `DESIGN.md` (tokens, shell, components); `docs/ui-conventions.md` (patterns, keys, words, per-tool changes).
 
 ## How this project runs
 

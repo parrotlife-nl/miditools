@@ -41,7 +41,7 @@ Musicians with hardware synths, drum machines or keyboards who want to understan
 
 ## 5. Screen layout
 
-- **Top bar**: input ports and their status, clock source and MIDI clock status, analysis window switch (last 4 bars / last 16 bars / whole session), bar position, record / play / stop, open file, export.
+- **Top bar**: input ports and their status, clock source and MIDI clock status, analysis window switch (last 4 bars / last 16 bars / whole take), bar position, record / play / stop, open file, export.
 - **Dashboard**: a grid of cards (§7). Default layout leads with three large readouts: Tempo, Key, Chord now.
 - **Card library bar** (right, collapsible): every card not on the dashboard, with a small preview; drag one onto the grid to add it.
 - **Piano roll** (bottom, height adjustable): one lane per channel, chord names above each bar, playhead, off-key notes highlighted. Linked to the cards (§10).
@@ -52,7 +52,7 @@ The engine turns the incoming stream into numbers the cards display. It is separ
 
 **Principles**
 
-- **Rolling windows**: every metric is computed for the selected window (last 4 bars, last 16 bars, whole session). Windows are measured in bars when timing is known, otherwise in seconds.
+- **Rolling windows**: every metric is computed for the selected window (last 4 bars, last 16 bars, whole take). Windows are measured in bars when timing is known, otherwise in seconds.
 - **Update rate**: results about 10 times a second; chord and key decisions per beat.
 - **Stable readouts**: smoothing plus hysteresis, so a value only changes when the new one is clearly better for a while (e.g. the key changes only after the new key wins for at least 2 bars).
 - **Confidence everywhere**: each result carries a confidence 0–1. Cards show it visually: solid when confident, faded when not, and the runner-up where useful.
