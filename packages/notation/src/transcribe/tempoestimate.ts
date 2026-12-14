@@ -92,6 +92,17 @@ function onsetsOf(raw: RawRecording, drumChannels: number[]): Onset[] {
   return out;
 }
 
+/**
+ * Work done by one estimate, counted so a test can show it grows with the take's length and not with its square:
+ * onset pairs weighed for the interval histogram, and onsets the beat tracker stepped over or looked at.
+ */
+export interface TempoWork {
+  pairs: number;
+  tracked: number;
+}
+// Set only while an estimate that asked for counts runs; estimates are synchronous, so it never leaks into another.
+let work: TempoWork | null = null;
+
 const binOf = (ms: number) => Math.round((ms - MIN_IOI) / BIN_MS);
 const msOf = (bin: number) => MIN_IOI + bin * BIN_MS;
 
@@ -101,6 +112,7 @@ function intervalsOf(on: Onset[]): number[] {
   const hist = new Array<number>(size).fill(0);
   for (let i = 0; i < on.length; i++)
     for (let j = i + 1; j < on.length && on[j].t - on[i].t <= MAX_IOI; j++) {
+      if (work) work.pairs++;
       const d = on[j].t - on[i].t;
       if (d >= MIN_IOI) hist[binOf(d)] += on[i].w * on[j].w;
     }
@@ -136,9 +148,13 @@ function track(on: Onset[], period: number, start: number): number[] {
   const end = on[on.length - 1].t + p / 2;
   while (t + p <= end) {
     const want = t + p;
-    while (i < on.length && on[i].t < want - p / 3) i++;
+    while (i < on.length && on[i].t < want - p / 3) {
+      if (work) work.tracked++;
+      i++;
+    }
     let best: Onset | null = null;
     for (let j = i; j < on.length && on[j].t <= want + p / 3; j++) {
+      if (work) work.tracked++;
       if (Math.abs(on[j].t - want) > p / 4) continue;
       if (!best || on[j].w / (1 + Math.abs(on[j].t - want)) > best.w / (1 + Math.abs(best.t - want))) best = on[j];
     }
@@ -258,8 +274,20 @@ function lineOf(pts: number[][]): ((k: number) => number) | null {
   return (k) => mt + (k - mk) * slope;
 }
 
-/** The estimate for a live take without clock, or null when there are too few notes or no steady beat. */
-export function estimateTempo(raw: RawRecording, meter: Meter, drumChannels: number[] = [9]): TempoEstimate | null {
+/**
+ * The estimate for a live take without clock, or null when there are too few notes or no steady beat. `counts`, when
+ * given, is filled with the work done (for the speed test).
+ */
+export function estimateTempo(raw: RawRecording, meter: Meter, drumChannels: number[] = [9], counts?: TempoWork): TempoEstimate | null {
+  work = counts ?? null;
+  try {
+    return estimate(raw, meter, drumChannels);
+  } finally {
+    work = null;
+  }
+}
+
+function estimate(raw: RawRecording, meter: Meter, drumChannels: number[]): TempoEstimate | null {
   const on = onsetsOf(raw, drumChannels);
   if (on.length < MIN_ONSETS) return null;
   const smooth = intervalsOf(on);
