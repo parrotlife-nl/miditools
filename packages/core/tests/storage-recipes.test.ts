@@ -254,9 +254,9 @@ describe('schema and validation', () => {
 });
 
 describe('reading from the simulated device', () => {
-  const device = (storage: Parameters<typeof createSysexDevice>[0] = {}) => {
+  const device = (storage: Partial<Parameters<typeof createSysexDevice>[0]> = {}) => {
     const clock = new VirtualClock();
-    const dev = createSysexDevice({ clock, sysex: true, deviceId: 0x10, channel: 1, replyDelay: 5, gapMs: 3, ...storage });
+    const dev = createSysexDevice({ clock, sysex: true, writable: false, deviceId: 0x10, channel: 1, replyDelay: 5, gapMs: 3, ...storage });
     return { clock, dev, ports: { input: dev.input, output: dev.output } };
   };
 
@@ -275,7 +275,7 @@ describe('reading from the simulated device', () => {
   }
 
   test('one-message items, paced by pace_ms', async () => {
-    const { clock, dev, ports } = device({ storage: [{ recipe: korgLike, items: [{ slot: 0, data: korgItem('Lead One') }, { slot: 300, data: korgItem('Brass') }] }] });
+    const { clock, dev, ports } = device({ storage: [{ type: 'program', recipe: korgLike, items: [{ slot: 0, data: korgItem('Lead One') }, { slot: 300, data: korgItem('Brass') }] }] });
     const a = await settle(clock, readStorageItem(ports, korgLike, 0, { channel: 1, clock }));
     expect(a.name).toBe('Lead One');
     expect(a.problems).toEqual([]);
@@ -286,7 +286,7 @@ describe('reading from the simulated device', () => {
   });
 
   test('a multi-message item is reassembled', async () => {
-    const { clock, ports } = device({ storage: [{ recipe: rolandLike, items: [{ slot: 3, data: rolandItem('Bass 303') }] }] });
+    const { clock, ports } = device({ storage: [{ type: 'pattern', recipe: rolandLike, items: [{ slot: 3, data: rolandItem('Bass 303') }] }] });
     const r = await settle(clock, readStorageItem(ports, rolandLike, 3, { deviceId: 0x10, clock }));
     expect(r.messages).toHaveLength(2);
     expect(r.messages[1].timeStamp - r.messages[0].timeStamp).toBe(3);
@@ -296,7 +296,7 @@ describe('reading from the simulated device', () => {
   });
 
   test('an empty slot times out, with what did arrive', async () => {
-    const { clock, ports } = device({ storage: [{ recipe: korgLike, items: [{ slot: 0, data: korgItem('Lead One') }] }] });
+    const { clock, ports } = device({ storage: [{ type: 'program', recipe: korgLike, items: [{ slot: 0, data: korgItem('Lead One') }] }] });
     const err = await settle(clock, readStorageItem(ports, korgLike, 5, { channel: 1, clock, timeoutMs: 500 })).catch((e) => e);
     expect(err).toBeInstanceOf(SysexTimeoutError);
     expect(err.received).toEqual([]);

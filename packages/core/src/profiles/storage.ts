@@ -225,6 +225,70 @@ export function matchStorageWrite(recipe: SysexStorageRecipe, message: ArrayLike
   return tail.every((w, i) => fits(w, start + i));
 }
 
+/** What a received write message says (see readStorageWrite). */
+export interface StorageWriteRead {
+  /** Read from the message where the template has {slot}; absent when it has none. */
+  slot?: number;
+  /** Read from the message where the template has {bank}; absent when it has none. */
+  bank?: number;
+  /** The {data} run unpacked as the recipe packs it; null when the template has no {data}. */
+  data: Uint8Array | null;
+  /** Whether the {checksum} byte is right; true when the template has none. */
+  checksum: boolean;
+}
+
+/**
+ * Reads a write (store) message: the {slot} and {bank} it addresses and its unpacked data. Null when the message is not
+ * the recipe's write for `params` (matchStorageWrite) or a placeholder that occurs twice holds two values.
+ */
+export function readStorageWrite(recipe: SysexStorageRecipe, message: ArrayLike<number>, params: Partial<StorageParams> = {}): StorageWriteRead | null {
+  if (!recipe.write || !matchStorageWrite(recipe, message, params)) return null;
+  const toks = parseTemplate(recipe.write, 'write');
+  const dataAt = toks.findIndex((t) => t.k === 'data');
+  const tailWidth = dataAt < 0 ? 0 : toks.slice(dataAt + 1).reduce((n, t) => n + tokWidth(t), 0);
+  const bytes = Array.from(message);
+  const read: Partial<Record<FieldName, number>> = {};
+  let checksum = true;
+  let at = 0;
+  for (const [i, t] of toks.entries()) {
+    if (i === dataAt) {
+      at = bytes.length - tailWidth;
+      continue;
+    }
+    if (t.k === 'field') {
+      const raw = bytes.slice(at, at + t.width);
+      const v = (t.lsb ? raw.reverse() : raw).reduce((n, b) => n * 128 + b, 0) - t.offset;
+      if (read[t.field] !== undefined && read[t.field] !== v) return null;
+      read[t.field] = v;
+    } else if (t.k === 'checksum' && recipe.checksum) {
+      checksum = bytes[at] === storageChecksum(recipe.checksum.type, bytes.slice(recipe.checksum.from, at));
+    }
+    at += tokWidth(t);
+  }
+  const headWidth = dataAt < 0 ? 0 : toks.slice(0, dataAt).reduce((n, t) => n + tokWidth(t), 0);
+  const out: StorageWriteRead = {
+    data: dataAt < 0 ? null : unpack7bit(bytes.slice(headWidth, bytes.length - tailWidth), recipe.packing ?? 'none'),
+    checksum,
+  };
+  if (read.slot !== undefined) out.slot = read.slot;
+  if (read.bank !== undefined) out.bank = read.bank;
+  return out;
+}
+
+/**
+ * The response message's checksum byte index, a fixed distance from the end (only {data} before it has a variable
+ * length); -1 when the recipe has no checksum or response, or the message is too short to hold one.
+ */
+export function storageChecksumIndex(recipe: SysexStorageRecipe, message: ArrayLike<number>): number {
+  if (!recipe.checksum || !recipe.response) return -1;
+  const toks = parseTemplate(recipe.response, 'response');
+  const i = toks.findIndex((t) => t.k === 'checksum');
+  if (i < 0) return -1;
+  const after = toks.slice(i + 1).reduce((n, t) => n + tokWidth(t), 0);
+  const at = message.length - 1 - after;
+  return at < recipe.checksum.from ? -1 : at;
+}
+
 /**
  * The write template's fixed start: its tokens up to and including the first that differs from the request template,
  * so the head ends at the byte that makes a message a write (a DT1 rather than an RQ1) and catches a write to any
@@ -287,16 +351,10 @@ export function storageChecksum(type: StorageChecksum['type'], bytes: ArrayLike<
 
 /** Whether one response message carries the right checksum; true when the recipe has none. */
 export function verifyStorageChecksum(recipe: SysexStorageRecipe, message: ArrayLike<number>): boolean {
-  if (!recipe.checksum || !recipe.response) return true;
-  const toks = parseTemplate(recipe.response, 'response');
-  const i = toks.findIndex((t) => t.k === 'checksum');
-  if (i < 0) return true;
-  // The checksum sits a fixed distance from the end: only {data} before it has a variable length.
-  const after = toks.slice(i + 1).reduce((n, t) => n + tokWidth(t), 0);
-  const at = message.length - 1 - after;
-  const from = recipe.checksum.from;
-  if (at < from) return false;
-  return message[at] === storageChecksum(recipe.checksum.type, Array.from(message).slice(from, at));
+  if (!recipe.checksum || !recipe.response || !parseTemplate(recipe.response, 'response').some((t) => t.k === 'checksum')) return true;
+  const at = storageChecksumIndex(recipe, message);
+  if (at < 0) return false;
+  return message[at] === storageChecksum(recipe.checksum.type, Array.from(message).slice(recipe.checksum.from, at));
 }
 
 /** 8-bit data → 7-bit bytes. `none` passes data through and refuses bytes above 7F. */
