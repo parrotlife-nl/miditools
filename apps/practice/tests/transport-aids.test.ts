@@ -272,7 +272,7 @@ describe('loop passes near the loop’s end, silent passes and the MIDI clock at
     { t: t + 50, data: [0x80, key, 0] },
   ];
 
-  function loop90(events: { t: number; data: number[] }[], part = song, more: { timers?: (clock: VirtualClock) => TimerClock; setup?: (clock: VirtualClock) => Partial<TakeSetup>; onTempo?: (pct: number) => void } = {}) {
+  function loop90(events: { t: number; data: number[] }[], part = song, more: { timers?: (clock: VirtualClock) => TimerClock; setup?: (clock: VirtualClock) => Partial<TakeSetup>; onTempo?: (pct: number) => void; nextTempoThrows?: (call: number) => boolean } = {}) {
     const r = rig(part, more.timers);
     let pct = 90;
     const scores: (number | null)[] = [];
@@ -287,6 +287,7 @@ describe('loop passes near the loop’s end, silent passes and the MIDI clock at
           end: 1920,
           nextTempo: (score) => {
             scores.push(score);
+            if (more.nextTempoThrows?.(scores.length)) throw new Error('trainer failed');
             return (pct = nextTempoPct(pct, score));
           },
           onTempo: more.onTempo ?? (() => {}),
@@ -424,6 +425,41 @@ describe('loop passes near the loop’s end, silent passes and the MIDI clock at
     expect(r.passes.map((p) => [p.n, p.tempoPct, p.result.summary.score, p.result.summary.grades.on])).toEqual([[1, 90, 100, 5]]);
     // Pass 3 is closed at its cutoff + 50: (6161.40 + 6287.72) / 2 + 50 = 6274.56, before 6400.
     expect(r.silent).toEqual([2, 3]);
+  });
+
+  test('the tempo callback throws at the first pass decision: reported, the pass keeps the current tempo, the timeline goes on', () => {
+    const errors: unknown[] = [];
+    // Every note of pass 1 On. The first nextTempo (pass 2's, at 2033.3 ms) throws: pass 2 keeps pass 1's 90 %, which
+    // the trainer would also give (undecided, null). Pass 1's 100 still raises pass 3 to 95 %.
+    const r = loop90([0, 480, 960, 1440, 1800].flatMap((t) => on(t * k + 40)), song, { setup: () => ({ metronome: true }), nextTempoThrows: (n) => n === 1 });
+    r.transport.onError = (err) => errors.push(err);
+    const o = r.transport.origin;
+    r.clock.advanceTo(o + 6400);
+    expect(errors.map((e) => (e as Error).message)).toEqual(['trainer failed']);
+    expect(r.scheduler.stats.late).toBe(0);
+    // Pass 1 and 2 at 90 % (beat 533.33 ms, pass 2133.33 ms); pass 3 from 4266.67 at 95 % (beat 480 / 0.95 = 505.26 ms).
+    const want = [0, 1600 / 3, 3200 / 3, 1600, 6400 / 3, 8000 / 3, 3200, 11200 / 3, 12800 / 3, 12800 / 3 + 9600 / 19, 12800 / 3 + 19200 / 19, 12800 / 3 + 28800 / 19, 12800 / 3 + 38400 / 19];
+    expect(r.clicks.length).toBe(want.length);
+    r.clicks.forEach(([t], i) => expect(t - o).toBeCloseTo(want[i], 6));
+    expect(r.scores).toEqual([null, 100, null]);
+    expect(r.passes.map((p) => [p.n, p.tempoPct, p.result.summary.score])).toEqual([[1, 90, 100]]);
+  });
+
+  test('the tempo callback throws at the second pass decision: pass 3 keeps 90 % instead of the trainer’s 95 %', () => {
+    const errors: unknown[] = [];
+    // As above; the second nextTempo (pass 3's, at 4166.67 ms, from pass 1's 100) throws, so pass 3 keeps 90 %.
+    const r = loop90([0, 480, 960, 1440, 1800].flatMap((t) => on(t * k + 40)), song, { setup: () => ({ metronome: true }), nextTempoThrows: (n) => n === 2 });
+    r.transport.onError = (err) => errors.push(err);
+    const o = r.transport.origin;
+    // Up to just before pass 3's own decision (6400 − 100 = 6300 ms).
+    r.clock.advanceTo(o + 6250);
+    expect(errors.map((e) => (e as Error).message)).toEqual(['trainer failed']);
+    expect(r.scheduler.stats.late).toBe(0);
+    // Three passes at 90 %: a click every 1600 / 3 ms from 0, the last before 6250 at 11 × 1600 / 3 = 5866.67.
+    const want = Array.from({ length: 12 }, (_, i) => (i * 1600) / 3);
+    expect(r.clicks.length).toBe(want.length);
+    r.clicks.forEach(([t], i) => expect(t - o).toBeCloseTo(want[i], 6));
+    expect(r.scores).toEqual([null, 100]);
   });
 
   test('the view callback throws at a pass decision: reported, and the next passes still play at the trainer’s tempo', () => {
