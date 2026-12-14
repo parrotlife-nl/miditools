@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { AnalysisEngine, analyzeEvents, fileToInputs, type EngineInput } from '../src/engine';
 import { ROOT, stream, streamFile } from './helpers';
-import { END_MS, session60 } from './session60';
+import { denseSession, endMs } from './dense-session';
 import { chordSymbol, keyGuess, keySig, MODE_STEPS, numeral } from '../src/engine/theory';
 import { parseNumeral, TEMPLATES, vocabulary } from '@miditools/core';
 
@@ -217,10 +217,13 @@ describe('file streaming', () => {
 describe('speed', () => {
   // Snapshots stay cheap over a long session because the figures over the whole session are recomputed once per
   // bar, not on every snapshot. What a snapshot still does every time is one pass over histories that grow by one
-  // point per beat or per bar. Both are counted here instead of timed, so a busy machine can't fail it; the
-  // wall-clock figure is the opt-in test in speed.bench.test.ts (BENCH=1).
-  test('a 60-minute dense session: the whole-session figures are recomputed at most once per bar', () => {
-    const events = session60();
+  // point per beat or per bar. Both are counted here instead of timed, so a busy machine can't fail it. The rule is
+  // per bar, so 5 minutes show it as well as 60 and keep the test short under load; the 60-minute wall-clock figure
+  // is the opt-in test in speed.bench.test.ts (BENCH=1).
+  test('a dense session: the whole-session figures are recomputed at most once per bar', () => {
+    const BARS = 150;
+    const END_MS = endMs(BARS);
+    const events = denseSession(BARS);
     const engine = new AnalysisEngine({ window: 'all' });
     const inner = engine as unknown as { notesSection: (...a: unknown[]) => void; clockCache: unknown; tempoHistory: unknown[]; jitterHistory: unknown[] };
     const notesSection = inner.notesSection.bind(engine);
@@ -254,15 +257,16 @@ describe('speed', () => {
     // Not zero: a renamed private field or method would otherwise leave the counts at 0 and pass.
     expect(sections).toBeGreaterThan(0);
     expect(clockFigures).toBeGreaterThan(0);
-    // The histories every snapshot filters: one tempo point per beat (7200 beats) and one jitter point per bar.
+    // The histories every snapshot filters: one tempo point per beat (600 beats) and one jitter point per bar.
     expect(inner.tempoHistory.length).toBeGreaterThan(0);
-    expect(inner.tempoHistory.length).toBeLessThanOrEqual(7201);
+    expect(inner.tempoHistory.length).toBeLessThanOrEqual(601);
     expect(inner.jitterHistory.length).toBeGreaterThan(0);
-    expect(inner.jitterHistory.length).toBeLessThanOrEqual(1801);
+    expect(inner.jitterHistory.length).toBeLessThanOrEqual(151);
     const last = engine.snapshot(END_MS);
-    expect(last.activity.totals.notes).toBeGreaterThan(50000);
+    // Per bar: 16 hats, 4 kicks, 2 snares, 8 bass notes and a 3-note chord.
+    expect(last.activity.totals.notes).toBe(BARS * 33);
     expect(last.tempo.bpm!).toBeCloseTo(120, 3);
-  }, 120000);
+  });
 });
 
 describe('roman numerals', () => {

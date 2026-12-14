@@ -5,10 +5,14 @@
  */
 import { expect, test } from 'vitest';
 import { AnalysisEngine, type EngineInput } from '../src/engine';
-import { END_MS, session60 } from './session60';
+import { denseSession, endMs } from './dense-session';
+
+/** 60 minutes at 120 BPM. */
+const BARS = 1800;
+const END_MS = endMs(BARS);
 
 test.skipIf(!process.env.BENCH)('a live snapshot in the last 2 minutes of a 60-minute session takes under 20 ms on average', () => {
-  const events = session60();
+  const events = denseSession(BARS);
   const engine = new AnalysisEngine({ window: 'all' });
   let i = 0;
   const times: number[] = [];
