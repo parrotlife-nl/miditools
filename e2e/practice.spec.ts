@@ -401,6 +401,26 @@ test('the demo player in a loop with the speed trainer: the passes after a tempo
   expect(errors).toEqual([]);
 });
 
+test('a view update that throws during a loop: a notice, the passes go on, and the next take clears it', async ({ page }) => {
+  await page.goto(URL);
+  await open(page, 'loop-speed-trainer.mid');
+  await page.locator('#main').click();
+  await page.keyboard.press('l');
+  await expect(page.locator('#loop')).toBeChecked();
+  await page.evaluate(() => (window as unknown as { __practice: { failNextViewUpdate(): void } }).__practice.failNextViewUpdate());
+  await page.keyboard.press('Space');
+  // The first pass decision's view update throws; the loop plays on and later passes are judged.
+  await expect.poll(() => hook(page, (h) => h.passes().length), { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
+  await expect(page.locator('#notice')).toContainText('The page could not be updated during the take');
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  // The next take starts without it.
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await expect(page.locator('#notice')).not.toContainText('The page could not be updated during the take');
+  await page.keyboard.press('Space');
+});
+
 test('the strip chooses bars with the keyboard, and Loop these bars loops a worst bar', async ({ page }) => {
   await page.goto(URL);
   await open(page, 'scale-late.mid');

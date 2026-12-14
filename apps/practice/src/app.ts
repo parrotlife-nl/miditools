@@ -95,6 +95,8 @@ export interface PracticeTestHook {
   running(): boolean;
   /** Takes started since the page opened; Enter on a running take starts one more. */
   started(): number;
+  /** Make the next loop pass's view update (at its tempo decision, inside the scheduler's refill) throw once. */
+  failNextViewUpdate(): void;
   /** Offer a simulated MIDI output ("Receiver (simulated)"), as if a device were plugged in. */
   addOutput(): void;
   /** Unplug the simulated player, as a cable pulled mid-take. */
@@ -149,6 +151,8 @@ export class App {
   private takeNo = 0;
   /** Takes started since the page opened, a restart included: for the test hook. */
   private takesStarted = 0;
+  /** Test hook: the next loop pass's view update throws. */
+  private failViewUpdate = false;
   private last:
     | { kind: 'take'; result: TakeResult; partial: boolean; tempoPct: number; /** The loop pass, 1-based; null for a plain take. */ pass: number | null }
     | { kind: 'wait'; result: WaitResult; partial: boolean; tempoPct: number }
@@ -242,6 +246,9 @@ export class App {
       tempo: () => this.tempoPct,
       running: () => this.transport.running,
       started: () => this.takesStarted,
+      failNextViewUpdate: () => {
+        this.failViewUpdate = true;
+      },
       addOutput: () => this.hub.add(createReceiver({ clock: this.clock }).output),
       useTapper: (audioDelayMs, offsets) => {
         if (this.tapper) this.hub.remove(this.tapper.input);
@@ -560,7 +567,13 @@ export class App {
           if (this.trainer) this.tempoPct = nextTempoPct(this.tempoPct, score);
           return this.tempoPct;
         },
-        onTempo: () => this.render(),
+        onTempo: () => {
+          if (this.failViewUpdate) {
+            this.failViewUpdate = false;
+            throw new Error('the view update failed (test hook)');
+          }
+          this.render();
+        },
       };
     }
     const playerTake: PlayerTake | null = input !== this.player ? null : this.testTake ? { events: this.testTake } : this.demo(grid);
