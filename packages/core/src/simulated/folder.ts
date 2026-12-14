@@ -26,10 +26,16 @@ function fileHandle(dir: Dir, name: string): FileEntry {
     },
     async createWritable() {
       const parts: BlobPart[] = [];
-      return {
+      const commit = () => void dir.files.set(name, parts);
+      // A real WritableStream so pipeTo works as in the browser; an aborted stream never commits, so the file stays as created (empty).
+      const stream = new WritableStream<BlobPart>({
+        write: (d) => void parts.push(d),
+        close: commit,
+      });
+      return Object.assign(stream, {
         write: async (d: BlobPart) => void parts.push(d),
-        close: async () => void dir.files.set(name, parts),
-      };
+        close: async () => commit(),
+      });
     },
   };
 }
