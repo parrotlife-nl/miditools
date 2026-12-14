@@ -198,6 +198,34 @@ test('a keys part in Timing mode gets one groove strip row for the whole part; N
   expect(errors).toEqual([]);
 });
 
+test('a part of two keys tracks in Timing mode: one groove strip row named after both', async ({ page }) => {
+  test.slow();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(URL);
+  // goal1-bass (apps/practice/tests/goals.build.ts): tracks Drums, Keys, Bass, Lead in that order, 112 bars.
+  await open(page, 'goal1-bass.mid');
+  const row = (name: string) => page.getByRole('radiogroup', { name, exact: true });
+  await row('Bass').getByText('Play', { exact: true }).click();
+  await row('Drums').getByText('Mute', { exact: true }).click();
+  await row('Lead').getByText('Mute', { exact: true }).click();
+  await expect(row('Keys').getByLabel('Play')).toBeChecked();
+  await expect(row('Bass').getByLabel('Play')).toBeChecked();
+  await page.locator('#mode').selectOption('timing');
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
+  // The demo take plays both parts.
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible({ timeout: 90_000 });
+  const panel = page.getByRole('complementary', { name: 'Take' });
+  await expect(panel.locator('#take-groove-strip')).toBeVisible();
+  // One row for the whole part, its tracks' names in file order joined with " + ".
+  const labels = await page.evaluate(() => (window as unknown as { __practice: { groove(): { rows: { label: string }[] } | null } }).__practice.groove()?.rows.map((r) => r.label));
+  expect(labels).toEqual(['Keys + Bass']);
+  expect(errors).toEqual([]);
+});
+
 test('unplugging the input mid-take stops it without judging', async ({ page }) => {
   await page.goto(URL);
   await open(page, 'scale-late.mid');
