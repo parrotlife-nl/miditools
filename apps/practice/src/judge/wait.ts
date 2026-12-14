@@ -100,7 +100,7 @@ export class WaitPads {
     this.filter = new PadFilter(options.retriggerMs ?? RETRIGGER_FILTER_MS, options.drums ? { expected: options.part, strictness: options.strictness, at } : null);
   }
 
-  /** One played note, in time order: dropped by the pad filters, or else waitStep(). */
+  /** One played note, in the order the notes arrived: dropped by the pad filters, or else waitStep(). */
   step(state: WaitState, note: PlayedNote): { state: WaitState; event: WaitEvent } {
     if (!this.filter.keep(note)) return { state, event: { kind: 'filtered', note } };
     this.chordOf.set(note, state.index);
@@ -121,12 +121,16 @@ export interface WaitResult {
   notesPct: number | null;
 }
 
-/** Runs a whole take (played notes, any order) through wait mode, with its pad filters; one event per note, in time order. */
+/**
+ * Runs a whole take through wait mode, with its pad filters; one event per note. The notes go in the order they
+ * arrived, not sorted by time: in wait mode each note moved playback on as it came, which cannot be taken back, so
+ * the result is what happened live even when two input ports deliver a note after a later-stamped one.
+ */
 export function judgeWait(chords: readonly Chord[], played: readonly PlayedNote[], pads: WaitPadOptions): WaitResult {
   let state = startWait();
   const events: WaitEvent[] = [];
   const filter = new WaitPads(chords, pads);
-  for (const n of [...played].sort((a, b) => a.t - b.t)) {
+  for (const n of played) {
     const r = filter.step(state, n);
     state = r.state;
     events.push(r.event);

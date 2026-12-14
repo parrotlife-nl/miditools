@@ -3,7 +3,7 @@
  * storage with its version check, and the exports (CSV, JSON, MIDI, .mtprogress). Expected values are worked out by
  * hand from the inputs written here.
  */
-import { VirtualClock, clearNamespace, createPlayer, createScheduler, readMidiFile, storeGet, storePut } from '@miditools/core';
+import { VirtualClock, clearNamespace, createPlayer, createScheduler, readMidiFile, storeGet, storePut, type MidiInputPort, type MidiMessage } from '@miditools/core';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
@@ -167,6 +167,42 @@ describe('summaries and kept takes', () => {
     expect(end.data.input).toMatchObject({ kind: 'wait', chords: 3 });
     expect([end.result.advanced, end.result.expected, end.result.wrong, end.result.score]).toEqual([3, 6, 0, 100]);
     expect(end.result.events.map((e) => e.kind)).toEqual(['partial', 'filtered', 'advance', 'partial', 'advance', 'partial', 'advance', 'filtered', 'done']);
+    expect(judgeData(roundTrip(end.data), 'normal', true)).toEqual(end.result);
+  });
+
+  test('wait mode, a note arriving after a later-stamped one (two ports): judged in the order it moved the take, live and after', () => {
+    // Chord 1 is {kick 36, hat 42} at 0, chord 2 {snare 38, hat} at 480. Arrival order: kick 0 (120), snare 9 (20), hat
+    // 5 (40). Kick: partial. Snare 9: 9 ms after the kick (> 8), so no crosstalk source; not in chord 1: wrong. Hat 5:
+    // before the snare, so the snare is no source either; completes chord 1: advance. Stopped there: 1 chord, 2 of 2
+    // notes, 1 wrong: 100 × 2 / 3.
+    const r = rig('drum-crosstalk-voices');
+    const listeners: ((m: MidiMessage) => void)[] = [];
+    const input: MidiInputPort = {
+      id: 'two-ports',
+      name: 'two ports',
+      direction: 'input',
+      addListener(fn) {
+        listeners.push(fn);
+        return () => listeners.splice(listeners.indexOf(fn), 1);
+      },
+    } as MidiInputPort;
+    r.transport.start({ ...r.base, wait: true, input, player: null }, r.view);
+    const o = r.transport.origin;
+    const hit = (t: number, key: number, v: number) => listeners.forEach((fn) => fn({ data: new Uint8Array([0x99, key, v]), timeStamp: o + t }));
+    r.clock.advanceTo(o + 20);
+    hit(0, 36, 120);
+    hit(9, 38, 20);
+    hit(5, 42, 40);
+    // Live: the wrong snare is shown, and chord 1 is done (both its notes show as played).
+    const f = r.transport.frame(r.transport.position(r.clock.now()), -1000, 5000);
+    expect(f.extras.map((x) => x.key)).toEqual([38]);
+    expect(f.notes.filter((n) => n.status === 'on').map((n) => n.key).sort()).toEqual([36, 42]);
+    r.transport.stop();
+    const end = r.ends[0];
+    if (end.kind !== 'wait') throw new Error(end.kind);
+    expect(end.result.events.map((e) => e.kind)).toEqual(['partial', 'wrong', 'advance']);
+    expect([end.result.advanced, end.result.expected, end.result.wrong]).toEqual([1, 2, 1]);
+    expect(end.result.score).toBeCloseTo(200 / 3, 9);
     expect(judgeData(roundTrip(end.data), 'normal', true)).toEqual(end.result);
   });
 });
