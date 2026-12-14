@@ -1,14 +1,18 @@
 /**
- * Librarian (Librarian proposal §9): Devices, a device's screen with its backup, the Library and Compare. Only core
- * touches Web MIDI; the page asks for it with SysEx, after saying why. The demo synth is simulated in the page, so
- * everything can be tried, and tested, without hardware; ?simspeed=N runs it faster than real time.
+ * Librarian (Librarian proposal §9): Devices, a device's screen with its backup, Restore, a receive-only device's
+ * screen, the Library and Compare. Only core touches Web MIDI; the page asks for it with SysEx, after saying why. The
+ * demo synth and the receive-only demo FM are simulated in the page, so everything can be tried, and tested, without
+ * hardware; ?simspeed=N runs them faster than real time.
  */
-import { buildStorageDump, download, fillStorageWrite, MidiHub, simulatedDeviceFor, noteExport, pageClock, PROFILES_VERSION, profileLoader, safeName, zipFiles } from '@miditools/core';
+import { buildStorageDump, createReceiver, download, fillStorageWrite, MidiHub, simulatedDeviceFor, noteExport, pageClock, PROFILES_VERSION, profileLoader, safeName, zipFiles } from '@miditools/core';
 import type { DeviceProfile, MidiInputPort, MidiOutputPort, ProfileLoader, SysexPorts, TimerClock, SysexDevice } from '@miditools/core';
-import { h } from '@miditools/ui';
-import { DEMO_DEVICE_ID, DEMO_PROFILE, demoProgram, demoPrograms } from './demo';
+import { exportReminderBanner, h, type ExportReminderBanner } from '@miditools/ui';
+import { DEMO_DEVICE_ID, DEMO_FM_PROFILE, DEMO_PROFILE, demoProgram, demoPrograms } from './demo';
 import { askIdentity, recognise, replyDeviceId, replyFirmware } from './detect';
 import { DeviceView } from './device-view';
+import { receiveOnlyTypes } from './receive-only';
+import { ReceiveView } from './receive-view';
+import { RestoreView } from './restore-view';
 import { listBackups, loadBackup, type LibraryEntry } from './library';
 import { backupView, compareView, libraryView } from './library-view';
 import { writeMtlib, type Backup } from './mtlib';
@@ -16,6 +20,7 @@ import { readableTypes, typeWord } from './slots';
 import { state, type Ctx, type Device } from './common';
 
 const DEMO_NAME = 'Miditools Demo synth (simulated)';
+const DEMO_FM_NAME = 'Miditools Demo FM (simulated)';
 /** Byte 3 of the demo synth's dump request (F0 7D dev 11 bank slot F7). */
 const DEMO_DUMP_REQUEST = 0x11;
 /** Long enough for any test, short enough for a browser timer (which overflows past 2^31 - 1 ms). */
@@ -35,6 +40,17 @@ function inputFor(out: MidiOutputPort, inputs: MidiInputPort[]): MidiInputPort |
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** A screen that holds a device or a run: disposed when the address changes. */
+interface View {
+  readonly el: HTMLElement;
+  readonly device?: Device;
+  init(): Promise<void>;
+  dispose(): void;
+}
+
+/** A profile only sends to the device: a receive-only route and nothing to read. */
+const receivesOnly = (p: DeviceProfile) => receiveOnlyTypes(p).length > 0 && readableTypes(p).length === 0;
+
 export class App {
   readonly clock: TimerClock = pageClock(location.search);
   private readonly hub = new MidiHub({ sysex: true });
@@ -53,16 +69,46 @@ export class App {
     // Checked before the stored programs: a dump request while holding is kept instead of answered.
     rules: [{ match: (req) => this.holds(req), reply: () => [] }],
   });
+  /** The receive-only demo device: it keeps every message it gets (demoFmReceived). */
+  readonly demoFm = createReceiver({ clock: this.clock, name: DEMO_FM_NAME, sysex: true });
   private devices = new Map<string, Device>();
+  /** Published profiles of receive-only devices, which can't say who they are: picked by hand on the Devices screen. */
+  private receiveOnly: Promise<DeviceProfile[]> | null = null;
+  /** The page's one export reminder, so its "Not now" holds on every screen until the page is loaded again. */
+  private readonly reminderEl = h('div', { class: 'reminder' });
+  private reminder: ExportReminderBanner | null = null;
   /** Published profiles that can back something up, loaded once for recognising devices. */
   private profiles: Promise<DeviceProfile[]> | null = null;
-  private view: DeviceView | null = null;
+  private view: View | null = null;
   private main = h('main', { id: 'main', tabindex: -1 });
   private statusMsg = h('span', { class: 'msg', role: 'status', 'aria-live': 'polite' });
   private unsubscribe: (() => void)[] = [];
   /** Bumped on every route change, so a slow load never paints over a newer screen. */
   private ticket = 0;
-  private readonly onHash = () => this.route();
+  private readonly onHash = () => {
+    const l = this.leaving;
+    if (l) {
+      // A run that writes to a device can't be left halfway by moving away: put the address back and say why.
+      if (location.hash !== l.hash) {
+        history.replaceState(null, '', l.hash || location.pathname + location.search);
+        this.status(l.message);
+      }
+      return;
+    }
+    this.route();
+  };
+  /** While a restore or a send runs: the address it runs at and what to say when the musician tries to leave. */
+  private leaving: { hash: string; message: string } | null = null;
+  private readonly onBeforeUnload = (e: BeforeUnloadEvent) => {
+    e.preventDefault();
+    e.returnValue = '';
+  };
+  private readonly onTopClick = (e: MouseEvent) => {
+    if (!this.leaving || !(e.target instanceof Element) || !e.target.closest('a')) return;
+    e.preventDefault();
+    this.status(this.leaving.message);
+  };
+  private top = h('header', { id: 'top' });
   private readonly ctx: Ctx = {
     clock: this.clock,
     go: (hash) => (location.hash = hash),
@@ -77,12 +123,31 @@ export class App {
       this.portListeners.add(fn);
       return () => this.portListeners.delete(fn);
     },
+    devices: () => [...this.devices.values()],
+    exportReminder: () => {
+      void this.reminder?.refresh();
+      return this.reminderEl;
+    },
+    blockLeaving: (message) => {
+      this.leaving = message ? { hash: location.hash, message } : null;
+      if (message) window.addEventListener('beforeunload', this.onBeforeUnload);
+      else {
+        window.removeEventListener('beforeunload', this.onBeforeUnload);
+        this.status('');
+      }
+      for (const a of this.top.querySelectorAll('a')) {
+        if (message) a.setAttribute('aria-disabled', 'true');
+        else a.removeAttribute('aria-disabled');
+      }
+    },
   };
   private portListeners = new Set<() => void>();
 
   init(root: HTMLElement): void {
     this.hub.add(this.demo.output);
     this.hub.add(this.demo.input);
+    this.hub.add(this.demoFm.output);
+    this.reminder = exportReminderBanner(this.reminderEl, 'librarian', () => this.exportAll());
     const nav = h(
       'nav',
       { class: 'topnav', 'aria-label': 'Librarian' },
@@ -93,7 +158,7 @@ export class App {
       h(
         'div',
         { id: 'app' },
-        h('header', { id: 'top' }, h('a', { class: 'brand', href: '#/' }, 'Librarian'), h('span', { class: 'dim' }, 'Back up what is stored in your devices'), nav),
+        this.top,
         this.main,
         h('footer', { id: 'status' }, h('a', { href: '/' }, 'Miditools'), this.statusMsg, h('span', { class: 'spacer' }), h('span', { class: 'num' }, `Profile data ${PROFILES_VERSION}`)),
       ),
@@ -102,6 +167,8 @@ export class App {
       this.hub.onStatusChange(() => this.portsChanged()),
       this.hub.onStateChange(() => this.portsChanged()),
     );
+    this.top.replaceChildren(h('a', { class: 'brand', href: '#/' }, 'Librarian'), h('span', { class: 'dim' }, 'Back up what is stored in your devices'), nav);
+    this.top.addEventListener('click', this.onTopClick);
     window.addEventListener('hashchange', this.onHash);
     this.portsChanged();
     // Without a prompt, and only where access was given before.
@@ -112,12 +179,28 @@ export class App {
   /** Removes the page-lifetime listeners and takes the demo synth off the port list. */
   dispose(): void {
     window.removeEventListener('hashchange', this.onHash);
+    window.removeEventListener('beforeunload', this.onBeforeUnload);
+    this.top.removeEventListener('click', this.onTopClick);
     for (const u of this.unsubscribe) u();
     this.unsubscribe = [];
     this.view?.dispose();
     this.view = null;
     this.hub.remove(this.demo.output);
     this.hub.remove(this.demo.input);
+    this.hub.remove(this.demoFm.output);
+  }
+
+  /**
+   * Test hook (e2e): the demo FM's least time between two messages, ms. A long one holds the next send before it goes
+   * out, so a test can try to leave while sending runs, without depending on how fast the page runs.
+   */
+  demoFmPaceMs(ms: number): void {
+    receiveOnlyTypes(DEMO_FM_PROFILE)[0]!.recipe.pace_ms = ms;
+  }
+
+  /** Test hook (e2e): every message the receive-only demo device got, as bytes. */
+  demoFmReceived(): number[][] {
+    return this.demoFm.received.map((r) => r.data);
   }
 
   /** Test hook (e2e): pulls the demo synth's cable, as unplugging a device would. */
@@ -179,24 +262,42 @@ export class App {
     return this.profiles;
   }
 
+  private receiveOnlyProfiles(): Promise<DeviceProfile[]> {
+    if (!this.receiveOnly) {
+      this.receiveOnly = this.loader
+        .index()
+        .then((idx) => Promise.all(idx.profiles.filter((p) => p.known.storage).map((p) => this.loader.profile(p.id).catch(() => null))))
+        .then((list) => list.filter((p): p is DeviceProfile => !!p && receivesOnly(p)))
+        .catch(() => {
+          this.receiveOnly = null;
+          return [];
+        });
+    }
+    return this.receiveOnly;
+  }
+
   /** Brings the device list up to date with the ports, asking each new pair who it is. */
   private portsChanged(): void {
     const seen = new Set<string>();
-    const pairs: { key: string; name: string; ports: SysexPorts | null; simulated: boolean }[] = [];
+    const pairs: { key: string; name: string; ports: SysexPorts | null; output: MidiOutputPort; simulated: boolean; profile?: DeviceProfile }[] = [];
     if (this.hub.outputs().includes(this.demo.output) && this.demo.output.state === 'connected') {
-      pairs.push({ key: 'demo', name: DEMO_NAME, ports: { input: this.demo.input, output: this.demo.output }, simulated: true });
+      pairs.push({ key: 'demo', name: DEMO_NAME, ports: { input: this.demo.input, output: this.demo.output }, output: this.demo.output, simulated: true });
+    }
+    // It has no MIDI out, so it can't answer who it is: the page knows.
+    if (this.hub.outputs().includes(this.demoFm.output) && this.demoFm.output.state === 'connected') {
+      pairs.push({ key: 'demo-fm', name: DEMO_FM_NAME, ports: null, output: this.demoFm.output, simulated: true, profile: DEMO_FM_PROFILE });
     }
     for (const out of this.hub.outputs()) {
       if (out.kind === 'simulated' || out.state !== 'connected') continue;
       const input = inputFor(out, this.hub.inputs());
-      pairs.push({ key: `port:${out.id}`, name: out.name, ports: input ? { input, output: out } : null, simulated: false });
+      pairs.push({ key: `port:${out.id}`, name: out.name, ports: input ? { input, output: out } : null, output: out, simulated: false });
     }
     for (const p of pairs) {
       seen.add(p.key);
       if (this.devices.has(p.key)) continue;
-      const d: Device = { ...p, state: p.ports ? 'asking' : 'no-input', profile: null, deviceId: 0x7f };
+      const d: Device = { ...p, state: p.profile ? 'found' : p.ports ? 'asking' : 'no-input', profile: p.profile ?? null, deviceId: 0x7f };
       this.devices.set(p.key, d);
-      if (d.ports) void this.identify(d);
+      if (d.ports && !d.profile) void this.identify(d);
     }
     for (const k of [...this.devices.keys()]) if (!seen.has(k)) this.devices.delete(k);
     for (const fn of [...this.portListeners]) fn();
@@ -251,9 +352,15 @@ export class App {
     if (page === 'device') {
       const d = this.devices.get(parts[1] ?? '');
       if (!d) return show(state('Device unplugged', ['This device is no longer connected. Plug it back in, or pick another on the Devices screen.'], h('a', { class: 'btn', href: '#/' }, '← Devices')));
-      this.view = new DeviceView(d, this.ctx);
-      show(this.view.el);
-      void this.view.init();
+      const view: View = d.profile && receivesOnly(d.profile) ? new ReceiveView(d, this.ctx) : new DeviceView(d, this.ctx);
+      this.view = view;
+      show(view.el);
+      void view.init();
+    } else if (page === 'restore') {
+      const view = new RestoreView(this.ctx, parts[1] ?? '', parts[2]);
+      this.view = view;
+      show(view.el);
+      void view.init().catch(fail);
     } else if (page === 'library') libraryView(this.ctx, (focus) => this.route(focus)).then(show, fail);
     else if (page === 'backup') backupView(this.ctx, parts[1] ?? '').then(show, fail);
     else if (page === 'compare') compareView(this.ctx, parts[1] ?? '', parts[2] ?? '').then(show, fail);
@@ -294,7 +401,7 @@ export class App {
             'tr',
             {},
             h('td', {}, d.name),
-            h('td', {}, recognisedText(d)),
+            h('td', {}, recognisedText(d), this.pickByHand(d)),
             h('td', {}, d.profile ? canBackUp(d.profile) : '—'),
             h('td', { class: 'num' }, when ? new Date(when).toLocaleString() : 'Never'),
             h('td', {}, d.profile ? h('a', { class: 'btn', href: `#/device/${encodeURIComponent(d.key)}`, 'aria-label': `Open ${d.name}` }, 'Open') : null),
@@ -312,6 +419,36 @@ export class App {
         table,
       ),
     );
+  }
+
+  /**
+   * For a device that can't say who it is (no answer, or no input to hear one): a choice of the receive-only profiles,
+   * since such devices have no MIDI out at all. Null when there is nothing to choose.
+   */
+  private pickByHand(d: Device): HTMLElement | null {
+    if (d.simulated || d.profile || (d.state !== 'silent' && d.state !== 'no-input')) return null;
+    const box = h('span', { class: 'by-hand' });
+    void this.receiveOnlyProfiles().then((list) => {
+      if (!list.length) return;
+      const pick = h(
+        'select',
+        {
+          'aria-label': `Which device is ${d.name}?`,
+          onchange: () => {
+            const p = list.find((x) => x.id === pick.value);
+            if (!p) return;
+            d.profile = p;
+            d.state = 'found';
+            d.byHand = true;
+            this.renderDevices();
+          },
+        },
+        h('option', { value: '' }, 'It only receives: pick it…'),
+        list.map((p) => h('option', { value: p.id }, `${p.manufacturer} ${p.model}`)),
+      );
+      box.replaceChildren(' ', pick);
+    });
+    return box;
   }
 
   private async exportBackup(id: string): Promise<void> {
@@ -342,7 +479,7 @@ function recognisedText(d: Device): string {
     case 'asking':
       return 'Asking which device it is…';
     case 'found':
-      return `${d.profile!.manufacturer} ${d.profile!.model}${d.firmware ? `, firmware ${d.firmware}` : ''}`;
+      return `${d.profile!.manufacturer} ${d.profile!.model}${d.firmware ? `, firmware ${d.firmware}` : ''}${d.byHand ? ', picked by hand' : ''}`;
     case 'unknown':
       return 'Answered, but no profile can back it up yet';
     case 'silent':
@@ -352,8 +489,9 @@ function recognisedText(d: Device): string {
   }
 }
 
-/** "Programs (64 slots)", per item type the profile can read. */
+/** "Programs (64 slots)", per item type the profile can read; for a receive-only device, what it takes. */
 function canBackUp(p: DeviceProfile): string {
+  if (receivesOnly(p)) return `Nothing: it only receives ${receiveOnlyTypes(p).map((t) => typeWord(t.type, 2)).join(', ')}`;
   return readableTypes(p)
     .map((t) => {
       const n = (t.banks?.length ?? 1) * t.slots;
