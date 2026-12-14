@@ -3,25 +3,29 @@
  * `webkitdirectory` input, and writing falls to the tool (a download or a ZIP), since no other browser can write
  * into a user folder.
  *
- * Call writeToFolder and readFolder straight from a user gesture (a click or a key press handler, before any other
+ * Call writeToFolder, readFolder and readFolderTree straight from a user gesture (a click or a key press handler, before any other
  * await): browsers open the folder picker and the file input only then, and refuse them otherwise.
  */
 import { uniqueNames, type NamedFile } from './zip';
 
-interface Writable {
+export interface Writable {
   write(d: BlobPart): Promise<void>;
   close(): Promise<void>;
 }
-interface FileEntry {
+/** The part of FileSystemFileHandle used here. */
+export interface FileEntry {
   kind: 'file';
   name: string;
   getFile(): Promise<File>;
+  createWritable(): Promise<Writable>;
 }
-/** The part of FileSystemDirectoryHandle used here; also what a test passes in place of the browser's picker. */
+/** The part of FileSystemDirectoryHandle used here; also what a test passes in place of the browser's picker (see simulatedFolder). */
 export interface FolderHandle {
+  kind: 'directory';
   name: string;
-  values(): AsyncIterable<FileEntry | { kind: 'directory'; name: string }>;
-  getFileHandle(name: string, o: { create: boolean }): Promise<{ createWritable(): Promise<Writable> }>;
+  values(): AsyncIterable<FileEntry | FolderHandle>;
+  getFileHandle(name: string, o?: { create?: boolean }): Promise<FileEntry>;
+  getDirectoryHandle(name: string, o?: { create?: boolean }): Promise<FolderHandle>;
 }
 export type FolderPicker = (o: { mode: 'read' | 'readwrite' }) => Promise<FolderHandle>;
 
@@ -90,6 +94,42 @@ export async function readFolder(match?: RegExp, picker: FolderPicker | undefine
   if (!files) return null;
   // webkitRelativePath is "folder/name" for the folder's own files, "folder/sub/name" for a subfolder's.
   return files.filter((f) => f.webkitRelativePath.split('/').length <= 2 && keep(f.name)).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** A file under a picked folder; `path` is "/"-separated and relative to that folder. */
+export interface TreeFile {
+  path: string;
+  file: File;
+}
+
+/**
+ * Every file under a folder the user picks, subfolders included, sorted by path; call it from a user gesture. With
+ * File System Access the picker is used; elsewhere a `webkitdirectory` input. Null when the user cancels.
+ */
+export async function readFolderTree(picker: FolderPicker | undefined = browserPicker()): Promise<TreeFile[] | null> {
+  const out: TreeFile[] = [];
+  if (picker) {
+    let dir: FolderHandle;
+    try {
+      dir = await picker({ mode: 'read' });
+    } catch (e) {
+      if (cancelled(e)) return null;
+      throw e;
+    }
+    const walk = async (d: FolderHandle, prefix: string): Promise<void> => {
+      for await (const entry of d.values()) {
+        if (entry.kind === 'file') out.push({ path: prefix + entry.name, file: await entry.getFile() });
+        else await walk(entry, prefix + entry.name + '/');
+      }
+    };
+    await walk(dir, '');
+  } else {
+    const files = await pickWithInput();
+    if (!files) return null;
+    // webkitRelativePath starts with the picked folder's own name, which the paths leave out.
+    for (const file of files) out.push({ path: file.webkitRelativePath.split('/').slice(1).join('/'), file });
+  }
+  return out.sort((a, b) => a.path.localeCompare(b.path));
 }
 
 function pickWithInput(): Promise<File[] | null> {

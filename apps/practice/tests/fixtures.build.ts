@@ -85,6 +85,11 @@ const HATS = Array.from({ length: 16 }, (_, k) => 240 * k);
 const KICKS = [0, 960, 1920, 2880];
 const SNARES = [480, 1420, 1440, 2400, 3340, 3360];
 
+// Crosstalk onto another voice, 2 bars: kick (36) on 1 and 3, snare (38) on 2 and 4, closed hat (42) on every beat.
+const VOICE_KICKS = [0, 960, 1920, 2880];
+const VOICE_SNARES = [480, 1440, 2400, 3360];
+const VOICE_HATS = Array.from({ length: 8 }, (_, k) => 480 * k);
+
 // Against the grid: 16 sixteenths (120 ms apart) with these offsets.
 const GRID = [0, 5, -5, 10, -10, 15, -15, 20, -20, 25, -25, 30, -30, 50, -50, 0];
 
@@ -249,6 +254,69 @@ export const practiceCases: Record<string, PracticeCase> = {
       // Kept hits: kicks 4 × 120 + 90 → 114; snares 100,60,100,100,60,100 → 86.6667; hats 15 × 80 → 80.
       velocity_by_key: { '36': t(114, 0.001), '38': t(86.6667, 0.001), '42': t(80, 0.001) },
       // Bar 1 is perfect; bar 2 holds the miss (hat 3120) and the extra (kick 3600).
+      worst_bar: 2,
+    },
+  },
+  'drum-crosstalk-voices': {
+    description:
+      'Two bars of kick on 1 and 3, snare on 2 and 4, hats on every beat. Kick crosstalk onto the snare 4 ms after ' +
+      'each kick at level 0.3 (player option), where no snare is written: dropped. The first hat, written with the ' +
+      'kick, is played soft 5 ms after it: kept. The last kick is harder and also crosstalks onto a tom 6 ms later at ' +
+      'level 0.6 (player option): too loud for crosstalk, so an extra. One snare 30 ms late.',
+    input: () =>
+      smf([
+        conductor(),
+        [
+          name('Drums'),
+          ...VOICE_KICKS.flatMap((at) => note(at, 30, 36, 120, 9)),
+          ...VOICE_SNARES.flatMap((at) => note(at, 30, 38, 100, 9)),
+          ...VOICE_HATS.flatMap((at) => note(at, 30, 42, 80, 9)),
+        ],
+      ]),
+    take: () =>
+      smf([
+        conductor(),
+        [
+          name('Take'),
+          // Kicks exact: 120 (crosstalk onto the snare only), the last 127 (onto the snare and the tom).
+          ...VOICE_KICKS.flatMap((at) => note(at, 30, 36, at === 2880 ? 127 : 120, 9)),
+          // Snares exact but the one at 1440, played at 1470.
+          ...VOICE_SNARES.flatMap((at) => note(at === 1440 ? 1470 : at, 30, 38, 100, 9)),
+          // Hats exact at 80, but the first: a soft 40 at 5, 5 ms after the kick at 0.
+          ...VOICE_HATS.flatMap((at) => (at === 0 ? note(5, 30, 42, 40, 9) : note(at, 30, 42, 80, 9))),
+        ],
+      ]),
+    mode: { kind: 'part', drums: true },
+    player: {
+      crosstalk: [
+        { from: 36, to: 38, minVelocity: 100, afterMs: 4, level: 0.3 },
+        { from: 36, to: 45, minVelocity: 125, afterMs: 6, level: 0.6 },
+      ],
+    },
+    expect: {
+      // Expected 4 kicks + 4 snares + 8 hats = 16, all played.
+      // Crosstalk snares at 4, 964, 1924 (round(120 × 0.3) = 36) and 2884 (round(127 × 0.3) = 38): each ≤ 8 ms after
+      // a kept kick, ≤ 50 % of it (36 ≤ 60, 38 ≤ 63.5), the nearest written snare ≥ 476 ms away (Close is 45): filtered 4.
+      // Hat at 5 (40): 5 ms after the kick (40 ≤ 60), but the hat written at 0 is within 45 ms: kept, +5, On.
+      // Tom at 2886 (round(127 × 0.6) = 76): 6 ms after the kick (76 > 63.5) and the hat at 2880 (76 > 40): kept;
+      // no tom is written, so it is the one extra.
+      on: 15, close: 1, off: 0, missed: 0, extras: 1, filtered: 4,
+      // Credit 15 + 0.7 (snare +30: 20 < 30 ≤ 45) = 15.7; 100 × 15.7 / (16 + 1) = 92.3529.
+      score: t(92.3529, 0.01),
+      notes_pct: t(100, 0.001),
+      // Offsets: hat +5, snare +30, 14 × 0. Mean 35 / 16 = 2.1875.
+      push_pull_ms: t(2.1875, 0.001),
+      // Sum of squares 25 + 900 = 925; variance 925 / 16 − 2.1875² = 53.0273; SD 7.2820. 16 samples, ≤ 15 → tight.
+      spread_ms: t(7.282, 0.001),
+      verdict: 'tight',
+      // Kick 0; snare 30 / 4 = 7.5; hat 5 / 8 = 0.625; tom only an extra.
+      push_pull_by_key: { '36': t(0, 0.001), '38': t(7.5, 0.001), '42': t(0.625, 0.001), '45': null },
+      // Snare: 900 / 4 − 7.5² = 168.75, √ = 12.9904; hat: 25 / 8 − 0.625² = 2.7344, √ = 1.6536.
+      spread_by_key: { '36': t(0, 0.001), '38': t(12.9904, 0.001), '42': t(1.6536, 0.001), '45': null },
+      // Kept hits: kicks (3 × 120 + 127) / 4 = 121.75; snares 4 × 100 (crosstalk filtered) = 100;
+      // hats (40 + 7 × 80) / 8 = 75; tom 76.
+      velocity_by_key: { '36': t(121.75, 0.001), '38': t(100, 0.001), '42': t(75, 0.001), '45': t(76, 0.001) },
+      // Bar 1: credit 7.7 of 8 = 96.25; bar 2: 8 of 8 + the tom extra = 88.89.
       worst_bar: 2,
     },
   },

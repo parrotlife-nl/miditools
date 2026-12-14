@@ -205,7 +205,7 @@ Packs are CC0 (*Core and conventions* §6); more can be added by dropping files 
 Per *Core and conventions* §7 (dark studio variant), plus:
 
 - **One glance:** during a take, only the part and the hit feedback; numbers come after the take.
-- **Grades in lightness** of the one data colour (On darkest… Off lightest), misses in the amber accent; grade also shown by mark or symbol.
+- **Grades in lightness** of the one data colour (On darkest… Off lightest), misses and hits beyond tolerance in the accent (`--accent`); grade also shown by mark or symbol.
 - **Honest feedback:** a low score always comes with *where* and *why*; no confetti, no praise copy, no game-style explosions.
 - **Practice states:** not calibrated, input unplugged mid-take, file without notes on the chosen track, part out of the keyboard's range.
 

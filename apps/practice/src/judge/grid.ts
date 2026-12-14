@@ -2,7 +2,7 @@
 import { PPQ, RETRIGGER_FILTER_MS, gradeForOffset, msToTick, tickToMs, type Strictness, type TempoMap } from '@miditools/core';
 import { isCalibrated, type CalibratedTake } from './calibrate';
 import { creditFor, summarise } from './judge';
-import { filterRetriggers } from './retrigger';
+import { filterPads } from './retrigger';
 import type { NoteResult, TakeResult } from './types';
 
 export type Subdivision = '8th' | '16th' | 'triplet';
@@ -40,7 +40,8 @@ export function judgeGrid(take: CalibratedTake, options: GridOptions): TakeResul
   if (!isCalibrated(take)) throw new TypeError('judgeGrid: the take must come from calibrate()');
   const strictness = options.strictness ?? 'normal';
   const perBar = (options.beatsPerBar ?? 4) * PPQ;
-  const { kept, dropped } = filterRetriggers(take.notes, options.retriggerMs ?? RETRIGGER_FILTER_MS);
+  // No expected notes to tell crosstalk from a ghost note, so only the retrigger filter applies.
+  const { kept, dropped } = filterPads(take.notes, null, options.retriggerMs ?? RETRIGGER_FILTER_MS);
   const notes: NoteResult[] = kept.map((p, id) => {
     const line = nearestGridLine(p.t, options.subdivision, options.tempoMap);
     const offsetMs = p.t - line.t;

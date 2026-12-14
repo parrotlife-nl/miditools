@@ -12,7 +12,7 @@ import { bestPerTempo } from '../src/progress/line';
 import type { FullTake, TakeMeta, TakeSummary } from '../src/progress/record';
 import { loadFullTakes, loadHistory, mergeAll, saveSettings, saveTake } from '../src/progress/store';
 import { replaySize } from '../src/view/replay';
-import { defaultRoles, partNotes, readSong } from '../src/song';
+import { defaultRoles, partNotes, playsDrums, readSong } from '../src/song';
 import { Transport, type TakeEnd, type TakeSetup } from '../src/transport';
 import { note, smf } from './fixtures.build';
 
@@ -238,7 +238,7 @@ test('a plain take of a one-bar file at 100 BPM keeps its tempo in the MIDI file
   const roles = defaultRoles(song.rows);
   const expected = partNotes(song, roles);
   const setup: TakeSetup = {
-    song, roles, expected, grid: null, strictness: 'normal', countInBars: 0, metronome: false, tempoPct: 100, loop: null, wait: false,
+    song, roles, expected, drums: playsDrums(song.rows, roles), grid: null, strictness: 'normal', countInBars: 0, metronome: false, tempoPct: 100, loop: null, wait: false,
     latencyMs: 0, precisionFloorMs: 0, input: null, sound: null, clockOutput: null, player: null,
   };
   transport.start(setup, expected.map((e) => ({ id: e.id, t: e.t, end: e.t + 100, key: Number(e.key), track: 0 })));

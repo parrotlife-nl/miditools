@@ -32,6 +32,7 @@ function rig(over: Partial<TakeSetup>) {
       song,
       roles,
       expected,
+      drums: false,
       grid: null,
       strictness: 'normal',
       countInBars: 0,

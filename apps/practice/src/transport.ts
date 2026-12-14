@@ -95,6 +95,8 @@ export interface TakeSetup {
   roles: Readonly<Record<string, Role>>;
   /** The part's expected notes, ms of the piece at 100 %. */
   expected: readonly ExpectedNote[];
+  /** The part played is drums: judging drops crosstalk onto another voice (§9.3). */
+  drums: boolean;
   /** Against the grid: subdivision and tempo (the tempo % already applied). */
   grid: { subdivision: Subdivision; bpm: number } | null;
   strictness: Strictness;
@@ -439,7 +441,7 @@ export class Transport {
       barStarts: s.loop ? passBarStarts(s.loop.range.from, plan.barStarts) : plan.barStarts,
       from,
       to,
-      live: new LiveJudge(plan.expected, { strictness: s.strictness, latencyMs: s.latencyMs }),
+      live: new LiveJudge(plan.expected, { strictness: s.strictness, latencyMs: s.latencyMs, drums: s.drums }),
       result: null,
       silent: false,
       deferred: false,
@@ -525,7 +527,7 @@ export class Transport {
 
   private judgePass(p: Pass): TakeResult {
     const s = this.setup!;
-    return judge(p.plan.expected, this.passTake(p), { strictness: s.strictness, precisionFloorMs: s.precisionFloorMs, barStarts: p.barStarts });
+    return judge(p.plan.expected, this.passTake(p), { strictness: s.strictness, drums: s.drums, precisionFloorMs: s.precisionFloorMs, barStarts: p.barStarts });
   }
 
   /**
@@ -634,7 +636,7 @@ export class Transport {
     if (s.grid) return judgeGrid(take, { subdivision: s.grid.subdivision, tempoMap: [{ at: 0, bpm: s.grid.bpm }], strictness: s.strictness, precisionFloorMs: s.precisionFloorMs });
     const p = this.passes[0];
     const expected = until === null ? p.plan.expected : p.plan.expected.filter((e) => e.t <= until);
-    return judge(expected, take, { strictness: s.strictness, precisionFloorMs: s.precisionFloorMs, barStarts: p.barStarts });
+    return judge(expected, take, { strictness: s.strictness, drums: s.drums, precisionFloorMs: s.precisionFloorMs, barStarts: p.barStarts });
   }
 
   private setFinal(r: TakeResult) {

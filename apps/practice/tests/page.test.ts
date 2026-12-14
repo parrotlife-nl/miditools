@@ -159,7 +159,7 @@ describe('take panel', () => {
   const exp = (list: [t: number, key: number, bar: number][], track = 1): ExpectedNote[] => list.map(([t, key, bar], id) => ({ id, t, key, bar, track }));
   const pl = (t: number, key: number): PlayedNote => ({ t, key, velocity: 90 });
   const run = (e: ExpectedNote[], p: PlayedNote[], strictness: 'normal' | 'relaxed' = 'normal'): TakeResult =>
-    judge(e, calibrate(p, 0), { precisionFloorMs: 0, barStarts: BARS, strictness });
+    judge(e, calibrate(p, 0), { drums: false, precisionFloorMs: 0, barStarts: BARS, strictness });
   const opts = { drums: false, nameOf: (k: number | string) => `key ${k}`, trackName: (t: number) => (t === 1 ? 'Keys' : `T${t}`), precisionFloorMs: 0 };
 
   // Two bars of eighths (8 per bar), keys 60 … 75.
@@ -288,7 +288,7 @@ describe('live grading where windows touch', () => {
   const grades = (live: LiveJudge, n: number) => Array.from({ length: n }, (_, id) => live.grade(id));
 
   test('72 at 0 and 120, played −70 then 60: −70 pairs with 0, 60 with 120 (both Off)', () => {
-    const live = new LiveJudge(ex([0, 120]), { strictness: 'normal', latencyMs: 0 });
+    const live = new LiveJudge(ex([0, 120]), { strictness: 'normal', latencyMs: 0, drums: false });
     live.add({ t: -70, key: 72, velocity: 90 });
     live.add({ t: 60, key: 72, velocity: 90 });
     expect(grades(live, 2)).toEqual([
@@ -299,7 +299,7 @@ describe('live grading where windows touch', () => {
 
   test('72 at 0, 120, 240, played 60 and 180 on the midpoints: the earlier notes take them, 240 stays open', () => {
     // Every candidate is ±60; fewest options first, then the earlier expected note: 0 ← 60, 120 ← 180.
-    const live = new LiveJudge(ex([0, 120, 240]), { strictness: 'normal', latencyMs: 0 });
+    const live = new LiveJudge(ex([0, 120, 240]), { strictness: 'normal', latencyMs: 0, drums: false });
     live.add({ t: 60, key: 72, velocity: 90 });
     live.add({ t: 180, key: 72, velocity: 90 });
     expect(grades(live, 3)).toEqual([{ grade: 'off', offsetMs: 60 }, { grade: 'off', offsetMs: 60 }, null]);
@@ -307,7 +307,7 @@ describe('live grading where windows touch', () => {
   });
 
   test('latency is subtracted once and a retrigger within 8 ms is dropped', () => {
-    const live = new LiveJudge(ex([0]), { strictness: 'normal', latencyMs: 30 });
+    const live = new LiveJudge(ex([0]), { strictness: 'normal', latencyMs: 30, drums: false });
     live.add({ t: 30, key: 72, velocity: 90 });
     live.add({ t: 37, key: 72, velocity: 40 });
     expect(live.grade(0)).toEqual({ grade: 'on', offsetMs: 0 });
