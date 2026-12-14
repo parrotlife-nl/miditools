@@ -187,7 +187,7 @@ describe('MIDI backups and the bundle of all backups', () => {
     expect((await readMtlib(await z.blob(z.entries[1]!))).manifest.created).toBe('2026-12-14T10:00:40.000Z');
   });
 
-  test('a library over the limit is split before anything is hashed: parts in order, each under the limit; one too big for any ZIP goes alone', async () => {
+  test('a library over the limit is split before anything is hashed: parts in order, each under the limit; a part of one .mtlib is that file, not hashed', async () => {
     const backups = await Promise.all([1, 2, 3, 4, 5].map((m) => sysex(`2026-12-14T10:0${m}:00.000Z`)));
     const sizes = await Promise.all(backups.map(async (b) => (await writeMtlib(b)).size));
     // Every .mtlib has the same size and a name of 35 bytes ("Acme Testbox 2026-12-14 10-01.mtlib"): in a ZIP it costs its
@@ -199,23 +199,33 @@ describe('MIDI backups and the bundle of all backups', () => {
     expect(parts.map((p) => [p.name, p.alone, p.files.map((f) => f.path.slice(-10))])).toEqual([
       ['Librarian backups, part 1 of 3.zip', false, ['0-01.mtlib', '0-02.mtlib']],
       ['Librarian backups, part 2 of 3.zip', false, ['0-03.mtlib', '0-04.mtlib']],
-      ['Librarian backups, part 3 of 3.zip', false, ['0-05.mtlib']],
+      ['Librarian backups, part 3 of 3 - Acme Testbox 2026-12-14 10-05.mtlib', true, ['0-05.mtlib']],
     ]);
-    for (const p of parts) {
+    for (const p of parts.slice(0, 2)) {
       const blob = await bundlePartBlob(p, (n) => (hashed += n));
       expect(blob.size).toBeLessThanOrEqual(22 + 2 * cost);
-      expect((await openZip(blob, LIMITS)).entries.length).toBe(p.files.length);
+      expect((await openZip(blob, LIMITS)).entries.length).toBe(2);
     }
-    expect(hashed).toBe(5 * sizes[0]!);
-    // A limit one byte under what a ZIP of one needs: every .mtlib is its own download, as it is, not hashed.
+    expect(hashed).toBe(4 * sizes[0]!);
+    // The part of one: the .mtlib itself, its bytes never streamed.
+    expect(await bundlePartBlob(parts[2]!, () => (hashed = -1))).toBe(parts[2]!.files[0]!.data);
+    expect(hashed).toBe(4 * sizes[0]!);
+    // A limit one byte under what a ZIP of one needs: every .mtlib is its own download.
     const alone = await planBundle(backups.slice(0, 2), 22 + cost - 1);
     expect(alone.map((p) => [p.name, p.alone])).toEqual([
-      ['Librarian backups, part 1 of 2.mtlib', true],
-      ['Librarian backups, part 2 of 2.mtlib', true],
+      ['Librarian backups, part 1 of 2 - Acme Testbox 2026-12-14 10-01.mtlib', true],
+      ['Librarian backups, part 2 of 2 - Acme Testbox 2026-12-14 10-02.mtlib', true],
     ]);
-    expect(await bundlePartBlob(alone[1]!, () => (hashed = -1))).toBe(alone[1]!.files[0]!.data);
-    expect(hashed).not.toBe(-1);
   });
+
+  test('a library of one backup exports as its .mtlib, under its own name, not hashed', async () => {
+    const parts = await planBundle([await sysex()]);
+    expect(parts.map((p) => [p.name, p.alone])).toEqual([['Acme Testbox 2026-12-14 10-00.mtlib', true]]);
+    let hashed = 0;
+    expect(await bundlePartBlob(parts[0]!, (n) => (hashed += n))).toBe(parts[0]!.files[0]!.data);
+    expect(hashed).toBe(0);
+  });
+
 });
 
 describe('what was stored is checked against the hashes taken at backup', () => {

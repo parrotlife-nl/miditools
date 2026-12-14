@@ -525,7 +525,11 @@ export class App {
         return all;
       },
       save: (blob, name) => download(blob, name, 'application/zip'),
-      exported: () => noteExport('librarian'),
+      // The last part of several downloads long after Export was clicked: the banner is asked again then.
+      exported: async () => {
+        await noteExport('librarian');
+        void this.reminder?.refresh();
+      },
     });
   }
 }

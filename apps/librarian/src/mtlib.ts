@@ -278,11 +278,11 @@ export async function writeMtlib(b: Backup): Promise<Blob> {
 export const mtlibFileName = (b: Backup) =>
   `${safeName(`${b.manifest.device.manufacturer} ${b.manifest.device.model} ${b.manifest.created.slice(0, 16).replace('T', ' ').replace(':', '-')}`)}.mtlib`;
 
-/** One download of Export all: a ZIP of .mtlib files, or one .mtlib alone when it is too big to go in a ZIP. */
+/** One download of Export all: a ZIP of .mtlib files, or one .mtlib as it is when it is the part's only one. */
 export interface BundlePart {
   name: string;
   files: { path: string; data: Blob }[];
-  /** The one .mtlib of this part is downloaded as it is (its size and a ZIP around it would pass 4 GiB). */
+  /** The part's one .mtlib is downloaded as it is, neither hashed nor wrapped. */
   alone: boolean;
 }
 
@@ -292,7 +292,8 @@ const nameBytes = (s: string) => new TextEncoder().encode(s).length;
  * Export all, planned from the sizes before anything is read: every backup as its own .mtlib (laid out around its
  * files, not read), in as few ZIPs as keep each under core's limits (MTLIB_MAX_BYTES with the ZIP's headers, 76 bytes
  * and the name twice per file and 22 at the end; MTLIB_MAX_ENTRIES), in the library's order. Several parts are named
- * "Librarian backups, part 1 of 3.zip" and so on. Two backups of one device made in one minute share a name, and a
+ * "Librarian backups, part 1 of 3.zip" and so on; a part of one .mtlib is that file, "Librarian backups, part 2 of 3 -
+ * <its name>.mtlib" (its own name when it is the only part). Two backups of one device made in one minute share a name, and a
  * ZIP holds one file per name (ignoring case): the later ones get " (2)", " (3)".
  */
 export async function planBundle(backups: readonly Backup[], maxBytes = MTLIB_MAX_BYTES): Promise<BundlePart[]> {
@@ -305,27 +306,30 @@ export async function planBundle(backups: readonly Backup[], maxBytes = MTLIB_MA
     taken.add(path.toLowerCase());
     files.push({ path, data: await writeMtlib(b) });
   }
-  const groups: { files: typeof files; alone: boolean }[] = [];
+  const groups: { files: typeof files }[] = [];
   let open: { files: typeof files; bytes: number } | null = null;
   for (const f of files) {
     const cost = f.data.size + 76 + 2 * nameBytes(f.path);
     if (22 + cost > maxBytes) {
-      groups.push({ files: [f], alone: true });
+      groups.push({ files: [f] });
       open = null;
       continue;
     }
     if (!open || open.bytes + cost > maxBytes || open.files.length >= MTLIB_MAX_ENTRIES) {
       open = { files: [], bytes: 22 };
-      groups.push({ files: open.files, alone: false });
+      groups.push({ files: open.files });
     }
     open.files.push(f);
     open.bytes += cost;
   }
+  // A part of one .mtlib is that file as it is: a ZIP around it would cost a hash of all of it and add nothing.
   const n = groups.length;
-  return groups.map((g, i) => ({
-    ...g,
-    name: n === 1 ? (g.alone ? g.files[0]!.path : 'Librarian backups.zip') : `Librarian backups, part ${i + 1} of ${n}.${g.alone ? 'mtlib' : 'zip'}`,
-  }));
+  return groups.map((g, i) => {
+    const alone = g.files.length === 1;
+    const own = g.files[0]!.path;
+    const name = n === 1 ? (alone ? own : 'Librarian backups.zip') : alone ? `Librarian backups, part ${i + 1} of ${n} - ${own}` : `Librarian backups, part ${i + 1} of ${n}.zip`;
+    return { files: g.files, alone, name };
+  });
 }
 
 /**
