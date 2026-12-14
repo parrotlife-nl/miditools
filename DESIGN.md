@@ -57,13 +57,13 @@ Defined once, in `packages/ui/src/tokens.css`, with these values. No colour, fon
 Rules:
 
 - Weights 400 and 600 only. Nothing smaller than 12px, canvas text included: canvases read the tokens at runtime.
-- Layout widths use the panel and bar tokens; every other size is on the spacing or type scale.
-- Paper stays black on white in every tool and theme, identical to the PDF.
+- Spacing and type use the scales; layout widths and heights use the bar, control and panel tokens. The fixed sizes in the component table below are the only other sizes.
+- Paper stays black on white in every tool, identical to the PDF.
 - Contrast at least 4.5:1 for text.
 
 ## App shell
 
-Every tool page is one grid of five regions, the same in all seven tools. What goes in each region: [`docs/ui-conventions.md`](docs/ui-conventions.md) §2.
+Every tool page is one grid of seven regions, the same in all seven tools. What goes in each region: [`docs/ui-conventions.md`](docs/ui-conventions.md) §2.
 
 ```
 ┌ app bar (--appbar-h) ─────────────────────────────────────────────────────────────────────────────┐
@@ -86,7 +86,8 @@ Every tool page is one grid of five regions, the same in all seven tools. What g
 - Regions a tool doesn't need are left out, never left empty. A tool bar with nothing in it is left out too.
 - Only the main area and the panels scroll.
 - A collapsed panel is a 28px strip with its title written vertically.
-- Below 1100px the three columns become tabs above the main area; below 1000px the tagline and the status bar's key hints are hidden.
+- Below 1100px the three columns become tabs above the main area and the tagline is hidden; below 1000px the status bar's key hints are hidden.
+- No modal dialogs for everyday actions: options open in the right panel or a popover.
 
 **Score in the shell.** Score's main area has four states: **Connect** (the start card), **Recording** (the live piano roll), **Review** (the paper), and **Export**, which is the Export menu, whose PDF options open in the right panel.
 

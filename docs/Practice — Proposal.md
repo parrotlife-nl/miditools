@@ -93,7 +93,7 @@ For learning a part.
 
 ## 8. Practice aids and transport
 
-- **Wait mode** (notes and timing only): playback stops at each expected note or chord until it is played; wrong notes are shown but don't advance. Takes in wait mode score notes only.
+- **Wait mode** (only in the notes and timing mode): playback stops at each expected note or chord until it is played; wrong notes are shown but don't advance. Takes in wait mode score notes only.
 - **Loop:** drag a range in the overview strip, or use "loop worst bars" after a take. Each pass of the loop counts as one take.
 - **Slow down / speed up:** 25–120%. Optional **speed trainer**: after a pass that scores at least 90, the tempo goes up 5% until 100%.
 - **Metronome and count-in:** count-in of 1 or 2 bars, accent on beat 1, click on or off during the take; volume separate from the backing.
@@ -202,10 +202,10 @@ Packs are CC0 (*Core and conventions* §6); more can be added by dropping files 
 
 ## 13. UI and design principles
 
-Per *Core and conventions* §7 (dark studio variant), plus:
+Per *Core and conventions* §7, plus:
 
 - **One glance:** during a take, only the part and the hit feedback; numbers come after the take.
-- **Grades in lightness** of the one data colour (On darkest… Off lightest), misses and hits beyond tolerance in the accent (`--accent`); grade also shown by mark or symbol.
+- **Grades in lightness** of the one data colour (On darkest… Off lightest), misses in the accent (`--accent`), extra notes dim (`--text-dim`); grade also shown by mark or symbol. Colours: the `--grade-*` tokens in `DESIGN.md`.
 - **Honest feedback:** a low score always comes with *where* and *why*; no confetti, no praise copy, no game-style explosions.
 - **Practice states:** not calibrated, input unplugged mid-take, file without notes on the chosen track, part out of the keyboard's range.
 

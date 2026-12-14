@@ -26,7 +26,7 @@ Where they conflict: simple by default, power one step away (one click, one key 
 
 ### 2.1 Layout
 
-Every tool page is one grid of five regions: app bar, tool bar, notice bar, left panel, main area, right panel, status bar (drawing and sizes: `DESIGN.md`, App shell). Score is the reference for structure; the other tools fill the same regions.
+Every tool page is one grid of seven regions: app bar, tool bar, notice bar, left panel, main area, right panel, status bar (drawing and sizes: `DESIGN.md`, App shell). Score is the reference for structure; the other tools fill the same regions.
 
 - Regions a tool doesn't need are left out, never left empty: Librarian has no left or right panel; Profiles has no right panel; Timing and Profiles have no transport.
 - Nothing scrolls but the main area and the panels. The app bar, tool bar and status bar stay put.
@@ -69,19 +69,19 @@ Left to right:
 | Left | What you work **from**: sources, lists, navigation | Score voices, Toolbox files and recipes, Timing tests, Profiles filters and sections |
 | Right | What you work **on**: inspector, options, results | Score selection and settings, Toolbox operations and history, Timing report, Practice take, Analyzer card library |
 
-- Widths: left `--panel-left` (240px), right `--panel-right` (280px); a results panel with charts may use `--panel-right-wide` (320px: Timing report, Practice take).
-- Each panel has a header row: title (`--fs-title`) and a collapse button at its outer edge (`‹` on the left panel, `›` on the right; `aria-expanded`; `aria-label="Hide <title>"` / `"Show <title>"`). Collapsed, the panel becomes a 28px strip with the vertical title, which expands it on click. Analyzer's `Cards ›` button is the reference.
+- Widths: left `--panel-left`, right `--panel-right`; a results panel with charts may use `--panel-right-wide` (Timing report, Practice take).
+- Each panel has a header row: title (`--fs-title`) and a collapse button at its outer edge (`‹` on the left panel, `›` on the right; `aria-expanded`; `aria-label="Hide <title>"` / `"Show <title>"`). Collapsed, the panel becomes a strip with the vertical title (`DESIGN.md`), which expands it on click. Analyzer's `Cards ›` button is the reference.
 - Keys: `[` toggles the left panel, `]` the right panel (§5).
 - Collapsed state is kept per tool in `localStorage` (`miditools.<tool>.panels`).
 - A panel's content can switch (Score's inspector shows Selection, Shelf or About): the header title says which, and `Esc` returns to the default view.
 
 ### 2.5 Narrow windows
 
-Below 1100px the three columns become tabs above the main area, named after the panel titles (`Voices | Score | Selection`); Toolbox's `Files | Editor | Operations` is the reference. Below 1000px the tagline and the key hints in the status bar are hidden.
+Below 1100px the three columns become tabs above the main area, named after the panel titles (`Voices | Score | Selection`); Toolbox's `Files | Editor | Operations` is the reference. The tagline is hidden below 1100px, the key hints in the status bar below 1000px.
 
 ### 2.6 Status bar
 
-28px, `--frame-1`, `--fs-label`. Left to right:
+`--status-h`, `--frame-1`, `--fs-label`. Left to right:
 
 1. **Context** (`--font-num` for numbers): what is connected or open. `Input: Demo sequencer`, `26 notes · 2 tracks`, `13 of 13 devices`. Score is the reference.
 2. **Message** (`role="status"`, `aria-live="polite"`): the last thing that happened, in past tense (`Recorded 5 s. Transcribed 3 bars.`, `Exported the run.`). Errors use `--accent` text with the word `Error:` first; never colour alone.
