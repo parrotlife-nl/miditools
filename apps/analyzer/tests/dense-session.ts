@@ -1,9 +1,9 @@
-/** A dense 60-minute session at 120 BPM, for the speed test and the snapshot benchmark. */
+/** A dense session at 120 BPM (4 beats of 500 ms a bar), for the speed test and the snapshot benchmark. */
 import type { EngineInput } from '../src/engine';
 
 export const BEAT_MS = 500;
-export const BARS = 1800;
-export const END_MS = BARS * 4 * BEAT_MS;
+/** Where a session of this many bars ends. */
+export const endMs = (bars: number) => bars * 4 * BEAT_MS;
 
 /** Deterministic noise in [-1, 1). */
 function noise(seed: number): () => number {
@@ -15,12 +15,12 @@ function noise(seed: number): () => number {
 }
 
 /** Clock, 16th hats, kick on the beat, snare on 2 and 4, an 8th bassline and a 4-bar chord cycle, sorted by time. */
-export function session60(): EngineInput[] {
+export function denseSession(bars: number): EngineInput[] {
   const rnd = noise(7);
   const events: EngineInput[] = [{ port: 'seq', t: 0, bytes: [0xfa] }];
-  for (let i = 0; i <= BARS * 96; i++) events.push({ port: 'seq', t: (i * BEAT_MS) / 24, bytes: [0xf8] });
+  for (let i = 0; i <= bars * 96; i++) events.push({ port: 'seq', t: (i * BEAT_MS) / 24, bytes: [0xf8] });
   const chords = [[48, 52, 55], [53, 57, 60], [55, 59, 62], [57, 60, 64]];
-  for (let b = 0; b < BARS; b++) {
+  for (let b = 0; b < bars; b++) {
     const t0 = b * 4 * BEAT_MS;
     for (let s = 0; s < 16; s++) {
       const t = t0 + (s * BEAT_MS) / 4 + 3 * rnd();
