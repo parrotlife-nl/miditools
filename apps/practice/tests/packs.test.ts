@@ -5,16 +5,16 @@
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { locatedSchemaProblems } from '@miditools/core';
 import { describe, expect, test } from 'vitest';
 import { renderPacks } from '../packgen/render';
 import { bundledPacks } from '../src/packs/bundled';
 import { PackError, exerciseSettings, loadPacks, parsePack, startTempoPct, type PackSources } from '../src/packs/pack';
 import { NO_FILTER, exerciseRoles, filterExercises, tempoText, tonicPc } from '../src/packs/view';
 import { readSong } from '../src/song';
-import { readSchema, schemaWalk } from './schema-walk';
 
 const ROOT = decodeURIComponent(new URL('../packs/', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1');
-const SCHEMA = readSchema('mtpack.schema.json');
+const paths = (v: unknown) => locatedSchemaProblems(v, 'mtpack.schema.json').map((p) => p.path);
 
 function filesUnder(dir: string, base = ''): string[] {
   return readdirSync(join(dir, base)).flatMap((name) => {
@@ -37,16 +37,16 @@ describe('the committed packs', () => {
   });
 
   test('every pack file matches mtpack.schema.json', () => {
-    for (const p of PACK_PATHS) expect(schemaWalk(JSON.parse(readFileSync(join(ROOT, p), 'utf8')), SCHEMA), p).toEqual([]);
+    for (const p of PACK_PATHS) expect(paths(JSON.parse(readFileSync(join(ROOT, p), 'utf8'))), p).toEqual([]);
   });
 
-  test('the schema walk refuses a path with .., a tonic H, difficulty 6 and an unknown key', () => {
+  test('the pack schema refuses a path with .., a tonic H, difficulty 6 and an unknown key', () => {
     const v = JSON.parse(readFileSync(join(ROOT, 'keys/pack.mtpack'), 'utf8'));
     v.exercises[0].file = '../x.mid';
     v.exercises[1].key.tonic = 'H';
     v.exercises[2].difficulty = 6;
     v.exercises[3].extra = 1;
-    expect(schemaWalk(v, SCHEMA).map((p) => p.split(':')[0])).toEqual(['$.exercises[0].file', '$.exercises[1].key', '$.exercises[2].difficulty', '$.exercises[3]']);
+    expect(paths(v)).toEqual(['exercises[0].file', 'exercises[1].key', 'exercises[2].difficulty', 'exercises[3]']);
   });
 
   test('exercises per pack: keys 166 (96 scales, 60 arpeggios, 5 melodies, 5 basslines), drums 17 (13 grooves, 4 fills), timing 10', () => {
@@ -128,9 +128,22 @@ describe('the pack loader', () => {
   });
 
   test('a damaged pack says what is wrong', () => {
-    const e = { ...good.exercises[0], tempo: { min: 100, max: 120, start: 90 }, file: '../a.mid' };
-    expect(() => parsePack(text({ exercises: [e] }), 'x')).toThrow('x is damaged: exercises[0].file must be a path inside the pack ending in .mid; exercises[0].tempo must have min ≤ start ≤ max.');
-    expect(() => parsePack(text({ id: 'Mine' }), 'x')).toThrow('x is damaged: id must be lower case (letters, digits, -).');
+    // Each refused for its own reason: the one place the schema finds wrong (null: the pack itself), then the refusal.
+    const refusedAt = (over: Record<string, unknown>, at: string | null) => {
+      expect(paths(JSON.parse(text(over))), JSON.stringify(over)).toEqual([at]);
+      expect(() => parsePack(text(over), 'x')).toThrow('x is damaged');
+    };
+    refusedAt({ exercises: [{ ...good.exercises[0], file: '../a.mid' }] }, 'exercises[0].file');
+    refusedAt({ id: 'Mine' }, 'id');
+    refusedAt({ extra: 1 }, null);
+    refusedAt({ exercises: [{ ...good.exercises[0], key: { tonic: 'H', mode: 'major' } }] }, 'exercises[0].key');
+    refusedAt({ exercises: [{ ...good.exercises[0], difficulty: 6 }] }, 'exercises[0].difficulty');
+  });
+
+  test("Practice's own checks: min ≤ start ≤ max and a file listed twice, named in the message", () => {
+    const e = good.exercises[0];
+    expect(() => parsePack(text({ exercises: [{ ...e, tempo: { min: 100, max: 120, start: 90 } }] }), 'x')).toThrow('x is damaged: exercises[0].tempo must have min ≤ start ≤ max.');
+    expect(() => parsePack(text({ exercises: [e, { ...e, title: 'B' }] }), 'x')).toThrow('x is damaged: a.mid is listed twice.');
   });
 
   test('a broken pack is reported and the others still load', () => {
