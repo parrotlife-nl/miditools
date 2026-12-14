@@ -232,10 +232,27 @@ Per *Core and conventions* §6:
 
 ## 16. Testing and acceptance
 
-- **Fixtures:** captured dumps and backup folders from the author's devices (with expected names, slots and hashes in `<case>.expected.json`), plus public DX7 banks. Decoders are tested round trip: raw → decoded → raw must give identical bytes.
+- **Fixtures:** small synthetic dumps and backup folders built in each device's documented format, with the same traits as real ones (expected names, slots and hashes in `<case>.expected.json`). Dumps and folders captured from The Boss's devices stay in `private/` and are used locally only. Decoders are tested round trip: raw → decoded → raw must give identical bytes.
 - **Simulated SysEx device** (*Core and conventions* §4.1) that answers dump requests from a fixture, so the SysEx path is tested without hardware, including dropped messages and slow responses.
 - **Real-gear test after the build**, device by device: full backup, restore one slot to another slot, verify, compare, restore everything, power cycle, check.
 - **Usability test:** two or three musicians back up a device, change a sound, compare, and restore the old one, without help. Target: under five minutes per device.
+
+**User goals.** Each is an end-to-end test on a full-size device, built synthetically in the device's documented format:
+
+1. "Back up everything on my minilogue xd over SysEx, change one program, see which slot changed, and restore only that one." All 500 programs through the simulated device, with a dropped message and a slow reply on the way; the safety backup of the target slot runs first, and the slot is read back and its hash checked after the write.
+2. "Back up my TR-8S card folder, and after a month see what changed." A folder the size of a full card backup in the device's folder layout, backed up at Keep level; a second copy with some files changed, added and removed is compared against it, file by file and by hash.
+3. "Load a downloaded 32-voice DX7 bank into my volca fm." A receive-only device: the bank is checked against the DX7 format before sending, sent with the profile's pacing, and the simulated device confirms it received the exact bytes. Nothing is read back, and the screen says so.
+4. "Open last year's backup without the device connected, find a program by name, and put its sequence on the shared shelf as MIDI." A full minilogue xd backup opened from its `.mtlib` file; the search finds the program; the exported sequence is a standard MIDI file with the notes, steps and tempo of the program's sequence, and Score opens it from the shelf.
+
+**Guessing features:** none. Backups, compare and restore are exact (hashes and bytes); decoders follow the documented formats.
+
+**Test devices** (for Core to provide as simulated ports, or already in `core`):
+
+- A **simulated SysEx device** that answers dump requests from a fixture, accepts writes into its memory and answers a read-back from it; with dropped messages, slow replies, and a wrong checksum on request.
+- A **receive-only device** that records every message it receives, so a test can compare the bytes.
+- A **simulated card folder**: a folder handle over files built by the test, for the file route.
+
+**Real-device sources:** the published MIDI implementations (Korg minilogue xd, Roland TB-3), Roland's published TR-8S and TR-8 backup instructions, and the documented DX7 voice format (§ Sources). Manuals The Boss has put in `private/manuals/` are used locally only.
 
 ## 17. Later
 
