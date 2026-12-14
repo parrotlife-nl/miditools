@@ -14,6 +14,7 @@ export const MTLIB_MAX_ENTRIES = 20000;
 import type { StorageItemType, StorageRouteType } from '@miditools/core';
 import type { BackedUpSlot, FailedSlot } from './backup';
 import { slotStem } from './slots';
+import { nameKey } from './layout';
 
 export const MTLIB_KIND = 'device-backup';
 export const MTLIB_SCHEMA_VERSION = 1;
@@ -246,14 +247,15 @@ export function checkManifest(v: unknown): BackupManifest {
     if (!m.files) bad('a card backup without its list of files');
     if (m.items.length) bad('a card backup with slots');
   } else if (m.files || m.failedFiles || m.folder !== undefined) bad('files of a card in a backup that is not of a card');
-  // FAT cards keep one file for two names that differ only in case, so such a pair can't be put back.
+  // FAT cards keep one file for two names that differ only in case, and compare matches by nameKey (also Unicode
+  // NFC), so such a pair can't be put back and compare would show only one of them.
   const seenPath = new Set<string>();
   (m.files ?? []).forEach((f, i) => {
     const why = pathProblem(f.path);
     if (why) bad(`file ${i + 1} has a path that can't be used (${why})`);
     if (f.file !== FILES_DIR + f.path) bad(`file ${i + 1} is not kept at ${FILES_DIR}${f.path}`);
-    const key = f.path.toLowerCase();
-    if (seenPath.has(key)) bad(`file ${i + 1} repeats a path listed before it, ignoring case (${f.path})`);
+    const key = nameKey(f.path);
+    if (seenPath.has(key)) bad(`file ${i + 1} repeats a path listed before it, ignoring case and Unicode form (${f.path})`);
     seenPath.add(key);
   });
   return m;

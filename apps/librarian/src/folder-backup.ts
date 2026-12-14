@@ -62,10 +62,13 @@ export interface FolderBackupResult {
 }
 
 /**
- * Most bytes a card backup may hold: core's limit for the ZIPs it reads back, so every backup kept can also be
- * imported again. The whole folder sits in memory while it is backed up and saved, so this also keeps that in bounds.
+ * Most bytes a card backup may hold: core's limit for the ZIPs it reads back, less room for manifest.json (core counts
+ * it against the same limit; 20,000 files of a few hundred bytes each stay well under 16 MiB), so every backup kept can
+ * also be imported again. The whole folder sits in memory while it is backed up and saved, so this also keeps that in
+ * bounds.
  */
-export const MAX_FOLDER_BYTES = MAX_ZIP_BYTES;
+export const MANIFEST_ROOM = 16 * 1048576;
+export const MAX_FOLDER_BYTES = MAX_ZIP_BYTES - MANIFEST_ROOM;
 
 /** Sum of the sizes the browser gives, before anything is read. */
 export const folderBytes = (tree: readonly TreeFile[]) => tree.reduce((n, t) => n + t.file.size, 0);

@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import { simulatedFolder, SIMULATED_FOLDER_NAME, validateFile, zipFiles, type FileStorageRecipe, type TreeFile } from '@miditools/core';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
 import { folderRunSummary, layoutText, progressAnnouncer } from '../src/card-view';
-import { backUpFolder, CASE_CLASH_REASON, filesText, makeFolderBackup, MAX_FOLDER_BYTES, pickFolder, saveFailureText, sizeText, STOPPED_REASON, tooBigText } from '../src/folder-backup';
+import { backUpFolder, CASE_CLASH_REASON, filesText, makeFolderBackup, pickFolder, saveFailureText, sizeText, STOPPED_REASON, tooBigText } from '../src/folder-backup';
 import { byFolder, compareFolders, fileChangeCounts, fileCountsText } from '../src/folder-compare';
 import { checkLayout, normalise } from '../src/layout';
 import { loadBackup, saveBackup } from '../src/library';
@@ -130,7 +130,15 @@ describe('a card backup on import', () => {
 
   test('two paths that differ only in case are refused', async () => {
     await expect(readMtlib(await zipWith({ ...good, files: [f('KITS/KIT1.XML'), f('kits/kit1.xml')] }, ['raw/files/KITS/KIT1.XML', 'raw/files/kits/kit1.xml']))).rejects.toThrow(
-      "This backup's manifest is damaged: file 2 repeats a path listed before it, ignoring case (kits/kit1.xml).",
+      "This backup's manifest is damaged: file 2 repeats a path listed before it, ignoring case and Unicode form (kits/kit1.xml).",
+    );
+  });
+
+  test('two paths that differ only in Unicode form are refused, so compare never drops one of them', async () => {
+    const nfc = 'Caf\u00e9.WAV';
+    const nfd = 'Cafe\u0301.WAV';
+    await expect(readMtlib(await zipWith({ ...good, files: [f(nfc), f(nfd)] }, ['raw/files/' + nfc, 'raw/files/' + nfd]))).rejects.toThrow(
+      `This backup's manifest is damaged: file 2 repeats a path listed before it, ignoring case and Unicode form (${nfd}).`,
     );
   });
 
@@ -267,14 +275,21 @@ describe('review fixes: size, wording, compare, Unicode, progress', () => {
   });
   const withSize = (t: TreeFile, size: number): TreeFile => (Object.defineProperty(t.file, 'size', { value: size }), t);
 
-  test('a folder over 256 MiB is refused before any file is read; one at the limit is read', async () => {
+  test('a folder over 240 MiB (256 less room for the manifest) is refused before any file is read; one at the limit is read', async () => {
     const reads: string[] = [];
-    const over = await backUpFolder([withSize(sized('A.WAV', reads), 200 * 1048576), withSize(sized('B.WAV', reads), 56 * 1048576 + 1)]);
-    expect([over.end, over.files.length, over.bytes, reads]).toEqual(['too-big', 0, 256 * 1048576 + 1, []]);
-    expect(folderRunSummary(over)).toEqual({ title: 'This folder is too large', lines: ['This folder holds 257 MB; the Librarian keeps card backups up to 256 MB for now. Pick a smaller folder, e.g. the device’s backup folder.'], save: false });
-    const at = await backUpFolder([withSize(sized('A.WAV', reads), MAX_FOLDER_BYTES)]);
+    const over = await backUpFolder([withSize(sized('A.WAV', reads), 200 * 1048576), withSize(sized('B.WAV', reads), 40 * 1048576 + 1)]);
+    expect([over.end, over.files.length, over.bytes, reads]).toEqual(['too-big', 0, 240 * 1048576 + 1, []]);
+    expect(folderRunSummary(over)).toEqual({ title: 'This folder is too large', lines: ['This folder holds 241 MB; the Librarian keeps card backups up to 240 MB for now. Pick a smaller folder, e.g. the device’s backup folder.'], save: false });
+    const at = await backUpFolder([withSize(sized('A.WAV', reads), 240 * 1048576)]);
     expect([at.end, reads]).toEqual(['finished', ['A.WAV']]);
-    expect(tooBigText(300 * 1048576)).toBe('This folder holds 300 MB; the Librarian keeps card backups up to 256 MB for now. Pick a smaller folder, e.g. the device’s backup folder.');
+    expect(tooBigText(300 * 1048576)).toBe('This folder holds 300 MB; the Librarian keeps card backups up to 240 MB for now. Pick a smaller folder, e.g. the device’s backup folder.');
+  });
+
+  test('the room left for manifest.json holds the manifest of 20,000 files with long paths', () => {
+    const path = (i: number) => `${'D'.repeat(100)}/${'F'.repeat(130)}${String(i).padStart(5, '0')}.WAV`;
+    const files = Array.from({ length: 20000 }, (_, i) => ({ path: path(i), file: `raw/files/${path(i)}`, data: new Uint8Array(0), size: 2 ** 31, sha256: 'f'.repeat(64) }));
+    const b = makeFolderBackup({ created: '2026-12-14T10:00:00.000Z', device: DEVICE, folder: 'CARD', result: { files, failed: [], skipped: [], bytes: 0, end: 'finished' } as never });
+    expect(new TextEncoder().encode(JSON.stringify(b.manifest, null, 2)).length).toBeLessThan(16 * 1048576);
   });
 
   test('a save that fails names the cause: too large for the browser, storage full, or what the browser said', () => {
@@ -283,7 +298,7 @@ describe('review fixes: size, wording, compare, Unicode, progress', () => {
     expect(saveFailureText(new Error('nope'), 1)).toBe('This browser refused to store it (a private window can do that): nope');
   });
 
-  test.todo('card backups over 256 MB: stream the folder into the ZIP and back (memory copies in saveBackup plus core’s MAX_ZIP_BYTES); Core to provide streaming');
+  test.todo('card backups over 240 MB: stream the folder into the ZIP and back (memory copies in saveBackup plus core’s MAX_ZIP_BYTES); Core to provide streaming');
 
   test('stopped before anything was read: nothing saved, and it says so; one file is "1 file"', async () => {
     const stop = new AbortController();

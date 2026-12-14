@@ -19,12 +19,12 @@ const file = (path: string, size: number, read: () => Promise<ArrayBuffer>): Tre
 describe('card screen', () => {
   beforeEach(() => installFakeIndexedDB());
 
-  test('a folder over 256 MB: its size and the limit are said, and Back up is off', async () => {
+  test('a folder over 240 MB: its size and the limit are said, and Back up is off', async () => {
     let reads = 0;
     const read = async () => (reads++, new ArrayBuffer(3));
     const v = new CardView({ profile: null, picked: { name: 'SD', files: [file('A.WAV', 300 * 1048576, read)] } }, ctx);
     await v.init();
-    expect(v.el.textContent).toContain('This folder holds 300 MB; the Librarian keeps card backups up to 256 MB for now.');
+    expect(v.el.textContent).toContain('This folder holds 300 MB; the Librarian keeps card backups up to 240 MB for now.');
     const btn = [...v.el.querySelectorAll('button')].find((b) => b.textContent === 'Back up this folder')!;
     expect(btn.disabled).toBe(true);
     btn.click();
