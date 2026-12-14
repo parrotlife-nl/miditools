@@ -138,8 +138,13 @@ export class App {
   private trainer = false;
   private wait = false;
   private testTake: PlayerEvent[] | null = null;
-  /** The take panel's groove strip, rebuilt with the panel. */
-  private groove: { part: GrooveStrip; opts: GrooveStripOptions } | null = null;
+  /**
+   * The take panel's groove strip: one per take, updated in place when the panel is drawn again (a re-judge, any
+   * render) so keyboard focus on a zone stays; destroyed when the panel or the strip goes.
+   */
+  private groove: { part: GrooveStrip; opts: GrooveStripOptions; take: number; section: HTMLElement; strip: HTMLElement } | null = null;
+  /** Counts takes (a loop pass is a take), so a new take gets a new groove strip and a re-judge does not. */
+  private takeNo = 0;
   private last:
     | { kind: 'take'; result: TakeResult; partial: boolean; tempoPct: number; /** The loop pass, 1-based; null for a plain take. */ pass: number | null }
     | { kind: 'wait'; result: WaitResult; partial: boolean; tempoPct: number }
@@ -594,6 +599,7 @@ export class App {
     if (this.mainView === 'notation' && this.notation.waiting) this.prepareNotation();
     const tempoPct = this.transport.setup?.tempoPct ?? 100;
     if (e.kind === 'judged') {
+      this.takeNo++;
       this.last = { kind: 'take', result: e.result, partial: e.until !== null, tempoPct, pass: null };
       void this.keep(e.result, e.data, { tempoPct, pass: null, partial: e.until !== null });
     }
@@ -607,6 +613,7 @@ export class App {
   /** A loop pass is over: it is a take of its own (§9.4), shown at once while the loop goes on, and kept. */
   private passed(p: PassReport) {
     this.silentPass = null;
+    this.takeNo++;
     this.last = { kind: 'take', result: p.result, partial: false, tempoPct: p.tempoPct, pass: p.n };
     this.passes = this.transport.passReports();
     void this.keep(p.result, p.data, { tempoPct: p.tempoPct, pass: p.n, partial: false });
@@ -1758,15 +1765,29 @@ export class App {
     );
   }
 
-  private renderTake() {
+  private dropGroove() {
     this.groove?.part.destroy();
     this.groove = null;
+  }
+
+  private renderTake() {
+    // Rebuilding the panel detaches the strip, which drops focus: the focused zone's key is taken back after.
+    const active = document.activeElement;
+    const zoneKey = this.groove && active instanceof SVGElement && this.groove.strip.contains(active) ? (active.dataset.key ?? null) : null;
+    this.renderTakePanel();
+    const g = this.groove;
+    if (zoneKey !== null && g && g.section.isConnected && !g.strip.contains(document.activeElement))
+      g.strip.querySelectorAll<SVGElement>('.zone').forEach((z) => z.dataset.key === zoneKey && z.focus());
+  }
+
+  private renderTakePanel() {
     const last = this.last;
     const el = this.els.take;
     // A loop shows each pass as it ends; a plain take waits until it is over (§13: numbers come after the take).
     // A silent pass is not a take (§13): it is named, and the last pass played stays on screen.
     const silent = this.silentPass !== null && this.transport.setup?.loop ? h('p', { class: 'note', id: 'take-silent' }, `Nothing played in pass ${this.silentPass}.`) : null;
     if ((!last && !silent) || (this.transport.running && !this.transport.setup?.loop)) {
+      this.dropGroove();
       el.hidden = true;
       el.replaceChildren();
       this.els.app.classList.remove('with-take');
@@ -1775,10 +1796,12 @@ export class App {
     el.hidden = false;
     this.els.app.classList.add('with-take');
     if (!last) {
+      this.dropGroove();
       el.replaceChildren(h('h2', {}, 'Loop'), silent!);
       return;
     }
     if (last.kind === 'wait') {
+      this.dropGroove();
       this.renderWaitTake(last.result, last.partial, last.tempoPct);
       return;
     }
@@ -1867,11 +1890,16 @@ export class App {
   /** The groove strip (§6.1, §10) for a drum part or a take against the grid; null for any other part. */
   private grooveStripOf(result: TakeResult, nameOf: (k: Key) => string): HTMLElement | null {
     const grid = this.transport.setup?.grid ?? null;
-    if (!grid && !this.drums) return null;
+    if (!grid && !this.drums) {
+      this.dropGroove();
+      return null;
+    }
     const meters = grid ? [] : this.barMeters(Math.max(0, ...result.notes.map((n) => n.expected.bar)));
     const g = grooveSteps(result, { grid: grid?.subdivision, meterOf: (bar) => ({ count: meters[bar - 1]?.[0] ?? 4, unit: meters[bar - 1]?.[1] ?? 4 }) });
-    if (!g.voices.length) return null;
-    const strip = h('div', { id: 'take-groove-strip' });
+    if (!g.voices.length) {
+      this.dropGroove();
+      return null;
+    }
     const opts: GrooveStripOptions = {
       steps: g.steps.length,
       beats: g.steps.flatMap((s, i) => (s.beat ? [i] : [])),
@@ -1886,14 +1914,22 @@ export class App {
       toleranceMs: GRADE_WINDOWS[0].upperMs * STRICTNESS[result.strictness],
       empty: 'No hits to show.',
     };
-    this.groove = { part: new GrooveStrip(strip, opts), opts };
-    return h(
+    if (this.groove?.take === this.takeNo) {
+      this.groove.part.update(opts);
+      this.groove.opts = opts;
+      return this.groove.section;
+    }
+    this.dropGroove();
+    const strip = h('div', { id: 'take-groove-strip' });
+    const section = h(
       'section',
       { id: 'take-groove', 'aria-labelledby': 'take-groove-title' },
       h('h3', { id: 'take-groove-title' }, 'Groove: timing per step'),
       h('p', { class: 'small dim' }, "Mean offset of each voice's hits on each step of the bar, over the whole take, in ms."),
       strip,
     );
+    this.groove = { part: new GrooveStrip(strip, opts), opts, take: this.takeNo, section, strip };
+    return section;
   }
 
   /** A wait-mode take: notes only, no timing verdict (§8). */

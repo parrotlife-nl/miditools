@@ -91,6 +91,68 @@ describe('grooveSteps on a part', () => {
     expect(g.voices[0].offsets).toEqual(only(12, { 1: 3 }));
     expect(g.voices[1].offsets).toEqual(only(12, { 7: -4 }));
   });
+
+  test('mixed meters, 3/4 then 4/4: the longer 4/4 bar sets 16 steps; the 3/4 bar fills steps 1–12 only', () => {
+    // Bar 1 3/4 (1440 ms), bar 2 4/4 from 1440. Kick on every beat: bar 1 beats 1–3 at +20, bar 2 beats 1–4 at +10.
+    // 4/4 is the longer bar (4 quarters > 3), so 16 steps counted in 4/4. Steps 1, 5, 9: (20 + 10) / 2 = 15, 2 hits;
+    // step 13 (beat 4): only bar 2, +10, 1 hit.
+    const bar1 = [1, 2, 3].map((b) => at(36, 1, b, BEAT, 0));
+    const bar2 = [1, 2, 3, 4].map((b) => ({ ...at(36, 2, b, BEAT, 0), t: 1440 + (b - 1) * BEAT }));
+    const played = [...bar1.map((e) => play(e, 20)), ...bar2.map((e) => play(e, 10))];
+    const r = judge(ids([...bar1, ...bar2]), calibrate(played, 0), { ...opts, barStarts: [0, 1440, 3360] });
+    const g = grooveSteps(r, { meterOf: (bar) => (bar === 1 ? { count: 3, unit: 4 } : { count: 4, unit: 4 }) });
+    expect(g.steps.map((s) => s.label)).toEqual(['1', '1e', '1&', '1a', '2', '2e', '2&', '2a', '3', '3e', '3&', '3a', '4', '4e', '4&', '4a']);
+    expect(g.steps.filter((s) => s.beat).map((s) => s.label)).toEqual(['1', '2', '3', '4']);
+    expect(g.voices[0].offsets).toEqual(only(16, { 1: 15, 5: 15, 9: 15, 13: 10 }));
+    expect(g.voices[0].hits).toEqual(counts(16, { 1: 2, 5: 2, 9: 2, 13: 1 }));
+  });
+
+  test('7/8: 14 sixteenth steps counted in eighths 1 & … 7 &, a beat on every eighth', () => {
+    // 7/8 at 125 BPM (quarter): an eighth 240 ms, a bar 1680 ms = 3.5 quarters = 14 sixteenths. beatPos counts eighths:
+    // kick 1 → step 1 (+3); snare 3 → 2 eighths = 1 quarter = 16th 4 → step 5 (−4); hat 6 → 2.5 quarters = 16th 10
+    // → step 11 (+6); hat 7.5 → 3.25 quarters = 16th 13 → step 14, "7&" (−2).
+    const m = (k: number, b: number) => at(k, 1, b, 240, 1680);
+    const part = [m(36, 1), m(38, 3), m(42, 6), m(42, 7.5)];
+    const r = judge(ids(part), calibrate([play(part[0], 3), play(part[1], -4), play(part[2], 6), play(part[3], -2)], 0), { ...opts, barStarts: [0, 1680] });
+    const g = grooveSteps(r, { meterOf: () => ({ count: 7, unit: 8 }) });
+    expect(g.grid).toBe('16th');
+    expect(g.steps.map((s) => s.label)).toEqual(['1', '1&', '2', '2&', '3', '3&', '4', '4&', '5', '5&', '6', '6&', '7', '7&']);
+    expect(g.steps.flatMap((s, i) => (s.beat ? [i + 1] : []))).toEqual([1, 3, 5, 7, 9, 11, 13]);
+    expect(g.voices.map((v) => v.key)).toEqual([36, 38, 42]);
+    expect(g.voices[0].offsets).toEqual(only(14, { 1: 3 }));
+    expect(g.voices[1].offsets).toEqual(only(14, { 5: -4 }));
+    expect(g.voices[2].offsets).toEqual(only(14, { 11: 6, 14: -2 }));
+  });
+
+  test('a note just before the next downbeat counts on step 1 of the strip (the nearest step)', () => {
+    // 4/4, kick on beats 1–3 (on 16ths, so the grid is 16ths). Hat at beat 4 + 11/12 = 3.9167 quarters = 16th 15.67:
+    // 1/3 of a 16th before the next bar's 1, 2/3 after "4a" → step 1, +2. Hat at beat 3 + 7/12 = 16th 10.33 → nearest
+    // 16th 10 → step 11 ("3&"), −3: no wrap.
+    const kicks = [1, 2, 3].map((b) => at(36, 1, b));
+    const late = at(42, 1, 4 + 11 / 12);
+    const mid = at(42, 1, 3 + 7 / 12);
+    const part = [...kicks, mid, late].sort((a, b) => a.t - b.t);
+    const r = judge(ids(part), calibrate([...kicks.map((e) => play(e, 0)), play(mid, -3), play(late, 2)], 0), opts);
+    const g = grooveSteps(r);
+    expect(g.grid).toBe('16th');
+    expect(g.steps).toHaveLength(16);
+    expect(g.voices[1].key).toBe(42);
+    expect(g.voices[1].offsets.map((x) => (x === null ? null : Math.round(x * 1000) / 1000))).toEqual(only(16, { 1: 2, 11: -3 }));
+    expect(g.voices[1].hits).toEqual(counts(16, { 1: 1, 11: 1 }));
+  });
+
+  test('in a shorter bar of a mixed take, a note just before that bar ends wraps to step 1, not to the longer bar\'s steps', () => {
+    // Bar 1 4/4 (kick on 1–4, 0 ms), bar 2 3/4 from 1920. Hat in bar 2 at beat 3 + 11/12 = 2.9167 quarters = 16th 11.67:
+    // bar 2 has 12 sixteenths, so 1/3 of a 16th before the next bar's 1 → step 1, +2 (not step 13, the 4/4 bar's beat 4).
+    const kicks = [1, 2, 3, 4].map((b) => at(36, 1, b));
+    const late = { ...at(42, 2, 3 + 11 / 12), t: 1920 + (2 + 11 / 12) * BEAT };
+    const r = judge(ids([...kicks, late]), calibrate([...kicks.map((e) => play(e, 0)), play(late, 2)], 0), { ...opts, barStarts: [0, 1920, 3360] });
+    const g = grooveSteps(r, { meterOf: (bar) => (bar === 2 ? { count: 3, unit: 4 } : { count: 4, unit: 4 }) });
+    expect(g.steps).toHaveLength(16);
+    expect(g.voices[1].key).toBe(42);
+    expect(g.voices[1].offsets.map((x) => (x === null ? null : Math.round(x * 1000) / 1000))).toEqual(only(16, { 1: 2 }));
+    expect(g.voices[0].offsets).toEqual(only(16, { 1: 0, 5: 0, 9: 0, 13: 0 }));
+  });
 });
 
 describe('grooveSteps against the grid', () => {
