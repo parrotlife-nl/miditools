@@ -2,7 +2,9 @@
  * A small in-memory IndexedDB, just enough for core's storage: open with an upgrade, one transaction at a time,
  * put/get/getAll/delete (key or range)/getAllKeys on an object store, IDBKeyRange.bound, and the IndexedDB key order for number, string
  * and array keys. Callbacks fire on a later microtask, as in a browser. A transaction is all or nothing, as in a
- * browser: its writes land when it commits, and a failed commit (over `quota`) drops every one of them.
+ * browser: its writes land when it commits, and a failed commit (over `quota`) drops every one of them. Values are
+ * structured-cloned, except Blobs, which are kept as the same object (a browser clones a Blob by reference to its
+ * immutable bytes, and Node's structuredClone does not take Blobs).
  */
 
 type Key = number | string | Key[];
@@ -40,6 +42,7 @@ class FakeRequest<T = unknown> {
 
 type Records = Map<string, { key: Key; value: unknown }>;
 const id = (k: Key) => JSON.stringify(k);
+const clone = <T>(v: T): T => (v instanceof Blob ? v : structuredClone(v));
 
 class FakeStore {
   constructor(private readonly records: Records, private readonly writable: boolean) {}
@@ -53,10 +56,10 @@ class FakeStore {
   }
   put(value: unknown, key: Key) {
     this.guard();
-    return this.req(() => (this.records.set(id(key), { key: structuredClone(key), value: structuredClone(value) }), key));
+    return this.req(() => (this.records.set(id(key), { key: structuredClone(key), value: clone(value) }), key));
   }
   get(key: Key) {
-    return this.req(() => structuredClone(this.records.get(id(key))?.value));
+    return this.req(() => clone(this.records.get(id(key))?.value));
   }
   delete(key: Key | FakeKeyRange) {
     this.guard();
@@ -72,7 +75,7 @@ class FakeStore {
       [...this.records.values()]
         .filter((r) => !range || range.includes(r.key))
         .sort((a, b) => cmp(a.key, b.key))
-        .map((r) => structuredClone(r.value)),
+        .map((r) => clone(r.value)),
     );
   }
   getAllKeys(range?: FakeKeyRange) {
@@ -141,15 +144,18 @@ export class FakeIndexedDB {
   /** Makes every open fail, as storage does in some private windows. */
   failOpen = false;
   /**
-   * Characters of string values the site may keep (null: no limit). A commit that would hold more fails with
-   * QuotaExceededError, as a full disk does, and writes nothing.
+   * What the site may keep, in characters of string values plus bytes of Blob values (null: no limit). A commit that
+   * would hold more fails with a DOMException named QuotaExceededError, as a full disk does, and writes nothing.
    */
   quota: number | null = null;
   private readonly takeCommitFailure = (staged: Records) => {
     if (this.quota === null) return null;
-    let chars = 0;
-    for (const r of staged.values()) if (typeof r.value === 'string') chars += r.value.length;
-    return chars > this.quota ? new Error('QuotaExceededError') : null;
+    let units = 0;
+    for (const r of staged.values()) {
+      if (typeof r.value === 'string') units += r.value.length;
+      else if (r.value instanceof Blob) units += r.value.size;
+    }
+    return units > this.quota ? new DOMException('QuotaExceededError: over the quota', 'QuotaExceededError') : null;
   };
   open(name: string, version = 1) {
     const r = new FakeRequest<FakeDatabase>();
