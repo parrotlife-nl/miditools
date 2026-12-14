@@ -332,6 +332,13 @@ root object, another kind or `schemaVersion` (thrown with no list, so the one pr
 that disagree with each other while resolving (CSV rows for another device, an override for another id). A missing
 key sits at the object that lacks it (`(root): missing layers` has path null).
 `locatedSchemaProblems(value, file)` gives schema problems with their paths; `schemaProblems` only their messages.
+**Tools' own files**: `validateFile(value, file, kinds, what)` checks the envelope, then the schema `file` in
+`profiles/schemas/`, and throws `ProfileError`. `mtlib.schema.json` (kind `device-backup`) is the manifest.json of a
+Librarian `.mtlib` backup; no unknown keys at the top level, in `device`, items, `failed` or `originals`. Checked by the
+reader, not the schema: no two items with one (type, bank, slot); no two items with one `file`; every `items[].file`
+and `originals[].file` is in the ZIP; each original's sha256 and size match its file; `created` parses as a date (the
+validator does not check `format`, so the schema says only string); another kind or `schemaVersion` gets its own
+message.
 **Taking a profile apart** (`src/profiles/export.ts`): `profileRows(p)` gives its rows without `origin`; `controlsCsvOf(p)` /
 `triggersCsvOf(p)` write them as MIDI Guide CSV (null without rows); `extensionFromProfile(p)` rebuilds the extension
 (voices by note row and control reference), which resolves with those CSVs and the profile's pin back to the same profile;
