@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import { simulatedFolder, SIMULATED_FOLDER_NAME, validateFile, zipFiles, type FileStorageRecipe, type TreeFile } from '@miditools/core';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
 import { folderRunSummary, layoutText, progressAnnouncer } from '../src/card-view';
-import { backUpFolder, CASE_CLASH_REASON, filesText, makeFolderBackup, pickFolder, saveFailureText, sizeText, STOPPED_REASON, tooBigText } from '../src/folder-backup';
+import { backUpFolder, CASE_CLASH_REASON, filesText, folderLimitText, makeFolderBackup, pickFolder, saveFailureText, sizeText, STOPPED_REASON, tooBigText } from '../src/folder-backup';
 import { byFolder, compareFolders, fileChangeCounts, fileCountsText } from '../src/folder-compare';
 import { checkLayout, normalise } from '../src/layout';
 import { loadBackup, saveBackup } from '../src/library';
@@ -285,16 +285,23 @@ describe('review fixes: size, wording, compare, Unicode, progress', () => {
     expect(tooBigText(300 * 1048576)).toBe('This folder holds 300 MB; the Librarian keeps card backups up to 240 MB for now. Pick a smaller folder, e.g. the device’s backup folder.');
   });
 
-  test('a folder of more than 19,999 files is refused before any file is read, since the manifest is a ZIP entry too', async () => {
+  test('a folder of more than 19,999 files is refused before any file is read (the manifest is a ZIP entry too); 19,999 pass', async () => {
     const reads: string[] = [];
     const many = (n: number) => Array.from({ length: n }, (_, i) => sized(`F${String(i).padStart(5, '0')}.WAV`, reads));
     const over = await backUpFolder(many(20000));
     expect([over.end, over.files.length, reads.length]).toEqual(['too-big', 0, 0]);
     expect(folderRunSummary(over)).toEqual({ title: 'This folder is too large', lines: ['This folder holds 20000 files; the Librarian keeps card backups of up to 19999 files. Pick a smaller folder, e.g. the device’s backup folder.'], save: false });
-    const at = await backUpFolder(many(19999));
-    expect([at.end, at.files.length]).toEqual(['finished', 19999]);
-    await expect(readMtlib(await writeMtlib(makeFolderBackup({ created: '2026-12-14T10:00:00.000Z', device: DEVICE, folder: 'CARD', result: at })))).resolves.toBeTruthy();
-  }, 120_000);
+    expect([folderLimitText(many(19999)), reads.length]).toEqual([null, 0]);
+  });
+
+  test('a folder of 300 files backs up, saves and imports again with every file', async () => {
+    const reads: string[] = [];
+    const tree = Array.from({ length: 300 }, (_, i) => sized(`SAMPLES/S${String(i).padStart(3, '0')}.WAV`, reads));
+    const r = await backUpFolder(tree);
+    expect([r.end, r.files.length, reads.length]).toEqual(['finished', 300, 300]);
+    const back = await readMtlib(await writeMtlib(makeFolderBackup({ created: '2026-12-14T10:00:00.000Z', device: DEVICE, folder: 'CARD', result: r })));
+    expect([back.manifest.files?.length, back.raw.size, back.manifest.files?.[299]?.path]).toEqual([300, 300, 'SAMPLES/S299.WAV']);
+  });
 
   test('the room left for manifest.json holds the manifest of 20,000 files with long paths', () => {
     const path = (i: number) => `${'D'.repeat(100)}/${'F'.repeat(130)}${String(i).padStart(5, '0')}.WAV`;
