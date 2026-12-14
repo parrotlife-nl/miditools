@@ -4,13 +4,14 @@
  * during a backup the progress bar has a name and the line that speaks is not the one that changes per file.
  */
 import { beforeEach, describe, expect, test } from 'vitest';
-import type { DeviceProfile, TreeFile } from '@miditools/core';
+import { storePut, zipFiles, type DeviceProfile, type TreeFile } from '@miditools/core';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
 import { CardView } from '../src/card-view';
 import type { Ctx } from '../src/common';
 import { CASE_CLASH_REASON, makeFolderBackup } from '../src/folder-backup';
-import { listBackups, saveBackup } from '../src/library';
-import { backupView, compareView } from '../src/library-view';
+import { listBackups, loadBackup, saveBackup } from '../src/library';
+import { readMtlib } from '../src/mtlib';
+import { backupView, compareView, libraryView } from '../src/library-view';
 import { testProfile } from './helpers';
 
 const ctx = { exportReminder: () => document.createElement('div') } as unknown as Ctx;
@@ -21,6 +22,26 @@ const file = (path: string, size: number, read: () => Promise<ArrayBuffer>): Tre
 };
 
 describe('card screen', () => {
+  test('the spoken progress counts only the files read: of 20 entries 10 are left out, so it speaks at every file of 10', async () => {
+    installFakeIndexedDB();
+    let release: (b: ArrayBuffer) => void = () => {};
+    const pending = new Promise<ArrayBuffer>((r) => (release = r));
+    // Ten readable files, two of which hang (R08, R09); ten whose backslash leaves them out.
+    const files = [
+      ...Array.from({ length: 10 }, (_, i) => file(`R${String(i).padStart(2, '0')}.PRM`, 3, () => (i >= 8 ? pending : Promise.resolve(new ArrayBuffer(3))))),
+      ...Array.from({ length: 10 }, (_, i) => file(`X\\${String(i).padStart(2, '0')}.PRM`, 3, () => Promise.resolve(new ArrayBuffer(3)))),
+    ];
+    const v = new CardView({ profile: null, picked: { name: 'SD', files, failed: [] } }, ctx);
+    await v.init();
+    [...v.el.querySelectorAll('button')].find((b) => b.textContent === 'Back up this folder')!.click();
+    for (let i = 0; i < 100 && !v.el.textContent!.includes('8 of 10 files read'); i++) await new Promise((r) => setTimeout(r, 0));
+    // 10 % of 10 files is 1: it speaks at every file, so at 8 it says 8 (with 20 it would still say 7).
+    const live = [...v.el.querySelectorAll('[aria-live]')].find((e) => e.closest('.progress'))!;
+    expect(live.textContent).toBe('8 of 10 files read');
+    release(new ArrayBuffer(3));
+    v.dispose();
+  });
+
   beforeEach(() => installFakeIndexedDB());
 
   test('a folder over 240 MB: its size and the limit are said, and Back up is off', async () => {
@@ -38,17 +59,19 @@ describe('card screen', () => {
   test('while reading: a named progress bar; the live region is not the per-file line', async () => {
     let release: (b: ArrayBuffer) => void = () => {};
     const pending = new Promise<ArrayBuffer>((r) => (release = r));
-    const files = Array.from({ length: 20 }, (_, i) => file(`F${String(i).padStart(2, '0')}.PRM`, 3, () => (i === 5 ? pending : Promise.resolve(new ArrayBuffer(3)))));
+    // F05 and F06 hang; the other reads go on beside them, so 18 of 20 end, F19 last.
+    const files = Array.from({ length: 20 }, (_, i) => file(`F${String(i).padStart(2, '0')}.PRM`, 3, () => (i === 5 || i === 6 ? pending : Promise.resolve(new ArrayBuffer(3)))));
     const v = new CardView({ profile: null, picked: { name: 'SD', files, failed: [] } }, ctx);
     await v.init();
     [...v.el.querySelectorAll('button')].find((b) => b.textContent === 'Back up this folder')!.click();
-    for (let i = 0; i < 50 && !v.el.textContent!.includes('Reading F05.PRM'); i++) await new Promise((r) => setTimeout(r, 0));
+    for (let i = 0; i < 100 && !v.el.textContent!.includes('18 of 20 files read'); i++) await new Promise((r) => setTimeout(r, 0));
     expect(v.el.querySelector('progress')!.getAttribute('aria-label')).toBe('Files read');
+    expect(v.el.querySelector('progress')!.value).toBe(18);
     const live = [...v.el.querySelectorAll('[aria-live]')].filter((e) => e.closest('.progress'));
-    // One live line. 10 % of 20 files is 2, so it speaks at files 1, 3 and 5; at file 6 it still says file 5.
+    // One live line. 10 % of 20 files is 2, so it speaks at 1, 3, … 17 files read; at 18 it still says 17.
     expect(live).toHaveLength(1);
-    expect(live[0]!.textContent).toBe('Reading file 5 of 20');
-    expect(v.el.textContent).toContain('Reading F05.PRM · 6 of 20');
+    expect(live[0]!.textContent).toBe('17 of 20 files read');
+    expect(v.el.textContent).toContain('18 of 20 files read · F19.PRM');
     release(new ArrayBuffer(3));
     v.dispose();
   });
@@ -144,5 +167,59 @@ describe('a card backup in the library: files left out and folders not listed', 
     expect(cmp.querySelector('.counts')!.textContent).toBe('0 changed, 0 added, 0 removed, 1 not read in one, 1 left out, 1 the same');
     const rows = [...cmp.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].slice(0, 2).map((td) => td.textContent).join(' '));
     expect(rows).toEqual(['KIT1.XML left out of the newer backup', 'A.PRM not read in the newer backup']);
+  });
+});
+
+describe('a card backup made by #275 with a case clash among the files not read', () => {
+  beforeEach(() => installFakeIndexedDB());
+  const SHA_ABC = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+  /** #275's reason for a clash, as git show 84cd855:apps/librarian/src/folder-backup.ts gives it. */
+  const OLD_CLASH = 'another file here has the same name but for upper and lower case, which a memory card can’t tell apart';
+  const EARLIER = 'This backup was made by an earlier version of the Librarian, which listed a file whose name differs from another’s only in capitals as not read. This version can’t open it: make the backup again from the card.';
+  const manifest = (reason: string) => ({
+    app: 'miditools',
+    kind: 'device-backup',
+    schemaVersion: 1,
+    created: '2026-12-01T10:00:00.000Z',
+    device: { profile: 'testcard', manufacturer: 'Acme', model: 'Cardbox' },
+    route: 'files',
+    note: '',
+    tags: [],
+    items: [],
+    folder: 'CARD',
+    files: [{ path: 'KITS/kit1.xml', size: 3, sha256: SHA_ABC, file: 'raw/files/KITS/kit1.xml' }],
+    failedFiles: [{ path: 'KITS/KIT1.XML', reason }],
+  });
+  const zip = (m: unknown) => zipFiles([{ name: 'manifest.json', data: JSON.stringify(m) }, { name: 'raw/files/KITS/kit1.xml', data: new TextEncoder().encode('abc') }]);
+
+  test('import says it was made by an earlier version; any other repeat is still damaged', async () => {
+    await expect(readMtlib(await zip(manifest(OLD_CLASH)))).rejects.toThrow(EARLIER);
+    await expect(readMtlib(await zip(manifest('it changed or went away while it was being read')))).rejects.toThrow(
+      "This backup's manifest is damaged: file not read 1 repeats a path listed before it, ignoring case and Unicode form (KITS/KIT1.XML).",
+    );
+  });
+
+  test('a #275 backup stopped before the clash (the clashing file recorded as stopped) is refused the same way', async () => {
+    const stopped = 'not read: the backup was stopped first';
+    // A.BIN read, a.bin stopped.
+    await expect(readMtlib(await zip({ ...manifest(stopped), files: [{ path: 'KITS/kit1.xml', size: 3, sha256: SHA_ABC, file: 'raw/files/KITS/kit1.xml' }], failedFiles: [{ path: 'kits/KIT1.xml', reason: stopped }] }))).rejects.toThrow(EARLIER);
+    // Both stopped.
+    await expect(readMtlib(await zipFiles([{ name: 'manifest.json', data: JSON.stringify({ ...manifest(stopped), files: [], failedFiles: [{ path: 'A.BIN', reason: stopped }, { path: 'a.bin', reason: stopped }] }) }]))).rejects.toThrow(EARLIER);
+  });
+
+  test('in the library: counted apart, and opening it says why', async () => {
+    await storePut('librarian', 'meta:old275', JSON.stringify({ schemaVersion: 1, manifest: manifest(OLD_CLASH) }));
+    await storePut('librarian', 'raw:old275', JSON.stringify({ schemaVersion: 1, files: { 'raw/files/KITS/kit1.xml': 'YWJj' } }));
+    await storePut('librarian', 'meta:broken', JSON.stringify({ schemaVersion: 1, manifest: manifest('nope') }));
+    const list = await listBackups();
+    expect([list.entries.length, list.earlier, list.damaged]).toEqual([0, 1, 1]);
+    expect(await loadBackup('old275')).toEqual({ problem: 'earlier' });
+    const view = await backupView(ctx, 'old275');
+    expect(view.querySelector('h2')!.textContent).toBe('This backup can’t be opened');
+    expect(view.textContent).toContain(EARLIER);
+    const lib = await libraryView({ ...ctx, exportReminder: () => document.createElement('div') } as Ctx, () => {});
+    expect(lib.textContent).toContain(
+      '1 backup is not shown: made by an earlier version of the Librarian, which listed a file whose name differs from another’s only in capitals as not read; make them again from the card.',
+    );
   });
 });

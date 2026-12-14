@@ -10,7 +10,7 @@ import { byFolder, compareFolders, fileCountsText, type FileComparison } from '.
 import { labelFor, state, type Ctx } from './common';
 import { changeCounts, compareBackups, type SlotComparison } from './compare';
 import { deleteBackup, listBackups, loadBackup, parseTags, saveBackup, updateBackup, type LibraryEntry, type Loaded } from './library';
-import { readMtlib, type Backup, type BackupManifest } from './mtlib';
+import { EARLIER_CASE_CLASH_TEXT, readMtlib, type Backup, type BackupManifest } from './mtlib';
 import { restorableTypes } from './restore';
 import { readableTypes, slotsOf, typeWord, type SlotRef } from './slots';
 
@@ -37,11 +37,12 @@ function contents(m: BackupManifest): string {
 function cannotOpen(r: Exclude<Loaded, { backup: Backup }>, what = 'This backup'): HTMLElement {
   if (r.problem === 'missing') return state(`${what} is not in the library`, ['It may have been deleted.']);
   if (r.problem === 'other-version') return state(`${what} was saved by another version of the Librarian`, ['This version can’t open it.']);
+  if (r.problem === 'earlier') return state(`${what} can’t be opened`, [EARLIER_CASE_CLASH_TEXT]);
   return state(`${what} is damaged`, ['Its record in this browser’s storage can’t be read as a backup, so it can’t be opened.']);
 }
 
 export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) => void): Promise<HTMLElement> {
-  const { entries, otherVersion, damaged } = await listBackups();
+  const { entries, otherVersion, damaged, earlier } = await listBackups();
   const notice = h('div', { role: 'alert', class: 'notice' });
   const file = h('input', { type: 'file', accept: '.mtlib', id: 'import', class: 'sr' });
   file.addEventListener('change', async () => {
@@ -76,6 +77,7 @@ export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) =
     reminder,
     not(otherVersion, 'saved by another version of the Librarian'),
     not(damaged, 'damaged, their records in this browser can’t be read'),
+    not(earlier, 'made by an earlier version of the Librarian, which listed a file whose name differs from another’s only in capitals as not read; make them again from the card'),
     entries.length ? null : state('No backups yet', ['Open a device and use Back up everything; the backup lands here.'], h('a', { class: 'btn', href: '#/' }, 'Devices')),
     [...byDevice.values()].map((list) => deviceGroup(ctx, list, notice, rerender)),
     storage,

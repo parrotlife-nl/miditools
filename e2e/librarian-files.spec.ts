@@ -175,20 +175,30 @@ test('an empty folder picked through the file input says there is nothing to bac
   await expect(page.getByRole('alert')).toContainText('This folder is empty: nothing to back up.');
 });
 
-test('while the Devices screen is shown a drop beside the drop zone stays in the page; on another screen the guard is gone', async ({ page }) => {
+test('a drop beside the drop zone stays in the page on every screen and says where to drop; the guard goes with the page', async ({ page }, info) => {
   await page.goto('/librarian/');
   await expect(page.getByRole('heading', { level: 1, name: 'Devices' })).toBeVisible();
   const taken = () =>
     page.evaluate(() => ['dragover', 'drop'].map((type) => {
+      // A drag of files, as from the file manager.
       const e = new Event(type, { cancelable: true, bubbles: true });
+      Object.defineProperty(e, 'dataTransfer', { value: { types: ['Files'] } });
       document.body.dispatchEvent(e);
       return e.defaultPrevented;
     }));
   expect(await taken()).toEqual([true, true]);
+  await expect(page.getByRole('status').filter({ hasText: 'To back up a folder, drop it on the drop zone of the Devices screen.' })).toBeAttached();
   await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Library' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
-  expect(await taken()).toEqual([false, false]);
-  await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Devices' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Devices' })).toBeVisible();
   expect(await taken()).toEqual([true, true]);
+  // The card screen.
+  const dir = writeCard(info.outputPath('USB'), new Map([['a/b.txt', Buffer.from('abc')]]));
+  await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Devices' }).click();
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open an SD card or drive folder' }).click()]);
+  await chooser.setFiles(dir);
+  await expect(page.getByRole('heading', { level: 1, name: /· USB$/ })).toBeVisible();
+  expect(await taken()).toEqual([true, true]);
+  // Gone with the page (App.dispose).
+  await page.evaluate(() => (window as unknown as { miditools: { dispose(): void } }).miditools.dispose());
+  expect(await taken()).toEqual([false, false]);
 });

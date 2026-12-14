@@ -20,18 +20,37 @@ export function openFailureText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** What the page says when something is dropped anywhere but the Devices screen's drop zone. */
+export const STRAY_DROP_TEXT = 'To back up a folder, drop it on the drop zone of the Devices screen.';
+
 /**
- * While the Devices screen is shown: a folder dropped just beside the drop zone would make the browser leave the page
- * to show it, losing what the page holds, so drags and drops anywhere on the window are taken by the page. Returns the
- * function that removes the listeners again.
+ * For the page's lifetime: a folder dropped anywhere but the drop zone would make the browser leave the page to show
+ * it, losing what the page holds, so drags and drops of files anywhere on the window are taken by the page. A drop the zone did
+ * not take calls `onStray`. Returns the function that removes the listeners again.
  */
-export function guardWindowDrops(win: Window): () => void {
-  const take = (e: Event) => e.preventDefault();
-  win.addEventListener('dragover', take);
-  win.addEventListener('drop', take);
+export function guardWindowDrops(win: Window, onStray: () => void = () => {}): () => void {
+  // Files and folders are the page's; text dragged into a note or tags field is the browser's to drop. Anything else
+  // (a link from another app) would also make the browser leave the page, so it is taken too, but is no stray folder.
+  const files = (e: Event) => Array.from((e as DragEvent).dataTransfer?.types ?? []).includes('Files');
+  const editable = (e: Event) => {
+    const t = e.target as HTMLElement | null;
+    return !!t && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t.isContentEditable === true);
+  };
+  const ours = (e: Event) => files(e) || !editable(e);
+  const over = (e: Event) => {
+    if (ours(e)) e.preventDefault();
+  };
+  const drop = (e: Event) => {
+    if (!ours(e)) return;
+    // The drop zone, below the window, has taken its own drop by now.
+    if (files(e) && !e.defaultPrevented) onStray();
+    e.preventDefault();
+  };
+  win.addEventListener('dragover', over);
+  win.addEventListener('drop', drop);
   return () => {
-    win.removeEventListener('dragover', take);
-    win.removeEventListener('drop', take);
+    win.removeEventListener('dragover', over);
+    win.removeEventListener('drop', drop);
   };
 }
 

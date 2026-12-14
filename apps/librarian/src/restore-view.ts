@@ -10,7 +10,7 @@ import { deviceChannel, usesChannel } from './channel';
 import { labelFor, state, type Ctx, type Device } from './common';
 import { DEMO_PROFILE } from './demo';
 import { loadBackup, saveBackup } from './library';
-import type { Backup } from './mtlib';
+import { EARLIER_CASE_CLASH_TEXT, type Backup } from './mtlib';
 import {
   backupSources,
   commitRestore,
@@ -72,7 +72,7 @@ export class RestoreView {
     const loaded = await loadBackup(this.backupId);
     if (this.disposed) return;
     if (!('backup' in loaded)) {
-      this.el.replaceChildren(h('a', { class: 'back', href: '#/library' }, '← Library'), state('This backup can’t be opened', [loaded.problem === 'missing' ? 'It is no longer in the library.' : 'Its record in this browser’s storage can’t be read.']));
+      this.el.replaceChildren(h('a', { class: 'back', href: '#/library' }, '← Library'), state('This backup can’t be opened', [loaded.problem === 'missing' ? 'It is no longer in the library.' : loaded.problem === 'earlier' ? EARLIER_CASE_CLASH_TEXT : 'Its record in this browser’s storage can’t be read.']));
       return;
     }
     const b = (this.backup = loaded.backup);

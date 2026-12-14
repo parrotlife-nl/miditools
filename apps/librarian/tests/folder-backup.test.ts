@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import { readFolderTree, simulatedFolder, SIMULATED_FOLDER_NAME, validateFile, zipFiles, type FileStorageRecipe, type TreeFile } from '@miditools/core';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
 import { folderRunSummary, layoutText, progressAnnouncer } from '../src/card-view';
-import { backUpFolder, CASE_CLASH_REASON, filesText, folderLimitText, makeFolderBackup, saveFailureText, sizeText, skippedPath, STOPPED_REASON, tooBigText } from '../src/folder-backup';
+import { backUpFolder, CASE_CLASH_REASON, READ_POOL, filesText, folderLimitText, makeFolderBackup, saveFailureText, sizeText, skippedPath, STOPPED_REASON, tooBigText } from '../src/folder-backup';
 import { byFolder, compareFolders, fileChangeCounts, fileCountsText } from '../src/folder-compare';
 import { checkLayout, normalise } from '../src/layout';
 import { loadBackup, saveBackup } from '../src/library';
@@ -102,9 +102,9 @@ describe('folder backup', () => {
     expect(folderRunSummary(r).title).toBe('2 of 4 files backed up');
   });
 
-  test('Stop ends the run after the file being read; the rest are listed as not read', async () => {
+  test('one read at a time: Stop ends the run after the file being read; the rest are listed as not read', async () => {
     const stop = new AbortController();
-    const r = await backUpFolder(tree({ 'A.PRM': 'a', 'B.PRM': 'b', 'C.PRM': 'c', 'D.PRM': 'd' }), { signal: stop.signal, onProgress: (p) => p.index === 1 && stop.abort() });
+    const r = await backUpFolder(tree({ 'A.PRM': 'a', 'B.PRM': 'b', 'C.PRM': 'c', 'D.PRM': 'd' }), { pool: 1, signal: stop.signal, onProgress: (p) => p.done === 2 && stop.abort() });
     expect(r.end).toBe('stopped');
     expect(r.files.map((f) => f.path)).toEqual(['A.PRM', 'B.PRM']);
     expect(r.failed).toEqual([
@@ -167,18 +167,207 @@ describe('folder backup', () => {
     expect(skippedPath('x'.repeat(1024))).toBe('x'.repeat(1024));
   });
 
-  test('progress gives each file and the bytes read so far', async () => {
-    const seen: [number, string, number, number][] = [];
-    await backUpFolder(tree({ 'A.PRM': 'abc', 'B.PRM': 'de' }), { onProgress: (p) => seen.push([p.index, p.path, p.bytesDone, p.bytesTotal]) });
+  test('progress gives each file finished, the count done and the bytes read so far', async () => {
+    const seen: [number, number, string, number, number][] = [];
+    await backUpFolder(tree({ 'A.PRM': 'abc', 'B.PRM': 'de' }), { pool: 1, onProgress: (p) => seen.push([p.done, p.total, p.path, p.bytesDone, p.bytesTotal]) });
     expect(seen).toEqual([
-      [0, 'A.PRM', 0, 5],
-      [1, 'B.PRM', 3, 5],
+      [1, 2, 'A.PRM', 3, 5],
+      [2, 2, 'B.PRM', 5, 5],
     ]);
   });
 
   test('sizes in words', () => {
     expect([sizeText(1), sizeText(999), sizeText(1000), sizeText(4_150_000)]).toEqual(['1 byte', '999 bytes', '1.0 KB', '4.2 MB']);
     expect(filesText([{ size: 1500 }, { size: 500 }])).toBe('2 files, 2.0 KB');
+  });
+});
+
+describe('several files read at once', () => {
+  /**
+   * Files whose reads end when the test says: `pending` lists the reads started and not yet ended, by path. `sizes`
+   * sets the size the browser gives (by path, default the path's length); the bytes read are the path itself.
+   */
+  function gated(paths: string[], sizes: Record<string, number> = {}) {
+    const pending: string[] = [];
+    let most = 0;
+    let mostBytes = 0;
+    const gates = new Map<string, { ok: () => void; fail: (e: unknown) => void }>();
+    const files: TreeFile[] = paths.map((path) => ({
+      path,
+      file: Object.assign(sized(new File([text(path)], path), sizes[path]), {
+        arrayBuffer: () =>
+          new Promise<ArrayBuffer>((resolve, reject) => {
+            pending.push(path);
+            most = Math.max(most, pending.length);
+            mostBytes = Math.max(mostBytes, pending.reduce((n, p) => n + (sizes[p] ?? p.length), 0));
+            const end = () => pending.splice(pending.indexOf(path), 1);
+            gates.set(path, { ok: () => (end(), resolve(text(path).buffer as ArrayBuffer)), fail: (e) => (end(), reject(e)) });
+          }),
+      }),
+    }));
+    return { files, pending, most: () => most, mostBytes: () => mostBytes, ok: (p: string) => gates.get(p)!.ok(), fail: (p: string, e: unknown) => gates.get(p)!.fail(e) };
+  }
+  const sized = (f: File, size?: number) => (size === undefined ? f : Object.defineProperty(f, 'size', { value: size }));
+  const MiB = 1048576;
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+  };
+  const paths = ['A.PRM', 'B.PRM', 'C.PRM', 'D.PRM', 'E.PRM', 'F.PRM', 'G.PRM'];
+
+  test('never more than the pool in flight; reads ending out of order still give the files in path order; the count only goes up', async () => {
+    const g = gated(paths);
+    const done: number[] = [];
+    const run = backUpFolder(g.files, { pool: 3, onProgress: (p) => done.push(p.done) });
+    await settle();
+    expect(g.pending).toEqual(['A.PRM', 'B.PRM', 'C.PRM']);
+    g.ok('C.PRM');
+    await settle();
+    expect(g.pending).toEqual(['A.PRM', 'B.PRM', 'D.PRM']);
+    g.fail('B.PRM', new DOMException('gone', 'NotReadableError'));
+    await settle();
+    expect(g.pending).toEqual(['A.PRM', 'D.PRM', 'E.PRM']);
+    for (const p of ['E.PRM', 'D.PRM', 'A.PRM']) g.ok(p);
+    await settle();
+    expect(g.pending).toEqual(['F.PRM', 'G.PRM']);
+    g.ok('G.PRM');
+    g.ok('F.PRM');
+    const r = await run;
+    expect(g.most()).toBe(3);
+    expect(r.files.map((f) => f.path)).toEqual(['A.PRM', 'C.PRM', 'D.PRM', 'E.PRM', 'F.PRM', 'G.PRM']);
+    expect(r.failed).toEqual([{ path: 'B.PRM', reason: 'it changed or went away while it was being read' }]);
+    expect(done).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  });
+
+  test('an error in onProgress never ends the backup: every file is still read and kept', async () => {
+    const r = await backUpFolder(tree({ 'A.PRM': 'a', 'B.PRM': 'b', 'C.PRM': 'c' }), {
+      onProgress: () => {
+        throw new Error('the screen went away');
+      },
+    });
+    expect([r.end, r.files.map((f) => f.path), r.failed]).toEqual(['finished', ['A.PRM', 'B.PRM', 'C.PRM'], []]);
+  });
+
+  test('a pool that is not a number, or below 1, still reads every file', async () => {
+    for (const pool of [NaN, 0, -3, 2.5]) {
+      const r = await backUpFolder(tree({ 'A.PRM': 'a', 'B.PRM': 'b' }), { pool });
+      expect(r.files.map((f) => f.path)).toEqual(['A.PRM', 'B.PRM']);
+    }
+  });
+
+  test('three files of 40 MiB: never two in flight (80 MiB is over the 64 MiB cap); one at a time, in path order', async () => {
+    const g = gated(['A.WAV', 'B.WAV', 'C.WAV'], { 'A.WAV': 40 * MiB, 'B.WAV': 40 * MiB, 'C.WAV': 40 * MiB });
+    const run = backUpFolder(g.files);
+    for (const p of ['A.WAV', 'B.WAV', 'C.WAV']) {
+      await settle();
+      expect(g.pending).toEqual([p]);
+      g.ok(p);
+    }
+    const r = await run;
+    expect([g.most(), g.mostBytes()]).toEqual([1, 40 * MiB]);
+    expect(r.files.map((f) => f.path)).toEqual(['A.WAV', 'B.WAV', 'C.WAV']);
+  });
+
+  test('a file of 100 MiB, over the cap by itself, goes alone; the small ones wait for it and then go together', async () => {
+    // 1 MiB each: A and B start; C (100 MiB) waits until nothing is in flight, then goes alone; then D and E.
+    const sizes = { 'A.PRM': MiB, 'B.PRM': MiB, 'C.WAV': 100 * MiB, 'D.PRM': MiB, 'E.PRM': MiB };
+    const g = gated(Object.keys(sizes), sizes);
+    const run = backUpFolder(g.files);
+    await settle();
+    expect(g.pending).toEqual(['A.PRM', 'B.PRM']);
+    g.ok('B.PRM');
+    await settle();
+    expect(g.pending).toEqual(['A.PRM']);
+    g.ok('A.PRM');
+    await settle();
+    expect(g.pending).toEqual(['C.WAV']);
+    g.ok('C.WAV');
+    await settle();
+    expect(g.pending).toEqual(['D.PRM', 'E.PRM']);
+    g.ok('E.PRM');
+    g.ok('D.PRM');
+    const r = await run;
+    expect(g.mostBytes()).toBe(100 * MiB);
+    expect(r.files.map((f) => f.path)).toEqual(['A.PRM', 'B.PRM', 'C.WAV', 'D.PRM', 'E.PRM']);
+  });
+
+  test('many small files: the count limit of 16 holds; their bytes stay far under the cap', async () => {
+    const paths = Array.from({ length: 40 }, (_, i) => `S${String(i).padStart(2, '0')}.PRM`);
+    const g = gated(paths, Object.fromEntries(paths.map((p) => [p, 1000])));
+    let finished = false;
+    const run = backUpFolder(g.files).finally(() => (finished = true));
+    while (!finished) {
+      await settle();
+      expect(g.pending.length).toBeLessThanOrEqual(16);
+      for (const p of [...g.pending]) g.ok(p);
+    }
+    const r = await run;
+    expect([g.most(), g.mostBytes()]).toEqual([16, 16000]);
+    expect(r.files).toHaveLength(40);
+  });
+
+  test('files of 30 MiB: two in flight (60 MiB) fit under the cap, a third (90 MiB) does not', async () => {
+    const sizes = { 'A.WAV': 30 * MiB, 'B.WAV': 30 * MiB, 'C.WAV': 30 * MiB, 'D.WAV': 4 * MiB };
+    const g = gated(Object.keys(sizes), sizes);
+    const run = backUpFolder(g.files);
+    await settle();
+    expect(g.pending).toEqual(['A.WAV', 'B.WAV']);
+    g.ok('A.WAV');
+    await settle();
+    // B and C are 60 MiB; D's 4 MiB makes exactly 64 MiB, which still fits.
+    expect(g.pending).toEqual(['B.WAV', 'C.WAV', 'D.WAV']);
+    for (const p of ['B.WAV', 'C.WAV', 'D.WAV']) g.ok(p);
+    await run;
+    expect(g.mostBytes()).toBe(64 * MiB);
+  });
+
+  test('Stop with reads in flight: those finish and are kept, none starts, the rest are not read', async () => {
+    const g = gated(paths);
+    const stop = new AbortController();
+    const run = backUpFolder(g.files, { pool: 3, signal: stop.signal });
+    await settle();
+    g.ok('A.PRM');
+    await settle();
+    expect(g.pending).toEqual(['B.PRM', 'C.PRM', 'D.PRM']);
+    stop.abort();
+    g.ok('D.PRM');
+    g.ok('B.PRM');
+    await settle();
+    expect(g.pending).toEqual(['C.PRM']);
+    g.ok('C.PRM');
+    const r = await run;
+    expect(r.end).toBe('stopped');
+    expect(r.files.map((f) => f.path)).toEqual(['A.PRM', 'B.PRM', 'C.PRM', 'D.PRM']);
+    expect(r.failed).toEqual(['E.PRM', 'F.PRM', 'G.PRM'].map((path) => ({ path, reason: STOPPED_REASON })));
+  });
+
+  test('the default pool reads more than one file at once, and gives the same backup as one at a time', async () => {
+    const g = gated(paths);
+    const run = backUpFolder(g.files);
+    await settle();
+    expect(READ_POOL).toBe(16);
+    expect(g.pending).toEqual(paths);
+    while (g.pending.length) {
+      for (const p of [...g.pending].reverse()) g.ok(p);
+      await settle();
+    }
+    await run;
+    // A tree with a clash, an unsafe name, an unreadable file and a part not opened, read both ways.
+    const mixed = () => [...tree({ 'KITS/kit1.xml': 'a', 'KITS/KIT1.XML': 'b', 'odd\\name.txt': 'c', 'Z.PRM': 'z' }), unreadable('M.PRM')];
+    const notOpened = [{ path: 'LOCKED/', error: 'NotAllowedError' }];
+    const manifest = async (pool?: number) => makeFolderBackup({ created: '2026-12-14T10:00:00.000Z', device: DEVICE, folder: 'CARD', result: await backUpFolder(mixed(), { pool, failed: notOpened }) }).manifest;
+    const many = await manifest();
+    expect(many).toEqual(await manifest(1));
+    expect([many.files!.map((f) => f.path), many.failedFiles, many.skippedFiles]).toEqual([
+      ['KITS/kit1.xml', 'Z.PRM'],
+      [
+        { path: 'M.PRM', reason: 'it changed or went away while it was being read' },
+        { path: 'LOCKED', reason: 'a folder that could not be listed: the browser was not allowed to read it' },
+      ],
+      [
+        { path: 'KITS/KIT1.XML', reason: 'case-clash' },
+        { path: 'odd\\name.txt', reason: 'unsafe-name' },
+      ],
+    ]);
   });
 });
 
@@ -491,7 +680,7 @@ describe('review fixes: size, wording, compare, Unicode, progress', () => {
     const none = await backUpFolder(tree({ 'A.PRM': 'a' }), { signal: stop.signal });
     expect(folderRunSummary(none)).toEqual({ title: 'Backup stopped', lines: ['It stopped before any file was read, so nothing was saved.'], save: false });
     const half = new AbortController();
-    const one = await backUpFolder(tree({ 'A.PRM': 'a', 'B.PRM': 'b' }), { signal: half.signal, onProgress: () => half.abort() });
+    const one = await backUpFolder(tree({ 'A.PRM': 'a', 'B.PRM': 'b' }), { pool: 1, signal: half.signal, onProgress: () => half.abort() });
     expect(folderRunSummary(one).lines[0]).toBe('1 file read and saved as a partial backup; 1 file not read.');
   });
 

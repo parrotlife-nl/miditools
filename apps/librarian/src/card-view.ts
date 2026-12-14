@@ -189,15 +189,18 @@ export class CardView {
     const line = h('span', {}, '');
     // Spoken: the line now and then (progressAnnouncer); shown: every file.
     const spoken = h('span', { class: 'sr', role: 'status', 'aria-live': 'polite' }, '');
-    const speak = progressAnnouncer(files.length, () => performance.now());
+    // Made on the first progress, when the count of files actually read (not those left out) is known.
+    let speak: ((done: number) => boolean) | null = null;
     this.progress.replaceChildren(line, bar, spoken);
     const r = await backUpFolder(files, {
       failed,
       signal: stop.signal,
       onProgress: (p) => {
-        bar.value = p.index;
-        line.textContent = `Reading ${p.path} · ${p.index + 1} of ${p.total}`;
-        if (speak(p.index)) spoken.textContent = `Reading file ${p.index + 1} of ${p.total}`;
+        bar.max = p.total;
+        bar.value = p.done;
+        line.textContent = `${p.done} of ${p.total} files read · ${p.path}`;
+        speak ??= progressAnnouncer(p.total, () => performance.now());
+        if (speak(p.done)) spoken.textContent = `${p.done} of ${p.total} files read`;
       },
     });
     this.stop = null;
