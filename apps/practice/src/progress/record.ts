@@ -147,11 +147,12 @@ export function summarizeWait(meta: TakeMeta, r: WaitResult): TakeSummary {
 
 /**
  * Judges a kept take again, at its own strictness or another; the latency is subtracted once, as when it was played.
- * `drums` is the take's own (FullTake.drums), so crosstalk is dropped as it was when the take was played.
+ * `drums` is the take's own (FullTake.drums), so crosstalk is dropped as it was when the take was played; a wait-mode
+ * take is judged at its own strictness only, which places its crosstalk rule's Close window as when it was played.
  */
 export function judgeData(d: TakeData, strictness: Strictness, drums: boolean): TakeResult | WaitResult {
   const i = d.input;
-  if (i.kind === 'wait') return judgeWait(chordsOf(i.expected).slice(0, i.chords), d.played);
+  if (i.kind === 'wait') return judgeWait(chordsOf(i.expected).slice(0, i.chords), d.played, { drums, strictness, part: i.expected });
   if (i.kind === 'grid') {
     return judgeGrid(calibrate(d.played.slice(), d.latencyMs), { subdivision: i.subdivision, tempoMap: [{ at: 0, bpm: i.bpm }], strictness, precisionFloorMs: d.precisionFloorMs });
   }

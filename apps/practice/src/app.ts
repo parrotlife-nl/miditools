@@ -1065,7 +1065,7 @@ export class App {
       // Wait mode: every played note with what it did, in the order played (judgeWait's events, one per note).
       const played = playedNotes(t);
       const names = this.groupNames(played.map((p) => p.key));
-      const did = { partial: 'part of the chord', advance: 'completed the chord', wrong: 'wrong note', repeat: 'played again', done: 'after the last chord' } as const;
+      const did = { partial: 'part of the chord', advance: 'completed the chord', wrong: 'wrong note', repeat: 'played again', done: 'after the last chord', filtered: 'dropped (double trigger or crosstalk)' } as const;
       return h(
         'section',
         { id: 'replay' },
