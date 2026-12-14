@@ -37,7 +37,15 @@ const settle = async () => {
 };
 
 describe('Export all', () => {
-  test('one part: one click, progress while preparing, saved, then the export noted', async () => {
+  test('one backup: saved at once, inside the Export click, and noted; no button', async () => {
+    const note = document.createElement('div');
+    const saved: string[] = [];
+    let exported = 0;
+    await exportAllInto(note, { backups: async () => [card(1)], save: (_b, name) => saved.push(name), exported: async () => void exported++ });
+    expect([saved, exported, note.querySelectorAll('button').length]).toEqual([['Acme Cardbox 2026-12-14 10-01.mtlib'], 1, 0]);
+  });
+
+  test('one ZIP part: Prepare (with progress), then Download saves inside that click; noted after it', async () => {
     const note = document.createElement('div');
     const seen = texts(note);
     const saved: string[] = [];
@@ -50,17 +58,25 @@ describe('Export all', () => {
       save: (_blob, name) => saved.push(name),
       exported: async () => void exported++,
     });
+    const button = () => note.querySelector('button')!;
+    const status = () => note.querySelector('[role="status"]')!.textContent;
+    expect([button().textContent, button().disabled, status(), saved]).toEqual(['Prepare the export', false, 'Prepare the export, then download it.', []]);
+    button().click();
+    expect(button().disabled).toBe(true);
     await settle();
+    expect(seen.some((x) => x.includes('Preparing the export: 4.0 of 4.0 MB'))).toBe(true);
+    expect([button().textContent, button().disabled, status(), saved, exported]).toEqual(['Download the export', false, 'The export is ready: download it.', [], 0]);
+    button().click();
+    // Synchronously, before any microtask: the save comes from the click itself.
     expect(saved).toEqual(['Librarian backups.zip']);
-    expect(seen).toContain('Preparing the export: 4.0 of 4.0 MB');
-    expect(exported).toBe(1);
-    expect(note.textContent).toBe('');
+    await settle();
+    expect([button().textContent, status(), exported]).toEqual(['Prepare the export again', 'The export was downloaded.', 1]);
   });
 
-  test('several parts: a button each, a part prepared only on its click, in any order; noted only after the last', async () => {
+  test('several parts: a ZIP part takes Prepare then Download, a lone .mtlib one click; each save inside its click; noted only after the last', async () => {
     const note = document.createElement('div');
     const seen = texts(note);
-    const saved: [string, Blob][] = [];
+    const saved: string[] = [];
     let exported = 0;
     let t = 0;
     const backups = [1, 2, 3, 4, 5].map((m) => card(m, 1_000_000));
@@ -68,46 +84,50 @@ describe('Export all', () => {
     await exportAllInto(note, {
       backups: async () => backups,
       now: () => (t += 1000),
-      save: (blob, name) => saved.push([name, blob]),
+      save: (_blob, name) => saved.push(name),
       exported: async () => void exported++,
       maxBytes: 2.5 * MiB,
     });
-    const buttons = () => [...note.querySelectorAll('button')];
+    const buttons = () => [...note.querySelectorAll('button')].map((b) => [b.textContent, b.disabled]);
+    const click = (i: number) => note.querySelectorAll('button')[i]!.click();
     const status = () => note.querySelector('[role="status"]')!.textContent;
-    expect(buttons().map((b) => [b.textContent, b.disabled])).toEqual([
-      ['Download part 1 of 3', false],
+    expect(buttons()).toEqual([
+      ['Prepare part 1 of 3', false],
+      ['Prepare part 2 of 3', false],
+      ['Download part 3 of 3', false],
+    ]);
+    expect([status(), saved, exported]).toEqual(['The backups are too big for one download: download each of the 3 parts.', [], 0]);
+
+    click(1);
+    expect(buttons().map(([, d]) => d)).toEqual([true, true, true]);
+    await settle();
+    expect(seen.some((x) => x.includes('Preparing part 2 of 3: 2.0 of 2.0 MB'))).toBe(true);
+    // Prepared, not downloaded: nothing saved or counted yet.
+    expect(buttons()).toEqual([
+      ['Prepare part 1 of 3', false],
       ['Download part 2 of 3', false],
       ['Download part 3 of 3', false],
     ]);
-    expect(status()).toBe('The backups are too big for one download: download each of the 3 parts.');
-    expect([saved, exported]).toEqual([[], 0]);
+    expect([status(), saved, exported]).toEqual(['Part 2 of 3 is ready: download it.', [], 0]);
+    click(1);
+    expect(saved).toEqual(['Librarian backups, part 2 of 3.zip']);
+    expect([buttons()[1], status()]).toEqual([['Prepare part 2 of 3 again', false], '1 of 3 parts downloaded.']);
 
-    buttons()[1]!.click();
-    // While a part is prepared, no other can start.
-    expect(buttons().map((b) => b.disabled)).toEqual([true, true, true]);
-    await settle();
-    expect(seen).toContain('The backups are too big for one download: download each of the 3 parts.Download part 1 of 3Download part 2 of 3Download part 3 of 3Preparing part 2 of 3: 2.0 of 2.0 MB');
-    expect(saved.map(([n]) => n)).toEqual(['Librarian backups, part 2 of 3.zip']);
-    expect(buttons().map((b) => [b.textContent, b.disabled])).toEqual([
-      ['Download part 1 of 3', false],
-      ['Download part 2 of 3 again', false],
-      ['Download part 3 of 3', false],
-    ]);
-    expect([status(), exported]).toEqual(['1 of 3 parts downloaded.', 0]);
+    // The lone .mtlib: one click, saved within it.
+    click(2);
+    expect(saved[1]).toBe('Librarian backups, part 3 of 3 - Acme Cardbox 2026-12-14 10-05.mtlib');
+    expect([buttons()[2], status(), exported]).toEqual([['Download part 3 of 3 again', false], '2 of 3 parts downloaded.', 0]);
 
-    // The last part holds one .mtlib: that file as it is.
-    buttons()[2]!.click();
+    click(0);
     await settle();
-    expect(saved[1]![0]).toBe('Librarian backups, part 3 of 3 - Acme Cardbox 2026-12-14 10-05.mtlib');
-    expect([status(), exported]).toEqual(['2 of 3 parts downloaded.', 0]);
-
-    buttons()[0]!.click();
+    expect([saved.length, exported]).toEqual([2, 0]);
+    click(0);
+    expect(saved[2]).toBe('Librarian backups, part 1 of 3.zip');
     await settle();
-    expect(saved.map(([n]) => n)).toEqual(['Librarian backups, part 2 of 3.zip', 'Librarian backups, part 3 of 3 - Acme Cardbox 2026-12-14 10-05.mtlib', 'Librarian backups, part 1 of 3.zip']);
     expect([status(), exported]).toEqual(['All 3 parts downloaded.', 1]);
 
     // Again: another download, the export not noted twice.
-    buttons()[0]!.click();
+    click(2);
     await settle();
     expect([saved.length, status(), exported]).toEqual([4, 'All 3 parts downloaded.', 1]);
   });
