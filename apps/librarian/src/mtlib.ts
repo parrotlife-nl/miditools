@@ -4,13 +4,19 @@
  * of its unpacked data, so two dumps of the same sound packed differently still compare as the same. A card or drive
  * folder (route files) has no slots: its files go under raw/files/ at their path from the picked folder.
  */
-import { MAX_ZIP_BYTES, ProfileError, unzipFiles, validateFile, zipFiles } from '@miditools/core';
+import { hashBlob, openZip, ProfileError, safeName, validateFile, zipBlob, type Digest, type ZipEntryIn, type ZipLimits, type ZipReader } from '@miditools/core';
 
 /**
  * Entries a .mtlib may hold: a card backup keeps every file of an SD card or drive (sample folders run to thousands),
- * so core's default of 1000 is too low here; the byte limit stays core's.
+ * so core's default of 1000 is too low here.
  */
 export const MTLIB_MAX_ENTRIES = 20000;
+/**
+ * Bytes a .mtlib's files may hold: core's ZIP files have no ZIP64, so an archive and every file in it stay under
+ * 4 GiB (0xFFFFFFFF marks ZIP64, so 0xFFFFFFFE is the most).
+ */
+export const MTLIB_MAX_BYTES = 0xfffffffe;
+export const MTLIB_ZIP_LIMITS: ZipLimits = { maxEntries: MTLIB_MAX_ENTRIES, maxBytes: MTLIB_MAX_BYTES };
 import type { StorageItemType, StorageRouteType } from '@miditools/core';
 import type { BackedUpSlot, FailedSlot } from './backup';
 import { slotStem } from './slots';
@@ -162,11 +168,20 @@ export function pathProblem(path: string): string | null {
   return null;
 }
 
+/** A card file as a Blob (the picked File, or a slice of a stored or imported archive), never read whole. */
+export interface CardFile {
+  data: Blob;
+  /** From hashBlob, or the archive's CRC-32 with the manifest's SHA-256: what zipBlob needs to lay it out unread. */
+  digest: Digest;
+}
+
 /** One backup: its manifest and the raw files it names. */
 export interface Backup {
   manifest: BackupManifest;
-  /** ZIP path → bytes, e.g. raw/program-3.syx. */
+  /** ZIP path → bytes of slots and kept originals, e.g. raw/program-3.syx (small, read whole). */
   raw: Map<string, Uint8Array>;
+  /** ZIP path → a card file (raw/files/<path>); empty but for a card backup. */
+  cards: Map<string, CardFile>;
 }
 
 /** A file that is not a backup this Librarian can read; the message says why, for the musician. */
@@ -240,12 +255,69 @@ export async function makeBackup(b: NewBackup): Promise<Backup> {
     ...(b.failed.length ? { failed: b.failed.map((f) => ({ ...ref(f), reason: f.reason })) } : {}),
     ...(originals.length ? { originals } : {}),
   };
-  return { manifest, raw };
+  return { manifest, raw, cards: new Map() };
 }
 
-/** The .mtlib ZIP of a backup. */
-export function writeMtlib(b: Backup): Promise<Blob> {
-  return zipFiles([{ name: 'manifest.json', data: JSON.stringify(b.manifest, null, 2) }, ...[...b.raw].map(([name, data]) => ({ name, data }))]);
+/** A small file as a stored entry: its bytes as a Blob, hashed for the ZIP's checksum. */
+async function smallEntry(path: string, bytes: Uint8Array): Promise<ZipEntryIn> {
+  const data = new Blob([bytes as BlobPart]);
+  return { path, data, digest: await hashBlob(data) };
+}
+
+/**
+ * The .mtlib ZIP of a backup, files stored (not compressed). Card files are referenced, not read: the archive is laid
+ * out around their Blobs, so a backup of gigabytes costs no memory until the browser saves or downloads it.
+ */
+export async function writeMtlib(b: Backup): Promise<Blob> {
+  const entries = [await smallEntry('manifest.json', new TextEncoder().encode(JSON.stringify(b.manifest, null, 2)))];
+  for (const [path, bytes] of b.raw) entries.push(await smallEntry(path, bytes));
+  return zipBlob([...entries, ...[...b.cards].map(([path, f]) => ({ path, data: f.data, digest: f.digest }))], MTLIB_ZIP_LIMITS);
+}
+
+/** A backup's .mtlib file name: device and the minute it was made. */
+export const mtlibFileName = (b: Backup) =>
+  `${safeName(`${b.manifest.device.manufacturer} ${b.manifest.device.model} ${b.manifest.created.slice(0, 16).replace('T', ' ').replace(':', '-')}`)}.mtlib`;
+
+/**
+ * Backups, each as its own .mtlib, in one stored ZIP. Each .mtlib is laid out around its files and streamed once
+ * through hashBlob for the outer ZIP's checksum, never held whole. Two backups of one device made in one minute share
+ * a name, and a ZIP holds one file per name (ignoring case): the later ones get " (2)", " (3)".
+ */
+export async function mtlibBundle(backups: readonly Backup[]): Promise<Blob> {
+  const entries: ZipEntryIn[] = [];
+  const taken = new Set<string>();
+  for (const b of backups) {
+    const base = mtlibFileName(b).slice(0, -'.mtlib'.length);
+    let path = `${base}.mtlib`;
+    for (let n = 2; taken.has(path.toLowerCase()); n++) path = `${base} (${n}).mtlib`;
+    taken.add(path.toLowerCase());
+    const data = await writeMtlib(b);
+    entries.push({ path, data, digest: await hashBlob(data) });
+  }
+  return zipBlob(entries, { maxEntries: MTLIB_MAX_ENTRIES, maxBytes: MTLIB_MAX_BYTES });
+}
+
+/**
+ * The card files of a .mtlib as Blobs (slices of the archive when stored, unread), for a manifest already checked: each must
+ * be in the archive with the manifest's size. `verify` hashes each against the manifest (an import); a stored record
+ * the Librarian wrote itself is taken as it is.
+ */
+export async function cardFilesOf(reader: ZipReader, manifest: BackupManifest, verify: boolean): Promise<Map<string, CardFile>> {
+  const byName = new Map(reader.entries.map((e) => [e.path, e]));
+  const out = new Map<string, CardFile>();
+  for (const f of manifest.files ?? []) {
+    const e = byName.get(f.file);
+    if (!e) throw new MtlibError(`This backup is missing ${f.file}.`);
+    const data = await reader.blob(e);
+    if (e.size !== f.size || data.size !== f.size) throw new MtlibError(`${f.file} in this backup is not the file its manifest describes: its size or fingerprint differs.`);
+    let digest: Digest = { sha256: f.sha256, crc32: e.crc32, size: f.size };
+    if (verify) {
+      digest = await hashBlob(data);
+      if (digest.sha256 !== f.sha256 || digest.crc32 !== e.crc32) throw new MtlibError(`${f.file} in this backup is not the file its manifest describes: its size or fingerprint differs.`);
+    }
+    out.set(f.file, { data, digest });
+  }
+  return out;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -320,28 +392,29 @@ export function checkManifest(v: unknown): BackupManifest {
  * card file whose bytes are not the ones its manifest describes.
  */
 export async function readMtlib(data: Blob | Uint8Array): Promise<Backup> {
-  const files = await unzipFiles(data, { maxEntries: MTLIB_MAX_ENTRIES, maxBytes: MAX_ZIP_BYTES });
-  const entry = files.find((f) => f.name === 'manifest.json');
+  const zip = data instanceof Uint8Array ? new Blob([data as BlobPart]) : data;
+  const reader = await openZip(zip, MTLIB_ZIP_LIMITS);
+  const byName = new Map(reader.entries.map((e) => [e.path, e]));
+  const entry = byName.get('manifest.json');
   if (!entry) throw new MtlibError('This file has no manifest.json, so it is not a Miditools backup.');
   let json: unknown;
   try {
-    json = JSON.parse(new TextDecoder().decode(entry.bytes));
+    json = JSON.parse(await reader.text(entry));
   } catch {
     throw new MtlibError('This backup\'s manifest.json is not readable JSON.');
   }
   const manifest = checkManifest(json);
   const raw = new Map<string, Uint8Array>();
-  const byName = new Map(files.map((f) => [f.name, f]));
-  for (const it of manifest.items) {
-    const f = byName.get(it.file);
-    if (!f) throw new MtlibError(`This backup is missing ${it.file}.`);
-    raw.set(it.file, f.bytes);
+  const bytesOf = async (file: string) => {
+    const e = byName.get(file);
+    if (!e) throw new MtlibError(`This backup is missing ${file}.`);
+    return new Uint8Array(await (await reader.blob(e)).arrayBuffer());
+  };
+  for (const it of manifest.items) raw.set(it.file, await bytesOf(it.file));
+  for (const o of manifest.originals ?? []) {
+    const bytes = await bytesOf(o.file);
+    if (bytes.length !== o.size || (await sha256Hex(bytes)) !== o.sha256) throw new MtlibError(`${o.file} in this backup is not the file its manifest describes: its size or fingerprint differs.`);
+    raw.set(o.file, bytes);
   }
-  for (const o of [...(manifest.originals ?? []), ...(manifest.files ?? [])]) {
-    const f = byName.get(o.file);
-    if (!f) throw new MtlibError(`This backup is missing ${o.file}.`);
-    if (f.bytes.length !== o.size || (await sha256Hex(f.bytes)) !== o.sha256) throw new MtlibError(`${o.file} in this backup is not the file its manifest describes: its size or fingerprint differs.`);
-    raw.set(o.file, f.bytes);
-  }
-  return { manifest, raw };
+  return { manifest, raw, cards: await cardFilesOf(reader, manifest, true) };
 }

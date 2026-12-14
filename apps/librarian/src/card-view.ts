@@ -216,7 +216,7 @@ export class CardView {
         saved = await saveBackup(makeFolderBackup({ created: new Date().toISOString(), device, folder, result: r }));
       } catch (e) {
         if (this.disposed) return;
-        this.result.replaceChildren(state('The backup could not be saved', [saveFailureText(e, r.files.reduce((n, f) => n + f.size, 0))]));
+        this.result.replaceChildren(state('The backup could not be saved', [saveFailureText(e)]));
         this.focusResult();
         return;
       }
