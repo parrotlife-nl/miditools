@@ -128,6 +128,9 @@ Same interface as hardware, deterministic with a `seed`. Delays and jitter take 
     A dropped write is still stored.
   - `badChecksum(request, index)`: true sends a storage reply with each message's checksum byte one higher
     ((right + 1) & 7F, `storageChecksumIndex`). Replies from `rules` and the Identity Reply are sent unchanged.
+    With `badChecksum` set, a storage recipe whose response has no checksum throws `StorageRecipeError` when the
+    device is created.
+  - Each storage entry keeps its own slots: two item types can use the same slot number.
 - `createFollower({ offset, pulsesPerNote, startResponseMs, tempoLagBeats })`: follows clock sent to its output,
   plays notes on its input. `startResponseMs`: first note no earlier than that after Start. `tempoLagBeats`: notes
   inside a beat keep the old tempo for that many beats after a tempo change. `setPulsesPerNote(n)` changes the grid between runs.
@@ -282,7 +285,7 @@ verifyStorageChecksum(recipe, msg); storageChecksum('roland', bytes); storageChe
 checkStorageItem(recipe, msgs, { slot: 300, channel: 1 });    // one verdict for a received item (below)
 matchStorageWrite(recipe, msg, { deviceId: 0x10 });          // is this message the recipe's write?
 storageWriteHead(recipe);                                     // fixed start of the write; null = any byte
-readStorageWrite(recipe, msg, { deviceId: 0x10 });           // { slot?, bank?, data, checksum } or null
+readStorageWrite(recipe, msg, { deviceId: 0x10 });           // { slot?, bank?, data, checksum }; null also for a placeholder read twice with two values
 pack7bit(data, '7bit-msb-first'); unpack7bit(packed);         // also '7bit-msb-first-reversed', 'none'
 decodeStorageItem(recipe, msgs); decodeStorageName(recipe, data);
 buildStorageDump(recipe, params, data);                      // what the device sends (tests, the simulated device)

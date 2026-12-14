@@ -142,3 +142,44 @@ roll.destroy();                                          // when the roll leaves
 - The layout and hit-testing are pure functions in `roll/model.ts` (`rollLanes`, `rollBars`, `noteAt`,
   `notesInBox`, `gridTicks`, `snapTo`, `bbt`, `barRange`); `roll.geometry()` gives the current `RollLayout` to feed
   them.
+
+## Groove strips (`src/groove.ts`)
+
+One strip of steps per row (a drum voice): a velocity bar and a timing tick per step, for Analyzer's groove card
+and Practice's timing view.
+
+```ts
+import { GrooveStrip } from '@miditools/ui';
+
+const groove = new GrooveStrip(el, {
+  steps: 16, beats: [0, 4, 8, 12],
+  rows: [{ id: 'kick', label: 'Kick', title: 'Demo · ch 10, note 36', velocity: [100, null, …], offsetMs: [-5, null, …] }],
+  show: 'both',            // 'velocity' | 'timing' | 'both'
+  numbers: true,           // signed ms per step under each strip
+  toleranceMs: 20,         // or null
+  empty: 'No drums in this session.',
+  onPoint: (p) => roll.point(p),   // { row, step } on hover or focus, null when let go
+});
+groove.update(nextOptions);  // whole options again; focus and the tab stop follow the same row|step
+groove.destroy();
+```
+
+- A step has a hit when it has a velocity or an offset; `velocity: null` (offsets only) leaves out bars and the
+  velocity in labels. Only steps with a hit get a zone (`rect.zone`, `data-key="<row>|<step>"`). Row ids must be
+  unique: the constructor and `update` throw on a repeated one.
+- Bars rise from the bottom, `max(2, vel/127 × 18)` of 22. The tick sits at the cell centre plus
+  `clamp(off/30, −1, 1) × 9`: ±30 ms reaches the edge, left is early. A later or earlier hit is clamped, and its real
+  value stays in the label and, with `numbers`, in the visible number (rounded: `+48`, `−12`, `0`). The velocity view
+  shows no ticks and no numbers.
+- Beyond `toleranceMs` (strictly), the cell, tick, zone and number get class `out` and the label ends in
+  `, outside ±<tol> ms`.
+- Keys (roving tabindex, one zone in the tab order, the last one focused): Left/Right, Home/End along a strip,
+  Up/Down to the nearest step of the next strip; at an edge focus stays.
+- Labels: strip `<label>: steps with hits`, zone `<label>, step <n>: velocity <v>, <±ms> ms` (or `, no timing`), and
+  a visually hidden table with every step (`Step 1` to `Step <steps>`).
+- Pointing: hover or focus points at a zone. Leaving it or blurring it moves the point to the zone still focused or
+  hovered (so leaving a focused zone keeps its point), and only with neither sends `onPoint(null)`.
+- `update` rebuilds; a point whose zone is gone is let go with `onPoint(null)`. `destroy` removes its listeners and
+  empties the element; nothing points afterwards.
+- Tests use `groove.test`: `zone(row, step)`, `key('ArrowRight')` (on the focused zone, else the tab stop),
+  `hover(row, step)`.
