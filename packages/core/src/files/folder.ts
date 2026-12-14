@@ -3,6 +3,8 @@
  * `webkitdirectory` input, and writing falls to the tool (a download or a ZIP), since no other browser can write
  * into a user folder.
  *
+ * A folder dragged onto the page is read by readDroppedTree.
+ *
  * Call writeToFolder, readFolder and readFolderTree straight from a user gesture (a click or a key press handler, before any other
  * await): browsers open the folder picker and the file input only then, and refuse them otherwise.
  */
@@ -103,11 +105,40 @@ export interface TreeFile {
 }
 
 /**
- * Every file under a folder the user picks, subfolders included, sorted by path; call it from a user gesture. With
- * File System Access the picker is used; elsewhere a `webkitdirectory` input. Null when the user cancels.
+ * A file or subfolder that could not be read. `path` is relative to the picked folder like TreeFile's; a subfolder's
+ * ends in "/". `error` is the thrown error's name ('NotReadableError', 'NotFoundError', ...; 'Error' without one).
  */
-export async function readFolderTree(picker: FolderPicker | undefined = browserPicker()): Promise<TreeFile[] | null> {
-  const out: TreeFile[] = [];
+export interface TreeFailure {
+  path: string;
+  error: string;
+}
+
+/** A picked or dropped folder: its own `name`, every file it holds that could be read, and those that could not. */
+export interface FolderTree {
+  name: string;
+  files: TreeFile[];
+  failed: TreeFailure[];
+}
+
+const errorName = (e: unknown): string => {
+  const name = (e as { name?: unknown } | null)?.name;
+  return typeof name === 'string' && name ? name : 'Error';
+};
+
+function sortTree(tree: FolderTree): FolderTree {
+  tree.files.sort((a, b) => a.path.localeCompare(b.path));
+  tree.failed.sort((a, b) => a.path.localeCompare(b.path));
+  return tree;
+}
+
+/**
+ * Every file under a folder the user picks, subfolders included, sorted by path; call it from a user gesture. With
+ * File System Access the picker is used; elsewhere a `webkitdirectory` input, which skips unreadable files unseen, so
+ * `failed` is empty there. A file whose read throws, or a subfolder whose listing throws, goes to `failed` and the
+ * rest is still read: a card backup keeps everything it can. Only a picked folder that can't be listed at all rejects,
+ * since then nothing was read. Null when the user cancels.
+ */
+export async function readFolderTree(picker: FolderPicker | undefined = browserPicker()): Promise<FolderTree | null> {
   if (picker) {
     let dir: FolderHandle;
     try {
@@ -116,20 +147,83 @@ export async function readFolderTree(picker: FolderPicker | undefined = browserP
       if (cancelled(e)) return null;
       throw e;
     }
+    const tree: FolderTree = { name: dir.name, files: [], failed: [] };
     const walk = async (d: FolderHandle, prefix: string): Promise<void> => {
       for await (const entry of d.values()) {
-        if (entry.kind === 'file') out.push({ path: prefix + entry.name, file: await entry.getFile() });
-        else await walk(entry, prefix + entry.name + '/');
+        if (entry.kind === 'directory') {
+          const sub = prefix + entry.name + '/';
+          try {
+            await walk(entry, sub);
+          } catch (e) {
+            tree.failed.push({ path: sub, error: errorName(e) });
+          }
+          continue;
+        }
+        try {
+          tree.files.push({ path: prefix + entry.name, file: await entry.getFile() });
+        } catch (e) {
+          tree.failed.push({ path: prefix + entry.name, error: errorName(e) });
+        }
       }
     };
     await walk(dir, '');
-  } else {
-    const files = await pickWithInput();
-    if (!files) return null;
-    // webkitRelativePath starts with the picked folder's own name, which the paths leave out.
-    for (const file of files) out.push({ path: file.webkitRelativePath.split('/').slice(1).join('/'), file });
+    return sortTree(tree);
   }
-  return out.sort((a, b) => a.path.localeCompare(b.path));
+  const files = await pickWithInput();
+  if (!files) return null;
+  // webkitRelativePath starts with the picked folder's own name, which the paths leave out.
+  const tree: FolderTree = { name: files[0]?.webkitRelativePath.split('/')[0] ?? '', files: [], failed: [] };
+  for (const file of files) tree.files.push({ path: file.webkitRelativePath.split('/').slice(1).join('/'), file });
+  return sortTree(tree);
+}
+
+/**
+ * The folder dropped in a drop event, read like readFolderTree: `name` is the dropped folder's, paths are relative to
+ * it, and a file or subfolder that can't be read goes to `failed`. Null unless exactly one item was dropped and it is
+ * a folder. Call it in the drop handler before any other await: the browser empties `items` once the handler yields.
+ */
+export async function readDroppedTree(data: DataTransfer): Promise<FolderTree | null> {
+  const items = data.items;
+  if (!items || items.length !== 1) return null;
+  const item = items[0] as (DataTransferItem & { webkitGetAsEntry?: () => FileSystemEntry | null }) | undefined;
+  const entry = item?.webkitGetAsEntry?.();
+  if (!entry || !entry.isDirectory) return null;
+  const root = entry as FileSystemDirectoryEntry;
+  const tree: FolderTree = { name: root.name, files: [], failed: [] };
+  const list = (d: FileSystemDirectoryEntry) =>
+    new Promise<FileSystemEntry[]>((resolve, reject) => {
+      const reader = d.createReader();
+      const all: FileSystemEntry[] = [];
+      // Browsers hand out at most 100 entries per call; an empty batch means the listing is complete.
+      const next = () =>
+        reader.readEntries((batch) => {
+          if (!batch.length) return resolve(all);
+          all.push(...batch);
+          next();
+        }, reject);
+      next();
+    });
+  const walk = async (d: FileSystemDirectoryEntry, prefix: string): Promise<void> => {
+    for (const e of await list(d)) {
+      if (e.isDirectory) {
+        const sub = prefix + e.name + '/';
+        try {
+          await walk(e as FileSystemDirectoryEntry, sub);
+        } catch (err) {
+          tree.failed.push({ path: sub, error: errorName(err) });
+        }
+        continue;
+      }
+      try {
+        const file = await new Promise<File>((resolve, reject) => (e as FileSystemFileEntry).file(resolve, reject));
+        tree.files.push({ path: prefix + e.name, file });
+      } catch (err) {
+        tree.failed.push({ path: prefix + e.name, error: errorName(err) });
+      }
+    }
+  };
+  await walk(root, '');
+  return sortTree(tree);
 }
 
 function pickWithInput(): Promise<File[] | null> {
