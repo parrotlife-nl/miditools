@@ -20,8 +20,11 @@ import {
 const exs = (list: [number, number][]): ExpectedNote[] => list.map(([t, key], id) => ({ id, t, key, bar: 1 }));
 const pl = (t: number, key: number): PlayedNote => ({ t, key, velocity: 90 });
 
+const keys = (part: ExpectedNote[]) => ({ drums: false, strictness: 'normal' as const, part });
+
 describe('wait mode', () => {
-  const chords = chordsOf(exs([[0, 60], [480, 64], [480, 67], [960, 65]]));
+  const part = exs([[0, 60], [480, 64], [480, 67], [960, 65]]);
+  const chords = chordsOf(part);
 
   test('groups notes at the same time into chords', () => {
     expect(chords.map((c) => c.notes.map((n) => n.key))).toEqual([[60], [64, 67], [65]]);
@@ -48,17 +51,80 @@ describe('wait mode', () => {
 
   test('a unison doubled in a chord is one note to play', () => {
     // {60, 60, 64} at 0: pressing 60 and 64 completes it, 2 of 2 notes, 100 %.
-    const r = judgeWait(chordsOf(exs([[0, 60], [0, 60], [0, 64]])), [pl(0, 60), pl(10, 64)]);
+    const unison = exs([[0, 60], [0, 60], [0, 64]]);
+    const r = judgeWait(chordsOf(unison), [pl(0, 60), pl(10, 64)], keys(unison));
     expect([r.advanced, r.done, r.expected, r.notesPct, r.score]).toEqual([1, true, 2, 100, 100]);
   });
 
   test('scores notes only: 100 × played / (expected + wrong), timing ignored', () => {
     // 4 expected; played all, very late, plus one wrong: 100 × 4 / 5 = 80.
-    const r = judgeWait(chords, [pl(5000, 60), pl(6000, 61), pl(7000, 67), pl(7100, 64), pl(9000, 65)]);
+    const r = judgeWait(chords, [pl(5000, 60), pl(6000, 61), pl(7000, 67), pl(7100, 64), pl(9000, 65)], keys(part));
     expect([r.advanced, r.done, r.wrong, r.notesPct, r.score]).toEqual([3, true, 1, 100, 80]);
     // Stopped before the end: 2 of 4 notes, nothing wrong.
-    const part = judgeWait(chords, [pl(0, 60), pl(10, 64)]);
-    expect([part.advanced, part.done, part.notesPct, part.score]).toEqual([1, false, 50, 50]);
+    const stopped = judgeWait(chords, [pl(0, 60), pl(10, 64)], keys(part));
+    expect([stopped.advanced, stopped.done, stopped.notesPct, stopped.score]).toEqual([1, false, 50, 50]);
+  });
+});
+
+describe('wait mode drops what the pad filters drop (§9.3)', () => {
+  // Kick 36, snare 38, hat 42. Normal strictness: the Close window is 45 ms; the retrigger window 8 ms.
+  const hit = (t: number, key: number, velocity: number): PlayedNote => ({ t, key, velocity });
+  const wait = (part: ExpectedNote[], played: PlayedNote[], drums = true, strictness: 'normal' | 'strict' = 'normal') =>
+    judgeWait(chordsOf(part), played, { drums, strictness, part });
+  const kinds = (r: ReturnType<typeof judgeWait>) => r.events.map((e) => e.kind);
+  const KICK_SNARE = exs([[0, 36], [480, 38]]);
+
+  test("crosstalk from a kick cannot play the next chord's snare", () => {
+    // Kick 100 at 0 completes chord 1; snare 30 at 4 is 4 ms after a kept kick at 30 % of it; placed at chord 1 (0 ms)
+    // + 4 = 4 ms on the part, 476 ms from the written snare (> 45): crosstalk, dropped. The snare is still awaited.
+    const r = wait(KICK_SNARE, [hit(0, 36, 100), hit(4, 38, 30)]);
+    expect([r.advanced, r.done, r.wrong, r.state.index]).toEqual([1, false, 0, 1]);
+    expect(kinds(r)).toEqual(['advance', 'filtered']);
+    // Crosstalk onto a voice the part never plays (hat 20 at 3) is dropped too, not wrong.
+    expect(wait(KICK_SNARE, [hit(0, 36, 100), hit(3, 42, 20)]).wrong).toBe(0);
+    // The written snare played later still advances: 2 of 2, 100.
+    const ok = wait(KICK_SNARE, [hit(0, 36, 100), hit(4, 38, 30), hit(2000, 38, 90)]);
+    expect([ok.advanced, ok.done, ok.wrong, ok.score]).toEqual([2, true, 0, 100]);
+  });
+
+  test('a ghost snare written with the kick is kept and plays its part of the chord', () => {
+    // Chord 1 is kick + snare at 0: the snare 30 at 4 is placed at 4, the written snare at 0 is within 45: kept.
+    const r = wait(exs([[0, 36], [0, 38], [480, 38]]), [hit(0, 36, 100), hit(4, 38, 30)]);
+    expect([r.advanced, r.wrong, r.state.index]).toEqual([1, 0, 1]);
+    expect(kinds(r)).toEqual(['partial', 'advance']);
+  });
+
+  test("the Close window is measured on the part's timeline, at the take's strictness", () => {
+    // Snare written 40 ms after the kick (its own chord); the kick played late at 5000, the snare 30 at 5004 sits at
+    // 0 + 4 = 4 on the part: 36 ms from the written snare. Kept at Normal (45 ms), dropped at Strict (27 ms).
+    const part = exs([[0, 36], [40, 38]]);
+    const played = [hit(5000, 36, 100), hit(5004, 38, 30)];
+    expect(wait(part, played).advanced).toBe(2);
+    expect(wait(part, played, true, 'strict').advanced).toBe(1);
+  });
+
+  test('a loud second hit (> 50 %) or one more than 8 ms later is a real note', () => {
+    // 51 > 50 % of 100: kept, plays the next snare as today.
+    expect(wait(KICK_SNARE, [hit(0, 36, 100), hit(4, 38, 51)]).advanced).toBe(2);
+    // Exactly 50 % at exactly 8 ms: crosstalk (both bounds inclusive).
+    expect(wait(KICK_SNARE, [hit(0, 36, 100), hit(8, 38, 50)]).advanced).toBe(1);
+    // 9 ms after the kick: past the window, kept.
+    expect(wait(KICK_SNARE, [hit(0, 36, 100), hit(9, 38, 30)]).advanced).toBe(2);
+  });
+
+  test('a double trigger on one pad cannot play the next note of that pad', () => {
+    // Kick at 0 and at 480; the second kick hit 5 ms after the first (≤ 8) is a double trigger: dropped.
+    const r = wait(exs([[0, 36], [480, 36]]), [hit(0, 36, 100), hit(5, 36, 100)]);
+    expect([r.advanced, r.wrong]).toEqual([1, 0]);
+    expect(kinds(r)).toEqual(['advance', 'filtered']);
+    // 9 ms after: a real second hit, as today.
+    expect(wait(exs([[0, 36], [480, 36]]), [hit(0, 36, 100), hit(9, 36, 100)]).advanced).toBe(2);
+  });
+
+  test('a keys part has no crosstalk rule: a soft note right after another is played', () => {
+    // 60 at 0, 64 at 480; 64 at 30 % of 60's velocity 4 ms later still plays the next chord.
+    const r = wait(exs([[0, 60], [480, 64]]), [hit(0, 60, 100), hit(4, 64, 30)], false);
+    expect([r.advanced, r.done, r.wrong]).toEqual([2, true, 0]);
   });
 });
 

@@ -20,6 +20,11 @@ export const CROSSTALK_MAX_LEVEL = 0.5;
 export interface CrosstalkPart {
   expected: readonly ExpectedNote[];
   strictness: Strictness;
+  /**
+   * Where hit `n`, crosstalk candidate of kept hit `source`, sits on the part's timeline, for the Close-window check;
+   * default n.t. Wait mode's timeline holds at each chord, so its played times do not line up with the part's.
+   */
+  at?: (n: PlayedNote, source: PlayedNote) => number;
 }
 
 /**
@@ -28,8 +33,8 @@ export interface CrosstalkPart {
  * the last hit, so a burst of bounces cannot swallow a later real hit that is more than the window after the first.
  * With a drum part, a hit on voice B is also dropped as crosstalk when it comes at most `windowMs` after a kept hit
  * on another voice A, at no more than CROSSTALK_MAX_LEVEL of A's velocity, and no expected B note lies within B's
- * Close window of it; a ghost note the part asks for is kept. The whole-take judge and the live judge both use this,
- * so they drop the same hits.
+ * Close window of it; a ghost note the part asks for is kept. The whole-take judge, the live judge and wait mode all use
+ * this, so they drop the same hits.
  */
 export class PadFilter {
   private readonly last = new Map<Key, number>();
@@ -38,12 +43,14 @@ export class PadFilter {
   /** Expected times per key, ascending; null when the crosstalk rule is off (keys parts, against the grid). */
   private readonly expectedAt: Map<Key, number[]> | null;
   private readonly closeMs: number;
+  private readonly at: (n: PlayedNote, source: PlayedNote) => number;
 
   constructor(
     private readonly windowMs: number,
     crosstalk: CrosstalkPart | null,
   ) {
     checkRetriggerMs(windowMs);
+    this.at = crosstalk?.at ?? ((n) => n.t);
     this.closeMs = crosstalk ? GRADE_WINDOWS.find((g) => g.grade === 'close')!.upperMs * STRICTNESS[crosstalk.strictness] : 0;
     if (!crosstalk) this.expectedAt = null;
     else {
@@ -69,22 +76,21 @@ export class PadFilter {
 
   private isCrosstalk(n: PlayedNote): boolean {
     if (!this.expectedAt) return false;
-    const source = this.recent.some((a) => a.key !== n.key && n.t >= a.t && n.velocity <= CROSSTALK_MAX_LEVEL * a.velocity);
-    return source && !this.expectedNear(n);
+    return this.recent.some((a) => a.key !== n.key && n.t >= a.t && n.velocity <= CROSSTALK_MAX_LEVEL * a.velocity && !this.expectedNear(n.key, this.at(n, a)));
   }
 
-  /** An expected note on the hit's key within the Close window (inclusive) of it. */
-  private expectedNear(n: PlayedNote): boolean {
-    const list = this.expectedAt!.get(n.key);
+  /** An expected note on `key` within the Close window (inclusive) of time t. */
+  private expectedNear(key: Key, t: number): boolean {
+    const list = this.expectedAt!.get(key);
     if (!list) return false;
     let lo = 0;
     let hi = list.length;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if (list[mid] < n.t - this.closeMs) lo = mid + 1;
+      if (list[mid] < t - this.closeMs) lo = mid + 1;
       else hi = mid;
     }
-    return lo < list.length && list[lo] <= n.t + this.closeMs;
+    return lo < list.length && list[lo] <= t + this.closeMs;
   }
 }
 
