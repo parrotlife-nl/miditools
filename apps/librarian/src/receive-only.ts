@@ -84,6 +84,10 @@ export function messagesFor(t: ReceiveOnlyType, l: Loadable, channel: number): U
     // The DX7 listens to bank dumps on its own channel only: byte 3 carries it. The checksum covers the data alone.
     const m = Uint8Array.from(l.bank!);
     m[2] = (channel - 1) & 0x0f;
+    // Banks read with byte count 10 00 (a known mistake in some files) go out as 20 00: Edisyn's emitBank() always
+    // writes 20 00, and whether a volca fm accepts 10 00 is unchecked (#58). The kept original is not touched.
+    m[4] = 0x20;
+    m[5] = 0x00;
     return [m];
   }
   if (!isDx7VoiceRecipe(t.recipe)) return [l.items[0]!.data];

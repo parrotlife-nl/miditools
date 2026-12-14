@@ -104,6 +104,18 @@ describe('DX7 files', () => {
     expect([l.kind, l.items.length, l.items[2]!.name]).toEqual(['bank', 32, 'E.PIANO 1']);
   });
 
+  test('a 10 00 bank goes out with 20 00, as Edisyn sends banks; the file it came from keeps 10 00', () => {
+    const b = bank();
+    b[4] = 0x10;
+    const l = checkSyx(TYPE, b);
+    const [sent] = messagesFor(TYPE, l, 1);
+    expect([sent![4], sent![5]]).toEqual([0x20, 0x00]);
+    // Every other byte is the file's (channel 1 = 00 in byte 3, as the file has it).
+    expect([...sent!.slice(6)]).toEqual([...b.slice(6)]);
+    expect([...sent!.slice(0, 4)]).toEqual([...b.slice(0, 4)]);
+    expect(b[4]).toBe(0x10);
+  });
+
   test('a single voice is taken with its DX7 checksum or with 7F there (saved for the volca fm)', () => {
     expect(checkSyx(TYPE, voiceFile()).items.map((i) => i.name)).toEqual(['INIT VOICE']);
     expect(checkSyx(TYPE, voiceFile(0x7f)).kind).toBe('single');
