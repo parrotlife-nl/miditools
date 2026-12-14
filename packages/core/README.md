@@ -417,6 +417,9 @@ const off = onShelfChange((c) => refresh());   // { type: 'put' | 'rename' | 're
 
 - `zipFiles(files)` → a ZIP `Blob`; `unzipFiles(zip)` → `{ name, bytes }[]`. `unzipFiles` refuses names that could land outside a folder (`..`, a leading `/`, a drive letter, backslashes) and more than `MAX_ZIP_ENTRIES` (1000) files or `MAX_ZIP_BYTES` (256 MiB) unpacked. JSZip is loaded on first use. Repeated names are numbered by `uniqueNames(names, taken?)`: " (2)" before the extension, compared without case.
 - `canWriteFolders()`: true in Chrome and Edge (File System Access). `writeToFolder(files)` writes into a folder the user picks and never overwrites a file already there; it returns `{ folder, written, renamed }`, or null when the user cancels.
-- Call `writeToFolder` and `readFolder` from a user gesture (a click or key handler, before any other `await`); browsers refuse the picker otherwise.
+- Call `writeToFolder`, `readFolder` and `readFolderTree` from a user gesture (a click or key handler, before any other `await`); browsers refuse the picker otherwise.
 - `readFolder(match?)` → the folder's own files (not subfolders), sorted by name; it uses a `webkitdirectory` input where File System Access is missing. Elsewhere, write several files as a ZIP with `download`.
+- `readFolderTree()` → every file under the folder, subfolders included, as `{ path, file }[]` sorted by path; `path` is "/"-separated and relative to the picked folder (`ROLAND/TR-8S/BACKUP/PTN01.PRM`, without the folder's own name). Null when the user cancels; a `webkitdirectory` input where File System Access is missing.
+- Each takes an optional `FolderPicker` last (the browser's by default). `FolderHandle` and `FileEntry` are the parts of File System Access's directory and file handles used: `values()`, `getFileHandle(name, { create })`, `getDirectoryHandle(name, { create })`, `getFile()`, `createWritable()`.
+- Tests: `simulatedFolder([{ path, data }])` → a `FolderPicker` opening an in-memory folder tree (named `SIMULATED_FOLDER_NAME`); every call opens the same tree, so files `writeToFolder` writes are read back by `readFolder` and `readFolderTree`.
 
