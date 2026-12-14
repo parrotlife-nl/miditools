@@ -19,6 +19,7 @@ import setupsSchema from '../../../../profiles/schemas/setups.schema.json';
 import upstreamTodoSchema from '../../../../profiles/schemas/upstream-todo.schema.json';
 import mtprogressSchema from '../../../../profiles/schemas/mtprogress.schema.json';
 import mtpackSchema from '../../../../profiles/schemas/mtpack.schema.json';
+import mtlibSchema from '../../../../profiles/schemas/mtlib.schema.json';
 
 type Schema = Record<string, unknown>;
 
@@ -37,6 +38,7 @@ const SCHEMAS: Record<string, Schema> = {
   'setups.schema.json': setupsSchema,
   'mtprogress.schema.json': mtprogressSchema,
   'mtpack.schema.json': mtpackSchema,
+  'mtlib.schema.json': mtlibSchema,
   'upstream-todo.schema.json': upstreamTodoSchema,
 };
 

@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mtlib.schema.json",
+  "title": "Miditools Librarian backup manifest (.mtlib manifest.json)",
+  "description": "The manifest of a Librarian backup: a ZIP .mtlib with manifest.json and the raw messages under raw/. Readers go by each entry's file. Readers also refuse what the schema cannot say: two items for one (type, bank, slot), two items naming one file, a listed file missing from the ZIP, an original whose sha256 or size does not match its file, and a created that does not parse as a date. Readers refuse another schemaVersion.",
+  "type": "object",
+  "required": ["app", "kind", "schemaVersion", "created", "device", "route", "note", "tags", "items"],
+  "additionalProperties": false,
+  "properties": {
+    "app": { "const": "miditools" },
+    "kind": { "const": "device-backup" },
+    "schemaVersion": { "const": 1 },
+    "created": { "type": "string", "description": "ISO 8601 date-time the backup was made." },
+    "device": {
+      "type": "object",
+      "required": ["profile", "manufacturer", "model"],
+      "additionalProperties": false,
+      "properties": {
+        "profile": { "type": "string", "description": "Profile id." },
+        "manufacturer": { "type": "string" },
+        "model": { "type": "string" },
+        "firmware": { "type": "string", "description": "As the device reported it, when known." },
+        "profileVersion": { "type": "string", "description": "The published profiles version the recipes came from; absent for a built-in profile." }
+      }
+    },
+    "route": { "enum": ["sysex", "files", "receive_only"] },
+    "note": { "type": "string" },
+    "tags": { "type": "array", "items": { "type": "string" } },
+    "items": { "type": "array", "items": { "$ref": "#/$defs/item" } },
+    "failed": { "type": "array", "items": { "$ref": "#/$defs/failed" }, "description": "Slots the backup could not read." },
+    "originals": { "type": "array", "items": { "$ref": "#/$defs/original" }, "description": "Received files kept byte for byte, so they can be sent again unchanged." }
+  },
+  "$defs": {
+    "type": { "enum": ["sound", "program", "kit", "pattern", "song", "project", "system"] },
+    "index": { "type": "integer", "minimum": 0, "description": "0-based." },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256, lowercase hex." },
+    "item": {
+      "type": "object",
+      "required": ["type", "slot", "name", "size", "sha256", "file"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "$ref": "#/$defs/type" },
+        "slot": { "$ref": "#/$defs/index" },
+        "bank": { "$ref": "#/$defs/index" },
+        "name": { "type": ["string", "null"] },
+        "size": { "type": "integer", "minimum": 0, "description": "Bytes of the unpacked data the hash covers." },
+        "sha256": { "$ref": "#/$defs/sha256", "description": "Of the unpacked data, so two dumps of one sound packed differently compare as the same." },
+        "file": { "type": "string", "pattern": "^raw/[^/]+\\.syx$", "description": "The raw messages in the ZIP: raw/<type>-<slot>.syx, or raw/<type>-<bank>-<slot>.syx on a device with banks." }
+      }
+    },
+    "failed": {
+      "type": "object",
+      "required": ["type", "slot", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "$ref": "#/$defs/type" },
+        "slot": { "$ref": "#/$defs/index" },
+        "bank": { "$ref": "#/$defs/index" },
+        "reason": { "type": "string" }
+      }
+    },
+    "original": {
+      "type": "object",
+      "required": ["file", "sha256", "size"],
+      "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string", "pattern": "^raw/originals/[^/]+\\.syx$" },
+        "sha256": { "$ref": "#/$defs/sha256", "description": "Of the file's bytes." },
+        "size": { "type": "integer", "minimum": 0, "description": "Bytes of the file." }
+      }
+    }
+  }
+}
