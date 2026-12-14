@@ -20,6 +20,21 @@ export function openFailureText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/**
+ * While the Devices screen is shown: a folder dropped just beside the drop zone would make the browser leave the page
+ * to show it, losing what the page holds, so drags and drops anywhere on the window are taken by the page. Returns the
+ * function that removes the listeners again.
+ */
+export function guardWindowDrops(win: Window): () => void {
+  const take = (e: Event) => e.preventDefault();
+  win.addEventListener('dragover', take);
+  win.addEventListener('drop', take);
+  return () => {
+    win.removeEventListener('dragover', take);
+    win.removeEventListener('drop', take);
+  };
+}
+
 export interface FolderSectionOptions {
   /** Profiles with a card or drive folder route, for the device choice. */
   profiles: Promise<DeviceProfile[]>;
@@ -48,7 +63,12 @@ export function folderSection(o: FolderSectionOptions): HTMLElement {
     o.onChoice(pick.value);
     notice.replaceChildren();
     reading.then(
-      (picked) => (picked ? o.onOpen({ profile, picked }) : none?.()),
+      (picked) => {
+        if (!picked) return none?.();
+        // The folder picker and a drop give an empty folder as an empty tree; the file input throws EmptyFolderError.
+        if (!picked.files.length && !picked.failed.length) return notice.replaceChildren(state('The folder could not be opened', [EMPTY_FOLDER_TEXT]));
+        o.onOpen({ profile, picked });
+      },
       (e: unknown) => notice.replaceChildren(state('The folder could not be opened', [openFailureText(e)])),
     );
   };

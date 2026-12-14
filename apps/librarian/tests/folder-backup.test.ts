@@ -140,6 +140,15 @@ describe('folder backup', () => {
     });
   });
 
+  test('a name with a control character is left out as an unsafe name, and so refused on import', async () => {
+    const r = await backUpFolder(tree({ 'A\u0007.PRM': 'abc', 'B.PRM': 'abc' }));
+    expect(r.files.map((f) => f.path)).toEqual(['B.PRM']);
+    expect(r.skipped).toEqual([{ path: 'A\ufffd.PRM', reason: 'unsafe-name', detail: 'it has a control character' }]);
+    await expect(readMtlib(await new Response(await zipFiles([{ name: 'manifest.json', data: JSON.stringify({ app: 'miditools', kind: 'device-backup', schemaVersion: 1, created: '2026-12-14T10:00:00.000Z', device: DEVICE, route: 'files', note: '', tags: [], items: [], folder: 'CARD', files: [{ path: 'A\u007f.PRM', size: 3, sha256: SHA_ABC, file: 'raw/files/A\u007f.PRM' }] }) }, { name: 'raw/files/A\u007f.PRM', data: text('abc') }])).arrayBuffer().then((b) => new Uint8Array(b)))).rejects.toThrow(
+      "This backup's manifest is damaged: file 1 has a path that can't be used (it has a control character).",
+    );
+  });
+
   test('a failed part whose name clashes with a file read, or cannot be kept, is left out too', async () => {
     const r = await backUpFolder(tree({ 'A.PRM': 'abc' }), { failed: [{ path: 'a.prm', error: 'NotReadableError' }, { path: 'x\\y/', error: 'NotReadableError' }] });
     expect(r.failed).toEqual([]);
@@ -236,6 +245,18 @@ describe('a card backup on import', () => {
     await expect(readMtlib(await zipWith({ ...good, skippedFiles: [{ path: 'A', reason: 'other' }] }))).rejects.toThrow("This backup's manifest is damaged: /skippedFiles[0]/reason:");
   });
 
+  test('a path read and also listed as not read, ignoring case, is refused; a left-out name matching a kept one is not', async () => {
+    const why = 'it changed or went away while it was being read';
+    await expect(readMtlib(await zipWith({ ...good, files: [f('KITS/KIT1.XML')], failedFiles: [{ path: 'kits/kit1.xml', reason: why }] }, ['raw/files/KITS/KIT1.XML']))).rejects.toThrow(
+      "This backup's manifest is damaged: file not read 1 repeats a path listed before it, ignoring case and Unicode form (kits/kit1.xml).",
+    );
+    await expect(readMtlib(await zipWith({ ...good, failedFiles: [{ path: 'A.PRM', reason: why }, { path: 'a.prm', reason: why }] }))).rejects.toThrow(
+      "This backup's manifest is damaged: file not read 2 repeats a path listed before it, ignoring case and Unicode form (a.prm).",
+    );
+    const clash = { ...good, files: [f('KITS/kit1.xml')], skippedFiles: [{ path: 'KITS/KIT1.XML', reason: 'case-clash' }] };
+    await expect(readMtlib(await zipWith(clash, ['raw/files/KITS/kit1.xml']))).resolves.toBeTruthy();
+  });
+
   test('card files on a MIDI backup, or slots or no file list on a card backup, are refused', async () => {
     await expect(readMtlib(await zipWith({ ...good, route: 'sysex' }))).rejects.toThrow("This backup's manifest is damaged: files of a card in a backup that is not of a card.");
     const { files: _, ...noFiles } = good;
@@ -277,6 +298,42 @@ describe('compare two card backups', () => {
       ['LOCKED/A.PRM', 'older'],
       ['LOCKED/SUB/B.PRM', 'older'],
     ]);
+  });
+
+  test('a file under a folder one backup could not list, that the other could not read, is one row: not read in both', () => {
+    const roland = { path: 'ROLAND', reason: 'a folder that could not be listed: the browser was not allowed to read it' };
+    const a = { path: 'ROLAND/A.PRM', reason: 'it changed or went away while it was being read' };
+    const both = [{ path: 'ROLAND/A.PRM', change: 'not-read', missingIn: 'both' }];
+    expect(compareFolders({ files: [], failedFiles: [roland] }, { files: [], failedFiles: [a] })).toEqual(both);
+    expect(compareFolders({ files: [], failedFiles: [a] }, { files: [], failedFiles: [roland] })).toEqual(both);
+  });
+
+  test('a file one backup could not read and the other lacks is listed as not read in that one, either way round', () => {
+    const b = { path: 'B.PRM', reason: 'it changed or went away while it was being read' };
+    const withB = { files: [file('A.PRM', A)], failedFiles: [b] };
+    const withoutB = { files: [file('A.PRM', A)] };
+    expect(compareFolders(withoutB, withB)).toEqual([
+      { path: 'A.PRM', change: 'same', sizeBefore: 3, sizeAfter: 3 },
+      { path: 'B.PRM', change: 'not-read', missingIn: 'newer' },
+    ]);
+    expect(compareFolders(withB, withoutB)).toEqual([
+      { path: 'A.PRM', change: 'same', sizeBefore: 3, sizeAfter: 3 },
+      { path: 'B.PRM', change: 'not-read', missingIn: 'older' },
+    ]);
+    // A folder that could not be listed, with nothing under it in the other backup, is a row of its own.
+    const locked = { path: 'LOCKED', reason: 'a folder that could not be listed: it changed or went away while it was being read' };
+    expect(compareFolders(withoutB, { files: [file('A.PRM', A)], failedFiles: [locked] })).toContainEqual({ path: 'LOCKED', change: 'not-read', missingIn: 'newer' });
+  });
+
+  test('two left-out entries shown with the same path (cut at 1024 characters) stay two rows', () => {
+    const cut = 'x'.repeat(1023) + '…';
+    const older = { files: [], skippedFiles: [{ path: cut, reason: 'unsafe-name' as const }, { path: cut, reason: 'unsafe-name' as const }] };
+    const rows = compareFolders(older, { files: [], skippedFiles: [{ path: cut, reason: 'unsafe-name' as const }] });
+    expect(rows).toEqual([
+      { path: cut, change: 'left-out', missingIn: 'both' },
+      { path: cut, change: 'left-out', missingIn: 'older' },
+    ]);
+    expect(compareFolders({ files: [] }, older)).toHaveLength(2);
   });
 
   test('files left out are listed as left out of one backup or both, beside the file kept under the clashing name', () => {

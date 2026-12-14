@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { simulatedDrop, simulatedFolder, SIMULATED_FOLDER_NAME, type DeviceProfile } from '@miditools/core';
 import type { OpenCard } from '../src/card-view';
-import { folderSection } from '../src/folder-open';
+import { folderSection, guardWindowDrops } from '../src/folder-open';
 import { testProfile } from './helpers';
 
 const text = (s: string) => new TextEncoder().encode(s);
@@ -94,6 +94,33 @@ describe('folder section', () => {
     expect(h.opened).toEqual([]);
     expect(h.el.querySelector('[role=alert] h2')!.textContent).toBe('The folder could not be opened');
     expect(h.el.querySelector('[role=alert] p')!.textContent).toBe('This folder is empty: nothing to back up.');
+  });
+
+  test('an empty folder from the folder picker or a drop says so too, and opens nothing', async () => {
+    const h = harness(simulatedFolder([]));
+    await flush();
+    h.el.querySelector('button')!.click();
+    await flush();
+    expect(h.el.querySelector('[role=alert] h2')!.textContent).toBe('The folder could not be opened');
+    expect(h.el.querySelector('[role=alert] p')!.textContent).toBe('This folder is empty: nothing to back up.');
+    h.el.querySelector('[role=alert]')!.replaceChildren();
+    h.drop(simulatedDrop([]));
+    await flush();
+    expect(h.el.querySelector('[role=alert] p')!.textContent).toBe('This folder is empty: nothing to back up.');
+    expect(h.opened).toEqual([]);
+  });
+
+  test('the window guard takes drags and drops beside the zone, and is gone once removed', () => {
+    const fire = (type: string) => {
+      const e = new Event(type, { cancelable: true, bubbles: true });
+      document.body.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect([fire('dragover'), fire('drop')]).toEqual([false, false]);
+    const unguard = guardWindowDrops(window);
+    expect([fire('dragover'), fire('drop')]).toEqual([true, true]);
+    unguard();
+    expect([fire('dragover'), fire('drop')]).toEqual([false, false]);
   });
 
   test('the button stays the way in for keyboard and screen-reader users; the drop zone takes no focus', async () => {

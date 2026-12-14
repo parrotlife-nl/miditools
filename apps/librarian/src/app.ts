@@ -18,7 +18,7 @@ import { backupView, compareView, libraryView } from './library-view';
 import { writeMtlib, type Backup } from './mtlib';
 import { readableTypes, typeWord } from './slots';
 import { CardView, type OpenCard } from './card-view';
-import { folderSection } from './folder-open';
+import { folderSection, guardWindowDrops } from './folder-open';
 import { hasFilesRoute } from './layout';
 import { state, type Ctx, type Device } from './common';
 
@@ -92,6 +92,8 @@ export class App {
   private main = h('main', { id: 'main', tabindex: -1 });
   private statusMsg = h('span', { class: 'msg', role: 'status', 'aria-live': 'polite' });
   private unsubscribe: (() => void)[] = [];
+  /** Removes the window's drop guard (guardWindowDrops); set while the Devices screen is shown. */
+  private unguardDrops: (() => void) | null = null;
   /** Bumped on every route change, so a slow load never paints over a newer screen. */
   private ticket = 0;
   private readonly onHash = () => {
@@ -192,6 +194,8 @@ export class App {
     this.top.removeEventListener('click', this.onTopClick);
     for (const u of this.unsubscribe) u();
     this.unsubscribe = [];
+    this.unguardDrops?.();
+    this.unguardDrops = null;
     this.view?.dispose();
     this.view = null;
     this.hub.remove(this.demo.output);
@@ -359,6 +363,8 @@ export class App {
     const ticket = ++this.ticket;
     this.view?.dispose();
     this.view = null;
+    this.unguardDrops?.();
+    this.unguardDrops = null;
     const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
     const page = parts[0] || 'devices';
     const show = (el: HTMLElement) => {
@@ -393,7 +399,10 @@ export class App {
     } else if (page === 'library') libraryView(this.ctx, (focus) => this.route(focus)).then(show, fail);
     else if (page === 'backup') backupView(this.ctx, parts[1] ?? '').then(show, fail);
     else if (page === 'compare') compareView(this.ctx, parts[1] ?? '', parts[2] ?? '').then(show, fail);
-    else this.renderDevices();
+    else {
+      this.unguardDrops = guardWindowDrops(window);
+      this.renderDevices();
+    }
   }
 
   private renderDevices(): void {

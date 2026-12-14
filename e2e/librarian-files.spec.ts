@@ -174,3 +174,21 @@ test('an empty folder picked through the file input says there is nothing to bac
   await chooser.setFiles(dir);
   await expect(page.getByRole('alert')).toContainText('This folder is empty: nothing to back up.');
 });
+
+test('while the Devices screen is shown a drop beside the drop zone stays in the page; on another screen the guard is gone', async ({ page }) => {
+  await page.goto('/librarian/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Devices' })).toBeVisible();
+  const taken = () =>
+    page.evaluate(() => ['dragover', 'drop'].map((type) => {
+      const e = new Event(type, { cancelable: true, bubbles: true });
+      document.body.dispatchEvent(e);
+      return e.defaultPrevented;
+    }));
+  expect(await taken()).toEqual([true, true]);
+  await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Library' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+  expect(await taken()).toEqual([false, false]);
+  await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Devices' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Devices' })).toBeVisible();
+  expect(await taken()).toEqual([true, true]);
+});

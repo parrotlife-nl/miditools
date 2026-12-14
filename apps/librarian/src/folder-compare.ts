@@ -8,7 +8,8 @@ import { isUnlistedFolder, type BackupManifest } from './mtlib';
 
 /**
  * not-read: a backup could not read the file (it is in its failedFiles, or under a folder there that could not be
- * listed), so nothing is known about it there; a file neither backup could read is still listed, as not read in both.
+ * listed), so nothing is known about it there; a file one backup could not read and the other lacks is listed too, as
+ * not read in that one, and a file neither could read as not read in both.
  * left-out: a backup left the file out (its skippedFiles); listed for every such file, by its path exactly as kept,
  * since a case clash shares its nameKey with the file that was kept.
  */
@@ -39,8 +40,6 @@ export function compareFolders(older: Side, newer: Side): FileComparison[] {
   const key = nameKey;
   const a = new Map((older.files ?? []).map((f) => [key(f.path), f]));
   const b = new Map((newer.files ?? []).map((f) => [key(f.path), f]));
-  const failedA = new Set((older.failedFiles ?? []).map((f) => key(f.path)));
-  const failedB = new Map((newer.failedFiles ?? []).map((f) => [key(f.path), f.path]));
   const notReadA = notReadIn(older);
   const notReadB = notReadIn(newer);
   const out: FileComparison[] = [];
@@ -55,11 +54,32 @@ export function compareFolders(older: Side, newer: Side): FileComparison[] {
     if (notReadA(k)) out.push({ path: y.path, change: 'not-read', missingIn: 'older', sizeAfter: y.size });
     else out.push({ path: y.path, change: 'added', sizeAfter: y.size });
   }
-  for (const [k, path] of failedB) if (failedA.has(k) && !a.has(k) && !b.has(k)) out.push({ path, change: 'not-read', missingIn: 'both' });
-  const skippedA = new Set((older.skippedFiles ?? []).map((f) => f.path));
-  const skippedB = new Set((newer.skippedFiles ?? []).map((f) => f.path));
-  for (const path of skippedA) out.push({ path, change: 'left-out', missingIn: skippedB.has(path) ? 'both' : 'older' });
-  for (const path of skippedB) if (!skippedA.has(path)) out.push({ path, change: 'left-out', missingIn: 'newer' });
+  // A failed entry that neither backup holds as a file: one row per path, the newer backup's spelling first. A folder
+  // that could not be listed gets no row of its own when the other backup lists something under it: those rows say it.
+  const failedRows = new Map<string, FileComparison>();
+  const sides = [
+    { side: newer, other: older, otherNotRead: notReadA, alone: 'newer' as const },
+    { side: older, other: newer, otherNotRead: notReadB, alone: 'older' as const },
+  ];
+  for (const { side, other, otherNotRead, alone } of sides) {
+    const otherKeys = [...(other.files ?? []), ...(other.failedFiles ?? [])].map((f) => key(f.path));
+    for (const f of side.failedFiles ?? []) {
+      const k = key(f.path);
+      if (a.has(k) || b.has(k) || failedRows.has(k)) continue;
+      if (isUnlistedFolder(f) && otherKeys.some((o) => o.startsWith(k + '/'))) continue;
+      failedRows.set(k, { path: f.path, change: 'not-read', missingIn: otherNotRead(k) ? 'both' : alone });
+    }
+  }
+  out.push(...failedRows.values());
+  // Left out: every entry its own row, matched one to one by exact path, so two entries never collapse into one.
+  const unmatched = new Map<string, number>();
+  for (const f of newer.skippedFiles ?? []) unmatched.set(f.path, (unmatched.get(f.path) ?? 0) + 1);
+  for (const f of older.skippedFiles ?? []) {
+    const n = unmatched.get(f.path) ?? 0;
+    if (n) unmatched.set(f.path, n - 1);
+    out.push({ path: f.path, change: 'left-out', missingIn: n ? 'both' : 'older' });
+  }
+  for (const [path, n] of unmatched) for (let i = 0; i < n; i++) out.push({ path, change: 'left-out', missingIn: 'newer' });
   return out.sort((x, y) => x.path.localeCompare(y.path));
 }
 

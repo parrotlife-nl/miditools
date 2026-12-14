@@ -136,13 +136,15 @@ export const FILES_DIR = 'raw/files/';
 
 /**
  * Why a path can't be a card file's path, or null: it must be "/"-separated from the folder's root, with no leading or
- * trailing "/", no empty, "." or ".." segment and no backslash, so it can never land outside a folder it is copied to.
+ * trailing "/", no empty, "." or ".." segment and no backslash, so it can never land outside a folder it is copied to,
+ * and no control character (U+0000–U+001F, U+007F), which no card file system can hold.
  */
 export function pathProblem(path: string): string | null {
   if (!path) return 'it is empty';
   if (path.includes('\\')) return 'it has a backslash';
   if (path.startsWith('/')) return 'it starts with /';
   if (path.endsWith('/')) return 'it ends with /';
+  if (/[\u0000-\u001f\u007f]/.test(path)) return 'it has a control character';
   const segs = path.split('/');
   if (segs.includes('')) return 'it has an empty folder name';
   if (segs.some((s) => s === '.' || s === '..')) return 'it has a . or .. folder';
@@ -233,7 +235,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
  * Checks a manifest: the envelope first, in the Librarian's words (another kind or schema version is refused, never
  * converted: Core spec §4.7), then core's mtlib.schema.json, then what the schema can't say: a created that parses as
  * a date, one entry per slot, one entry per file (items and kept originals); for a card, its files (read, failed and
- * skipped) only on a card backup, each kept at raw/files/ + its path, no path twice ignoring case. Files in the ZIP and the hashes of
+ * skipped) only on a card backup, each read one kept at raw/files/ + its path, no path twice ignoring case among the
+ * read and failed ones (skipped ones are left out of that check: a case clash matches a kept name by definition). Files in the ZIP and the hashes of
  * originals and card files are checked by readMtlib.
  */
 export function checkManifest(v: unknown): BackupManifest {
@@ -273,7 +276,8 @@ export function checkManifest(v: unknown): BackupManifest {
     if (m.items.length) bad('a card backup with slots');
   } else if (m.files || m.failedFiles || m.skippedFiles || m.folder !== undefined) bad('files of a card in a backup that is not of a card');
   // FAT cards keep one file for two names that differ only in case, and compare matches by nameKey (also Unicode
-  // NFC), so such a pair can't be put back and compare would show only one of them.
+  // NFC), so such a pair can't be put back and compare would show only one of them. Read and failed files share one
+  // set of names; skipped ones are not in it, since a case clash is a skipped name matching a kept one.
   const seenPath = new Set<string>();
   (m.files ?? []).forEach((f, i) => {
     const why = pathProblem(f.path);
@@ -281,6 +285,11 @@ export function checkManifest(v: unknown): BackupManifest {
     if (f.file !== FILES_DIR + f.path) bad(`file ${i + 1} is not kept at ${FILES_DIR}${f.path}`);
     const key = nameKey(f.path);
     if (seenPath.has(key)) bad(`file ${i + 1} repeats a path listed before it, ignoring case and Unicode form (${f.path})`);
+    seenPath.add(key);
+  });
+  (m.failedFiles ?? []).forEach((f, i) => {
+    const key = nameKey(f.path);
+    if (seenPath.has(key)) bad(`file not read ${i + 1} repeats a path listed before it, ignoring case and Unicode form (${f.path})`);
     seenPath.add(key);
   });
   return m;
