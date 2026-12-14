@@ -24,7 +24,7 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-type Api = typeof import('../packages/core/src/files/bigzip');
+type Api = Pick<typeof import('@miditools/core'), 'hashBlob' | 'zipBlob' | 'openZip'>;
 const pattern = (n: number, seed: number) => Array.from({ length: n }, (_, i) => (i * seed + (i >> 9)) & 255);
 
 test.describe('bigzip in the browser', () => {
