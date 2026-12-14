@@ -12,7 +12,7 @@ export * from './files/smf/index';
 export * from './files/midicsv';
 export * from './files/zip';
 // Large archives, streamed; zipParts, Sha256 and Crc32 stay internal.
-export { caseClashes, hashBlob, NATIVE_HASH_MAX, openZip, zipBlob, ZipPathError, type Digest, type ZipEntryIn, type ZipEntryOut, type ZipReader } from './files/bigzip';
+export { caseClashes, crc32Blob, hashBlob, NATIVE_HASH_MAX, openZip, zipBlob, ZipPathError, type Digest, type ZipEntryIn, type ZipEntryOut, type ZipReader } from './files/bigzip';
 export * from './files/folder';
 export * from './timeline/timing';
 export * from './timeline/bars';
