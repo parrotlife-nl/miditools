@@ -7,7 +7,8 @@
     "id": "xd",
     "manufacturer": "KORG",
     "model": "minilogue xd",
-    "sysex_manufacturer_id": [66]
+    "sysex_manufacturer_id": [66],
+    "identity_reply": "F0 7E xx 06 02 42 51 01 00 00 xx xx xx xx F7"
   },
   "voices": {
     "synth": { "name": "Synth" }
@@ -30,7 +31,30 @@
   },
   "storage": {
     "routes": [
-      { "type": "sysex", "items": ["program"], "level": "read", "notes": ["Current-program and program dumps, including sequence data.", "TODO: recipes from the KORG minilogue xd MIDI Implementation."] }
+      {
+        "type": "sysex", "items": ["program"], "level": "read",
+        "sysex_storage_recipes": {
+          "program": {
+            "request": "F0 42 {channel+0x30} 00 01 51 1C {slot:2:lsb} F7",
+            "response": "F0 42 {channel+0x30} 00 01 51 4C {slot:2:lsb} {data} F7",
+            "length": 394,
+            "messages": 1,
+            "packing": "7bit-msb-first",
+            "name": { "offset": 4, "length": 12, "encoding": "ascii" },
+            "write": "F0 42 {channel+0x30} 00 01 51 4C {slot:2:lsb} {data} F7",
+            "notes": [
+              "One program per message: 384 packed bytes, 336 bytes unpacked. The unpacked data starts with the ASCII 'PROG'; the 12-character name follows at offset 4.",
+              "The program number is two bytes, low 7 bits first. The MIDI Implementation shows the second byte as a single bit (bit 7 in the dump, bit 8 in the request), which cannot reach programs 257 to 500; the recipe puts the bits above the low 7 in the second byte. TODO: check a program above 256 on the unit.",
+              "The unit answers a received dump with STATUS: 23H (data load completed) or 24H (data load error). A received dump is saved to the program's internal memory.",
+              "The current-program dump (request 10H, dump 40H, same data) is the edit buffer and is not part of this item. The data includes the program's sequence."
+            ]
+          }
+        },
+        "notes": ["Header byte 3g: g is the MIDI global channel (GLOBAL EDIT MIDI Ch)."]
+      }
+    ],
+    "item_types": [
+      { "type": "program", "slots": 500, "slot_naming": "001–500" }
     ]
   },
   "timing": {
@@ -43,14 +67,15 @@
     { "about": ["controls"], "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
     { "about": ["engine", "timing"], "source": "MIDAS device profile minilogue_xd.json, from the KORG minilogue xd MIDI Implementation rev 1.01 and Owner's Manual", "status": "documentation" },
     { "about": ["engine.cc_types.VCO 1 wave"], "detail": "positions", "source": "MIDAS, checked by ear on the unit", "status": "hardware" },
-    { "about": ["storage"], "source": "Librarian proposal §7.2", "status": "untested" },
+    { "about": ["storage.routes.level", "storage.routes.type"], "source": "Librarian proposal §7.2", "status": "untested" },
+    { "about": ["identity.identity_reply", "storage.routes.sysex_storage_recipes", "storage.routes.notes", "storage.item_types"], "detail": "the program recipe, its 500 slots (0-499) and the Identity Reply", "source": "KORG minilogue xd MIDI Implementation, Revision 1.01 (2020.2.10), text copy minilogue_xd__MIDIImp.txt, read 2026-12-14: 1-3 DEVICE INQUIRY REPLY; 1-4 and 2-5 SYSTEM EXCLUSIVE MESSAGES; MIDI EXCLUSIVE FORMAT (2) PROGRAM DATA DUMP REQUEST (1 PROG) and (5) PROGRAM DATA DUMP (1 PROG), EXCLUSIVE HEADER F0,42,3g,00,01,51, 384 bytes (7bit) to 336 bytes (8bit); (24) STATUS and NOTE 2; NOTE 1 7 bit data format conversion; TABLE 1 Favorite (0~499 = Program 1~500); TABLE 2 PROGRAM PARAMETER offsets 0~3 'PROG' and 4~15 PROGRAM NAME [12]", "status": "documentation" },
     { "about": ["sequencer"], "source": "KORG minilogue xd Owner's Manual (E8): p. 41 SEQ EDIT (Step Length, Step Resolution), Introduction (500 programs)", "status": "documentation" }
   ],
   "notes": [
     "Polyphony 4 is the POLY voice-mode maximum: DUO plays 2, UNISON is mono, CHORD plays a chord per note. Voice mode is per program, so the setup's polyphony override follows the program.",
     "Velocity response depends on the program's Amp Velocity and EG Velocity (may be 0); no accent circuit.",
     "Most knobs are 10-bit inside; CC 63 carries the LSB.",
-    "TODO: SysEx model id (family) and Identity Reply from the MIDI Implementation.",
+    "TODO: sysex_model_id; every KORG SysEx message for the unit has the header F0 42 3g 00 01 51, with the channel byte between the KORG ID and 00 01 51.",
     "TODO: cc_types for the remaining switches (VCO octaves, VCO 2 wave, EG and LFO target, LFO wave and mode, sync, ring, effect sub-types, multi type) from the MIDI Implementation.",
     "One sequence per program (500 programs); step resolutions also include 1/2 and a whole bar. Up to four motion sequences."
   ]
