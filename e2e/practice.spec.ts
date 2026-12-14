@@ -61,7 +61,7 @@ test('a take of scale-late through the simulated player gives the fixture’s sc
   await expect(panel.locator('#take-worst .worst-line')).toHaveText(['bar 1: late', 'bar 2: late']);
   await expect(panel.locator('table.data tbody tr')).toHaveCount(1);
   await expect(panel.locator('table.data tbody tr')).toContainText('Keys');
-  // A keys part in Notes + timing: no groove strip (it is for drum parts and takes against the grid, §6.1, §10).
+  // A keys part in Notes + timing: no groove strip (in Notes + timing it is for drum parts only, §6.1, §10).
   await expect(panel.locator('#take-groove')).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { __practice: { groove(): unknown } }).__practice.groove())).toBeNull();
   // The overview strip has one bar per bar of the piece, coloured after the take.
@@ -145,11 +145,56 @@ test('keyboard focus on a groove strip zone stays when the take is judged again'
     }, s);
     await expect(page.locator('#strictness')).toHaveValue(s);
     expect(await focusedKey()).toBe(key);
-    await expect(page.locator('.mt-groove')).toHaveCount(1);
+    await expect(strip).toHaveCount(1);
     await expect(page.locator('#take-groove')).toHaveCount(1);
     // The same strip, updated, not a new one.
     expect(await strip.evaluate((el) => (el as unknown as { mark?: boolean }).mark === true)).toBe(true);
   }
+});
+
+test('a keys part in Timing mode gets one groove strip row for the whole part; Notes + timing gets none', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  type Groove = { steps: number; beats: number[]; rows: { id: string; label: string; offsetMs: (number | null)[]; hits: (number | null)[] | null }[]; hasZone(row: string, step: number): boolean } | null;
+  const groove = () =>
+    page.evaluate(() => {
+      const g = (window as unknown as { __practice: { groove(): Groove } }).__practice.groove();
+      return g && { steps: g.steps, beats: g.beats, rows: g.rows, zones: g.rows.map((r) => Array.from({ length: g.steps }, (_, i) => g.hasZone(r.id, i))) };
+    });
+  await page.goto(URL);
+  await open(page, 'chords-spread.mid');
+  await expect(page.getByRole('radiogroup', { name: 'Keys' }).getByLabel('Play')).toBeChecked();
+  await page.locator('#mode').selectOption('timing');
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
+  await useTake(page, 'chords-spread.take.mid');
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  const panel = page.getByRole('complementary', { name: 'Take' });
+  await expect(panel.locator('#take-groove-strip')).toBeVisible();
+  // chords-spread (fixtures.build.ts): 4/4 at 125 BPM, four 4-note half-note chords at 0, 960, 1920, 2880 ms = bar 1
+  // beats 1 and 3, bar 2 beats 1 and 3. On 16ths and triplets alike (4 against 4): 16ths, 16 steps, beats 1, 5, 9, 13.
+  // One row, the track's name. Step 1 (chords 1 and 3): offsets 0, 8, 16, 24, 30, 30, 30, 30, sum 168 / 8 = +21,
+  // 8 hits. Step 9 (chords 2 and 4): −12, −4, 4, 12, −20, 0, 20, 40, sum 40 / 8 = +5, 8 hits. Not calibrated: no latency.
+  const g = await groove();
+  expect(g).not.toBeNull();
+  expect(g!.steps).toBe(16);
+  expect(g!.beats).toEqual([0, 4, 8, 12]);
+  expect(g!.rows.map((r) => r.label)).toEqual(['Keys']);
+  const want = Array.from({ length: 16 }, (_, i) => ({ 0: 21, 8: 5 })[i] ?? null);
+  expect(g!.rows[0].offsetMs).toEqual(want);
+  expect(g!.rows[0].hits).toEqual(want.map((x) => (x === null ? null : 8)));
+  expect(g!.zones[0]).toEqual(want.map((x) => x !== null));
+
+  // Notes + timing: changing the mode drops the take, and a new take of the keys part has no strip.
+  await page.locator('#mode').selectOption('notes');
+  await expect(panel.locator('#take-groove')).toHaveCount(0);
+  await useTake(page, 'chords-spread.take.mid');
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  await expect(panel.locator('#take-score')).toHaveText('89');
+  await expect(panel.locator('#take-groove')).toHaveCount(0);
+  expect(await groove()).toBeNull();
+  expect(errors).toEqual([]);
 });
 
 test('unplugging the input mid-take stops it without judging', async ({ page }) => {

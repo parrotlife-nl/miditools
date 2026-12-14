@@ -1883,34 +1883,43 @@ export class App {
             h('tbody', {}, ...rep.groups.map((g) => h('tr', {}, h('th', { scope: 'row' }, g.name), h('td', { class: 'num' }, String(g.notes)), h('td', {}, g.tightness), h('td', { class: 'num' }, g.spread), h('td', { class: 'num' }, g.pushPull)))),
           )
         : null,
-      this.grooveStripOf(last.result, (k) => (drums ? (names.get(Number(k)) ?? String(k)) : noteName(Number(k)))),
+      this.grooveStripOf(last.result, (k) => (drums ? (names.get(Number(k)) ?? String(k)) : noteName(Number(k))), trackName),
     ));
   }
 
-  /** The groove strip (§6.1, §10) for a drum part or a take against the grid; null for any other part. */
-  private grooveStripOf(result: TakeResult, nameOf: (k: Key) => string): HTMLElement | null {
+  /**
+   * The groove strip (§6.1, §10): every Timing-mode take, and a drum part in Notes + timing; null for a keys part in
+   * Notes + timing. A drum part and a take against the grid get a row per voice; any other part one row, named after
+   * its tracks. Changing the mode drops the take, so the mode now is the take's.
+   */
+  private grooveStripOf(result: TakeResult, nameOf: (k: Key) => string, trackName: (t: number) => string): HTMLElement | null {
     const grid = this.transport.setup?.grid ?? null;
-    if (!grid && !this.drums) {
+    if (!grid && !this.drums && this.mode !== 'timing') {
       this.dropGroove();
       return null;
     }
+    const whole = !grid && !this.drums;
     const meters = grid ? [] : this.barMeters(Math.max(0, ...result.notes.map((n) => n.expected.bar)));
-    const g = grooveSteps(result, { grid: grid?.subdivision, meterOf: (bar) => ({ count: meters[bar - 1]?.[0] ?? 4, unit: meters[bar - 1]?.[1] ?? 4 }) });
+    const g = grooveSteps(result, { grid: grid?.subdivision, meterOf: (bar) => ({ count: meters[bar - 1]?.[0] ?? 4, unit: meters[bar - 1]?.[1] ?? 4 }), rows: whole ? 'part' : 'voice' });
     if (!g.voices.length) {
       this.dropGroove();
       return null;
     }
+    const partName = [...new Set(result.notes.map((n) => n.expected.track ?? 0))].sort((a, b) => a - b).map(trackName).join(' + ');
+    const rowName = (k: Key) => (whole ? partName : nameOf(k));
     const opts: GrooveStripOptions = {
       steps: g.steps.length,
       beats: g.steps.flatMap((s, i) => (s.beat ? [i] : [])),
-      rows: g.voices.map((v) => ({ id: String(v.key), label: nameOf(v.key), title: nameOf(v.key), velocity: null, offsetMs: v.offsets, hits: v.hits.map((n) => n || null) })),
+      rows: g.voices.map((v) => ({ id: String(v.key), label: rowName(v.key), title: rowName(v.key), velocity: null, offsetMs: v.offsets, hits: v.hits.map((n) => n || null) })),
       show: 'timing',
       // A 16-step strip in the 320 px take panel leaves cells of about 11 px, too narrow for "+14": two lines.
       numbers: 'staggered',
       stepLabels: g.steps.map((s) => s.label),
       table: grid
         ? { caption: 'Notes against the grid per step: mean timing offset (ms) and hits', rowHeader: 'Note' }
-        : { caption: 'Drum hits per step: mean timing offset (ms) and hits', rowHeader: 'Drum' },
+        : whole
+          ? { caption: 'Notes of the part per step: mean timing offset (ms) and hits', rowHeader: 'Part' }
+          : { caption: 'Drum hits per step: mean timing offset (ms) and hits', rowHeader: 'Drum' },
       toleranceMs: GRADE_WINDOWS[0].upperMs * STRICTNESS[result.strictness],
       empty: 'No hits to show.',
     };
@@ -1925,7 +1934,7 @@ export class App {
       'section',
       { id: 'take-groove', 'aria-labelledby': 'take-groove-title' },
       h('h3', { id: 'take-groove-title' }, 'Groove: timing per step'),
-      h('p', { class: 'small dim' }, "Mean offset of each voice's hits on each step of the bar, over the whole take, in ms."),
+      h('p', { class: 'small dim' }, whole ? "Mean offset of the part's notes on each step of the bar, over the whole take, in ms." : "Mean offset of each voice's hits on each step of the bar, over the whole take, in ms."),
       strip,
     );
     this.groove = { part: new GrooveStrip(strip, opts), opts, take: this.takeNo, section, strip };

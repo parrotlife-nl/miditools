@@ -4,6 +4,9 @@
  *
  * Step grid: 16ths, unless more of the part's notes land on eighth-note triplets than on 16ths, then triplets; a
  * note on neither counts at its nearest step. Against the grid, the subdivision chosen for the take.
+ *
+ * Rows: one per voice (a drum part, or notes against the grid), or one for the whole part (a keys, bass or lead part
+ * in Timing mode), where every pitch on a step counts in that step's mean and hits.
  */
 import { mean } from '@miditools/core';
 import type { Subdivision } from './grid';
@@ -42,11 +45,14 @@ export interface GrooveVoice {
   hits: number[];
 }
 
+/** The key of the one row of a part grouped as a whole. */
+export const WHOLE_PART: Key = 'part';
+
 export interface Groove {
   grid: Subdivision;
   /** One label per step of the bar: "1", "1e", "1&", "1a", "2", … or "1", "1 trip", "1 let", …; `beat` on a beat's first step. */
   steps: { label: string; beat: boolean }[];
-  /** In note order, every key with an expected note. */
+  /** In note order, every key with an expected note; grouped as a whole part, one voice keyed WHOLE_PART. */
   voices: GrooveVoice[];
 }
 
@@ -72,9 +78,10 @@ export function stepGrid(result: TakeResult, meterOf: (bar: number) => BarMeter 
 
 /**
  * The groove of a take. `grid` is the step grid (against the grid: the take's subdivision); without it, the part's
- * own (stepGrid). The bar is the longest of the take's bars, so a shorter bar fills only its first steps.
+ * own (stepGrid). The bar is the longest of the take's bars, so a shorter bar fills only its first steps. `rows`:
+ * 'voice' (the default) gives a row per key, 'part' one row for every note of the part.
  */
-export function grooveSteps(result: TakeResult, options: { grid?: Subdivision; meterOf?: (bar: number) => BarMeter } = {}): Groove {
+export function grooveSteps(result: TakeResult, options: { grid?: Subdivision; meterOf?: (bar: number) => BarMeter; rows?: 'voice' | 'part' } = {}): Groove {
   const meterOf = options.meterOf ?? (() => FOUR_FOUR);
   const grid = options.grid ?? stepGrid(result, meterOf);
   const perQuarter = STEPS_PER_QUARTER[grid];
@@ -85,8 +92,9 @@ export function grooveSteps(result: TakeResult, options: { grid?: Subdivision; m
   const steps = stepLabels(count, (perQuarter * 4) / meter.unit);
   const byKey = new Map<Key, number[][]>();
   for (const n of result.notes) {
-    let v = byKey.get(n.expected.key);
-    if (!v) byKey.set(n.expected.key, (v = Array.from({ length: count }, () => [])));
+    const key = options.rows === 'part' ? WHOLE_PART : n.expected.key;
+    let v = byKey.get(key);
+    if (!v) byKey.set(key, (v = Array.from({ length: count }, () => [])));
     if (n.offsetMs === null) continue;
     // The nearest step, the next bar's 1 included: a note just before it anticipates the downbeat, step 1 of the
     // strip. That 1 ends the note's own bar, which in a shorter bar comes before the strip's end.
