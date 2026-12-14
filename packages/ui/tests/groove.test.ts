@@ -355,7 +355,7 @@ describe('GrooveStrip CSS', () => {
     expect(css).toMatch(/\.off\.out \{[^}]*fill: var\(--accent\)/);
     expect(css).toMatch(/\.num\.out \{[^}]*color: var\(--accent\); font-weight: 600/);
     expect(css).toMatch(/\.srow \{[^}]*grid-template-columns: var\(--mt-groove-name-w, 96px\) minmax\(0, 1fr\)/);
-    expect(css).toMatch(/\.nums\.stagger \.num \{[^}]*margin-inline: -50%/);
+    expect(css).toMatch(/\.nums\.stagger \.num \{[^}]*margin-inline: calc\(-50% \+ var\(--s1\) \/ 2\)/);
   });
 });
 

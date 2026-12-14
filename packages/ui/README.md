@@ -177,8 +177,11 @@ groove.destroy();
   shows no ticks and no numbers.
 - `numbers: 'row'` draws one aria-hidden line, one number per cell. `'staggered'`, for cells too narrow for a number,
   draws two aria-hidden lines (`.nums.stagger`): steps 1, 3, 5… on the first, 2, 4, 6… on the second, each in its own
-  grid column (`data-step`, `grid-column`) and widened to two cells by `margin-inline: -50%`, so it stays centred on
-  its step and neighbours on a line just touch.
+  grid column (`data-step`, `grid-column`) and widened to two cells less 4 px by
+  `margin-inline: calc(-50% + var(--s1) / 2)`, so it stays centred on its step and neighbours on a line keep a 4 px
+  (`--s1`) gap. A number wider than its box spills evenly on both sides (flex centring). At 13.5 px cells (a 320 px
+  strip with the default name column) two-digit numbers fit their box; a three-digit one (28–29 px, by font) spills,
+  coming within 2 px of its neighbours, and two three-digit neighbours on a line overlap.
 - CSS custom property `--mt-groove-name-w` (default `96px`) sets the width of the row-name column.
 - Beyond `toleranceMs` (strictly), the cell, tick, zone and number get class `out` and the label ends in
   `, outside ±<tol> ms`.
