@@ -1,0 +1,65 @@
+/* Librarian: the dark studio variant of DESIGN.md. The device's slots are the hero in the middle. */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--frame-0); color: var(--text); font: 400 var(--fs-body)/1.4 var(--font-ui); }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+a { color: var(--text); }
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.dim { color: var(--text-dim); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+h1 { font-size: var(--fs-big); font-weight: 600; margin: 0 0 var(--s2); }
+h2 { font-size: var(--fs-title); font-weight: 600; margin: var(--s4) 0 var(--s2); }
+
+#app { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100vh; }
+#top { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); background: var(--frame-1); border-bottom: 1px solid var(--line); min-height: 48px; }
+.brand { font-size: var(--fs-title); font-weight: 600; text-decoration: none; }
+.topnav { display: flex; gap: var(--s3); margin-left: auto; }
+.topnav a { color: var(--text-dim); text-decoration: none; padding: var(--s1) 0; }
+.topnav a:hover { color: var(--text); text-decoration: underline; }
+
+#main { overflow: auto; padding: var(--s4) var(--s5); min-height: 0; }
+#main:focus { outline: none; }
+.page { max-width: 1100px; }
+.back { display: inline-block; margin-bottom: var(--s3); color: var(--text-dim); }
+.btn { display: inline-block; background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: var(--s1) var(--s3); cursor: pointer; min-height: 28px; text-decoration: none; }
+.btn:hover:not(:disabled) { border-color: var(--text-dim); }
+.btn:disabled { color: var(--text-dim); cursor: default; }
+.btn[hidden] { display: none; }
+.actions { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin: var(--s3) 0; }
+.row-actions { display: flex; gap: var(--s2); }
+input[type='text'] { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; width: 100%; }
+input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14px; margin: 0; }
+
+.midi-state { border: 1px dashed var(--line); padding: var(--s2) var(--s3); margin: var(--s3) 0; max-width: 720px; }
+.midi-state h2 { margin-top: 0; }
+.midi-state p { margin: 0 0 var(--s2); }
+
+table.grid { border-collapse: collapse; width: 100%; }
+.grid th { text-align: left; font-size: var(--fs-label); font-weight: 600; color: var(--text-dim); border-bottom: 1px solid var(--line); padding: var(--s1) var(--s3) var(--s1) 0; }
+.grid td { border-bottom: 1px solid var(--line); padding: var(--s1) var(--s3) var(--s1) 0; vertical-align: middle; }
+
+/* device screen */
+.checklist ul { margin: 0; padding-left: var(--s4); }
+.progress { display: flex; align-items: center; gap: var(--s3); min-height: 24px; }
+.progress progress { width: 240px; accent-color: var(--data); }
+.bank { border: 1px solid var(--line); padding: var(--s2) var(--s3); margin: 0 0 var(--s3); }
+.bank legend { font-size: var(--fs-label); color: var(--text-dim); padding: 0 var(--s1); }
+.slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--s1) var(--s3); }
+.slot { display: grid; grid-template-columns: 14px 36px minmax(0, 1fr) auto; align-items: center; gap: var(--s2); padding: 2px var(--s1); border-left: 2px solid transparent; cursor: pointer; }
+.slot:hover { background: var(--frame-1); }
+.slot-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot-state { font-size: var(--fs-label); }
+/* State in words beside each slot; the edge only repeats it. */
+.slot[data-state='reading'], .slot[data-state='retrying'] { border-left-color: var(--data); }
+.slot[data-state='done'] .slot-state { color: var(--text); }
+.slot[data-state='failed'] { border-left-color: var(--accent); }
+.slot[data-state='failed'] .slot-state { color: var(--text); }
+
+/* library */
+.group { margin-bottom: var(--s5); }
+.counts { font-weight: 600; }
+
+#status { display: flex; gap: var(--s4); align-items: center; padding: var(--s1) var(--s3); background: var(--frame-1); border-top: 1px solid var(--line); font-size: var(--fs-label); color: var(--text-dim); min-height: 26px; }
+#status .msg { color: var(--text); }
+#status a { color: var(--text-dim); }
+.spacer { flex: 1; }
