@@ -82,7 +82,7 @@ function parseRaw(text: string, manifest: BackupManifest): Parsed<Map<string, Ui
     const files = v.files as Record<string, unknown>;
     if (typeof files !== 'object' || files === null) return { problem: 'damaged' };
     const raw = new Map<string, Uint8Array>();
-    for (const it of [...manifest.items, ...(manifest.originals ?? [])]) {
+    for (const it of [...manifest.items, ...(manifest.originals ?? []), ...(manifest.files ?? [])]) {
       const b64 = files[it.file];
       if (typeof b64 !== 'string') return { problem: 'damaged' };
       raw.set(it.file, fromBase64(b64));

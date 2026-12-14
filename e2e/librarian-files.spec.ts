@@ -1,0 +1,148 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+import JSZip from 'jszip';
+
+/*
+ * User goal 2 (Librarian proposal §16): "Back up my TR-8S card folder, and after a month see what changed."
+ *
+ * The card is generated here, the size of a full card backup: 297 files, 3,937,000 bytes, under ROLAND/TR-8S/BACKUP
+ * (the folder the TR-8S profile's route notes and the proposal name). The subfolders and file names below it are
+ * made up: the layout is NOT verified against a real TR-8S card, and the TR-8S profile has no file recipes, so the
+ * Librarian keeps the folder whole without checking it.
+ *   PATTERN/PTN001.PRM … PTN128.PRM   128 × 8,000 bytes = 1,024,000
+ *   KIT/KIT001.PRM … KIT128.PRM       128 × 4,000 bytes =   512,000
+ *   SAMPLE/SMP001.WAV … SMP040.WAV     40 × 60,000 bytes = 2,400,000
+ *   SYSTEM.PRM                           1 × 1,000 bytes =     1,000
+ * A month later: PTN005, PTN077 and KIT010 changed (same size, other bytes), KIT128 removed, SMP041 and SMP042 added
+ * (60,000 bytes each): 298 files, 3,937,000 - 4,000 + 120,000 = 4,053,000 bytes.
+ */
+const BASE = 'ROLAND/TR-8S/BACKUP';
+const num = (n: number) => String(n).padStart(3, '0');
+
+function fill(size: number, seed: number): Buffer {
+  const b = Buffer.alloc(size);
+  for (let i = 0; i < size; i++) b[i] = (seed * 31 + i * 7) & 0xff;
+  return b;
+}
+
+function card(month: 1 | 2): Map<string, Buffer> {
+  const files = new Map<string, Buffer>();
+  for (let n = 1; n <= 128; n++) files.set(`${BASE}/PATTERN/PTN${num(n)}.PRM`, fill(8000, n));
+  for (let n = 1; n <= 128; n++) files.set(`${BASE}/KIT/KIT${num(n)}.PRM`, fill(4000, 1000 + n));
+  for (let n = 1; n <= 40; n++) files.set(`${BASE}/SAMPLE/SMP${num(n)}.WAV`, fill(60000, 2000 + n));
+  files.set(`${BASE}/SYSTEM.PRM`, fill(1000, 3000));
+  if (month === 2) {
+    for (const p of ['PATTERN/PTN005.PRM', 'PATTERN/PTN077.PRM', 'KIT/KIT010.PRM']) {
+      const b = Buffer.from(files.get(`${BASE}/${p}`)!);
+      b[0] = b[0]! ^ 0xff;
+      files.set(`${BASE}/${p}`, b);
+    }
+    files.delete(`${BASE}/KIT/KIT128.PRM`);
+    files.set(`${BASE}/SAMPLE/SMP041.WAV`, fill(60000, 2041));
+    files.set(`${BASE}/SAMPLE/SMP042.WAV`, fill(60000, 2042));
+  }
+  return files;
+}
+
+function writeCard(root: string, files: Map<string, Buffer>): string {
+  for (const [path, data] of files) {
+    const at = join(root, ...path.split('/'));
+    mkdirSync(dirname(at), { recursive: true });
+    writeFileSync(at, data);
+  }
+  return root;
+}
+
+/** Opens a folder for the TR-8S through the webkitdirectory input (File System Access is taken away in this test). */
+async function openCard(page: Page, dir: string) {
+  await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Devices' }).click();
+  const pick = page.getByRole('combobox', { name: 'Which device is the folder from?' });
+  await expect(pick.getByRole('option', { name: 'Roland TR-8S' })).toBeAttached();
+  await pick.selectOption({ label: 'Roland TR-8S' });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open an SD card or drive folder' }).click()]);
+  await chooser.setFiles(dir);
+}
+
+test.beforeEach(async ({ page }) => {
+  // Playwright can't answer the File System Access picker; without it core falls back to the webkitdirectory input,
+  // the path Firefox and Safari take.
+  await page.addInitScript(() => delete (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker);
+});
+
+test('user goal 2: back up a full TR-8S card folder, a month later back it up again and see exactly what changed', async ({ page }, info) => {
+  test.setTimeout(120_000);
+  const before = writeCard(info.outputPath('SD 2026-11'), card(1));
+  const after = writeCard(info.outputPath('SD 2026-12'), card(2));
+  await page.goto('/librarian/');
+
+  await openCard(page, before);
+  await expect(page.getByRole('heading', { level: 1, name: 'Roland TR-8S · SD 2026-11' })).toBeVisible();
+  await expect(page.getByText('297 files, 3.9 MB in the folder you picked.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Folder layout not known yet for this device' })).toBeVisible();
+  await expect(page.getByText('The device writes a full backup to ROLAND/TR-8S/BACKUP on the SD card.')).toBeVisible();
+  await expect(page.getByText('The Librarian doesn’t write to cards yet.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Back up this folder' }).click();
+  await expect(page.getByRole('heading', { name: '297 files, 3.9 MB backed up' })).toBeFocused();
+
+  await openCard(page, after);
+  await expect(page.getByRole('heading', { level: 1, name: 'Roland TR-8S · SD 2026-12' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back up this folder' }).click();
+  await expect(page.getByRole('heading', { name: '298 files, 4.1 MB backed up' })).toBeFocused();
+
+  await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Library' }).click();
+  const backups = page.getByRole('table', { name: 'Backups of Roland TR-8S' });
+  await expect(backups.getByRole('row')).toHaveCount(3);
+  await expect(backups.getByRole('row').nth(1)).toContainText('Folder SD 2026-12: 298 files, 4.1 MB');
+  await expect(backups.getByRole('row').nth(2)).toContainText('Folder SD 2026-11: 297 files, 3.9 MB');
+  for (const box of await backups.getByRole('checkbox').all()) await box.check();
+  await page.getByRole('button', { name: 'Compare the two ticked backups' }).click();
+
+  await expect(page.getByText('3 changed, 2 added, 1 removed, 0 not read in one, 293 the same')).toBeVisible();
+  const rows = async (folder: string) => (await page.getByRole('table', { name: `Changed files in ${folder}` }).getByRole('row').allInnerTexts()).slice(1).map((r) => r.split('\t').slice(0, 2).join(' '));
+  expect(await rows(`${BASE}/KIT`)).toEqual(['KIT010.PRM changed', 'KIT128.PRM removed']);
+  expect(await rows(`${BASE}/PATTERN`)).toEqual(['PTN005.PRM changed', 'PTN077.PRM changed']);
+  expect(await rows(`${BASE}/SAMPLE`)).toEqual(['SMP041.WAV added', 'SMP042.WAV added']);
+  await expect(page.getByRole('table', { name: /^Changed files in/ })).toHaveCount(3);
+
+  // The newer backup as a ZIP of the card's files at their paths, to copy back by hand.
+  await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Library' }).click();
+  await backups.getByRole('row').nth(1).getByRole('link', { name: 'Open' }).click();
+  await expect(page.getByRole('table', { name: `Files in ${BASE}/SAMPLE` }).getByRole('row')).toHaveCount(43); // header + 42
+  const [zipDl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download as ZIP' }).click()]);
+  expect(zipDl.suggestedFilename()).toBe('SD 2026-12.zip');
+  const zip = await JSZip.loadAsync(readFileSync((await zipDl.path())!));
+  const names = Object.values(zip.files).filter((f) => !f.dir).map((f) => f.name);
+  expect(names).toHaveLength(298);
+  expect(names).toContain(`${BASE}/SAMPLE/SMP042.WAV`);
+  expect(names).not.toContain(`${BASE}/KIT/KIT128.PRM`);
+  const smp042 = await zip.file(`${BASE}/SAMPLE/SMP042.WAV`)!.async('nodebuffer');
+  expect(smp042.equals(fill(60000, 2042))).toBe(true);
+
+  // Exported and imported again, the card backup compares the same as itself.
+  const [mtlib] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export .mtlib' }).click()]);
+  await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Library' }).click();
+  await page.locator('#import').setInputFiles((await mtlib.path())!);
+  await expect(backups.getByRole('row')).toHaveCount(4);
+  await backups.getByRole('row').nth(1).getByRole('checkbox').check();
+  await backups.getByRole('row').nth(2).getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Compare the two ticked backups' }).click();
+  await expect(page.getByText('0 changed, 0 added, 0 removed, 0 not read in one, 298 the same')).toBeVisible();
+});
+
+test('a folder for Any device is kept whole, without a layout check', async ({ page }, info) => {
+  const dir = writeCard(info.outputPath('USB'), new Map([['a/b.txt', Buffer.from('abc')]]));
+  await page.goto('/librarian/');
+  const pick = page.getByRole('combobox', { name: 'Which device is the folder from?' });
+  await expect(pick.getByRole('option', { name: 'Roland TR-8S' })).toBeAttached();
+  await pick.selectOption({ label: 'Any device (whole folder)' });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open an SD card or drive folder' }).click()]);
+  await chooser.setFiles(dir);
+  await expect(page.getByRole('heading', { level: 1, name: 'Any device · USB' })).toBeVisible();
+  await expect(page.getByText('1 file, 3 bytes in the folder you picked.')).toBeVisible();
+  await page.getByRole('button', { name: 'Back up this folder' }).click();
+  await expect(page.getByRole('heading', { name: '1 file, 3 bytes backed up' })).toBeFocused();
+  await page.getByRole('link', { name: 'Open in the library' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: /^Any device \(whole folder\) · / })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Files in a' })).toContainText('b.txt');
+});

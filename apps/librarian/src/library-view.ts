@@ -2,8 +2,11 @@
  * The Library (Librarian proposal §9): every backup per device, newest first, with note and tags; opened, exported,
  * imported as .mtlib and deleted without the device connected; and Compare, two backups slot by slot.
  */
-import type { DeviceProfile } from '@miditools/core';
+import { download, safeName, zipFiles, type DeviceProfile } from '@miditools/core';
 import { h, mountStorageView } from '@miditools/ui';
+import { NO_CARD_WRITES } from './card-view';
+import { filesText, sizeText } from './folder-backup';
+import { byFolder, compareFolders, fileCountsText, type FileComparison } from './folder-compare';
 import { labelFor, state, type Ctx } from './common';
 import { changeCounts, compareBackups, type SlotComparison } from './compare';
 import { deleteBackup, listBackups, loadBackup, parseTags, saveBackup, updateBackup, type LibraryEntry, type Loaded } from './library';
@@ -15,8 +18,9 @@ const when = (iso: string) => new Date(iso).toLocaleString();
 const deviceName = (m: BackupManifest) => `${m.device.manufacturer} ${m.device.model}`;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** "64 programs", "63 programs, 1 not read". */
+/** "64 programs", "63 programs, 1 not read"; for a card, "Folder BACKUP: 297 files, 4.1 MB". */
 function contents(m: BackupManifest): string {
+  if (m.route === 'files') return `Folder ${m.folder ?? ''}: ${filesText(m.files ?? [])}${m.failedFiles?.length ? `, ${m.failedFiles.length} not read` : ''}`;
   const types = [...new Set(m.items.map((i) => i.type))];
   const parts = types.map((t) => {
     const n = m.items.filter((i) => i.type === t).length;
@@ -158,6 +162,7 @@ export async function backupView(ctx: Ctx, id: string): Promise<HTMLElement> {
   const back = h('a', { class: 'back', href: '#/library' }, '← Library');
   if (!('backup' in r)) return h('div', { class: 'page' }, back, cannotOpen(r));
   const m = r.backup.manifest;
+  if (m.route === 'files') return folderBackupView(ctx, id, r.backup, back);
   const profile = await ctx.profileFor(m.device.profile);
   const notice = h('div', { role: 'alert' });
   return h(
@@ -191,6 +196,99 @@ export async function backupView(ctx: Ctx, id: string): Promise<HTMLElement> {
   );
 }
 
+/** The files of a card backup, by folder; Download as ZIP gives them back at their paths, to copy to the card by hand. */
+function folderBackupView(ctx: Ctx, id: string, b: Backup, back: HTMLElement): HTMLElement {
+  const m = b.manifest;
+  const notice = h('div', { role: 'alert' });
+  const zip = async () => {
+    const files = (m.files ?? []).map((f) => ({ name: f.path, data: b.raw.get(f.file)! }));
+    download(await zipFiles(files), `${safeName(m.folder || 'folder')}.zip`, 'application/zip');
+  };
+  return h(
+    'div',
+    { class: 'page' },
+    back,
+    h('h1', {}, `${deviceName(m)} · ${when(m.created)}`),
+    h('p', { class: 'dim' }, [contents(m), m.note, m.tags.length ? `tags: ${m.tags.join(', ')}` : ''].filter(Boolean).join(' · ')),
+    h(
+      'div',
+      { class: 'actions' },
+      h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(id).catch((x: unknown) => notice.replaceChildren(state('This backup could not be exported', [message(x)]))) }, 'Export .mtlib'),
+      h('button', { class: 'btn', type: 'button', onclick: () => void zip().catch((x: unknown) => notice.replaceChildren(state('The ZIP could not be made', [message(x)]))) }, 'Download as ZIP'),
+    ),
+    h('p', { class: 'dim' }, NO_CARD_WRITES),
+    notice,
+    m.failedFiles?.length ? state('A partial backup', [`These files are not in it: ${m.failedFiles.map((f) => `${f.path} (${f.reason})`).join(', ')}.`]) : null,
+    byFolder(m.files ?? []).map(([folder, files]) =>
+      h(
+        'section',
+        { class: 'group' },
+        h('h2', {}, folder || 'Top folder'),
+        h(
+          'table',
+          { class: 'grid', 'aria-label': `Files in ${folder || 'the top folder'}` },
+          h('thead', {}, h('tr', {}, h('th', {}, 'File'), h('th', {}, 'Size'), h('th', {}, 'Fingerprint'))),
+          h(
+            'tbody',
+            {},
+            files.map((f) => h('tr', {}, h('td', {}, f.path.slice(folder ? folder.length + 1 : 0)), h('td', { class: 'num' }, sizeText(f.size)), h('td', { class: 'num', title: `SHA-256 ${f.sha256}` }, f.sha256.slice(0, 12)))),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+function fileChangeText(r: FileComparison): string {
+  switch (r.change) {
+    case 'same':
+      return 'the same';
+    case 'changed':
+      return 'changed';
+    case 'added':
+      return 'added';
+    case 'removed':
+      return 'removed';
+    case 'not-read':
+      return r.missingIn === 'both' ? 'not read in either backup' : r.missingIn === 'newer' ? 'not read in the newer backup' : 'not read in the older backup';
+  }
+}
+
+/** Two card backups file by file, the files that differ grouped by folder. */
+function folderCompareView(older: BackupManifest, newer: BackupManifest, back: HTMLElement): HTMLElement {
+  const rows = compareFolders(older, newer);
+  const differ = rows.filter((r) => r.change !== 'same');
+  const size = (b?: number) => (b === undefined ? '—' : sizeText(b));
+  return h(
+    'div',
+    { class: 'page' },
+    back,
+    h('h1', {}, `Compare · ${deviceName(newer)}`),
+    h('p', { class: 'dim' }, `${older.folder ?? ''}, ${when(older.created)} → ${newer.folder ?? ''}, ${when(newer.created)}`),
+    h('p', { class: 'counts' }, fileCountsText(rows)),
+    h('p', { class: 'dim' }, 'Files are matched by their path, ignoring case as memory cards do, and compared by their bytes.'),
+    differ.length
+      ? byFolder(differ).map(([folder, list]) =>
+          h(
+            'section',
+            { class: 'group' },
+            h('h2', {}, folder || 'Top folder'),
+            h(
+              'table',
+              { class: 'grid', 'aria-label': `Changed files in ${folder || 'the top folder'}` },
+              h('thead', {}, h('tr', {}, h('th', {}, 'File'), h('th', {}, 'Change'), h('th', {}, 'Before'), h('th', {}, 'After'))),
+              h(
+                'tbody',
+                {},
+                list.map((r) => h('tr', {}, h('td', {}, r.path.slice(folder ? folder.length + 1 : 0)), h('td', {}, fileChangeText(r)), h('td', { class: 'num' }, size(r.sizeBefore)), h('td', { class: 'num' }, size(r.sizeAfter)))),
+              ),
+            ),
+          ),
+        )
+      : state('Nothing changed', ['Every file in both backups holds the same bytes.']),
+  );
+}
+
 function changeText(r: SlotComparison): string {
   switch (r.change) {
     case 'same':
@@ -218,6 +316,10 @@ export async function compareView(ctx: Ctx, olderId: string, newerId: string): P
   if (older.device.profile !== newer.device.profile) {
     return h('div', { class: 'page' }, back, state('These backups are of different devices', [`One is of the ${deviceName(older)}, the other of the ${deviceName(newer)}. Compare two backups of the same device.`]));
   }
+  if ((older.route === 'files') !== (newer.route === 'files')) {
+    return h('div', { class: 'page' }, back, state('These backups are of different kinds', ['One is of a card or drive folder, the other of the device’s memory over MIDI. Compare two card backups, or two MIDI backups.']));
+  }
+  if (newer.route === 'files') return folderCompareView(older, newer, back);
   const profile = await ctx.profileFor(newer.device.profile);
   const rows = compareBackups(older, newer, allSlotsOf(profile));
   const n = changeCounts(rows);
