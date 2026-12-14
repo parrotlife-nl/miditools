@@ -11,6 +11,8 @@ export interface GrooveRow {
   velocity: (number | null)[] | null;
   /** Timing offset per step in ms, negative = early; null: no timing there. */
   offsetMs: (number | null)[];
+  /** Hits counted per step (null: no count there); null for the whole row when there are no counts. */
+  hits: (number | null)[] | null;
 }
 
 export interface GrooveStripOptions {
@@ -19,8 +21,15 @@ export interface GrooveStripOptions {
   beats: number[];
   rows: GrooveRow[];
   show: 'velocity' | 'timing' | 'both';
-  /** Visible signed ms per step, so timing isn't only in the labels. */
-  numbers: boolean;
+  /**
+   * Visible signed ms per step, so timing isn't only in the labels: 'row' one number per cell; 'staggered' odd steps
+   * on a first line and even steps on a second, each number two cells wide, for strips whose cells are too narrow.
+   */
+  numbers: 'none' | 'row' | 'staggered';
+  /** One label per step, used in the zone labels and the table's column headers; null: "Step n". */
+  stepLabels: string[] | null;
+  /** The hidden table's caption and the header of its first column (the row names). */
+  table: { caption: string; rowHeader: string };
   /** A step whose |offset| is beyond it is marked `out`; null: no tolerance. */
   toleranceMs: number | null;
   /** Text shown when there are no rows. */
@@ -58,13 +67,18 @@ function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string,
 type Point = { row: string; step: number };
 
 /** Row ids key the zones (data-key); two rows with one id would answer for each other. */
-function checkRows(rows: GrooveRow[]) {
+function check({ rows, steps, stepLabels }: GrooveStripOptions) {
   const seen = new Set<string>();
   for (const r of rows) {
     if (seen.has(r.id)) throw new Error(`GrooveStrip: row id "${r.id}" is used by more than one row`);
     seen.add(r.id);
   }
+  if (stepLabels && stepLabels.length !== steps) {
+    throw new Error(`GrooveStrip: stepLabels has ${stepLabels.length} labels for ${steps} steps`);
+  }
 }
+
+const hitsText = (n: number) => (n === 1 ? '1 hit' : `${n} hits`);
 
 export class GrooveStrip {
   private opts: GrooveStripOptions;
@@ -102,7 +116,7 @@ export class GrooveStrip {
     private readonly el: HTMLElement,
     opts: GrooveStripOptions,
   ) {
-    checkRows(opts.rows);
+    check(opts);
     this.opts = opts;
     el.classList.add('mt-groove');
     el.addEventListener('keydown', this.onKey);
@@ -112,7 +126,7 @@ export class GrooveStrip {
 
   update(opts: GrooveStripOptions): void {
     if (this.dead) return;
-    checkRows(opts.rows);
+    check(opts);
     this.opts = opts;
     this.render();
   }
@@ -198,7 +212,7 @@ export class GrooveStrip {
             { class: 'srow' },
             h('span', { class: 'sname', title: r.title }, r.label),
             this.strip(r, beatSet, isOut),
-            numbers && show !== 'velocity' ? this.numberRow(r, isOut) : null,
+            numbers === 'none' || show === 'velocity' ? null : this.numberRows(r, isOut),
           ),
         ),
       ),
@@ -229,6 +243,8 @@ export class GrooveStrip {
       const timing = present(off) ? `${signedMs(off, '±0')} ms` : 'no timing';
       const velPart = present(vel) ? `velocity ${fixed(vel)}, ` : '';
       const outside = out ? `, outside ±${toleranceMs} ms` : '';
+      const n = r.hits?.[i];
+      const hits = present(n) ? `, ${hitsText(n)}` : '';
       // One zone in the strip set is in the tab order; the arrow keys move between them (roving tabindex).
       const zone = svg('rect', {
         class: out ? 'zone out' : 'zone',
@@ -236,7 +252,7 @@ export class GrooveStrip {
         'data-key': `${r.id}|${i}`,
         tabindex: '-1',
         role: 'img',
-        'aria-label': `${r.label}, step ${i + 1}: ${velPart}${timing}${outside}`,
+        'aria-label': `${r.label}, ${this.stepName(i, 'step')}: ${velPart}${timing}${outside}${hits}`,
         x,
         y: 0,
         width: CELL,
@@ -271,33 +287,48 @@ export class GrooveStrip {
     return g;
   }
 
-  /** HTML, not SVG text: the strip is stretched (preserveAspectRatio none), which would distort the digits. */
-  private numberRow(r: GrooveRow, isOut: (off: number | null | undefined) => boolean): HTMLElement {
-    const { steps } = this.opts;
-    return h(
-      'div',
-      { class: 'nums', 'aria-hidden': 'true', style: `grid-template-columns: repeat(${steps}, minmax(0, 1fr))` },
-      Array.from({ length: steps }, (_, i) => {
-        const off = r.offsetMs[i];
-        return h('span', { class: isOut(off) ? 'num out' : 'num' }, present(off) ? signedMs(off, '0') : '');
-      }),
-    );
+  private stepName(i: number, word: string): string {
+    return this.opts.stepLabels?.[i] ?? `${word} ${i + 1}`;
+  }
+
+  /**
+   * HTML, not SVG text: the strip is stretched (preserveAspectRatio none), which would distort the digits.
+   * Staggered: steps 1, 3, 5… on the first line and 2, 4, 6… on the second, each placed in its own grid column; the CSS
+   * widens each number to two cells (negative margins), centred on its step, so neighbours on a line just touch.
+   */
+  private numberRows(r: GrooveRow, isOut: (off: number | null | undefined) => boolean): HTMLElement[] {
+    const { steps, numbers } = this.opts;
+    const num = (i: number, place: boolean) => {
+      const off = r.offsetMs[i];
+      return h(
+        'span',
+        { class: isOut(off) ? 'num out' : 'num', 'data-step': i, style: place ? `grid-column: ${i + 1}` : undefined },
+        present(off) ? signedMs(off, '0') : '',
+      );
+    };
+    const line = (cls: string, nums: HTMLElement[]) =>
+      h('div', { class: cls, 'aria-hidden': 'true', style: `grid-template-columns: repeat(${steps}, minmax(0, 1fr))` }, nums);
+    const all = Array.from({ length: steps }, (_, i) => i);
+    if (numbers === 'row') return [line('nums', all.map((i) => num(i, false)))];
+    return [0, 1].map((parity) => line('nums stagger', all.filter((i) => i % 2 === parity).map((i) => num(i, true))));
   }
 
   private table(): HTMLTableElement {
-    const { steps, rows } = this.opts;
+    const { steps, rows, table } = this.opts;
     const cell = (r: GrooveRow, i: number) => {
       const vel = r.velocity?.[i];
       const off = r.offsetMs[i];
       if (!present(vel) && !present(off)) return '–';
       const ms = present(off) ? signedMs(off, '±0') : '–';
-      return r.velocity === null ? ms : `${present(vel) ? fixed(vel) : '–'} / ${ms}`;
+      const n = r.hits?.[i];
+      const hits = present(n) ? `, ${hitsText(n)}` : '';
+      return (r.velocity === null ? ms : `${present(vel) ? fixed(vel) : '–'} / ${ms}`) + hits;
     };
     return h(
       'table',
       { class: 'sr-only' },
-      h('caption', {}, 'Drum hits per step: average velocity and timing offset (ms)'),
-      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Drum'), Array.from({ length: steps }, (_, i) => h('th', { scope: 'col' }, `Step ${i + 1}`)))),
+      h('caption', {}, table.caption),
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, table.rowHeader), Array.from({ length: steps }, (_, i) => h('th', { scope: 'col' }, this.stepName(i, 'Step'))))),
       h('tbody', {}, rows.map((r) => h('tr', {}, h('th', { scope: 'row' }, r.label), Array.from({ length: steps }, (_, i) => h('td', {}, cell(r, i)))))),
     );
   }

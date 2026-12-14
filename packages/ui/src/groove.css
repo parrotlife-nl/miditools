@@ -1,7 +1,7 @@
 /* Groove strips; colours, spacing and fonts only from tokens.css. */
 .mt-groove { font: var(--fs-body) var(--font-ui); color: var(--text); }
 .mt-groove .strips { display: flex; flex-direction: column; gap: var(--s1); }
-.mt-groove .srow { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; column-gap: var(--s2); }
+.mt-groove .srow { display: grid; grid-template-columns: var(--mt-groove-name-w, 96px) minmax(0, 1fr); align-items: center; column-gap: var(--s2); }
 .mt-groove .sname { font-size: var(--fs-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mt-groove .strip { grid-column: 2; width: 100%; height: 22px; display: block; }
 .mt-groove .strip .cell { fill: var(--frame-2); }
@@ -18,6 +18,8 @@
 .mt-groove .nums { grid-column: 2; display: grid; font: var(--fs-label) var(--font-num); color: var(--text-dim); text-align: center; }
 .mt-groove .nums .num { overflow: visible; white-space: nowrap; }
 .mt-groove .nums .num.out { color: var(--accent); font-weight: 600; }
+/* Staggered: each number two cells wide (margins resolve against its own cell), centred on its step. */
+.mt-groove .nums.stagger .num { margin-inline: -50%; }
 .mt-groove-caption { margin: var(--s2) 0 0; font-size: var(--fs-label); color: var(--text-dim); }
 .mt-groove-empty { margin: 0; font-size: var(--fs-label); color: var(--text-dim); }
 .mt-groove .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

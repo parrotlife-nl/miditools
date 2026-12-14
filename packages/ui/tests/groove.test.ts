@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GrooveStrip, type GrooveRow, type GrooveStripOptions } from '@miditools/ui';
 
@@ -9,15 +11,17 @@ const kick = (): GrooveRow => ({
   title: 'Demo · ch 10, note 36',
   velocity: [100, null, 64, null, 127, null, null, 50],
   offsetMs: [-5, null, 15, null, 48, null, null, null],
+  hits: null,
 });
 const snare = (): GrooveRow => ({
   id: 's',
   label: 'Snare',
   velocity: [null, null, null, 80, null, null, 110, null],
   offsetMs: [null, null, null, 0, null, null, -12, null],
+  hits: null,
 });
 // Practice: offsets only.
-const hat = (): GrooveRow => ({ id: 'h', label: 'Hat', velocity: null, offsetMs: [null, 10, null, null, null, -31, null, null] });
+const hat = (): GrooveRow => ({ id: 'h', label: 'Hat', velocity: null, offsetMs: [null, 10, null, null, null, -31, null, null], hits: null });
 
 let el: HTMLElement;
 const parts: GrooveStrip[] = [];
@@ -32,7 +36,9 @@ const opts = (o: Partial<GrooveStripOptions> = {}): GrooveStripOptions => ({
   beats: [0, 4],
   rows: [kick(), snare()],
   show: 'both',
-  numbers: false,
+  numbers: 'none',
+  stepLabels: null,
+  table: { caption: 'Hits per step', rowHeader: 'Voice' },
   toleranceMs: null,
   empty: 'No drums yet.',
   ...o,
@@ -90,7 +96,7 @@ describe('GrooveStrip drawing', () => {
   });
 
   it('a velocity of 0 still draws a 2-unit bar', () => {
-    mount({ rows: [{ id: 'z', label: 'Z', velocity: [0, null], offsetMs: [null, null] }], steps: 2, beats: [0] });
+    mount({ rows: [{ id: 'z', label: 'Z', velocity: [0, null], offsetMs: [null, null], hits: null }], steps: 2, beats: [0] });
     const bar = el.querySelector('.vel')!;
     expect(bar.getAttribute('height')).toBe('2');
     expect(bar.getAttribute('y')).toBe('18');
@@ -152,7 +158,7 @@ describe('GrooveStrip labels and numbers', () => {
   });
 
   it('a late hit past the edge keeps its real number: tick clamped, "+48" shown and in the label', () => {
-    const p = mount({ numbers: true, show: 'timing' });
+    const p = mount({ numbers: 'row', show: 'timing' });
     const z = zone(p, 'k', 4);
     expect(label(z)).toBe('Kick, step 5: velocity 127, +48 ms');
     expect(strip(0).querySelectorAll('.off')[2]!.getAttribute('x')).toBe('98.0');
@@ -163,7 +169,7 @@ describe('GrooveStrip labels and numbers', () => {
   it('numbers off draws no number row; on draws one per row, aligned to the steps, zero as "0"', () => {
     const p = mount();
     expect(el.querySelectorAll('.nums')).toHaveLength(0);
-    p.update(opts({ numbers: true }));
+    p.update(opts({ numbers: 'row' }));
     const rows = [...el.querySelectorAll('.nums')];
     expect(rows).toHaveLength(2);
     expect(rows[1]!.querySelectorAll('.num')).toHaveLength(8);
@@ -173,18 +179,18 @@ describe('GrooveStrip labels and numbers', () => {
   });
 
   it('numbers round to whole ms', () => {
-    mount({ numbers: true, rows: [{ id: 'r', label: 'R', velocity: null, offsetMs: [12.6, -3.4, 0.4] }], steps: 3, beats: [0] });
+    mount({ numbers: 'row', rows: [{ id: 'r', label: 'R', velocity: null, offsetMs: [12.6, -3.4, 0.4], hits: null }], steps: 3, beats: [0] });
     expect([...el.querySelectorAll('.num')].map((n) => n.textContent)).toEqual(['+13', '−3', '0']);
     expect(label(parts[0]!.test.zone('r', 0))).toBe('R, step 1: +13 ms');
   });
 
   it("the velocity view shows no ms numbers (it shows no timing)", () => {
-    mount({ numbers: true, show: 'velocity' });
+    mount({ numbers: 'row', show: 'velocity' });
     expect(el.querySelectorAll('.nums')).toHaveLength(0);
   });
 
   it('toleranceMs marks steps beyond it as out, in the label too', () => {
-    const p = mount({ numbers: true, toleranceMs: 20, rows: [kick(), snare(), hat()] });
+    const p = mount({ numbers: 'row', toleranceMs: 20, rows: [kick(), snare(), hat()] });
     expect(label(p.test.zone('k', 4))).toBe('Kick, step 5: velocity 127, +48 ms, outside ±20 ms');
     // 15 ms and −12 ms are inside
     expect(label(p.test.zone('k', 2))).toBe('Kick, step 3: velocity 64, +15 ms');
@@ -208,8 +214,8 @@ describe('GrooveStrip labels and numbers', () => {
   it('the hidden table lists every step', () => {
     mount({ rows: [kick(), hat()] });
     const t = el.querySelector('table.sr-only')!;
-    expect(t.querySelector('caption')!.textContent).toBe('Drum hits per step: average velocity and timing offset (ms)');
-    expect([...t.querySelectorAll('thead th')].map((c) => c.textContent)).toEqual(['Drum', 'Step 1', 'Step 2', 'Step 3', 'Step 4', 'Step 5', 'Step 6', 'Step 7', 'Step 8']);
+    expect(t.querySelector('caption')!.textContent).toBe('Hits per step');
+    expect([...t.querySelectorAll('thead th')].map((c) => c.textContent)).toEqual(['Voice', 'Step 1', 'Step 2', 'Step 3', 'Step 4', 'Step 5', 'Step 6', 'Step 7', 'Step 8']);
     const body = [...t.querySelectorAll('tbody tr')].map((r) => [...r.children].map((c) => c.textContent));
     expect(body).toEqual([
       ['Kick', '100 / −5', '–', '64 / +15', '–', '127 / +48', '–', '–', '50 / –'],
@@ -219,16 +225,137 @@ describe('GrooveStrip labels and numbers', () => {
 
   it('the hidden table of a 12-step strip names no grid and has 12 step columns', () => {
     // A 12-step grid (eighth triplets in 4/4): one kick hit on the 12th step.
-    const r: GrooveRow = { id: 'k', label: 'Kick', velocity: Array(12).fill(null), offsetMs: Array(12).fill(null) };
+    const r: GrooveRow = { id: 'k', label: 'Kick', velocity: Array(12).fill(null), offsetMs: Array(12).fill(null), hits: null };
     r.velocity![11] = 90;
     r.offsetMs[11] = 4;
     mount({ steps: 12, beats: [0, 3, 6, 9], rows: [r] });
     const t = el.querySelector('table.sr-only')!;
-    expect(t.querySelector('caption')!.textContent).toBe('Drum hits per step: average velocity and timing offset (ms)');
+    expect(t.querySelector('caption')!.textContent).toBe('Hits per step');
     expect([...t.querySelectorAll('thead th')].map((c) => c.textContent)).toEqual([
-      'Drum', 'Step 1', 'Step 2', 'Step 3', 'Step 4', 'Step 5', 'Step 6', 'Step 7', 'Step 8', 'Step 9', 'Step 10', 'Step 11', 'Step 12',
+      'Voice', 'Step 1', 'Step 2', 'Step 3', 'Step 4', 'Step 5', 'Step 6', 'Step 7', 'Step 8', 'Step 9', 'Step 10', 'Step 11', 'Step 12',
     ]);
     expect([...t.querySelectorAll('tbody td')].map((c) => c.textContent).at(-1)).toBe('90 / +4');
+  });
+});
+
+describe('GrooveStrip hits, step labels and table', () => {
+  // Practice-like: offsets and counts; step 6 has an offset but no count.
+  const played = (): GrooveRow => ({
+    id: 'p',
+    label: 'Played',
+    velocity: null,
+    offsetMs: [-5, null, 12, null, 0, null, 7, null],
+    hits: [3, null, 1, null, 0, null, null, null],
+  });
+
+  it('hits end the zone label: 3 hits, 1 hit, 0 hits; a null count or a null row adds nothing', () => {
+    const p = mount({ rows: [kick(), played()] });
+    expect(label(p.test.zone('p', 0))).toBe('Played, step 1: −5 ms, 3 hits');
+    expect(label(p.test.zone('p', 2))).toBe('Played, step 3: +12 ms, 1 hit');
+    expect(label(p.test.zone('p', 4))).toBe('Played, step 5: ±0 ms, 0 hits');
+    expect(label(p.test.zone('p', 6))).toBe('Played, step 7: +7 ms');
+    expect(label(p.test.zone('k', 0))).toBe('Kick, step 1: velocity 100, −5 ms');
+    // no visible text
+    expect(el.querySelector('.strips')!.textContent).toBe('KickPlayed');
+  });
+
+  it('hits come after the tolerance note', () => {
+    const p = mount({ toleranceMs: 10, rows: [played()] });
+    expect(label(p.test.zone('p', 0))).toBe('Played, step 1: −5 ms, 3 hits');
+    expect(label(p.test.zone('p', 2))).toBe('Played, step 3: +12 ms, outside ±10 ms, 1 hit');
+  });
+
+  it('hits are in the hidden table cells, with and without velocity', () => {
+    const s = snare();
+    s.hits = [null, null, null, 2, null, null, 1, null];
+    mount({ rows: [s, played()] });
+    const body = [...el.querySelectorAll('table.sr-only tbody tr')].map((r) => [...r.children].map((c) => c.textContent));
+    expect(body).toEqual([
+      ['Snare', '–', '–', '–', '80 / ±0, 2 hits', '–', '–', '110 / −12, 1 hit', '–'],
+      ['Played', '−5, 3 hits', '–', '+12, 1 hit', '–', '±0, 0 hits', '–', '+7', '–'],
+    ]);
+  });
+
+  it('the table caption and row header come from the options', () => {
+    mount({ table: { caption: 'Timing per step (ms)', rowHeader: 'Part' } });
+    const t = el.querySelector('table.sr-only')!;
+    expect(t.querySelector('caption')!.textContent).toBe('Timing per step (ms)');
+    expect(t.querySelector('thead th')!.textContent).toBe('Part');
+  });
+
+  it('stepLabels name the steps in zone labels and column headers', () => {
+    const p = mount({ stepLabels: ['1', '1e', '1&', '1a', '2', '2e', '2&', '2a'] });
+    expect(label(p.test.zone('k', 0))).toBe('Kick, 1: velocity 100, −5 ms');
+    expect(label(p.test.zone('k', 2))).toBe('Kick, 1&: velocity 64, +15 ms');
+    expect(label(p.test.zone('s', 6))).toBe('Snare, 2&: velocity 110, −12 ms');
+    expect([...el.querySelectorAll('table.sr-only thead th')].map((c) => c.textContent)).toEqual(['Voice', '1', '1e', '1&', '1a', '2', '2e', '2&', '2a']);
+    p.update(opts({ stepLabels: null }));
+    expect(label(p.test.zone('k', 2))).toBe('Kick, step 3: velocity 64, +15 ms');
+    expect([...el.querySelectorAll('table.sr-only thead th')].map((c) => c.textContent)).toEqual(['Voice', 'Step 1', 'Step 2', 'Step 3', 'Step 4', 'Step 5', 'Step 6', 'Step 7', 'Step 8']);
+  });
+
+  it('stepLabels of the wrong length throw in the constructor and in update, which leaves the strip as it was', () => {
+    expect(() => new GrooveStrip(el, opts({ stepLabels: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] }))).toThrow('GrooveStrip: stepLabels has 7 labels for 8 steps');
+    const p = mount();
+    expect(() => p.update(opts({ stepLabels: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'] }))).toThrow('GrooveStrip: stepLabels has 9 labels for 8 steps');
+    const eight = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    expect(() => p.update(opts({ steps: 4, beats: [0], stepLabels: eight }))).toThrow('GrooveStrip: stepLabels has 8 labels for 4 steps');
+    expect(label(p.test.zone('s', 3))).toBe('Snare, step 4: velocity 80, ±0 ms');
+  });
+});
+
+describe('GrooveStrip number layouts', () => {
+  const lines = (row: number) => [...el.querySelectorAll('.srow')[row]!.querySelectorAll('.nums')];
+  const stepsOf = (line: Element) => [...line.querySelectorAll('.num')].map((n) => Number(n.getAttribute('data-step')));
+  const texts = (line: Element) => [...line.querySelectorAll('.num')].map((n) => n.textContent);
+
+  it("'none' draws no numbers; 'row' one line of every step", () => {
+    const p = mount({ numbers: 'none', show: 'timing' });
+    expect(el.querySelectorAll('.nums')).toHaveLength(0);
+    p.update(opts({ numbers: 'row', show: 'timing' }));
+    expect(lines(0)).toHaveLength(1);
+    expect(lines(0)[0]!.classList.contains('stagger')).toBe(false);
+    expect(stepsOf(lines(0)[0]!)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  });
+
+  it("'staggered' puts steps 1, 3, 5, 7 on the first line and 2, 4, 6, 8 on the second, each in its own column", () => {
+    mount({ numbers: 'staggered', show: 'timing', toleranceMs: 20 });
+    const [first, second] = lines(0);
+    expect(lines(0)).toHaveLength(2);
+    expect(first!.className).toBe('nums stagger');
+    expect(second!.className).toBe('nums stagger');
+    expect(first!.getAttribute('aria-hidden')).toBe('true');
+    expect(second!.getAttribute('aria-hidden')).toBe('true');
+    expect(first!.getAttribute('style')).toContain('repeat(8,');
+    // 0-based steps 0, 2, 4, 6 are steps 1, 3, 5, 7
+    expect(stepsOf(first!)).toEqual([0, 2, 4, 6]);
+    expect(stepsOf(second!)).toEqual([1, 3, 5, 7]);
+    expect([...first!.querySelectorAll('.num')].map((n) => n.getAttribute('style'))).toEqual(['grid-column: 1', 'grid-column: 3', 'grid-column: 5', 'grid-column: 7']);
+    expect([...second!.querySelectorAll('.num')].map((n) => n.getAttribute('style'))).toEqual(['grid-column: 2', 'grid-column: 4', 'grid-column: 6', 'grid-column: 8']);
+    expect(texts(first!)).toEqual(['−5', '+15', '+48', '']);
+    expect(texts(second!)).toEqual(['', '', '', '']);
+    // +48 is beyond 20
+    expect([...first!.querySelectorAll('.num')].map((n) => n.classList.contains('out'))).toEqual([false, false, true, false]);
+    // snare: 0 ms on step 4 (second line), −12 ms on step 7 (first line)
+    expect(texts(lines(1)[0]!)).toEqual(['', '', '', '−12']);
+    expect(texts(lines(1)[1]!)).toEqual(['', '0', '', '']);
+  });
+
+  it("'staggered' is not drawn in the velocity view", () => {
+    mount({ numbers: 'staggered', show: 'velocity' });
+    expect(el.querySelectorAll('.nums')).toHaveLength(0);
+  });
+});
+
+describe('GrooveStrip CSS', () => {
+  const css = readFileSync(join(import.meta.dirname, '../src/groove.css'), 'utf8');
+
+  it('beyond tolerance keeps the accent; the name column width is a custom property defaulting to 96px', () => {
+    expect(css).toMatch(/\.cell\.out \{[^}]*stroke: var\(--accent\)/);
+    expect(css).toMatch(/\.off\.out \{[^}]*fill: var\(--accent\)/);
+    expect(css).toMatch(/\.num\.out \{[^}]*color: var\(--accent\); font-weight: 600/);
+    expect(css).toMatch(/\.srow \{[^}]*grid-template-columns: var\(--mt-groove-name-w, 96px\) minmax\(0, 1fr\)/);
+    expect(css).toMatch(/\.nums\.stagger \.num \{[^}]*margin-inline: -50%/);
   });
 });
 
