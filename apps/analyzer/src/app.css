@@ -155,14 +155,7 @@ table.data tbody th { color: var(--text); }
 .pp .mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--text-dim); }
 .pp .fill { position: absolute; top: 2px; bottom: 2px; background: var(--text); }
 
-.strips { display: flex; flex-direction: column; gap: var(--s1); }
-.srow { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: var(--s2); }
 .sname { font-size: var(--fs-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.strip { width: 100%; height: 22px; display: block; }
-.strip .cell { fill: var(--frame-2); }
-.strip .cell.beat { fill: var(--line); }
-.strip .vel { fill: var(--text); }
-.strip .off { fill: var(--text-dim); }
 .repeats .stats { display: flex; gap: var(--s5); flex-wrap: wrap; }
 .simmap { width: 100%; max-width: 220px; aspect-ratio: 1; }
 .simmap rect { fill: var(--text); }
@@ -170,10 +163,6 @@ table.data tbody th { color: var(--text); }
 /* linking: what a hovered or focused item points at in the roll */
 .linkable { cursor: default; border-radius: var(--r); }
 .linkable:hover, .linkable:focus-visible { background: var(--frame-2); }
-.strip .zone { fill: transparent; }
-.strip .zone:hover { stroke: var(--text); stroke-width: 1.5; }
-/* The SVG outline would be clipped by the strip, so focus draws the stroke in the focus colour instead. */
-.strip .zone:focus-visible { stroke: var(--focus); stroke-width: 3; outline: none; }
 
 /* chord progression */
 .prog-track { list-style: none; margin: 0; padding: 0; position: relative; height: 40px; flex: none; }
