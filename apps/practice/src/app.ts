@@ -537,6 +537,7 @@ export class App {
         song,
         roles: this.roles,
         expected,
+        drums: this.drums,
         grid,
         strictness: this.strictness,
         countInBars: this.countIn,
@@ -1035,7 +1036,7 @@ export class App {
 
   private replaySection(t: FullTake): HTMLElement {
     const n = (this.history?.takes.findIndex((x) => x.id === t.id) ?? -1) + 1;
-    const r = judgeData(t.data, t.strictness);
+    const r = judgeData(t.data, t.strictness, t.drums);
     const close = h('button', { class: 'btn small-btn', type: 'button', id: 'replay-close', onclick: () => ((this.replay = null), this.renderPanel()) }, 'Close replay');
     const head = h('div', { class: 'replay-head' }, h('h3', {}, `Replay: ${takeName(n, t)}`), close);
     const canvas = h('canvas', { id: 'replay-canvas', role: 'img', 'aria-label': 'Your notes (filled) over the expected ones (outlined), joined by their offsets; the table below lists every note.' });
@@ -1116,7 +1117,7 @@ export class App {
     const t = this.replay;
     const canvas = document.getElementById('replay-canvas') as HTMLCanvasElement | null;
     if (!t || !canvas) return;
-    const r = judgeData(t.data, t.strictness);
+    const r = judgeData(t.data, t.strictness, t.drums);
     const played = playedNotes(t);
     const names = this.groupNames([...played.map((p) => p.key), ...(isWaitResult(r) ? [] : r.notes.map((x) => x.expected.key))]);
     drawReplay(canvas, {
@@ -1135,7 +1136,7 @@ export class App {
 
   private takeExports(t: FullTake, name: string, cell: HTMLElement) {
     const base = `${this.stem()} ${name.replace(/ · /g, ' ')}`;
-    const r = () => judgeData(t.data, t.strictness);
+    const r = () => judgeData(t.data, t.strictness, t.drums);
     const btn = (label: string, aria: string, run: () => void) => h('button', { class: 'btn small-btn', type: 'button', 'aria-label': `${aria} of ${name}`, onclick: run }, label);
     cell.append(
       btn('MIDI', 'MIDI file', () => void this.save(`${base}.mid`, takeMidi(t, this.pieceName()), 'audio/midi')),

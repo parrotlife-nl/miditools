@@ -88,7 +88,7 @@ function run(c: PracticeCase, input: Uint8Array, take: Uint8Array): Record<strin
   const played = playLive(c, take);
   const m = c.mode;
   // The simulated player has exact timestamps and no latency.
-  const opts = { precisionFloorMs: 0 };
+  const opts = { precisionFloorMs: 0, drums: m.kind === 'part' && !!m.drums };
   switch (m.kind) {
     case 'part':
       return readings(judge(expectedNotes(input), calibrate(played, 0), { ...opts, barStarts: barStarts(input) }), m.drums ? 'drums' : 'keys');

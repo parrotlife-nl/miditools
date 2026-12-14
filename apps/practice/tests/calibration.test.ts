@@ -109,7 +109,7 @@ describe('after calibration the latency is subtracted exactly once', () => {
     const player = createPlayer({ clock });
     const events = takeEvents(read('scale-perfect.take.mid')).map((e) => ({ ...e, t: e.t + 23 }));
     transport.start(
-      { song, roles, expected, grid: null, strictness: 'normal', countInBars: 0, metronome: false, tempoPct: 100, loop: null, wait: false, latencyMs: latency, precisionFloorMs: 0, input: player, sound: null, clockOutput: null, player: { port: player, events } },
+      { song, roles, expected, drums: false, grid: null, strictness: 'normal', countInBars: 0, metronome: false, tempoPct: 100, loop: null, wait: false, latencyMs: latency, precisionFloorMs: 0, input: player, sound: null, clockOutput: null, player: { port: player, events } },
       expected.map((e) => ({ id: e.id, t: e.t, end: e.t + 100, key: Number(e.key), track: 0 })),
     );
     clock.advance(20_000);
