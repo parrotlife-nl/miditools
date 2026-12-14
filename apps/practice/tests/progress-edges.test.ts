@@ -3,9 +3,9 @@
  * unreadable settings, the tap test's refusals, duplicate ids in an imported file, best per tempo by mode, and writes
  * that arrive together. Expected values are worked out by hand from the inputs written here.
  */
-import { VirtualClock, createScheduler, readMidiFile, storeGet, storePut } from '@miditools/core';
+import { STORAGE_DB, VirtualClock, createScheduler, readMidiFile, storeGet, storeKeys, storePut } from '@miditools/core';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
+import { installFakeIndexedDB, type FakeIndexedDB } from '../../../tests/fake-indexeddb';
 import { TAP_MIN_TAPS, clickTimes, tapResult } from '../src/calibration/taptest';
 import { parseProgress, progressFile, takeBars, takeMidi } from '../src/progress/exports';
 import { bestPerTempo } from '../src/progress/line';
@@ -184,13 +184,18 @@ describe('the tap test refuses what it can’t trust', () => {
 });
 
 describe('storage edges', () => {
-  beforeEach(() => installFakeIndexedDB());
+  let fake: FakeIndexedDB;
+  beforeEach(() => {
+    fake = installFakeIndexedDB();
+  });
   const date = (i: number) => `2026-12-01T10:${String(i).padStart(2, '0')}:00.000Z`;
   const sum = (id: string, d: string, over: Partial<TakeSummary> = {}): TakeSummary => ({
     ...META, id, date: d, pass: null, score: 50, notesPct: 100, pushPullMs: 0, spreadMs: 0, verdict: null, bars: [], groupBy: 'track', groups: [], ...over,
   });
-  const full = (id: string, d: string): FullTake => ({
-    ...META, id, date: d, pass: null, drums: false, meters: [], data: { input: { kind: 'grid', subdivision: '16th', bpm: 120 }, bars: null, played: [], releases: [], latencyMs: 0, precisionFloorMs: 0 },
+  // notes: how many played notes the take holds, to make its record large (each note adds about 55 characters).
+  const full = (id: string, d: string, notes = 0): FullTake => ({
+    ...META, id, date: d, pass: null, drums: false, meters: [],
+    data: { input: { kind: 'grid', subdivision: '16th', bpm: 120 }, bars: null, ...played(...Array.from({ length: notes }, (_, i): [number, number, number] => [i * 100, 60, i * 100 + 50])), latencyMs: 0, precisionFloorMs: 0 },
   });
 
   test('takes saved together all land in the piece’s history', async () => {
@@ -213,7 +218,72 @@ describe('storage edges', () => {
     expect((await loadHistory('k'))!.takes.map((t) => t.id)).toEqual(['b0', 'b1', 'b2']);
   });
 
-  test.todo('a take’s summary and its full record are written in one transaction, so two tabs or an interruption can’t leave one without the other: core storage offers single-key writes only (storePut, storeDelete), no multi-key transaction');
+  /** Characters of every string the store holds now: what the fake's quota counts. */
+  const stored = () => [...fake.databases.get(STORAGE_DB)!.stores.get('records')!.values()].reduce((n, r) => n + (typeof r.value === 'string' ? r.value.length : 0), 0);
+  const ids = async (key: string) => ((await loadHistory(key))?.takes ?? []).map((t) => t.id);
+  const fullIds = async (key: string) => (await loadFullTakes(key)).map((t) => t.id);
+  const a = (n: number) => Array.from({ length: n }, (_, i) => `a${String(i).padStart(2, '0')}`);
+  // 20 takes a00…a19 a minute apart: the piece keeps all 20 in full (FULL_TAKES_KEPT).
+  const twenty = async () => {
+    for (let i = 0; i < 20; i++) await saveTake('k', 'n', sum(a(20)[i]!, date(i)), full(a(20)[i]!, date(i)));
+  };
+
+  test('a save that fails stores neither the summary nor the full take, and drops no old full take', async () => {
+    await twenty();
+    // 1000 more characters than now: room for the new full take (about 340 characters), not for the history, which
+    // grows by the summary and by 5000 characters of name. The whole save, written together, can't fit.
+    fake.quota = stored() + 1000;
+    await expect(saveTake('k', 'x'.repeat(5000), sum('a20', date(20)), full('a20', date(20)))).rejects.toThrow(/QuotaExceededError/);
+    fake.quota = null;
+    expect(await ids('k')).toEqual(a(20));
+    expect((await loadHistory('k'))!.name).toBe('n');
+    expect(await fullIds('k')).toEqual(a(20));
+  });
+
+  test('a save stores the summary and the full take and drops the oldest full take in the same write', async () => {
+    await twenty();
+    // The new full take holds 100 notes, about 5800 characters; a00 is dropped as it lands (about 340). 1000 more
+    // characters than now fit the summary (about 250) and the new take only when a00 goes in the same write.
+    fake.quota = stored() + 1000;
+    await expect(saveTake('k', 'n', sum('a20', date(20)), full('a20', date(20), 100))).rejects.toThrow(/QuotaExceededError/);
+    fake.quota = null;
+    expect(await ids('k')).toEqual(a(20));
+    expect(await fullIds('k')).toEqual(a(20));
+    // Room for the summary and a small take, not for both full takes at once.
+    fake.quota = stored() + 500;
+    const h = await saveTake('k', 'n', sum('a20', date(20)), full('a20', date(20)));
+    fake.quota = null;
+    expect(h.takes.map((t) => t.id)).toEqual(a(21));
+    expect(await ids('k')).toEqual(a(21));
+    expect(await fullIds('k')).toEqual(a(21).slice(1));
+  });
+
+  test('an import that fails adds nothing: no history without its full takes', async () => {
+    await saveTake('k', 'n', sum('a00', date(0)), full('a00', date(0)));
+    const keys = await storeKeys('practice');
+    // The imported piece's history is about 300 characters, its full take (100 notes) about 5800: 1000 more than now
+    // fit the history alone.
+    fake.quota = stored() + 1000;
+    const data = { pieces: [{ key: 'm', name: 'm', takes: [sum('b0', date(0))] }], takes: [{ piece: 'm', take: full('b0', date(0), 100) }], settings: [] };
+    await expect(mergeAll(data)).rejects.toThrow(/QuotaExceededError/);
+    fake.quota = null;
+    expect(await storeKeys('practice')).toEqual(keys);
+    expect(await loadHistory('m')).toBeNull();
+    expect(await fullIds('m')).toEqual([]);
+  });
+
+  test('an import past FULL_TAKES_KEPT keeps the last 20 full takes of the piece, dropping old and imported ones alike', async () => {
+    await twenty();
+    // Imported: b at 09:59 (before every take here) and c at 10:30 (after). Of the 22, the oldest two go: b and a00.
+    const b = sum('b', '2026-12-01T09:59:00.000Z');
+    const c = sum('c', date(30));
+    const data = { pieces: [{ key: 'k', name: 'n', takes: [b, c] }], takes: [b, c].map((t) => ({ piece: 'k', take: full(t.id, t.date) })), settings: [] };
+    expect(await mergeAll(data)).toEqual({ pieces: 1, takes: 2 });
+    expect(await ids('k')).toEqual(['b', ...a(20), 'c']);
+    expect(await fullIds('k')).toEqual([...a(20).slice(1), 'c']);
+  });
+
+  test.todo('two tabs saving a take of the same piece at the same moment both keep their summary: each reads the history, then writes it whole in its own transaction, so the later write drops the other tab’s summary; storeWrite makes one save all-or-nothing but offers no read-then-write in one transaction');
 });
 
 test('best take per tempo keeps the modes apart, as the line does', () => {
