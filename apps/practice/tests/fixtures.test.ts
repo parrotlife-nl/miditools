@@ -95,7 +95,7 @@ function run(c: PracticeCase, input: Uint8Array, take: Uint8Array): Record<strin
     case 'grid':
       return readings(judgeGrid(calibrate(played, 0), { ...opts, subdivision: m.subdivision, tempoMap: tempoMapOf(input) }), 'drums');
     case 'wait': {
-      const w = judgeWait(chordsOf(expectedNotes(input)), played);
+      const w = judgeWait(chordsOf(expectedNotes(input)), played, { drums: false, strictness: 'normal', part: expectedNotes(input) });
       return { advanced: w.advanced, done: w.done, wrong: w.wrong, notes_pct: w.notesPct, score: w.score };
     }
     case 'loop': {
