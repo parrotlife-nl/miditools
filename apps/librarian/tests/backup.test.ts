@@ -4,17 +4,16 @@
  * listening. Expected values are worked out by hand from the test recipe (see helpers.ts).
  */
 import { describe, expect, test } from 'vitest';
-import { buildStorageDump, formatBytes, VirtualClock } from '@miditools/core';
-import type { SysexStorageRecipe } from '@miditools/core';
+import { buildStorageDump, formatBytes, simulatedDeviceFor, VirtualClock } from '@miditools/core';
+import type { SysexDeviceOptions, SysexStorageRecipe } from '@miditools/core';
 import { missingSlots, runBackup, type BackupProgress } from '../src/backup';
-import { storageDeviceFor, type StorageDeviceOptions } from '../src/sim/storage-device';
 import { readableTypes, slotsOf } from '../src/slots';
 import { drive, program, programs, RECIPE, SLOT2_DATA, SLOT2_DUMP, testProfile } from './helpers';
 
-function setup(options: Partial<StorageDeviceOptions> = {}, stored = 64) {
+function setup(options: Partial<SysexDeviceOptions> = {}, stored = 64) {
   const clock = new VirtualClock();
   const profile = testProfile(64);
-  const dev = storageDeviceFor(profile, { program: programs(stored) }, { clock, sysex: true, writable: false, ...options });
+  const dev = simulatedDeviceFor(profile, { program: programs(stored) }, { clock, sysex: true, writable: false, ...options });
   const types = readableTypes(profile);
   const slots = slotsOf(types[0]!);
   return { clock, dev, types, slots, ports: { input: dev.input, output: dev.output } };
@@ -150,7 +149,7 @@ describe('retries on damaged answers', () => {
     const long = [...good.slice(0, 21), 0x00, ...good.slice(21)];
     let tries = 0;
     const rules = [{ match: [0xf0, 0x7d, 0x10, 0x11, 0x04, 0xf7], reply: () => (++tries === 1 ? [long] : [good]) }];
-    const dev = storageDeviceFor(profile, { program: programs(8) }, { clock, sysex: true, writable: false, rules });
+    const dev = simulatedDeviceFor(profile, { program: programs(8) }, { clock, sysex: true, writable: false, rules });
     const types = readableTypes(profile);
     const progress: BackupProgress[] = [];
     const r = await drive(clock, runBackup({ input: dev.input, output: dev.output }, types, slotsOf(types[0]!), { deviceId: 0x10, clock, onProgress: (p) => progress.push(p) }));
@@ -169,7 +168,7 @@ describe('retries on damaged answers', () => {
     const whole = buildStorageDump(TWO, { slot: 1, deviceId: 0x10 }, data(1));
     let tries = 0;
     const rules = [{ match: [0xf0, 0x7d, 0x10, 0x11, 0x01, 0xf7], reply: () => (++tries === 1 ? [whole[0]!] : whole) }];
-    const dev = storageDeviceFor(profile, { program: [0, 1, 2, 3].map((slot) => ({ slot, data: data(slot) })) }, { clock, sysex: true, writable: false, rules });
+    const dev = simulatedDeviceFor(profile, { program: [0, 1, 2, 3].map((slot) => ({ slot, data: data(slot) })) }, { clock, sysex: true, writable: false, rules });
     const types = readableTypes(profile);
     const progress: BackupProgress[] = [];
     const r = await drive(clock, runBackup({ input: dev.input, output: dev.output }, types, slotsOf(types[0]!), { deviceId: 0x10, clock, onProgress: (p) => progress.push(p) }), 10);
@@ -185,7 +184,7 @@ describe('empty slots or a silent device', () => {
     const clock = new VirtualClock();
     const profile = testProfile(8);
     // Slots 2, 3 and 4 hold nothing, so the device leaves them unanswered.
-    const dev = storageDeviceFor(profile, { program: programs(8).filter((p) => p.slot < 2 || p.slot > 4) }, { clock, sysex: true, writable: false });
+    const dev = simulatedDeviceFor(profile, { program: programs(8).filter((p) => p.slot < 2 || p.slot > 4) }, { clock, sysex: true, writable: false });
     const types = readableTypes(profile);
     const r = await drive(clock, runBackup({ input: dev.input, output: dev.output }, types, slotsOf(types[0]!), { deviceId: 0x10, clock, askIdentity: true }), 50);
     expect(r.end).toBe('finished');
@@ -200,7 +199,7 @@ describe('empty slots or a silent device', () => {
     const clock = new VirtualClock();
     // A profile without identity bytes: the simulated device then answers no Identity Request.
     const profile = { ...testProfile(64), identity: { id: 'testbox', manufacturer: 'Acme', model: 'Testbox' } };
-    const dev = storageDeviceFor(profile, {}, { clock, sysex: true, writable: false });
+    const dev = simulatedDeviceFor(profile, {}, { clock, sysex: true, writable: false });
     const types = readableTypes(profile);
     const r = await drive(clock, runBackup({ input: dev.input, output: dev.output }, types, slotsOf(types[0]!), { deviceId: 0x10, clock, askIdentity: true }), 50);
     expect(r.end).toBe('not-answering');

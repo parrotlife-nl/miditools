@@ -3,8 +3,8 @@
  * touches Web MIDI; the page asks for it with SysEx, after saying why. The demo synth is simulated in the page, so
  * everything can be tried, and tested, without hardware; ?simspeed=N runs it faster than real time.
  */
-import { download, MidiHub, noteExport, pageClock, PROFILES_VERSION, profileLoader, safeName, zipFiles } from '@miditools/core';
-import type { DeviceProfile, MidiInputPort, MidiOutputPort, ProfileLoader, SysexPorts, TimerClock } from '@miditools/core';
+import { download, fillStorageWrite, MidiHub, simulatedDeviceFor, noteExport, pageClock, PROFILES_VERSION, profileLoader, safeName, zipFiles } from '@miditools/core';
+import type { DeviceProfile, MidiInputPort, MidiOutputPort, ProfileLoader, SysexPorts, TimerClock, SysexDevice } from '@miditools/core';
 import { h } from '@miditools/ui';
 import { DEMO_DEVICE_ID, DEMO_PROFILE, demoProgram, demoPrograms } from './demo';
 import { askIdentity, recognise, replyDeviceId, replyFirmware } from './detect';
@@ -12,7 +12,6 @@ import { DeviceView } from './device-view';
 import { listBackups, loadBackup, type LibraryEntry } from './library';
 import { backupView, compareView, libraryView } from './library-view';
 import { writeMtlib, type Backup } from './mtlib';
-import { storageDeviceFor, type StorageDevice } from './sim/storage-device';
 import { readableTypes, typeWord } from './slots';
 import { state, type Ctx, type Device } from './common';
 
@@ -37,7 +36,7 @@ export class App {
   private readonly hub = new MidiHub({ sysex: true });
   private readonly loader: ProfileLoader = profileLoader();
   /** The demo synth: writable, so a restore can later be read back from it. */
-  readonly demo: StorageDevice = storageDeviceFor(DEMO_PROFILE, demoPrograms(), { clock: this.clock, writable: true, deviceId: DEMO_DEVICE_ID, name: DEMO_NAME });
+  readonly demo: SysexDevice = simulatedDeviceFor(DEMO_PROFILE, demoPrograms(), { clock: this.clock, writable: true, deviceId: DEMO_DEVICE_ID, name: DEMO_NAME });
   private devices = new Map<string, Device>();
   /** Published profiles that can back something up, loaded once for recognising devices. */
   private profiles: Promise<DeviceProfile[]> | null = null;
@@ -113,7 +112,9 @@ export class App {
 
   /** Test hook (e2e): changes a program on the demo synth, as editing it on the device would. */
   demoEdit(bank: number, slot: number, name: string): void {
-    this.demo.store('program', slot, demoProgram(name, 200 + slot), bank);
+    // Sent as the demo synth's own store message, which it keeps because it is writable.
+    const recipe = readableTypes(DEMO_PROFILE).find((t) => t.type === 'program')!.recipe;
+    this.demo.output.send(fillStorageWrite(recipe, { slot, bank, deviceId: DEMO_DEVICE_ID, channel: 1 }, demoProgram(name, 200 + slot)));
   }
 
   private publishedProfiles(): Promise<DeviceProfile[]> {

@@ -2,7 +2,7 @@
  * The built-in demo device: a made-up synth (manufacturer id 7D, for non-commercial use) with 64 programs in two
  * banks, simulated in the page, so the Librarian can be tried, and tested end to end, without hardware.
  */
-import type { DeviceProfile, StorageItemType } from '@miditools/core';
+import type { DeviceProfile } from '@miditools/core';
 
 /** SysEx device id the demo synth answers to. */
 export const DEMO_DEVICE_ID = 0x10;
@@ -68,7 +68,7 @@ export function demoProgram(name: string, seed: number): Uint8Array {
 }
 
 /** The 64 programs the demo synth starts with. */
-export function demoPrograms(): Partial<Record<StorageItemType, { slot: number; bank: number; data: Uint8Array }[]>> {
+export function demoPrograms(): Record<string, { slot: number; bank: number; data: Uint8Array }[]> {
   const list: { slot: number; bank: number; data: Uint8Array }[] = [];
   for (let bank = 0; bank < 2; bank++) {
     for (let slot = 0; slot < 32; slot++) {
