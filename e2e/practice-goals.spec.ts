@@ -49,6 +49,7 @@ type Hook = {
   running(): boolean;
   useTapper(ms: number, offsets?: number[]): void;
   latency(): number | null;
+  groove(): { steps: number; beats: number[]; stepLabels: string[] | null; rows: { id: string; label: string; offsetMs: (number | null)[]; hits: (number | null)[] | null }[]; hasZone(row: string, step: number): boolean } | null;
 };
 const hook = <T>(page: Page, f: (h: Hook) => T) => page.evaluate(`(${f.toString()})(window.__practice)`) as Promise<T>;
 
@@ -178,6 +179,8 @@ test('goal 1: open a song, pick the bassline, play it at 70 % and see which bars
   await expect(rows).toHaveCount(1);
   await expect(rows.locator('th')).toHaveText('Bass');
   await expect(rows.locator('td').first()).toHaveText('862');
+  // No groove strip for a bass part in Notes + timing: it is for drum parts and takes against the grid.
+  await expect(panel.locator('#take-groove')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -225,11 +228,40 @@ test('goal 2: a groove on the pads against the click: tight or not, push or pull
   // Every hit played and On: every bar 100, no worst bars.
   expect(await barLabels(page)).toEqual(stripLabels({ ...want, bars: 112 }));
   await expect(panel.locator('#take-worst li')).toHaveCount(0);
+
+  // The groove strip: one strip per drum, 16 steps of a 16th (the groove sits on eighths, all on 16ths), beats on
+  // steps 1, 5, 9, 13. From goals.build.ts's DRUM_OFFSETS, every bar alike, so each step's mean is its one offset
+  // over 112 hits: kick +10 on 1 (eighth 0 = step 1) and +14 on 3 (eighth 4 = step 9); snare −6 on 2 (step 5) and
+  // −10 on 4 (step 13); hat on every eighth i (step 2i + 1), +2 on even eighths (steps 1, 5, 9, 13), −2 on odd
+  // (3, 7, 11, 15). Take times are rounded to 0.1 ms, so the means round to these whole ms. The other steps are empty.
+  const groove = await hook(page, (h) => {
+    const g = h.groove();
+    return g && { steps: g.steps, beats: g.beats, stepLabels: g.stepLabels, rows: g.rows, zones: g.rows.map((r) => Array.from({ length: g.steps }, (_, i) => g.hasZone(r.id, i))) };
+  });
+  expect(groove).not.toBeNull();
+  expect(groove!.steps).toBe(16);
+  expect(groove!.beats).toEqual([0, 4, 8, 12]);
+  // Steps counted as a drummer counts 16ths.
+  expect(groove!.stepLabels).toEqual(['1', '1e', '1&', '1a', '2', '2e', '2&', '2a', '3', '3e', '3&', '3a', '4', '4e', '4&', '4a']);
+  expect(groove!.rows.map((r) => [r.id, r.label])).toEqual(keys.map((k, i) => [k, names[i]]));
+  const grooveWant: Record<string, Record<number, number>> = {
+    '36': { 1: 10, 9: 14 },
+    '38': { 5: -6, 13: -10 },
+    '42': { 1: 2, 3: -2, 5: 2, 7: -2, 9: 2, 11: -2, 13: 2, 15: -2 },
+  };
+  for (const [i, k] of keys.entries()) {
+    const want = Array.from({ length: 16 }, (_, s) => grooveWant[k][s + 1] ?? null);
+    expect(groove!.rows[i].offsetMs, `groove of ${k}`).toEqual(want);
+    // 112 bars, one hit on each of its steps a bar.
+    expect(groove!.rows[i].hits, `hits of ${k}`).toEqual(want.map((x) => (x === null ? null : 112)));
+    // The shared strip has a step to point at exactly where there were hits.
+    expect(groove!.zones[i], `steps with hits of ${k}`).toEqual(want.map((x) => x !== null));
+  }
+  // On screen: the signed numbers, so early and late are not told by the tick alone.
+  const strip = panel.locator('#take-groove-strip');
+  for (const n of ['+10', '+14', '−6', '−10', '+2', '−2']) await expect(strip).toContainText(n);
   expect(errors).toEqual([]);
 });
-
-// Playwright has no test.todo: a known gap stays visible as a fixme, reported as skipped with its reason.
-test.fixme('goal 2: the groove strip (timing per step) for a drum part in the take panel (proposal §6.1, §10): not built yet', () => {});
 
 // ---- goal 3 ----
 
