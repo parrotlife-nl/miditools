@@ -1,6 +1,6 @@
-/** Retrigger filter for pads (proposal §9.3, Core spec §4.4). */
-import { FLAM_WINDOW_MS, RETRIGGER_FILTER_MS } from '@miditools/core';
-import type { PlayedNote } from './types';
+/** Pad filters (proposal §9.3, Core spec §4.4): the retrigger filter, and crosstalk onto another voice on drum parts. */
+import { FLAM_WINDOW_MS, GRADE_WINDOWS, RETRIGGER_FILTER_MS, STRICTNESS, type Strictness } from '@miditools/core';
+import type { ExpectedNote, Key, PlayedNote } from './types';
 
 /** Throws unless 0 ≤ ms < the flam window's lower bound, so a real flam is never thrown away as a double trigger. */
 export function checkRetriggerMs(ms: number): number {
@@ -11,25 +11,92 @@ export function checkRetriggerMs(ms: number): number {
 }
 
 /**
- * Splits notes (in time order) into kept and dropped: a hit on the same key at most `windowMs` after the last
- * kept hit on that key is dropped (pad crosstalk, double triggers). Measured from the last kept hit, not the last
- * hit, so a burst of bounces cannot swallow a later real hit that is more than the window after the first.
+ * A crosstalk hit is at most this share of the velocity of the hit that caused it: real pad crosstalk is much
+ * quieter than the hard hit, so a loud second hit is a real (extra) note.
  */
-export function filterRetriggers(
-  notes: readonly PlayedNote[],
-  windowMs: number = RETRIGGER_FILTER_MS,
-): { kept: PlayedNote[]; dropped: PlayedNote[] } {
-  checkRetriggerMs(windowMs);
-  const last = new Map<PlayedNote['key'], number>();
-  const kept: PlayedNote[] = [];
-  const dropped: PlayedNote[] = [];
-  for (const n of notes) {
-    const prev = last.get(n.key);
-    if (prev !== undefined && n.t - prev <= windowMs) dropped.push(n);
+export const CROSSTALK_MAX_LEVEL = 0.5;
+
+/** What the crosstalk rule needs to know: the part's notes (only drum parts have one) and the take's strictness. */
+export interface CrosstalkPart {
+  expected: readonly ExpectedNote[];
+  strictness: Strictness;
+}
+
+/**
+ * Decides, one played note at a time in time (arrival) order, whether a hit is kept. A hit on the same key at most
+ * `windowMs` after the last kept hit on that key is dropped (double triggers): measured from the last kept hit, not
+ * the last hit, so a burst of bounces cannot swallow a later real hit that is more than the window after the first.
+ * With a drum part, a hit on voice B is also dropped as crosstalk when it comes at most `windowMs` after a kept hit
+ * on another voice A, at no more than CROSSTALK_MAX_LEVEL of A's velocity, and no expected B note lies within B's
+ * Close window of it; a ghost note the part asks for is kept. The whole-take judge and the live judge both use this,
+ * so they drop the same hits.
+ */
+export class PadFilter {
+  private readonly last = new Map<Key, number>();
+  /** Kept hits no more than windowMs before the latest one, oldest first. */
+  private readonly recent: PlayedNote[] = [];
+  /** Expected times per key, ascending; null when the crosstalk rule is off (keys parts, against the grid). */
+  private readonly expectedAt: Map<Key, number[]> | null;
+  private readonly closeMs: number;
+
+  constructor(
+    private readonly windowMs: number,
+    crosstalk: CrosstalkPart | null,
+  ) {
+    checkRetriggerMs(windowMs);
+    this.closeMs = crosstalk ? GRADE_WINDOWS.find((g) => g.grade === 'close')!.upperMs * STRICTNESS[crosstalk.strictness] : 0;
+    if (!crosstalk) this.expectedAt = null;
     else {
-      kept.push(n);
-      last.set(n.key, n.t);
+      this.expectedAt = new Map();
+      for (const e of crosstalk.expected) {
+        const list = this.expectedAt.get(e.key);
+        if (list) list.push(e.t);
+        else this.expectedAt.set(e.key, [e.t]);
+      }
+      for (const list of this.expectedAt.values()) list.sort((a, b) => a - b);
     }
   }
+
+  keep(n: PlayedNote): boolean {
+    const prev = this.last.get(n.key);
+    if (prev !== undefined && n.t - prev <= this.windowMs) return false;
+    while (this.recent.length && n.t - this.recent[0].t > this.windowMs) this.recent.shift();
+    if (this.isCrosstalk(n)) return false;
+    this.last.set(n.key, n.t);
+    this.recent.push(n);
+    return true;
+  }
+
+  private isCrosstalk(n: PlayedNote): boolean {
+    if (!this.expectedAt) return false;
+    const source = this.recent.some((a) => a.key !== n.key && n.t >= a.t && n.velocity <= CROSSTALK_MAX_LEVEL * a.velocity);
+    return source && !this.expectedNear(n);
+  }
+
+  /** An expected note on the hit's key within the Close window (inclusive) of it. */
+  private expectedNear(n: PlayedNote): boolean {
+    const list = this.expectedAt!.get(n.key);
+    if (!list) return false;
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid] < n.t - this.closeMs) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo < list.length && list[lo] <= n.t + this.closeMs;
+  }
+}
+
+/** Splits notes (in time order) into kept and dropped by the pad filters (PadFilter); `crosstalk` null turns that rule off. */
+export function filterPads(
+  notes: readonly PlayedNote[],
+  crosstalk: CrosstalkPart | null,
+  windowMs: number = RETRIGGER_FILTER_MS,
+): { kept: PlayedNote[]; dropped: PlayedNote[] } {
+  const filter = new PadFilter(windowMs, crosstalk);
+  const kept: PlayedNote[] = [];
+  const dropped: PlayedNote[] = [];
+  for (const n of notes) (filter.keep(n) ? kept : dropped).push(n);
   return { kept, dropped };
 }

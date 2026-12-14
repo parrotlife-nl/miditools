@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { takeEvents } from '../src/files';
 import { nextTempoPct } from '../src/judge';
-import { defaultRoles, partNotes, readSong, type Song } from '../src/song';
+import { defaultRoles, partNotes, playsDrums, readSong, type Song } from '../src/song';
 import type { Sound } from '../src/sound/sound';
 import { LEAD_MS, Transport, type PassReport, type TakeEnd, type TakeSetup } from '../src/transport';
 import { conductor, note, smf } from './fixtures.build';
@@ -35,6 +35,7 @@ function rig(song: Song) {
     song,
     roles,
     expected,
+    drums: playsDrums(song.rows, roles),
     grid: null,
     strictness: 'normal',
     countInBars: 0,
