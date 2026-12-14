@@ -141,7 +141,7 @@ describe('what a partial backup lacks', () => {
 });
 
 describe('retries on damaged answers', () => {
-  test('an answer of the wrong length is asked for again', async () => {
+  test('an answer of the wrong length is asked for again: read when the retry is right, failed when it is wrong too', async () => {
     const clock = new VirtualClock();
     const profile = testProfile(8);
     const good = buildStorageDump(RECIPE, { slot: 4, deviceId: 0x10 }, program(4))[0]!;
@@ -154,9 +154,18 @@ describe('retries on damaged answers', () => {
     const progress: BackupProgress[] = [];
     const r = await drive(clock, runBackup({ input: dev.input, output: dev.output }, types, slotsOf(types[0]!), { deviceId: 0x10, clock, onProgress: (p) => progress.push(p) }));
     expect(r.failed).toEqual([]);
-    expect(r.done[4]!.name).toBe('PROG005');
-    expect(progress.find((p) => p.state === 'retrying')?.detail).toBe('damaged answer: message 1: expected 23 bytes, got 24');
+    expect(progress.filter((p) => p.state === 'retrying').map((p) => p.ref.slot)).toEqual([4]);
+    // The slot holds the right answer, not the long one.
+    expect(Array.from(r.done[4]!.raw)).toEqual(Array.from(good));
     expect(dev.requests).toHaveLength(9);
+
+    const always = [{ match: [0xf0, 0x7d, 0x10, 0x11, 0x04, 0xf7], reply: () => [long] }];
+    const bad = simulatedDeviceFor(profile, { program: programs(8) }, { clock, sysex: true, writable: false, rules: always });
+    const r2 = await drive(clock, runBackup({ input: bad.input, output: bad.output }, types, slotsOf(types[0]!), { deviceId: 0x10, clock }));
+    expect(r2.failed.map((f) => f.slot)).toEqual([4]);
+    expect(r2.failed[0]!.reason).toMatch(/^damaged answer: /);
+    expect(r2.done).toHaveLength(7);
+    expect(bad.requests).toHaveLength(9);
   });
 
   test('an answer of two messages cut short after the first is asked for again', async () => {
@@ -207,5 +216,27 @@ describe('empty slots or a silent device', () => {
     // The Identity Request went out, and was not answered.
     expect(dev.requests).toHaveLength(7);
     expect(formatBytes(dev.requests[6]!.data)).toBe('F0 7E 7F 06 01 F7');
+  });
+
+  test('the device answers its Identity Request but sends no dumps at all: the run ends early and says so', async () => {
+    const clock = new VirtualClock();
+    const profile = testProfile(64);
+    // It holds programs in no slot, but answers the Identity Request.
+    const dev = simulatedDeviceFor(profile, {}, { clock, sysex: true, writable: false });
+    const types = readableTypes(profile);
+    const progress: BackupProgress[] = [];
+    const r = await drive(
+      clock,
+      runBackup({ input: dev.input, output: dev.output }, types, slotsOf(types[0]!), { deviceId: 0x10, clock, askIdentity: true, onProgress: (p) => progress.push(p) }),
+      50,
+    );
+    expect(r.end).toBe('not-answering');
+    expect(r.answersIdentity).toBe(true);
+    expect(r.done).toEqual([]);
+    expect(r.notRead).toHaveLength(61);
+    // 3 slots with a retry each, then the Identity Request, which was answered; nothing after it.
+    expect(dev.requests).toHaveLength(7);
+    expect(progress.filter((p) => p.state === 'checking').map((p) => [p.index, p.detail])).toEqual([[2, 'checking the device…']]);
+    expect(missingSlots(r)[3]).toEqual({ type: 'program', slot: 3, reason: 'not read: the device sends no dumps' });
   });
 });

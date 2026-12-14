@@ -33,7 +33,7 @@ function cannotOpen(r: Exclude<Loaded, { backup: Backup }>, what = 'This backup'
   return state(`${what} is damaged`, ['Its record in this browser’s storage can’t be read as a backup, so it can’t be opened.']);
 }
 
-export async function libraryView(ctx: Ctx, rerender: () => void): Promise<HTMLElement> {
+export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) => void): Promise<HTMLElement> {
   const { entries, otherVersion, damaged } = await listBackups();
   const notice = h('div', { role: 'alert', class: 'notice' });
   const file = h('input', { type: 'file', accept: '.mtlib', id: 'import', class: 'sr' });
@@ -52,7 +52,7 @@ export async function libraryView(ctx: Ctx, rerender: () => void): Promise<HTMLE
   const reminder = h('div', {});
   const storage = h('div', {});
   exportReminderBanner(reminder, 'librarian', () => ctx.exportAll());
-  mountStorageView(storage, { ns: 'librarian', onDeleted: rerender });
+  mountStorageView(storage, { ns: 'librarian', onDeleted: () => rerender() });
 
   const byDevice = new Map<string, LibraryEntry[]>();
   for (const e of entries) {
@@ -76,7 +76,7 @@ export async function libraryView(ctx: Ctx, rerender: () => void): Promise<HTMLE
   );
 }
 
-function deviceGroup(ctx: Ctx, list: LibraryEntry[], notice: HTMLElement, rerender: () => void): HTMLElement {
+function deviceGroup(ctx: Ctx, list: LibraryEntry[], notice: HTMLElement, rerender: (focusHeading?: boolean) => void): HTMLElement {
   const name = deviceName(list[0]!.manifest);
   const ticked = new Set<string>();
   const compare = h('button', { class: 'btn', type: 'button', disabled: true }, 'Compare the two ticked backups');
@@ -125,7 +125,7 @@ function deviceGroup(ctx: Ctx, list: LibraryEntry[], notice: HTMLElement, rerend
             class: 'btn',
             type: 'button',
             onclick: () =>
-              void deleteBackup(e.id).then(rerender, (x: unknown) => {
+              void deleteBackup(e.id).then(() => rerender(true), (x: unknown) => {
                 notice.replaceChildren(state('This backup could not be deleted', [message(x)]));
                 normal();
               }),

@@ -26,6 +26,8 @@ export interface Ctx {
   profileFor(id: string): Promise<DeviceProfile | null>;
   exportBackup(id: string): Promise<void>;
   exportAll(): Promise<void>;
+  /** Longest wait for an answer during a backup, ms; undefined for core's default. */
+  replyTimeoutMs(): number | undefined;
   /** Whether the device is still connected (its ports are still on the list). */
   isConnected(d: Device): boolean;
   /** Runs `fn` after every change to the port list; returns the function that stops it. */

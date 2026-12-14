@@ -3,7 +3,7 @@
  * touches Web MIDI; the page asks for it with SysEx, after saying why. The demo synth is simulated in the page, so
  * everything can be tried, and tested, without hardware; ?simspeed=N runs it faster than real time.
  */
-import { download, fillStorageWrite, MidiHub, simulatedDeviceFor, noteExport, pageClock, PROFILES_VERSION, profileLoader, safeName, zipFiles } from '@miditools/core';
+import { buildStorageDump, download, fillStorageWrite, MidiHub, simulatedDeviceFor, noteExport, pageClock, PROFILES_VERSION, profileLoader, safeName, zipFiles } from '@miditools/core';
 import type { DeviceProfile, MidiInputPort, MidiOutputPort, ProfileLoader, SysexPorts, TimerClock, SysexDevice } from '@miditools/core';
 import { h } from '@miditools/ui';
 import { DEMO_DEVICE_ID, DEMO_PROFILE, demoProgram, demoPrograms } from './demo';
@@ -16,6 +16,10 @@ import { readableTypes, typeWord } from './slots';
 import { state, type Ctx, type Device } from './common';
 
 const DEMO_NAME = 'Miditools Demo synth (simulated)';
+/** Byte 3 of the demo synth's dump request (F0 7D dev 11 bank slot F7). */
+const DEMO_DUMP_REQUEST = 0x11;
+/** Long enough for any test, short enough for a browser timer (which overflows past 2^31 - 1 ms). */
+const HOLD_TIMEOUT_MS = 1_000_000_000;
 
 const PERMISSION_LINES = [
   'The Librarian reads what is stored in your instruments with SysEx, the messages devices use for their memory. The browser asks once whether this page may use MIDI devices, SysEx included: allow it to back them up.',
@@ -36,7 +40,19 @@ export class App {
   private readonly hub = new MidiHub({ sysex: true });
   private readonly loader: ProfileLoader = profileLoader();
   /** The demo synth: writable, so a restore can later be read back from it. */
-  readonly demo: SysexDevice = simulatedDeviceFor(DEMO_PROFILE, demoPrograms(), { clock: this.clock, writable: true, deviceId: DEMO_DEVICE_ID, name: DEMO_NAME });
+  /**
+   * Test hook state (demoHoldAfter): after `after` dump requests the demo synth holds its answers, kept here, until
+   * demoRelease. Null: it answers at once.
+   */
+  private hold: { after: number; seen: number; held: Uint8Array[] } | null = null;
+  readonly demo: SysexDevice = simulatedDeviceFor(DEMO_PROFILE, demoPrograms(), {
+    clock: this.clock,
+    writable: true,
+    deviceId: DEMO_DEVICE_ID,
+    name: DEMO_NAME,
+    // Checked before the stored programs: a dump request while holding is kept instead of answered.
+    rules: [{ match: (req) => this.holds(req), reply: () => [] }],
+  });
   private devices = new Map<string, Device>();
   /** Published profiles that can back something up, loaded once for recognising devices. */
   private profiles: Promise<DeviceProfile[]> | null = null;
@@ -54,6 +70,8 @@ export class App {
     profileFor: (id) => (id === DEMO_PROFILE.id ? Promise.resolve(DEMO_PROFILE) : this.loader.profile(id).catch(() => null)),
     exportBackup: (id) => this.exportBackup(id),
     exportAll: () => this.exportAll(),
+    // A held demo synth (test hook) answers only when released, so no answer may time out meanwhile.
+    replyTimeoutMs: () => (this.hold ? HOLD_TIMEOUT_MS : undefined),
     isConnected: (d) => this.devices.get(d.key) === d,
     onPortsChange: (fn) => {
       this.portListeners.add(fn);
@@ -108,6 +126,36 @@ export class App {
     this.demo.input.state = 'disconnected';
     this.hub.remove(this.demo.output);
     this.hub.remove(this.demo.input);
+  }
+
+  private holds(req: Uint8Array): boolean {
+    const h = this.hold;
+    if (!h || req[3] !== DEMO_DUMP_REQUEST) return false;
+    if (++h.seen <= h.after) return false;
+    h.held.push(req);
+    return true;
+  }
+
+  /**
+   * Test hook (e2e): the demo synth answers the next `n` dump requests, then holds every answer until demoRelease, so
+   * a test can stop or unplug a backup at a known slot without depending on how fast the page runs. While a hold is
+   * set, backups wait for answers without a timeout.
+   */
+  demoHoldAfter(n: number): void {
+    this.hold = { after: n, seen: 0, held: [] };
+  }
+
+  /** Test hook (e2e): sends the held answers and answers at once again. */
+  demoRelease(): void {
+    const h = this.hold;
+    this.hold = null;
+    if (!h || this.demo.input.state !== 'connected') return;
+    const recipe = readableTypes(DEMO_PROFILE).find((t) => t.type === 'program')!.recipe;
+    for (const req of h.held) {
+      const params = { bank: req[4]!, slot: req[5]!, deviceId: DEMO_DEVICE_ID, channel: 1 };
+      const data = this.demo.memory('program', params.slot, params.bank);
+      if (data) for (const m of buildStorageDump(recipe, params, data)) this.demo.input.emitAt(this.clock.now(), m);
+    }
   }
 
   /** Test hook (e2e): changes a program on the demo synth, as editing it on the device would. */
@@ -182,14 +230,21 @@ export class App {
     return location.hash.replace(/^#\/?/, '').split('/')[0] || 'devices';
   }
 
-  private route(): void {
+  /** Draws the screen for the address; `focusHeading` puts focus on its heading once drawn (after a delete). */
+  private route(focusHeading = false): void {
     const ticket = ++this.ticket;
     this.view?.dispose();
     this.view = null;
     const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
     const page = parts[0] || 'devices';
     const show = (el: HTMLElement) => {
-      if (ticket === this.ticket) this.main.replaceChildren(el);
+      if (ticket !== this.ticket) return;
+      this.main.replaceChildren(el);
+      const h1 = focusHeading ? el.querySelector('h1') : null;
+      if (h1) {
+        h1.setAttribute('tabindex', '-1');
+        h1.focus();
+      }
     };
     const fail = (e: unknown) => show(state('Something went wrong', [message(e)]));
     document.title = 'Librarian · Miditools';
@@ -199,7 +254,7 @@ export class App {
       this.view = new DeviceView(d, this.ctx);
       show(this.view.el);
       void this.view.init();
-    } else if (page === 'library') libraryView(this.ctx, () => this.route()).then(show, fail);
+    } else if (page === 'library') libraryView(this.ctx, (focus) => this.route(focus)).then(show, fail);
     else if (page === 'backup') backupView(this.ctx, parts[1] ?? '').then(show, fail);
     else if (page === 'compare') compareView(this.ctx, parts[1] ?? '', parts[2] ?? '').then(show, fail);
     else this.renderDevices();

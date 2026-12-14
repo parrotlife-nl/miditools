@@ -36,9 +36,14 @@ export interface BackupResult {
   /** Slots never tried, because the run ended early. */
   notRead: SlotRef[];
   end: BackupEnd;
+  /**
+   * For 'not-answering': the device did answer its Identity Request, it just sends no dumps (SysEx dumps off, memory
+   * protect on, another device id).
+   */
+  answersIdentity?: boolean;
 }
 
-export type SlotState = 'reading' | 'retrying' | 'done' | 'failed';
+export type SlotState = 'reading' | 'retrying' | 'done' | 'failed' | 'checking';
 
 export interface BackupProgress {
   ref: SlotRef;
@@ -143,6 +148,7 @@ export async function runBackup(ports: SysexPorts, types: readonly ReadableType[
       if (giveUp > 0 && silent >= giveUp) {
         let there = false;
         if (options.askIdentity) {
+          onProgress?.({ ref, state: 'checking', index, total, detail: 'checking the device…' });
           try {
             there = (await askIdentity(ports, { clock: options.clock, signal })) !== null;
           } catch (e) {
@@ -152,8 +158,11 @@ export async function runBackup(ports: SysexPorts, types: readonly ReadableType[
             return result;
           }
         }
-        if (!there) {
+        // Still there but nothing read yet: it answers, yet sends no dumps at all; waiting out every slot would only
+        // take minutes to say the same. With slots read before, the silent ones are empty and the run goes on.
+        if (!there || !result.done.length) {
           result.end = 'not-answering';
+          if (there) result.answersIdentity = true;
           result.notRead = slots.slice(index + 1);
           return result;
         }
@@ -168,6 +177,9 @@ export async function runBackup(ports: SysexPorts, types: readonly ReadableType[
  * Every slot a run did not back up, for the backup's manifest: the failed ones with why, then the ones never tried,
  * so a partial backup says what it lacks.
  */
-export function missingSlots(r: BackupResult, why = r.end === 'stopped' ? 'not read: the backup was stopped' : 'not read: the device stopped answering'): FailedSlot[] {
+export function missingSlots(
+  r: BackupResult,
+  why = r.end === 'stopped' ? 'not read: the backup was stopped' : r.answersIdentity ? 'not read: the device sends no dumps' : 'not read: the device stopped answering',
+): FailedSlot[] {
   return [...r.failed, ...r.notRead.map((s) => ({ ...s, reason: why }))];
 }

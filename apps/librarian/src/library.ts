@@ -135,10 +135,13 @@ export async function updateBackup(id: string, change: { note?: string; tags?: s
   return next;
 }
 
-/** Deletes a backup for good; the caller asks the musician first. */
+/**
+ * Deletes a backup for good; the caller asks the musician first. The raw files go first: should the second delete
+ * fail, what is left is a listed backup that opens as damaged and can be deleted again, never raw files nothing lists.
+ */
 export async function deleteBackup(id: string): Promise<void> {
-  await storeDelete(NS, META + id);
   await storeDelete(NS, RAW + id);
+  await storeDelete(NS, META + id);
 }
 
 /** Tags typed as one line: split at commas, trimmed, empty and repeated ones dropped. */
