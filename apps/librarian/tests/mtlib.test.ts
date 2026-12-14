@@ -86,8 +86,11 @@ describe('.mtlib', () => {
     );
     // The same slot number in two banks is two slots.
     await expect(readMtlib(await zipWith({ ...good, items: [item(1, 'raw/a.syx', 0), item(1, 'raw/b.syx', 1)] }, [syx('raw/a.syx'), syx('raw/b.syx')]))).resolves.toBeTruthy();
-    await expect(readMtlib(await zipWith({ ...good, items: [item(1, 'manifest.json')] }))).rejects.toThrow("This backup's manifest is damaged: slot entry 1 names a file outside raw/ (manifest.json).");
-    await expect(readMtlib(await zipWith({ ...good, items: [item(1, 'decoded/x.syx')] }, [syx('decoded/x.syx')]))).rejects.toThrow('slot entry 1 names a file outside raw/ (decoded/x.syx)');
+    // Outside raw/: refused by core's mtlib.schema.json, its problem quoted.
+    await expect(readMtlib(await zipWith({ ...good, items: [item(1, 'manifest.json')] }))).rejects.toThrow(
+      'This backup\'s manifest is damaged: /items[0]/file: "manifest.json" does not match ^raw/[^/]+\\.syx$.',
+    );
+    await expect(readMtlib(await zipWith({ ...good, items: [item(1, 'decoded/x.syx')] }, [syx('decoded/x.syx')]))).rejects.toThrow('/items[0]/file: "decoded/x.syx" does not match');
     await expect(readMtlib(await zipWith({ ...good, items: [item(1, 'raw/a.syx'), item(2, 'raw/a.syx')] }, [syx('raw/a.syx')]))).rejects.toThrow(
       "This backup's manifest is damaged: slot entry 2 names a file listed before it (raw/a.syx).",
     );
@@ -110,10 +113,22 @@ describe('.mtlib', () => {
       'raw/originals/a.syx in this backup is not the file its manifest describes: its size or fingerprint differs.',
     );
     await expect(readMtlib(await zipWith({ ...good, originals: [o('raw/originals/a.syx', 3, '0'.repeat(64))] }, [abc]))).rejects.toThrow('its size or fingerprint differs');
-    await expect(readMtlib(await zipWith({ ...good, originals: [o('raw/a.syx')] }, [{ ...abc, name: 'raw/a.syx' }]))).rejects.toThrow("This backup's manifest is damaged: kept original 1.");
+    await expect(readMtlib(await zipWith({ ...good, originals: [o('raw/a.syx')] }, [{ ...abc, name: 'raw/a.syx' }]))).rejects.toThrow(
+      'This backup\'s manifest is damaged: /originals[0]/file: "raw/a.syx" does not match ^raw/originals/[^/]+\\.syx$.',
+    );
     await expect(readMtlib(await zipWith({ ...good, originals: [o('raw/originals/b.syx')] }, [abc]))).rejects.toThrow('This backup is missing raw/originals/b.syx.');
     await expect(readMtlib(await zipWith({ ...good, originals: [o('raw/originals/a.syx'), o('raw/originals/a.syx')] }, [abc]))).rejects.toThrow(
       "This backup's manifest is damaged: kept original 2 names a file listed before it (raw/originals/a.syx).",
     );
+  });
+  test('the schema is strict: an unknown key, a negative size or bank, and a date that can’t be read are refused', async () => {
+    const item: ManifestItem = { type: 'program', slot: 1, name: null, size: 3, sha256: SHA_ABC, file: 'raw/program-1.syx' };
+    const syx = [{ name: 'raw/program-1.syx', data: new Uint8Array([0xf0, 0xf7]) }];
+    await expect(readMtlib(await zipWith({ ...good, items: [item] }, syx))).resolves.toBeTruthy();
+    await expect(readMtlib(await zipWith({ ...good, colour: 'red' }))).rejects.toThrow("This backup's manifest is damaged: (root): unknown key colour.");
+    await expect(readMtlib(await zipWith({ ...good, items: [{ ...item, extra: 1 }] }, syx))).rejects.toThrow('/items[0]: unknown key extra');
+    await expect(readMtlib(await zipWith({ ...good, items: [{ ...item, size: -1 }] }, syx))).rejects.toThrow("This backup's manifest is damaged: /items[0]/size: below 0.");
+    await expect(readMtlib(await zipWith({ ...good, failed: [{ type: 'program', slot: 2, bank: -1, reason: 'no answer' }] }))).rejects.toThrow('/failed[0]/bank: below 0');
+    await expect(readMtlib(await zipWith({ ...good, created: '2026-12-45T10:00:00Z' }))).rejects.toThrow("This backup's manifest is damaged: its date can’t be read.");
   });
 });

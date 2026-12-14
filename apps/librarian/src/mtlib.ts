@@ -3,7 +3,7 @@
  * envelope, and raw/<type>-<slot>.syx per slot, the messages exactly as the device sent them. Each slot's SHA-256 is
  * of its unpacked data, so two dumps of the same sound packed differently still compare as the same.
  */
-import { unzipFiles, zipFiles } from '@miditools/core';
+import { ProfileError, unzipFiles, validateFile, zipFiles } from '@miditools/core';
 import type { StorageItemType, StorageRouteType } from '@miditools/core';
 import type { BackedUpSlot, FailedSlot } from './backup';
 import { slotStem } from './slots';
@@ -106,8 +106,6 @@ export interface NewBackup {
   originals?: { name: string; data: Uint8Array }[];
 }
 
-const ORIGINAL_FILE = /^raw\/originals\/[^/]+\.syx$/;
-
 /** Where an original is kept: raw/originals/<name>.syx, the name without folders, ending in .syx. */
 export function originalPath(name: string, taken: ReadonlySet<string> = new Set()): string {
   const base = (name.split(/[\\/]/).pop() || 'file').replace(/\.syx$/i, '') || 'file';
@@ -155,13 +153,12 @@ export function writeMtlib(b: Backup): Promise<Blob> {
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const ITEM_TYPES = ['sound', 'program', 'kit', 'pattern', 'song', 'project', 'system'];
-const ROUTES = ['sysex', 'files', 'receive_only'];
-const slotOk = (v: unknown) => Number.isInteger(v) && (v as number) >= 0;
 
 /**
- * Checks a manifest's envelope and shape. Another kind or schema version is refused with a message, never converted
- * (Core spec §4.7: no migrations).
+ * Checks a manifest: the envelope first, in the Librarian's words (another kind or schema version is refused, never
+ * converted: Core spec §4.7), then core's mtlib.schema.json, then what the schema can't say: a created that parses as
+ * a date, one entry per slot, one entry per file (items and kept originals). Files in the ZIP and the originals' hashes
+ * are checked by readMtlib.
  */
 export function checkManifest(v: unknown): BackupManifest {
   if (!isObj(v) || v.app !== 'miditools') throw new MtlibError('This is not a Miditools file.');
@@ -172,51 +169,30 @@ export function checkManifest(v: unknown): BackupManifest {
   const bad = (what: string): never => {
     throw new MtlibError(`This backup's manifest is damaged: ${what}.`);
   };
-  if (typeof v.created !== 'string' || Number.isNaN(Date.parse(v.created))) bad('no date');
-  const d = v.device;
-  if (!isObj(d) || typeof d.profile !== 'string' || typeof d.manufacturer !== 'string' || typeof d.model !== 'string') bad('no device');
-  const dev = d as Record<string, unknown>;
-  if ((dev.firmware !== undefined && typeof dev.firmware !== 'string') || (dev.profileVersion !== undefined && typeof dev.profileVersion !== 'string')) bad('the device is not described in text');
-  if (!ROUTES.includes(v.route as string)) bad('no route');
-  if (typeof v.note !== 'string') bad('no note');
-  if (!Array.isArray(v.tags) || !v.tags.every((t) => typeof t === 'string')) bad('tags are not text');
-  if (!Array.isArray(v.items)) bad('no list of slots');
-  (v.items as unknown[]).forEach((it, i) => {
-    if (!isObj(it) || !ITEM_TYPES.includes(it.type as string) || !slotOk(it.slot) || (it.bank !== undefined && !slotOk(it.bank))) bad(`slot entry ${i + 1}`);
-    const x = it as Record<string, unknown>;
-    if (typeof x.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(x.sha256) || typeof x.file !== 'string' || !Number.isInteger(x.size)) bad(`slot entry ${i + 1}`);
-    if (x.name !== null && typeof x.name !== 'string') bad(`slot entry ${i + 1}`);
-  });
-  // One entry per slot and per file, each file in raw/: a ZIP path elsewhere could shadow the manifest or a later
-  // decoded/ file, and two entries for one slot leave no way to tell which one the device held.
-  const items = v.items as ManifestItem[];
+  try {
+    validateFile(v, 'mtlib.schema.json', [MTLIB_KIND], 'This backup');
+  } catch (e) {
+    if (!(e instanceof ProfileError)) throw e;
+    bad(e.problems.map((p) => p.message).join('; '));
+  }
+  const m = v as unknown as BackupManifest;
+  if (Number.isNaN(Date.parse(m.created))) bad('its date can’t be read');
+  // Two entries for one slot leave no way to tell which one the device held; two for one file, which bytes are whose.
   const seenSlot = new Set<string>();
   const seenFile = new Set<string>();
-  items.forEach((it, i) => {
+  m.items.forEach((it, i) => {
     const key = `${it.type}:${it.bank ?? '-'}:${it.slot}`;
     if (seenSlot.has(key)) bad(`slot entry ${i + 1} repeats a slot listed before it`);
     seenSlot.add(key);
-    if (!/^raw\/[^/]+\.syx$/.test(it.file)) bad(`slot entry ${i + 1} names a file outside raw/ (${it.file})`);
     if (seenFile.has(it.file)) bad(`slot entry ${i + 1} names a file listed before it (${it.file})`);
     seenFile.add(it.file);
   });
-  if (v.failed !== undefined) {
-    if (!Array.isArray(v.failed)) bad('the failed slots are not a list');
-    (v.failed as unknown[]).forEach((f, i) => {
-      if (!isObj(f) || !ITEM_TYPES.includes(f.type as string) || !slotOk(f.slot) || typeof f.reason !== 'string') bad(`failed slot ${i + 1}`);
-    });
-  }
-  if (v.originals !== undefined) {
-    if (!Array.isArray(v.originals)) bad('the kept originals are not a list');
-    const seen = new Set<string>();
-    (v.originals as unknown[]).forEach((o, i) => {
-      if (!isObj(o) || typeof o.file !== 'string' || !ORIGINAL_FILE.test(o.file) || typeof o.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(o.sha256) || !Number.isInteger(o.size)) bad(`kept original ${i + 1}`);
-      const file = (o as { file: string }).file;
-      if (seen.has(file)) bad(`kept original ${i + 1} names a file listed before it (${file})`);
-      seen.add(file);
-    });
-  }
-  return v as unknown as BackupManifest;
+  const seenOriginal = new Set<string>();
+  (m.originals ?? []).forEach((o, i) => {
+    if (seenOriginal.has(o.file)) bad(`kept original ${i + 1} names a file listed before it (${o.file})`);
+    seenOriginal.add(o.file);
+  });
+  return m;
 }
 
 /** Reads a .mtlib. Refuses another kind or version, and a manifest naming a raw file the ZIP lacks. */

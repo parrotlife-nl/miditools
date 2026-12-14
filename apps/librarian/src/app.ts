@@ -190,6 +190,14 @@ export class App {
     this.hub.remove(this.demoFm.output);
   }
 
+  /**
+   * Test hook (e2e): the demo FM's least time between two messages, ms. A long one holds the next send before it goes
+   * out, so a test can try to leave while sending runs, without depending on how fast the page runs.
+   */
+  demoFmPaceMs(ms: number): void {
+    receiveOnlyTypes(DEMO_FM_PROFILE)[0]!.recipe.pace_ms = ms;
+  }
+
   /** Test hook (e2e): every message the receive-only demo device got, as bytes. */
   demoFmReceived(): number[][] {
     return this.demoFm.received.map((r) => r.data);

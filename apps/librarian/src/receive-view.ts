@@ -7,6 +7,7 @@ import { PROFILES_VERSION } from '@miditools/core';
 import { h } from '@miditools/ui';
 import { state, type Ctx, type Device } from './common';
 import { DEMO_FM_PROFILE } from './demo';
+import { isDx7VoiceRecipe } from './dx7';
 import { loadBackup, saveBackup, type LibraryEntry } from './library';
 import { makeBackup } from './mtlib';
 import { checkSyx, keptLoadable, libraryItems, LoadError, messagesFor, receiveOnlyTypes, sendMessages, type Loadable, type ReceiveOnlyType } from './receive-only';
@@ -125,6 +126,10 @@ export class ReceiveView {
       h('p', { class: 'dim' }, `${from} · the format is right and its checksum adds up.`),
       ...(n > 1 ? [h('ol', { class: 'names', 'aria-label': `${typeWord(l.type, 2)} in the file` }, l.items.map((i) => h('li', {}, i.name ?? '—')))] : []),
       h('p', {}, overwrite),
+      // A DX7 message carries its channel in byte 3; what is sent follows the channel picked here.
+      ...(isDx7VoiceRecipe(this.t.recipe)
+        ? [h('p', { class: 'dim channel-note' }, `The copy sent to the ${this.model} carries the MIDI channel picked above, in its third byte. The file kept in the library stays exactly as it came in.`)]
+        : []),
       ...(extra ? [extra] : []),
       h('div', { class: 'actions' }, send),
     );

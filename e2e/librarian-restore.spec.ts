@@ -5,7 +5,7 @@ const URL = '/librarian/?simspeed=20';
 
 const nav = (page: Page, name: string) => page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name }).click();
 
-type Hooks = { miditools: { demoEdit(b: number, s: number, n: string): void; demoFmReceived(): number[][]; demoHoldAfter(n: number): void; demoRelease(): void } };
+type Hooks = { miditools: { demoEdit(b: number, s: number, n: string): void; demoFmReceived(): number[][]; demoHoldAfter(n: number): void; demoRelease(): void; demoFmPaceMs(ms: number): void } };
 
 async function openDemo(page: Page, name = 'Miditools Demo synth (simulated)') {
   await page.goto(URL);
@@ -192,6 +192,7 @@ test('load a DX7 bank into the receive-only demo device: checked, sent as is, no
   await expect(names).toHaveCount(32);
   await expect(names.nth(2)).toHaveText('E.PIANO 1');
   const send = page.getByRole('button', { name: 'Send the bank to the Demo FM' });
+  await expect(page.getByText('The copy sent to the Demo FM carries the MIDI channel picked above, in its third byte. The file kept in the library stays exactly as it came in.')).toBeVisible();
   await expect(send).toBeDisabled();
   await page.getByRole('checkbox', { name: /recipe has not been checked on hardware/ }).check();
   await send.click();
@@ -213,4 +214,36 @@ test('load a DX7 bank into the receive-only demo device: checked, sent as is, no
 
   await nav(page, 'Library');
   await expect(page.getByRole('table', { name: 'Backups of Miditools Demo FM' })).toContainText('32 sounds');
+});
+
+test('a running send can’t be left either; Stop says what was sent', async ({ page }) => {
+  await page.goto(URL);
+  await page.getByRole('link', { name: 'Open Miditools Demo FM (simulated)' }).click();
+  const sendBank = async () => {
+    await page.getByRole('checkbox', { name: /recipe has not been checked on hardware/ }).check();
+    await page.getByRole('button', { name: 'Send the bank to the Demo FM' }).click();
+  };
+  await page.locator('#syx').setInputFiles({ name: 'bank.syx', mimeType: 'application/octet-stream', buffer: Buffer.from(bank()) });
+  await sendBank();
+  await expect(page.getByRole('heading', { name: 'Sent the bank of 32 sounds' })).toBeFocused();
+  // The next message waits out a pace far longer than the test: the send is held before it goes out.
+  await page.evaluate(() => (window as unknown as Hooks).miditools.demoFmPaceMs(1_000_000_000));
+  await page.getByRole('button', { name: /^Send again: / }).click();
+  await sendBank();
+  await expect(page.locator('.progress')).toContainText('Sending to the Demo FM…');
+
+  const library = page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Library' });
+  await expect(library).toHaveAttribute('aria-disabled', 'true');
+  await library.click({ force: true });
+  await expect(page.locator('#status')).toContainText('Sending is running: stop it first.');
+  const here = await page.evaluate(() => location.hash);
+  await page.evaluate(() => (location.hash = '#/library'));
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe(here);
+  await expect(page.getByRole('heading', { level: 1, name: 'Miditools Demo FM (simulated)' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.getByRole('heading', { name: 'Sending stopped' })).toBeFocused();
+  await expect(page.locator('.result')).toContainText('Nothing was sent.');
+  expect(await page.evaluate(() => (window as unknown as Hooks).miditools.demoFmReceived())).toHaveLength(1);
+  await expect(library).not.toHaveAttribute('aria-disabled', 'true');
 });
