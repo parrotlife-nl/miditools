@@ -127,6 +127,48 @@ describe('mtlib.schema.json', () => {
     expect(checkBackup(b)).toEqual(b);
   });
 
+  test('skippedFiles: names failedFiles would refuse are kept for display, with their reason', () => {
+    const b = card({
+      files: [cardFile('a.bin')],
+      skippedFiles: [
+        { path: '../x.bin', reason: 'unsafe-name' },
+        { path: 'C:\\WAV\\kick.wav', reason: 'unsafe-name' },
+        { path: 'A.BIN', reason: 'case-clash' },
+        { path: 'x'.repeat(1024), reason: 'case-clash' },
+        { path: '\u{1F600}'.repeat(1024), reason: 'case-clash' },
+      ],
+    });
+    expect(checkBackup(b)).toEqual(b);
+  });
+
+  test('skippedFiles: an empty or over-1024-character path, a control character, an unknown reason or key are refused', () => {
+    const b = card({
+      files: [cardFile('a.bin')],
+      skippedFiles: [
+        { path: '', reason: 'unsafe-name' },
+        { path: 'x'.repeat(1025), reason: 'unsafe-name' },
+        { path: '\u{1F600}'.repeat(1025), reason: 'unsafe-name' },
+        { path: 'a\u0000b', reason: 'unsafe-name' },
+        { path: 'a\nb', reason: 'unsafe-name' },
+        { path: 'a\u001fb', reason: 'unsafe-name' },
+        { path: 'a\u007fb', reason: 'unsafe-name' },
+        { path: 'ok.bin', reason: 'too-big' },
+        { path: 'ok.bin', reason: 'unsafe-name', size: 1 },
+      ],
+    });
+    expect(backupPaths(b)).toEqual([
+      'skippedFiles[0].path', 'skippedFiles[0].path',
+      'skippedFiles[1].path',
+      'skippedFiles[2].path',
+      'skippedFiles[3].path',
+      'skippedFiles[4].path',
+      'skippedFiles[5].path',
+      'skippedFiles[6].path',
+      'skippedFiles[7].reason',
+      'skippedFiles[8]',
+    ]);
+  });
+
   test('each refused path form is refused at its path, in files and failedFiles', () => {
     const bad = ['/ROLAND/x.bin', 'ROLAND//x.bin', 'ROLAND/', './x.bin', 'ROLAND/./x.bin', 'ROLAND/../x.bin', '..', 'ROLAND\\x.bin', ''];
     const b = card({ files: bad.map((path) => ({ ...cardFile('x.bin'), path })), failedFiles: bad.map((path) => ({ path, reason: 'x' })) });
