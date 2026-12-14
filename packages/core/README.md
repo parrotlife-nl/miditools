@@ -364,6 +364,8 @@ One IndexedDB database for the whole site, `miditools` (`STORAGE_DB`), with one 
 ```ts
 await storePut('timing', 'setups', json);   // string values (JSON text)
 await storeGet('timing', 'setups');         // string | undefined
+await storePutBlob('librarian', 'f:1', blob); // a Blob, stored as it is (no base64, no ArrayBuffer copy)
+await storeGetBlob('librarian', 'f:1');       // Blob | undefined
 await storeDelete('timing', 'run:42');      // absent keys are fine
 await storeKeys('timing');                  // this namespace's keys, sorted
 ```
@@ -371,6 +373,14 @@ await storeKeys('timing');                  // this namespace's keys, sorted
 - All records share one object store under the array key `[namespace, key]`: a new tool needs no database upgrade,
   and a namespace is one key range (listing, deleting, measuring its space).
 - Every call rejects when storage is unavailable (some private windows); callers decide whether to show a notice.
+- A key holds one kind: `storeGet` on a Blob record and `storeGetBlob` on a string record throw, naming ns/key.
+- Every write that puts Blobs (`storePutBlob`, `storeWrite` with Blobs) first, once per page, awaits
+  `navigator.storage.persist()` (result ignored, never throws), then reads `navigator.storage.estimate()`: when
+  quota minus usage is below the Blobs' total bytes it throws `StorageFullError` and opens no transaction. Without
+  `estimate` the pre-check is skipped. A commit failing with `QuotaExceededError` while putting Blobs also throws
+  `StorageFullError`. `StorageFullError { needed, free }`: `needed` the Blobs' bytes, `free` quota minus usage
+  from a fresh estimate, `NaN` when the browser gives none; the message says it in MB. Nothing is written either way.
+  String-only writes never call persist or estimate, and their failures reject unchanged.
 - Each caller puts a `schemaVersion` in its records and refuses another version with a notice. Nothing is migrated,
   and databases from before the shared one are not read.
 - `download(data, name, type)` and `safeName(title)` save a file from the browser.
@@ -378,7 +388,7 @@ await storeKeys('timing');                  // this namespace's keys, sorted
 Space, deleting and export reminders (the storage view in `@miditools/ui` is built on these):
 
 ```ts
-await namespaceUsage();          // [{ ns, records, bytes }] for every namespace in STORAGE_NAMESPACES; bytes are UTF-8
+await namespaceUsage();          // [{ ns, records, bytes }] for every namespace in STORAGE_NAMESPACES; UTF-8 bytes of strings, size of Blobs
 await clearNamespace('timing');  // one key-range delete; other namespaces stay
 await storageEstimate();         // { usage, quota, persisted } for the whole site, or null where the browser won't say
 await requestPersistence();      // ask the browser not to clear the site's data; true when granted, never rejects
@@ -392,11 +402,11 @@ await exportReminder('timing');  // { due, lastExport, changedSince }; { after: 
 - The mark and the export time live under keys `['_meta', ns, …]`, outside every namespace's range: they never show
   up in `storeKeys`, records or bytes. `clearNamespace` removes them with the records.
 - `storeWrite(ns, { put?, delete? })`: puts and deletes in one transaction, so all land or none does (another tab or
-  an interruption never sees half). A key both put and deleted, or a value that isn't a string, is refused before
+  an interruption never sees half). A key both put and deleted, or a value that is neither a string nor a Blob, is refused before
   anything is written; empty ops write nothing, not even the changed mark.
 - Tests run against the repository's `tests/fake-indexeddb.ts` (`installFakeIndexedDB()`), a small in-memory IndexedDB.
-  Its transactions are all or nothing; set `quota` (characters of string values) to make a commit fail with
-  `QuotaExceededError` and write nothing.
+  Its transactions are all or nothing; set `quota` (units: characters of strings plus bytes of Blobs) to make a
+  commit fail with a `QuotaExceededError` DOMException and write nothing. Blob values are kept as the same object.
 
 ## Shared shelf (`src/shelf/`)
 

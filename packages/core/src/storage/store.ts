@@ -4,8 +4,9 @@
  * All records live in a single object store under the array key [namespace, key]. One store rather than an object
  * store per tool, because adding an object store needs a database version upgrade that every open tab must agree on;
  * with array keys a new tool needs no upgrade, and a namespace's records are one key range (listing, deleting and
- * measuring a tool's space stay cheap). Values are strings (JSON text); each caller puts its own schemaVersion in
- * its records and refuses other versions.
+ * measuring a tool's space stay cheap). Values are strings (JSON text) or Blobs (stored as they are: IndexedDB keeps a
+ * Blob's bytes without a base64 or ArrayBuffer copy); a key holds one kind, read back with the matching function.
+ * Each caller puts its own schemaVersion in its records and refuses other versions.
  */
 
 export const STORAGE_DB = 'miditools';
@@ -50,6 +51,64 @@ async function run<T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => I
   }
 }
 
+/**
+ * There is not enough free space for the Blobs being written; nothing was written. `needed` is the Blobs' bytes,
+ * `free` what the browser said was left (quota minus usage), NaN when the browser did not say.
+ */
+export class StorageFullError extends Error {
+  constructor(readonly needed: number, readonly free: number) {
+    const mb = (n: number) => `${(n / 1_048_576).toFixed(1)} MB`;
+    super(
+      Number.isNaN(free)
+        ? `Not enough storage space: saving needs ${mb(needed)} and the browser ran out of room. Delete or export something and try again.`
+        : `Not enough storage space: saving needs ${mb(needed)} but only ${mb(free)} is free. Delete or export something and try again.`,
+    );
+    this.name = 'StorageFullError';
+  }
+}
+
+const storageApi = (): StorageManager | undefined => (typeof navigator === 'undefined' ? undefined : navigator.storage);
+
+/** Free bytes for the site (quota minus usage, at least 0); NaN where the browser does not say. */
+async function freeBytes(): Promise<number> {
+  const st = storageApi();
+  if (!st?.estimate) return NaN;
+  try {
+    const e = await st.estimate();
+    if (e.quota === undefined) return NaN;
+    return Math.max(0, e.quota - (e.usage ?? 0));
+  } catch {
+    return NaN;
+  }
+}
+
+let persistAsked = false;
+
+/**
+ * Before a write that puts Blobs: once per page, ask the browser to keep the site's data (Blobs are what the user
+ * can least afford to lose; asking first may also raise the quota the estimate reports), then refuse up front when the
+ * estimate leaves less room than the Blobs need. Without an estimate the write goes ahead; the commit decides.
+ */
+async function prepareBlobWrite(needed: number): Promise<void> {
+  if (!persistAsked) {
+    persistAsked = true;
+    await requestPersistence();
+  }
+  const free = await freeBytes();
+  if (free < needed) throw new StorageFullError(needed, free);
+}
+
+/** run() for a write that puts `needed` Blob bytes: a QuotaExceededError from the commit becomes StorageFullError. */
+async function runBlobWrite(needed: number, op: (store: IDBObjectStore) => IDBRequest | IDBRequest[] | null): Promise<void> {
+  await prepareBlobWrite(needed);
+  try {
+    await run('readwrite', op);
+  } catch (e) {
+    if ((e as { name?: unknown } | null)?.name === 'QuotaExceededError') throw new StorageFullError(needed, await freeBytes());
+    throw e;
+  }
+}
+
 /** The key range of one namespace: [ns] sorts before every [ns, key], and [ns, []] after (arrays sort after strings). */
 const range = (ns: StorageNamespace) => IDBKeyRange.bound([ns], [ns, []]);
 
@@ -59,29 +118,51 @@ export async function storePut(ns: StorageNamespace, key: string, value: string)
 }
 
 /**
+ * Store a Blob as it is. Asks for persistent storage on the page's first Blob write; throws StorageFullError, having
+ * written nothing, when the estimate or the commit says there is no room.
+ */
+export async function storePutBlob(ns: StorageNamespace, key: string, blob: Blob): Promise<void> {
+  if (!(blob instanceof Blob)) throw new Error(`storePutBlob: ${ns}/${key} is not a Blob`);
+  await runBlobWrite(blob.size, (s) => (stampModified(s, ns), s.put(blob, [ns, key])));
+}
+
+/**
  * Puts and deletes in one namespace in one transaction: every one lands or none does, so another tab or an
  * interruption sees the records before or after, never half. A key both put and deleted is refused (the order would
- * decide), as is a value that isn't a string; both before anything is written. Empty ops write nothing, not even
- * the changed mark. Rejects, having written nothing, when the transaction fails.
+ * decide), as is a value that is neither a string nor a Blob; both before anything is written. Empty ops write
+ * nothing, not even the changed mark. Rejects, having written nothing, when the transaction fails; with Blobs among
+ * the puts it does what storePutBlob does about persistence and space.
  */
-export async function storeWrite(ns: StorageNamespace, ops: { put?: Record<string, string>; delete?: string[] }): Promise<void> {
+export async function storeWrite(ns: StorageNamespace, ops: { put?: Record<string, string | Blob>; delete?: string[] }): Promise<void> {
   const puts = Object.entries(ops.put ?? {});
   const deletes = ops.delete ?? [];
   const both = deletes.filter((k) => Object.hasOwn(ops.put ?? {}, k));
   if (both.length) throw new Error(`storeWrite: ${both.join(', ')} both put and deleted`);
-  const bad = puts.filter(([, v]) => typeof v !== 'string').map(([k]) => k);
-  if (bad.length) throw new Error(`storeWrite: ${bad.join(', ')} not a string`);
+  const bad = puts.filter(([, v]) => typeof v !== 'string' && !(v instanceof Blob)).map(([k]) => k);
+  if (bad.length) throw new Error(`storeWrite: ${bad.join(', ')} neither a string nor a Blob`);
   if (!puts.length && !deletes.length) return;
-  await run('readwrite', (s) => {
+  const op = (s: IDBObjectStore) => {
     stampModified(s, ns);
     for (const k of deletes) s.delete([ns, k]);
     return puts.map(([k, v]) => s.put(v, [ns, k]));
-  });
+  };
+  const blobs = puts.filter(([, v]) => v instanceof Blob);
+  if (blobs.length) await runBlobWrite(blobs.reduce((n, [, v]) => n + (v as Blob).size, 0), op);
+  else await run('readwrite', op);
 }
 
-/** Read a string, undefined when absent; rejects when storage is unavailable. */
-export function storeGet(ns: StorageNamespace, key: string): Promise<string | undefined> {
-  return run('readonly', (s) => s.get([ns, key]));
+/** Read a string, undefined when absent; throws when the key holds a Blob, rejects when storage is unavailable. */
+export async function storeGet(ns: StorageNamespace, key: string): Promise<string | undefined> {
+  const v = await run<unknown>('readonly', (s) => s.get([ns, key]));
+  if (v instanceof Blob) throw new Error(`storeGet: ${ns}/${key} holds a Blob; read it with storeGetBlob`);
+  return v as string | undefined;
+}
+
+/** Read a Blob, undefined when absent; throws when the key holds a string, rejects when storage is unavailable. */
+export async function storeGetBlob(ns: StorageNamespace, key: string): Promise<Blob | undefined> {
+  const v = await run<unknown>('readonly', (s) => s.get([ns, key]));
+  if (v !== undefined && !(v instanceof Blob)) throw new Error(`storeGetBlob: ${ns}/${key} holds a string; read it with storeGet`);
+  return v;
 }
 
 /** Remove a key; removing an absent key is not an error. */
@@ -103,13 +184,13 @@ function stampModified(s: IDBObjectStore, ns: StorageNamespace) {
   s.put(Date.now(), metaKey(ns, 'modified'));
 }
 
-/** Records and bytes (UTF-8 size of the stored strings) per namespace, every namespace listed, in one transaction. */
+/** Records and bytes (UTF-8 size of the stored strings, size of the Blobs) per namespace, every namespace listed, in one transaction. */
 export async function namespaceUsage(): Promise<{ ns: StorageNamespace; records: number; bytes: number }[]> {
   const all = await run<unknown[][]>('readonly', (s) => STORAGE_NAMESPACES.map((ns) => s.getAll(range(ns))));
   return STORAGE_NAMESPACES.map((ns, i) => ({
     ns,
     records: all[i]!.length,
-    bytes: all[i]!.reduce<number>((sum, v) => sum + new Blob([String(v)]).size, 0),
+    bytes: all[i]!.reduce<number>((sum, v) => sum + (v instanceof Blob ? v.size : new Blob([String(v)]).size), 0),
   }));
 }
 
@@ -133,7 +214,7 @@ export async function storageEstimate(): Promise<{ usage: number; quota: number;
 
 /** Asks the browser not to clear the site's storage under pressure; true when granted. Never rejects. */
 export async function requestPersistence(): Promise<boolean> {
-  const st = typeof navigator === 'undefined' ? undefined : navigator.storage;
+  const st = storageApi();
   try {
     return st?.persist ? await st.persist() : false;
   } catch {
