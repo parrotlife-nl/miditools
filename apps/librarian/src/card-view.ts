@@ -6,7 +6,10 @@
 import { PROFILES_VERSION, type DeviceProfile, type FolderTree } from '@miditools/core';
 import { h } from '@miditools/ui';
 import { shownNotes, state, type Ctx } from './common';
-import { backUpFolder, filesText, folderLimitText, makeFolderBackup, saveFailureText, STOPPED_REASON, type FolderBackupResult } from './folder-backup';
+import { backUpFolder, filesText, folderLimitText, makeFolderBackup, PROGRESS_MS, saveFailureText, STOPPED_REASON, type FolderBackupResult } from './folder-backup';
+
+/** Bytes as MB (1,000,000), one decimal. */
+const mbText = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 import { checkLayout, fileRecipes, normalise, type LayoutCheck } from './layout';
 import { saveBackup } from './library';
 import type { BackupDevice } from './mtlib';
@@ -131,7 +134,12 @@ export class CardView {
   private readonly reminder = h('div', { class: 'reminder' });
   private readonly check: LayoutCheck;
 
-  constructor(private readonly card: OpenCard, private readonly ctx: Ctx) {
+  /** `now` paces the progress (tests give their own clock). */
+  constructor(
+    private readonly card: OpenCard,
+    private readonly ctx: Ctx,
+    private readonly now: () => number = () => performance.now(),
+  ) {
     this.check = checkLayout(
       [...card.picked.files, ...card.picked.failed].map((f) => f.path),
       card.picked.name,
@@ -185,22 +193,26 @@ export class CardView {
     this.stopBtn.focus();
     const files = normalise(picked.files, this.check);
     const failed = normalise(picked.failed, this.check);
-    const bar = h('progress', { max: files.length, value: 0, 'aria-label': 'Files read' });
+    // By bytes, so a big file being hashed moves it; by files when they are all empty.
+    const bar = h('progress', { max: 1, value: 0, 'aria-label': 'Read so far' });
     const line = h('span', {}, '');
-    // Spoken: the line now and then (progressAnnouncer); shown: every file.
+    // Spoken: the count of files now and then (progressAnnouncer); shown: every report.
     const spoken = h('span', { class: 'sr', role: 'status', 'aria-live': 'polite' }, '');
     // Made on the first progress, when the count of files actually read (not those left out) is known.
     let speak: ((done: number) => boolean) | null = null;
+    let lastDone = -1;
     this.progress.replaceChildren(line, bar, spoken);
     const r = await backUpFolder(files, {
       failed,
       signal: stop.signal,
+      now: this.now,
       onProgress: (p) => {
-        bar.max = p.total;
-        bar.value = p.done;
-        line.textContent = `${p.done} of ${p.total} files read · ${p.path}`;
-        speak ??= progressAnnouncer(p.total, () => performance.now());
-        if (speak(p.done)) spoken.textContent = `${p.done} of ${p.total} files read`;
+        bar.max = p.bytesTotal || p.total;
+        bar.value = p.bytesTotal ? p.bytesDone : p.done;
+        line.textContent = `${p.done} of ${p.total} files · ${mbText(p.bytesDone)} of ${mbText(p.bytesTotal)} MB · ${p.path}`;
+        speak ??= progressAnnouncer(p.total, this.now);
+        if (p.done > 0 && p.done !== lastDone && speak(p.done)) spoken.textContent = `${p.done} of ${p.total} files read`;
+        lastDone = p.done;
       },
     });
     this.stop = null;
@@ -213,9 +225,25 @@ export class CardView {
       const device: BackupDevice = profile ? { profile: profile.id, manufacturer: profile.manufacturer, model: profile.model, profileVersion: PROFILES_VERSION } : ANY_FOLDER_DEVICE;
       const folder = this.check.kind === 'above' ? this.check.prefix.slice(0, -1).split('/').pop()! : picked.name;
       try {
-        saved = await saveBackup(makeFolderBackup({ created: new Date().toISOString(), device, folder, result: r }));
+        // What was stored is read back and checked against the hashes: a progress of its own.
+        const checkBar = h('progress', { max: 1, value: 0, 'aria-label': 'Checked so far' });
+        const checkLine = h('span', {}, 'Checking what was stored');
+        this.progress.replaceChildren(checkLine, checkBar);
+        let last = -Infinity;
+        saved = await saveBackup(makeFolderBackup({ created: new Date().toISOString(), device, folder, result: r }), {
+          onCheck: (done, total) => {
+            const t = this.now();
+            if (done < total && t - last < PROGRESS_MS) return;
+            last = t;
+            checkBar.max = total;
+            checkBar.value = done;
+            checkLine.textContent = `Checking what was stored · ${mbText(done)} of ${mbText(total)} MB`;
+          },
+        });
+        this.progress.replaceChildren();
       } catch (e) {
         if (this.disposed) return;
+        this.progress.replaceChildren();
         this.result.replaceChildren(state('The backup could not be saved', [saveFailureText(e)]));
         this.focusResult();
         return;

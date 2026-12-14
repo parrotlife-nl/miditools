@@ -15,7 +15,8 @@ import { ReceiveView } from './receive-view';
 import { RestoreView } from './restore-view';
 import { listBackups, loadBackup, OLD_CARD_TEXT, type LibraryEntry } from './library';
 import { backupView, compareView, libraryView } from './library-view';
-import { mtlibBundle, mtlibFileName, writeMtlib, type Backup } from './mtlib';
+import { mtlibFileName, writeMtlib, type Backup } from './mtlib';
+import { exportAllInto } from './export-all';
 import { readableTypes, typeWord } from './slots';
 import { CardView, type OpenCard } from './card-view';
 import { folderSection, guardWindowDrops, STRAY_DROP_TEXT } from './folder-open';
@@ -78,7 +79,10 @@ export class App {
   /** Published profiles of receive-only devices, which can't say who they are: picked by hand on the Devices screen. */
   private receiveOnly: Promise<DeviceProfile[]> | null = null;
   /** The page's one export reminder, so its "Not now" holds on every screen until the page is loaded again. */
-  private readonly reminderEl = h('div', { class: 'reminder' });
+  /** The export reminder, with what Export all says below it (progress, a failure), moved to whichever screen shows it. */
+  private readonly bannerEl = h('div', {});
+  private readonly exportNote = h('div', { 'aria-live': 'polite' });
+  private readonly reminderEl = h('div', { class: 'reminder' }, this.bannerEl, this.exportNote);
   private reminder: ExportReminderBanner | null = null;
   /** Published profiles that can back something up, loaded once for recognising devices. */
   private profiles: Promise<DeviceProfile[]> | null = null;
@@ -158,7 +162,7 @@ export class App {
     this.hub.add(this.demo.output);
     this.hub.add(this.demo.input);
     this.hub.add(this.demoFm.output);
-    this.reminder = exportReminderBanner(this.reminderEl, 'librarian', () => this.exportAll());
+    this.reminder = exportReminderBanner(this.bannerEl, 'librarian', () => this.exportAll());
     const nav = h(
       'nav',
       { class: 'topnav', 'aria-label': 'Librarian' },
@@ -509,16 +513,20 @@ export class App {
     await noteExport('librarian');
   }
 
-  /** Every backup, each as its own .mtlib, in one ZIP. */
-  private async exportAll(): Promise<void> {
-    const all: Backup[] = [];
-    for (const e of await listBackups().then((l) => l.entries)) {
-      const r = await loadBackup(e.id);
-      if ('backup' in r) all.push(r.backup);
-    }
-    if (!all.length) return;
-    download(await mtlibBundle(all), 'Librarian backups.zip', 'application/zip');
-    await noteExport('librarian');
+  /** Every backup, each as its own .mtlib, in as few ZIPs as core's limit allows; never rejects (see exportAllInto). */
+  private exportAll(): Promise<void> {
+    return exportAllInto(this.exportNote, {
+      backups: async () => {
+        const all: Backup[] = [];
+        for (const e of await listBackups().then((l) => l.entries)) {
+          const r = await loadBackup(e.id);
+          if ('backup' in r) all.push(r.backup);
+        }
+        return all;
+      },
+      save: (blob, name) => download(blob, name, 'application/zip'),
+      exported: () => noteExport('librarian'),
+    });
   }
 }
 

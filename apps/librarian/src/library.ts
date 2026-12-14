@@ -7,7 +7,8 @@
  * The meta record of a card backup says `archive: true`; one without it was saved with base64 files by an earlier
  * version and is refused (OLD_CARD_TEXT). Records of another schema version are not loaded (Core spec §4.7).
  */
-import { openZip, storeDelete, storeGet, storeGetBlob, storeKeys, storePut, storeWrite } from '@miditools/core';
+import { hashBlob, openZip, storeDelete, storeGet, storeGetBlob, storeKeys, storePut, storeWrite } from '@miditools/core';
+import { ChangedFileError } from './folder-backup';
 import { cardFilesOf, checkManifest, MTLIB_SCHEMA_VERSION, MTLIB_ZIP_LIMITS, writeMtlib, type Backup, type BackupManifest } from './mtlib';
 
 export const OLD_CARD_TEXT = 'This card backup was saved by an earlier version of the Librarian, which kept its files in a way this version no longer reads. Make the backup again from the card.';
@@ -27,8 +28,8 @@ export interface LibraryList {
   otherVersion: number;
   /** Records that can't be read as a backup, not shown. */
   damaged: number;
-  /** Card backups saved by an earlier version with their files in base64 (OLD_CARD_TEXT), not shown. */
-  oldCard: number;
+  /** Card backups saved by an earlier version with their files in base64 (OLD_CARD_TEXT), not shown: their ids, to delete. */
+  oldCards: string[];
 }
 
 const META = 'meta:';
@@ -56,11 +57,21 @@ export const newBackupId = (created: string) => `${created.replace(/[^0-9]/g, ''
 
 /**
  * Saves a backup; resolves to its id. A card backup goes in one write, its .mtlib Blob and its meta record together;
- * core refuses it with StorageFullError, writing nothing, when the browser says there is no room.
+ * core refuses it with StorageFullError, writing nothing, when the browser says there is no room. Then what was stored
+ * is read back and hashed against the digests taken when the files were read (`onCheck` gets the bytes so far, of
+ * all): a picked file that changed in between would otherwise be kept with the old file's hash. On a mismatch the
+ * backup is deleted and it rejects with ChangedFileError.
  */
-export async function saveBackup(b: Backup, id = newBackupId(b.manifest.created)): Promise<string> {
+export async function saveBackup(b: Backup, opts: { id?: string; onCheck?: (bytesDone: number, bytesTotal: number) => void } = {}): Promise<string> {
+  const id = opts.id ?? newBackupId(b.manifest.created);
   if (b.manifest.route === 'files') {
     await storeWrite(NS, { put: { [ZIP + id]: await writeMtlib(b), [META + id]: metaText(b.manifest) } });
+    try {
+      await checkStored(id, b, opts.onCheck);
+    } catch (e) {
+      await deleteBackup(id).catch(() => {});
+      throw e;
+    }
     return id;
   }
   const files: Record<string, string> = {};
@@ -115,16 +126,35 @@ function parseRaw(text: string, manifest: BackupManifest): Parsed<Map<string, Ui
   }
 }
 
+/** Each card file as stored, streamed through hashBlob and compared with the digest it was backed up with. */
+async function checkStored(id: string, b: Backup, onCheck?: (bytesDone: number, bytesTotal: number) => void): Promise<void> {
+  const zip = await storeGetBlob(NS, ZIP + id);
+  if (!zip) throw new Error('This backup was not found in storage right after it was saved.');
+  const stored = await cardFilesOf(await openZip(zip, MTLIB_ZIP_LIMITS), b.manifest, false);
+  const total = [...stored.values()].reduce((n, f) => n + f.data.size, 0);
+  let done = 0;
+  for (const f of b.manifest.files ?? []) {
+    const want = b.cards.get(f.file)?.digest;
+    const got = await hashBlob(stored.get(f.file)!.data, {
+      onBytes: (n) => {
+        done += n;
+        onCheck?.(done, total);
+      },
+    });
+    if (!want || got.sha256 !== want.sha256 || got.crc32 !== want.crc32 || got.size !== want.size) throw new ChangedFileError(f.path);
+  }
+}
+
 /** All backups, newest first, and how many records could not be shown, by why. */
 export async function listBackups(): Promise<LibraryList> {
   const keys = (await storeKeys(NS)).filter((k) => k.startsWith(META));
-  const out: LibraryList = { entries: [], otherVersion: 0, damaged: 0, oldCard: 0 };
+  const out: LibraryList = { entries: [], otherVersion: 0, damaged: 0, oldCards: [] };
   for (const k of keys) {
     const text = await storeGet(NS, k);
     const r: Parsed<BackupManifest> = text === undefined ? { problem: 'damaged' } : parseMeta(text);
     if ('ok' in r) out.entries.push({ id: k.slice(META.length), manifest: r.ok });
     else if (r.problem === 'other-version') out.otherVersion++;
-    else if (r.problem === 'old-card') out.oldCard++;
+    else if (r.problem === 'old-card') out.oldCards.push(k.slice(META.length));
     else out.damaged++;
   }
   out.entries.sort((a, b) => b.manifest.created.localeCompare(a.manifest.created) || b.id.localeCompare(a.id));

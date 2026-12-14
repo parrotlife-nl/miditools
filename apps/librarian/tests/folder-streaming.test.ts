@@ -1,27 +1,27 @@
 /**
  * Card backups past the 240 MiB that whole-file copies allowed: every file stays a Blob from the pick to the store, the
  * export and the import. The big files are Blobs over one shared 1 MiB chunk, repeated (Node's Blob keeps a reference
- * per part, never a copy), so a 300 MiB folder costs about 1 MiB and one of 4031 MiB no more.
- * Expected values by hand: SHA-256 of "abc" (FIPS 180-2 B.1) and of nothing; SHA-256 and CRC-32 of 60, 63 and 64 MiB
+ * per part, never a copy), so a 300 MiB folder costs about 1 MiB and one of 4094 MiB no more.
+ * Expected values by hand: SHA-256 of "abc" (FIPS 180-2 B.1) and of nothing; SHA-256 and CRC-32 of 60, 62 and 64 MiB
  * of zero bytes and CRC-32 of "abc", from sha256sum and Python's hashlib and zlib.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { openZip, StorageFullError, storeGet, storeGetBlob, storeKeys, zipFiles, type TreeFile } from '@miditools/core';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
-import { backUpFolder, folderLimitText, folderZip, makeFolderBackup, MAX_FOLDER_BYTES, saveFailureText, type FolderFileRead } from '../src/folder-backup';
+import { backUpFolder, ChangedFileError, folderLimitText, folderMaxBytes, folderZip, makeFolderBackup, saveFailureText, type FolderFileRead } from '../src/folder-backup';
 import { compareFolders, fileCountsText } from '../src/folder-compare';
 import { listBackups, loadBackup, saveBackup } from '../src/library';
-import { makeBackup, MTLIB_MAX_BYTES, mtlibBundle, readMtlib, writeMtlib, type Backup } from '../src/mtlib';
+import { bundlePartBlob, makeBackup, MTLIB_MAX_BYTES, planBundle, readMtlib, writeMtlib, type Backup } from '../src/mtlib';
 
 const MiB = 1048576;
 const SHA_ABC = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
 const SHA_EMPTY = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 const SHA_ZEROS_60 = 'cf5ac69ca412f9b3b1a8b8de27d368c5c05ed4b1b6aa40e6c38d9cbf23711342';
-const SHA_ZEROS_63 = 'bf25a5db8ce4f55e99bd25447242b749a39c32108083b78cf3185cd4d1d0a893';
+const SHA_ZEROS_62 = '42118b6bcc9924bbd6880979d95379c89673476ccdffebaf8ff31094ded0c151';
 const SHA_ZEROS_64 = '3b6a07d0d404fab4e23b6d34bc6696a6a312dd92821332385e5af7c01c421351';
 const CRC_ABC = 0x352441c2;
 const CRC_ZEROS_60 = 0xd2c6e40b;
-const CRC_ZEROS_63 = 0xbad8bd8d;
+const CRC_ZEROS_62 = 0x3fc7fa4a;
 const CRC_ZEROS_64 = 0xb2eb30ed;
 const DEVICE = { profile: 'testcard', manufacturer: 'Acme', model: 'Cardbox' };
 const CREATED = '2026-12-14T10:00:00.000Z';
@@ -121,39 +121,35 @@ describe('a card backup of 300 MiB, over the 240 MiB cap of whole-file copies', 
   });
 });
 
-describe('a card backup near the limit: 4031 MiB', () => {
+describe('a card backup near the limit: 4094 MiB of 64 files', () => {
   beforeEach(() => installFakeIndexedDB());
 
-  /** 62 files of 64 MiB and one of 63 MiB: 4031 MiB, MAX_FOLDER_BYTES exactly. */
-  const nearTree = (): TreeFile[] => Array.from({ length: 63 }, (_, i) => ({ path: `S/${String(i).padStart(2, '0')}.WAV`, file: zeros(i < 62 ? 64 : 63, `${i}.WAV`) }));
+  /** 63 files of 64 MiB and one of 62 MiB: 4094 MiB; 64 short names leave a little over 1 MiB of archive room. */
+  const nearTree = (): TreeFile[] => Array.from({ length: 64 }, (_, i) => ({ path: `S/${String(i).padStart(2, '0')}.WAV`, file: zeros(i < 63 ? 64 : 62, `${i}.WAV`) }));
 
-  test('it fits and one byte more does not; stored, read back, laid out for download and export under 4 GiB, without reading it', async () => {
+  test('it fits and 1 MiB more does not; its .mtlib and Download as ZIP are laid out under 4 GiB without reading it', async () => {
     const tree = nearTree();
-    expect(MAX_FOLDER_BYTES).toBe(4031 * MiB);
-    expect(tree.reduce((n, t) => n + t.file.size, 0)).toBe(4_226_809_856);
+    expect(tree.reduce((n, t) => n + t.file.size, 0)).toBe(4094 * MiB);
+    expect(folderMaxBytes(tree)).toBeGreaterThan(4094 * MiB);
     expect(folderLimitText(tree)).toBeNull();
-    expect(folderLimitText([...tree, { path: 'X.TXT', file: new File(['x'], 'X.TXT') }])).toBe(
-      'This folder holds 4032 MB; the Librarian keeps card backups up to 4031 MB. Pick a smaller folder, e.g. the device’s backup folder.',
+    expect(folderLimitText([...tree, { path: 'X.WAV', file: zeros(1, 'X.WAV') }])).toBe(
+      'This folder holds 4095 MB; a card backup of its files can hold up to 4094 MB. Pick a smaller folder, e.g. the device’s backup folder.',
     );
-    // Hashing 4 GiB takes tens of seconds; the digests are written by hand, as backUpFolder would give them.
+    // Hashing 4 GiB, at backup or in the save's check, takes 12 s or more: left out here (the 300 MiB folder above goes
+    // through both); the digests are written by hand, as backUpFolder would give them.
     const files: FolderFileRead[] = tree.map(({ path, file }, i) => {
-      const digest = i < 62 ? { sha256: SHA_ZEROS_64, crc32: CRC_ZEROS_64, size: 64 * MiB } : { sha256: SHA_ZEROS_63, crc32: CRC_ZEROS_63, size: 63 * MiB };
+      const digest = i < 63 ? { sha256: SHA_ZEROS_64, crc32: CRC_ZEROS_64, size: 64 * MiB } : { sha256: SHA_ZEROS_62, crc32: CRC_ZEROS_62, size: 62 * MiB };
       return { path, size: digest.size, sha256: digest.sha256, file: `raw/files/${path}`, data: file, digest };
     });
     const b = makeFolderBackup({ created: CREATED, device: DEVICE, folder: 'CARD', result: { files, failed: [], skipped: [] } });
-    const id = await saveBackup(b);
-    const stored = (await storeGetBlob('librarian', `zip:${id}`))!;
-    expect(stored.size).toBeGreaterThan(4031 * MiB);
-    expect(stored.size).toBeLessThanOrEqual(MTLIB_MAX_BYTES);
-    const l = await loadBackup(id);
-    if (!('backup' in l)) throw new Error(`not loaded: ${l.problem}`);
-    expect(l.backup.cards.size).toBe(63);
-    expect(await bytesOf(l.backup.cards.get('raw/files/S/62.WAV')!.data.slice(-2))).toEqual([0, 0]);
-    expect(fileCountsText(compareFolders(b.manifest, l.backup.manifest))).toBe('0 changed, 0 added, 0 removed, 0 not read in one, 63 the same');
-    const plain = await openZip(folderZip(l.backup), LIMITS);
-    expect([plain.entries.length, plain.entries.at(-1)!.size, plain.entries.at(-1)!.crc32]).toEqual([63, 63 * MiB, CRC_ZEROS_63]);
-    const exported = await openZip(await writeMtlib(l.backup), LIMITS);
-    expect([exported.entries.length, exported.entries.reduce((n, e) => n + e.size, 0) > 4031 * MiB]).toEqual([64, true]);
+    const mtlib = await writeMtlib(b);
+    expect(mtlib.size).toBeGreaterThan(4094 * MiB);
+    expect(mtlib.size).toBeLessThanOrEqual(MTLIB_MAX_BYTES);
+    const exported = await openZip(mtlib, LIMITS);
+    expect([exported.entries.length, exported.entries.at(-1)!.path, exported.entries.at(-1)!.size, exported.entries.at(-1)!.crc32]).toEqual([65, 'raw/files/S/63.WAV', 62 * MiB, CRC_ZEROS_62]);
+    expect(await bytesOf((await exported.blob(exported.entries.at(-1)!)).slice(-2))).toEqual([0, 0]);
+    const plain = await openZip(folderZip(b), LIMITS);
+    expect([plain.entries.length, plain.entries.at(-1)!.size, plain.entries.at(-1)!.crc32]).toEqual([64, 62 * MiB, CRC_ZEROS_62]);
   });
 });
 
@@ -184,8 +180,68 @@ describe('MIDI backups and the bundle of all backups', () => {
   test('two backups of one device in one minute keep both in the bundle, the second as " (2)"', async () => {
     const one = await sysex('2026-12-14T10:00:05.000Z');
     const two = await sysex('2026-12-14T10:00:40.000Z');
-    const z = await openZip(await mtlibBundle([one, two]), LIMITS);
+    const parts = await planBundle([one, two]);
+    expect(parts.map((p) => [p.name, p.alone, p.files.map((f) => f.path)])).toEqual([['Librarian backups.zip', false, ['Acme Testbox 2026-12-14 10-00.mtlib', 'Acme Testbox 2026-12-14 10-00 (2).mtlib']]]);
+    const z = await openZip(await bundlePartBlob(parts[0]!), LIMITS);
     expect(z.entries.map((e) => e.path)).toEqual(['Acme Testbox 2026-12-14 10-00.mtlib', 'Acme Testbox 2026-12-14 10-00 (2).mtlib']);
     expect((await readMtlib(await z.blob(z.entries[1]!))).manifest.created).toBe('2026-12-14T10:00:40.000Z');
   });
+
+  test('a library over the limit is split before anything is hashed: parts in order, each under the limit; one too big for any ZIP goes alone', async () => {
+    const backups = await Promise.all([1, 2, 3, 4, 5].map((m) => sysex(`2026-12-14T10:0${m}:00.000Z`)));
+    const sizes = await Promise.all(backups.map(async (b) => (await writeMtlib(b)).size));
+    // Every .mtlib has the same size and a name of 35 bytes ("Acme Testbox 2026-12-14 10-01.mtlib"): in a ZIP it costs its
+    // size, a local and a central header (30 + 46) and its name twice; a ZIP ends in 22 bytes. Room for two a part.
+    expect(new Set(sizes).size).toBe(1);
+    const cost = sizes[0]! + 76 + 2 * 35;
+    let hashed = 0;
+    const parts = await planBundle(backups, 22 + 2 * cost);
+    expect(parts.map((p) => [p.name, p.alone, p.files.map((f) => f.path.slice(-10))])).toEqual([
+      ['Librarian backups, part 1 of 3.zip', false, ['0-01.mtlib', '0-02.mtlib']],
+      ['Librarian backups, part 2 of 3.zip', false, ['0-03.mtlib', '0-04.mtlib']],
+      ['Librarian backups, part 3 of 3.zip', false, ['0-05.mtlib']],
+    ]);
+    for (const p of parts) {
+      const blob = await bundlePartBlob(p, (n) => (hashed += n));
+      expect(blob.size).toBeLessThanOrEqual(22 + 2 * cost);
+      expect((await openZip(blob, LIMITS)).entries.length).toBe(p.files.length);
+    }
+    expect(hashed).toBe(5 * sizes[0]!);
+    // A limit one byte under what a ZIP of one needs: every .mtlib is its own download, as it is, not hashed.
+    const alone = await planBundle(backups.slice(0, 2), 22 + cost - 1);
+    expect(alone.map((p) => [p.name, p.alone])).toEqual([
+      ['Librarian backups, part 1 of 2.mtlib', true],
+      ['Librarian backups, part 2 of 2.mtlib', true],
+    ]);
+    expect(await bundlePartBlob(alone[1]!, () => (hashed = -1))).toBe(alone[1]!.files[0]!.data);
+    expect(hashed).not.toBe(-1);
+  });
+});
+
+describe('what was stored is checked against the hashes taken at backup', () => {
+  beforeEach(() => installFakeIndexedDB());
+
+  test('a file that changed after it was read ("abc" hashed, "abd" stored) is not kept: the record is deleted and the screen says back up again', async () => {
+    const r = await backUpFolder([{ path: 'README.TXT', file: new File(['abc'], 'README.TXT') }, { path: 'B.TXT', file: new File(['abc'], 'B.TXT') }]);
+    const b = makeFolderBackup({ created: CREATED, device: DEVICE, folder: 'CARD', result: r });
+    // The picked file now holds other bytes of the same size, as a card written to meanwhile would.
+    b.cards.set('raw/files/README.TXT', { ...b.cards.get('raw/files/README.TXT')!, data: new File(['abd'], 'README.TXT') });
+    const e = await saveBackup(b).then(
+      () => null,
+      (x: unknown) => x,
+    );
+    expect(e).toBeInstanceOf(ChangedFileError);
+    expect(saveFailureText(e)).toBe('A file changed while it was being backed up (README.TXT), so this backup was not kept. Back up again.');
+    expect(await storeKeys('librarian')).toEqual([]);
+  });
+
+  test('the check reports its bytes, ending at all of them', async () => {
+    const r = await backUpFolder(bigTree());
+    const seen: [number, number][] = [];
+    await saveBackup(makeFolderBackup({ created: CREATED, device: DEVICE, folder: 'CARD', result: r }), { onCheck: (d, t) => seen.push([d, t]) });
+    expect(seen.length).toBeGreaterThan(5);
+    expect(seen.at(-1)).toEqual([300 * MiB + 3, 300 * MiB + 3]);
+    expect(seen.every(([d], i) => i === 0 || d >= seen[i - 1]![0])).toBe(true);
+  });
+
 });

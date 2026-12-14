@@ -278,22 +278,64 @@ export async function writeMtlib(b: Backup): Promise<Blob> {
 export const mtlibFileName = (b: Backup) =>
   `${safeName(`${b.manifest.device.manufacturer} ${b.manifest.device.model} ${b.manifest.created.slice(0, 16).replace('T', ' ').replace(':', '-')}`)}.mtlib`;
 
+/** One download of Export all: a ZIP of .mtlib files, or one .mtlib alone when it is too big to go in a ZIP. */
+export interface BundlePart {
+  name: string;
+  files: { path: string; data: Blob }[];
+  /** The one .mtlib of this part is downloaded as it is (its size and a ZIP around it would pass 4 GiB). */
+  alone: boolean;
+}
+
+const nameBytes = (s: string) => new TextEncoder().encode(s).length;
+
 /**
- * Backups, each as its own .mtlib, in one stored ZIP. Each .mtlib is laid out around its files and streamed once
- * through hashBlob for the outer ZIP's checksum, never held whole. Two backups of one device made in one minute share
- * a name, and a ZIP holds one file per name (ignoring case): the later ones get " (2)", " (3)".
+ * Export all, planned from the sizes before anything is read: every backup as its own .mtlib (laid out around its
+ * files, not read), in as few ZIPs as keep each under core's limits (MTLIB_MAX_BYTES with the ZIP's headers, 76 bytes
+ * and the name twice per file and 22 at the end; MTLIB_MAX_ENTRIES), in the library's order. Several parts are named
+ * "Librarian backups, part 1 of 3.zip" and so on. Two backups of one device made in one minute share a name, and a
+ * ZIP holds one file per name (ignoring case): the later ones get " (2)", " (3)".
  */
-export async function mtlibBundle(backups: readonly Backup[]): Promise<Blob> {
-  const entries: ZipEntryIn[] = [];
+export async function planBundle(backups: readonly Backup[], maxBytes = MTLIB_MAX_BYTES): Promise<BundlePart[]> {
+  const files: { path: string; data: Blob }[] = [];
   const taken = new Set<string>();
   for (const b of backups) {
     const base = mtlibFileName(b).slice(0, -'.mtlib'.length);
     let path = `${base}.mtlib`;
     for (let n = 2; taken.has(path.toLowerCase()); n++) path = `${base} (${n}).mtlib`;
     taken.add(path.toLowerCase());
-    const data = await writeMtlib(b);
-    entries.push({ path, data, digest: await hashBlob(data) });
+    files.push({ path, data: await writeMtlib(b) });
   }
+  const groups: { files: typeof files; alone: boolean }[] = [];
+  let open: { files: typeof files; bytes: number } | null = null;
+  for (const f of files) {
+    const cost = f.data.size + 76 + 2 * nameBytes(f.path);
+    if (22 + cost > maxBytes) {
+      groups.push({ files: [f], alone: true });
+      open = null;
+      continue;
+    }
+    if (!open || open.bytes + cost > maxBytes || open.files.length >= MTLIB_MAX_ENTRIES) {
+      open = { files: [], bytes: 22 };
+      groups.push({ files: open.files, alone: false });
+    }
+    open.files.push(f);
+    open.bytes += cost;
+  }
+  const n = groups.length;
+  return groups.map((g, i) => ({
+    ...g,
+    name: n === 1 ? (g.alone ? g.files[0]!.path : 'Librarian backups.zip') : `Librarian backups, part ${i + 1} of ${n}.${g.alone ? 'mtlib' : 'zip'}`,
+  }));
+}
+
+/**
+ * The download of one part. A ZIP needs each .mtlib's CRC-32, and core offers it only with the SHA-256 (hashBlob):
+ * each .mtlib is streamed through it once, `onBytes` getting the bytes as they go.
+ */
+export async function bundlePartBlob(part: BundlePart, onBytes?: (n: number) => void): Promise<Blob> {
+  if (part.alone) return part.files[0]!.data;
+  const entries: ZipEntryIn[] = [];
+  for (const f of part.files) entries.push({ ...f, digest: await hashBlob(f.data, { onBytes }) });
   return zipBlob(entries, { maxEntries: MTLIB_MAX_ENTRIES, maxBytes: MTLIB_MAX_BYTES });
 }
 

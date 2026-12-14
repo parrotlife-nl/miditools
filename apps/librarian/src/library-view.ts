@@ -42,7 +42,7 @@ function cannotOpen(r: Exclude<Loaded, { backup: Backup }>, what = 'This backup'
 }
 
 export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) => void): Promise<HTMLElement> {
-  const { entries, otherVersion, damaged, oldCard } = await listBackups();
+  const { entries, otherVersion, damaged, oldCards } = await listBackups();
   const notice = h('div', { role: 'alert', class: 'notice' });
   const file = h('input', { type: 'file', accept: '.mtlib', id: 'import', class: 'sr' });
   file.addEventListener('change', async () => {
@@ -77,10 +77,53 @@ export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) =
     reminder,
     not(otherVersion, 'saved by another version of the Librarian'),
     not(damaged, 'damaged, their records in this browser can’t be read'),
-    not(oldCard, 'card backups saved by an earlier version of the Librarian, which kept their files in a way this version no longer reads; make them again from the card'),
+    oldCardsLine(oldCards, notice, rerender),
     entries.length ? null : state('No backups yet', ['Open a device and use Back up everything; the backup lands here.'], h('a', { class: 'btn', href: '#/' }, 'Devices')),
     [...byDevice.values()].map((list) => deviceGroup(ctx, list, notice, rerender)),
     storage,
+  );
+}
+
+/**
+ * Old card backups can't be opened, yet each can hold hundreds of MB of the site's storage: the line that says they
+ * are not shown offers deleting them all, never in one click.
+ */
+function oldCardsLine(ids: readonly string[], notice: HTMLElement, rerender: (focusHeading?: boolean) => void): HTMLElement | null {
+  const n = ids.length;
+  if (!n) return null;
+  const actions = h('span', {});
+  const normal = () => actions.replaceChildren(h('button', { class: 'btn', type: 'button', onclick: confirm }, n === 1 ? 'Delete it…' : 'Delete them…'));
+  function confirm() {
+    const keep = h('button', { class: 'btn', type: 'button', onclick: () => (normal(), void 0) }, n === 1 ? 'Keep it' : 'Keep them');
+    actions.replaceChildren(
+      h('span', { class: 'confirm', role: 'group', 'aria-label': 'Delete the old card backups?' }, `Delete ${n === 1 ? 'this backup' : `these ${n} backups`}? It can’t be undone.`),
+      h(
+        'button',
+        {
+          class: 'btn',
+          type: 'button',
+          onclick: async () => {
+            try {
+              for (const id of ids) await deleteBackup(id);
+              rerender(true);
+            } catch (x) {
+              notice.replaceChildren(state('These backups could not all be deleted', [message(x)]));
+              normal();
+            }
+          },
+        },
+        'Delete for good',
+      ),
+      keep,
+    );
+    keep.focus();
+  }
+  normal();
+  return h(
+    'p',
+    { class: 'dim' },
+    `${n} backup${n === 1 ? ' is' : 's are'} not shown: card backups saved by an earlier version of the Librarian, which kept their files in a way this version no longer reads; make them again from the card. `,
+    actions,
   );
 }
 

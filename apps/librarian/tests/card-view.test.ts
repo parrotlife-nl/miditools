@@ -5,7 +5,7 @@
  */
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { storePut, zipFiles, type DeviceProfile, type TreeFile } from '@miditools/core';
+import { storeKeys, storePut, zipFiles, type DeviceProfile, type TreeFile } from '@miditools/core';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
 import { CardView } from '../src/card-view';
 import type { Ctx } from '../src/common';
@@ -48,7 +48,8 @@ describe('card screen', () => {
       ...Array.from({ length: 10 }, (_, i) => file(`R${String(i).padStart(2, '0')}.PRM`, 3, () => (i >= 8 ? pending : Promise.resolve(new ArrayBuffer(3))))),
       ...Array.from({ length: 10 }, (_, i) => file(`X\\${String(i).padStart(2, '0')}.PRM`, 3, () => Promise.resolve(new ArrayBuffer(3)))),
     ];
-    const v = new CardView({ profile: null, picked: { name: 'SD', files, failed: [] } }, ctx);
+    // A clock that never moves: only the count paces what is spoken.
+    const v = new CardView({ profile: null, picked: { name: 'SD', files, failed: [] } }, ctx, () => 0);
     await v.init();
     [...v.el.querySelectorAll('button')].find((b) => b.textContent === 'Back up this folder')!.click();
     for (let i = 0; i < 100 && !v.el.textContent!.includes('8 of 10 files read'); i++) await new Promise((r) => setTimeout(r, 0));
@@ -61,12 +62,12 @@ describe('card screen', () => {
 
   beforeEach(() => installFakeIndexedDB());
 
-  test('a folder over 4031 MB: its size and the limit are said, and Back up is off', async () => {
+  test('a folder over its limit (4 GiB less its archive room, 4094 MB for one file): its size and the limit are said, and Back up is off', async () => {
     let reads = 0;
     const read = async () => (reads++, new ArrayBuffer(3));
     const v = new CardView({ profile: null, picked: { name: 'SD', files: [file('A.WAV', 4100 * 1048576, read)], failed: [] } }, ctx);
     await v.init();
-    expect(v.el.textContent).toContain('This folder holds 4100 MB; the Librarian keeps card backups up to 4031 MB.');
+    expect(v.el.textContent).toContain('This folder holds 4100 MB; a card backup of its files can hold up to 4094 MB.');
     const btn = [...v.el.querySelectorAll('button')].find((b) => b.textContent === 'Back up this folder')!;
     expect(btn.disabled).toBe(true);
     btn.click();
@@ -78,18 +79,48 @@ describe('card screen', () => {
     const pending = new Promise<ArrayBuffer>((r) => (release = r));
     // F05 and F06 hang; the other reads go on beside them, so 18 of 20 end, F19 last.
     const files = Array.from({ length: 20 }, (_, i) => file(`F${String(i).padStart(2, '0')}.PRM`, 3, () => (i === 5 || i === 6 ? pending : Promise.resolve(new ArrayBuffer(3)))));
-    const v = new CardView({ profile: null, picked: { name: 'SD', files, failed: [] } }, ctx);
+    const v = new CardView({ profile: null, picked: { name: 'SD', files, failed: [] } }, ctx, () => 0);
     await v.init();
     [...v.el.querySelectorAll('button')].find((b) => b.textContent === 'Back up this folder')!.click();
     for (let i = 0; i < 100 && !v.el.textContent!.includes('18 of 20 files read'); i++) await new Promise((r) => setTimeout(r, 0));
-    expect(v.el.querySelector('progress')!.getAttribute('aria-label')).toBe('Files read');
-    expect(v.el.querySelector('progress')!.value).toBe(18);
+    // By bytes: 18 files of 3 bytes read, of 60.
+    expect(v.el.querySelector('progress')!.getAttribute('aria-label')).toBe('Read so far');
+    expect([v.el.querySelector('progress')!.value, v.el.querySelector('progress')!.max]).toEqual([54, 60]);
     const live = [...v.el.querySelectorAll('[aria-live]')].filter((e) => e.closest('.progress'));
     // One live line. 10 % of 20 files is 2, so it speaks at 1, 3, … 17 files read; at 18 it still says 17.
     expect(live).toHaveLength(1);
     expect(live[0]!.textContent).toBe('17 of 20 files read');
-    expect(v.el.textContent).toContain('18 of 20 files read · F19.PRM');
+    expect(v.el.textContent).toContain('18 of 20 files · 0.0 of 0.0 MB · F19.PRM');
     release(new ArrayBuffer(3));
+    v.dispose();
+  });
+
+  test('a big file being read moves the bar by its bytes, at most every 250 ms of the clock given; what is spoken waits for whole files', async () => {
+    let t = 0;
+    let feed: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const big = new File([], 'BIG.WAV');
+    Object.defineProperty(big, 'size', { value: 4_000_000 });
+    Object.assign(big, { stream: () => new ReadableStream<Uint8Array>({ start: (c) => void (feed = c) }) });
+    const v = new CardView({ profile: null, picked: { name: 'SD', files: [{ path: 'BIG.WAV', file: big }], failed: [] } }, ctx, () => t);
+    await v.init();
+    [...v.el.querySelectorAll('button')].find((b) => b.textContent === 'Back up this folder')!.click();
+    const settle = async () => {
+      for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+    };
+    await settle();
+    const bar = () => v.el.querySelector('progress')!;
+    // 1 MB at 100 ms: too soon, nothing shown yet. 1 MB more at 300 ms: 2.0 of 4.0 MB.
+    t = 100;
+    feed!.enqueue(new Uint8Array(1_000_000));
+    await settle();
+    expect(bar().value).toBe(0);
+    t = 300;
+    feed!.enqueue(new Uint8Array(1_000_000));
+    await settle();
+    expect([bar().value, bar().max]).toEqual([2_000_000, 4_000_000]);
+    expect(v.el.querySelector('.progress')!.textContent).toContain('0 of 1 files · 2.0 of 4.0 MB · BIG.WAV');
+    const live = [...v.el.querySelectorAll('[aria-live]')].find((e) => e.closest('.progress'))!;
+    expect(live.textContent).toBe('');
     v.dispose();
   });
 });
@@ -233,7 +264,7 @@ describe('a card backup made by #275 with a case clash among the files not read'
     await storePut('librarian', 'raw:oldfine', JSON.stringify({ schemaVersion: 1, files: { 'raw/files/KITS/kit1.xml': 'YWJj' } }));
     await storePut('librarian', 'meta:broken', JSON.stringify({ schemaVersion: 1, manifest: manifest('nope'), archive: true }));
     const list = await listBackups();
-    expect([list.entries.length, list.oldCard, list.damaged]).toEqual([0, 2, 1]);
+    expect([list.entries.length, list.oldCards, list.damaged]).toEqual([0, ['old275', 'oldfine'], 1]);
     expect(await loadBackup('old275')).toEqual({ problem: 'old-card' });
     expect(await loadBackup('oldfine')).toEqual({ problem: 'old-card' });
     const view = await backupView(ctx, 'oldfine');
@@ -243,6 +274,24 @@ describe('a card backup made by #275 with a case clash among the files not read'
     expect(lib.textContent).toContain(
       '2 backups are not shown: card backups saved by an earlier version of the Librarian, which kept their files in a way this version no longer reads; make them again from the card.',
     );
+  });
+
+  test('the old card backups not shown can be deleted from that line, after "can’t be undone"; their meta and raw records go, the rest stays', async () => {
+    await storePut('librarian', 'meta:old275', JSON.stringify({ schemaVersion: 1, manifest: manifest(OLD_CLASH) }));
+    await storePut('librarian', 'raw:old275', JSON.stringify({ schemaVersion: 1, files: { 'raw/files/KITS/kit1.xml': 'YWJj' } }));
+    await storePut('librarian', 'meta:broken', JSON.stringify({ schemaVersion: 1, manifest: manifest('nope'), archive: true }));
+    let rerendered = 0;
+    const lib = await libraryView({ ...ctx, exportReminder: () => document.createElement('div') } as Ctx, () => void rerendered++);
+    const button = (name: string) => [...lib.querySelectorAll('button')].find((b) => b.textContent === name)!;
+    button('Delete it…').click();
+    expect(lib.textContent).toContain('Delete this backup? It can’t be undone.');
+    expect(await storeKeys('librarian')).toEqual(['meta:broken', 'meta:old275', 'raw:old275']);
+    button('Keep it').click();
+    button('Delete it…').click();
+    button('Delete for good').click();
+    for (let i = 0; i < 50 && !rerendered; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(rerendered).toBe(1);
+    expect(await storeKeys('librarian')).toEqual(['meta:broken']);
   });
 
 });
