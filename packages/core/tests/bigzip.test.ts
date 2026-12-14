@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { crc32 as zlibCrc32 } from 'node:zlib';
 import JSZip from 'jszip';
 import { describe, expect, it, vi } from 'vitest';
-import { caseClashes, hashBlob, NATIVE_HASH_MAX, openZip, zipBlob, ZipPathError, type Digest, type ZipEntryIn } from '@miditools/core';
+import { caseClashes, crc32Blob, hashBlob, NATIVE_HASH_MAX, openZip, zipBlob, ZipPathError, type Digest, type ZipEntryIn } from '@miditools/core';
 import { Crc32, Sha256, zipParts } from '../src/files/bigzip';
 
 const enc = new TextEncoder();
@@ -122,6 +122,64 @@ describe('SHA-256 and CRC-32', () => {
     await expect(p).rejects.toMatchObject({ name: 'AbortError' });
     expect(calls).toBe(2);
     expect(cancelled).toBe(true);
+  });
+});
+
+// Expected CRCs come from Python's zlib.crc32, not from this code.
+describe('crc32Blob', () => {
+  it('matches zlib for known strings', async () => {
+    expect(await crc32Blob(new Blob([]))).toBe(0);
+    expect(await crc32Blob(new Blob(['123456789']))).toBe(0xcbf43926);
+    expect(await crc32Blob(new Blob(['The quick brown fox jumps over the lazy dog']))).toBe(0x414fa339);
+  });
+
+  it('matches zlib across many chunks of odd lengths', async () => {
+    // Bytes i & 0xff for i below 3 MiB + 5, split at lengths that aren't multiples of 4.
+    const all = new Uint8Array(3 * 1024 * 1024 + 5);
+    for (let i = 0; i < all.length; i++) all[i] = i & 0xff;
+    const cuts = [0, 1, 7, 70001, 1048579, 2000003, all.length];
+    const parts = cuts.slice(1).map((end, k) => all.subarray(cuts[k], end));
+    let sum = 0;
+    expect(await crc32Blob(new Blob(parts as BlobPart[]), { onBytes: (n) => (sum += n) })).toBe(0x746b46bc);
+    expect(sum).toBe(all.length);
+    expect(await crc32Blob(new Blob([new Uint8Array(1000003).fill(0x61)]))).toBe(0x141a12b5);
+  });
+
+  it('equals hashBlob\'s crc32', async () => {
+    const data = new Uint8Array(200001).map((_, i) => (i * 31) & 0xff);
+    expect(await crc32Blob(new Blob([data]))).toBe((await hashBlob(new Blob([data]))).crc32);
+  });
+
+  it('stops when the signal aborts mid-stream, cancelling the read', async () => {
+    let cancelled = false;
+    let i = 0;
+    const blob = {
+      stream: () =>
+        new ReadableStream<Uint8Array>({
+          pull(ctrl) {
+            if (i++ < 100) ctrl.enqueue(new Uint8Array(1000).fill(i));
+            else ctrl.close();
+          },
+          cancel() {
+            cancelled = true;
+          },
+        }),
+    } as unknown as Blob;
+    const ctl = new AbortController();
+    let calls = 0;
+    const p = crc32Blob(blob, {
+      signal: ctl.signal,
+      onBytes: () => {
+        if (++calls === 2) ctl.abort();
+      },
+    });
+    await expect(p).rejects.toMatchObject({ name: 'AbortError' });
+    expect(calls).toBe(2);
+    expect(cancelled).toBe(true);
+  });
+
+  it('rejects at once with an already aborted signal', async () => {
+    await expect(crc32Blob(new Blob(['x']), { signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' });
   });
 });
 
