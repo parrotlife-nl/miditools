@@ -6,6 +6,7 @@ import { memo, type CardEnv, type CardModule } from './card';
 
 /** A row is a drum voice and note: the same note on two ports or channels is two rows. */
 const rowId = (voice: VoiceId, note: number) => `${voice}|${note}`;
+const TABLE = { caption: 'Drum hits per step: average velocity and timing offset (ms)', rowHeader: 'Drum' };
 
 export const grooveCard: CardModule = {
   id: 'groove',
@@ -34,9 +35,11 @@ export const grooveCard: CardModule = {
       beats: [],
       rows: [],
       show: 'both',
-      numbers: false,
+      numbers: 'none',
       toleranceMs: null,
       empty: '',
+      table: TABLE,
+      stepLabels: null,
       onPoint,
     });
     const update = memo(
@@ -44,7 +47,7 @@ export const grooveCard: CardModule = {
         env = e;
         steps = s;
         notes = new Map(voices.map((v) => [rowId(v.voice, v.note), { voice: v.voice, note: v.note }]));
-        const rows: GrooveRow[] = voices.map((v) => ({ id: rowId(v.voice, v.note), label: v.name, title: `${e.voiceName(v.voice)}, note ${v.note}`, velocity: v.velocity, offsetMs: v.offsetMs }));
+        const rows: GrooveRow[] = voices.map((v) => ({ id: rowId(v.voice, v.note), label: v.name, title: `${e.voiceName(v.voice)}, note ${v.note}`, velocity: v.velocity, offsetMs: v.offsetMs, hits: v.hits }));
         host.hidden = !voices.length;
         empty.hidden = !!voices.length;
         empty.textContent = e.live ? 'Listening… drum voices (channel 10) appear here.' : 'No drums in this session.';
@@ -54,9 +57,11 @@ export const grooveCard: CardModule = {
           beats,
           rows,
           show: views.show as 'velocity' | 'timing' | 'both',
-          numbers: false,
+          numbers: 'none',
           toleranceMs: null,
           empty: '',
+          table: TABLE,
+          stepLabels: null,
           onPoint,
         });
       },
