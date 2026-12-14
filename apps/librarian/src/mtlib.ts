@@ -4,7 +4,7 @@
  * of its unpacked data, so two dumps of the same sound packed differently still compare as the same. A card or drive
  * folder (route files) has no slots: its files go under raw/files/ at their path from the picked folder.
  */
-import { hashBlob, openZip, ProfileError, safeName, validateFile, zipBlob, type Digest, type ZipEntryIn, type ZipLimits, type ZipReader } from '@miditools/core';
+import { crc32Blob, hashBlob, openZip, ProfileError, safeName, validateFile, zipBlob, type Digest, type ZipEntryIn, type ZipLimits, type ZipReader } from '@miditools/core';
 
 /**
  * Entries a .mtlib may hold: a card backup keeps every file of an SD card or drive (sample folders run to thousands),
@@ -333,13 +333,14 @@ export async function planBundle(backups: readonly Backup[], maxBytes = MTLIB_MA
 }
 
 /**
- * The download of one part. A ZIP needs each .mtlib's CRC-32, and core offers it only with the SHA-256 (hashBlob):
- * each .mtlib is streamed through it once, `onBytes` getting the bytes as they go.
+ * The download of one part. A ZIP needs each .mtlib's CRC-32: each is streamed once through crc32Blob, `onBytes`
+ * getting the bytes as they go. zipBlob reads only the digest's CRC-32 and size; no SHA-256 is worked out, so it is
+ * left empty.
  */
 export async function bundlePartBlob(part: BundlePart, onBytes?: (n: number) => void): Promise<Blob> {
   if (part.alone) return part.files[0]!.data;
   const entries: ZipEntryIn[] = [];
-  for (const f of part.files) entries.push({ ...f, digest: await hashBlob(f.data, { onBytes }) });
+  for (const f of part.files) entries.push({ ...f, digest: { sha256: '', crc32: await crc32Blob(f.data, { onBytes }), size: f.data.size } });
   return zipBlob(entries, { maxEntries: MTLIB_MAX_ENTRIES, maxBytes: MTLIB_MAX_BYTES });
 }
 

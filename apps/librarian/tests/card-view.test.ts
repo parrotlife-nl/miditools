@@ -90,7 +90,7 @@ describe('card screen', () => {
     // One live line. 10 % of 20 files is 2, so it speaks at 1, 3, … 17 files read; at 18 it still says 17.
     expect(live).toHaveLength(1);
     expect(live[0]!.textContent).toBe('17 of 20 files read');
-    expect(v.el.textContent).toContain('18 of 20 files · 0.0 of 0.0 MB · F19.PRM');
+    expect(v.el.textContent).toContain('18 of 20 files · 54 bytes of 60 bytes · F19.PRM');
     release(new ArrayBuffer(3));
     v.dispose();
   });
@@ -109,7 +109,7 @@ describe('card screen', () => {
     };
     await settle();
     const bar = () => v.el.querySelector('progress')!;
-    // 1 MB at 100 ms: too soon, nothing shown yet. 1 MB more at 300 ms: 2.0 of 4.0 MB.
+    // 1 MB at 100 ms: too soon, nothing shown yet. 1 MB more at 300 ms: 2,000,000 of 4,000,000 bytes, 1.91 of 3.81 MiB.
     t = 100;
     feed!.enqueue(new Uint8Array(1_000_000));
     await settle();
@@ -118,7 +118,7 @@ describe('card screen', () => {
     feed!.enqueue(new Uint8Array(1_000_000));
     await settle();
     expect([bar().value, bar().max]).toEqual([2_000_000, 4_000_000]);
-    expect(v.el.querySelector('.progress')!.textContent).toContain('0 of 1 files · 2.0 of 4.0 MB · BIG.WAV');
+    expect(v.el.querySelector('.progress')!.textContent).toContain('0 of 1 files · 1.9 MB of 3.8 MB · BIG.WAV');
     const live = [...v.el.querySelectorAll('[aria-live]')].find((e) => e.closest('.progress'))!;
     expect(live.textContent).toBe('');
     v.dispose();

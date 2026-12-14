@@ -7,7 +7,7 @@
  * The meta record of a card backup says `archive: true`; one without it was saved with base64 files by an earlier
  * version and is refused (OLD_CARD_TEXT). Records of another schema version are not loaded (Core spec §4.7).
  */
-import { hashBlob, openZip, storeDelete, storeGet, storeGetBlob, storeKeys, storePut, storeWrite } from '@miditools/core';
+import { crc32Blob, openZip, storeDelete, storeGet, storeGetBlob, storeKeys, storePut, storeWrite } from '@miditools/core';
 import { ChangedFileError } from './folder-backup';
 import { cardFilesOf, checkManifest, MTLIB_SCHEMA_VERSION, MTLIB_ZIP_LIMITS, writeMtlib, type Backup, type BackupManifest } from './mtlib';
 
@@ -58,9 +58,10 @@ export const newBackupId = (created: string) => `${created.replace(/[^0-9]/g, ''
 /**
  * Saves a backup; resolves to its id. A card backup goes in one write, its .mtlib Blob and its meta record together;
  * core refuses it with StorageFullError, writing nothing, when the browser says there is no room. Then what was stored
- * is read back and hashed against the digests taken when the files were read (`onCheck` gets the bytes so far, of
- * all): a picked file that changed in between would otherwise be kept with the old file's hash. On a mismatch the
- * backup is deleted and it rejects with ChangedFileError.
+ * is read back and each file's CRC-32 and size compared with those taken when it was read (`onCheck` gets the bytes
+ * so far, of all): a picked file that changed in between would otherwise be kept with the old file's hash. A CRC-32
+ * catches any change of a few bytes and costs a fraction of a SHA-256; import checks the SHA-256 itself, where the
+ * file comes from outside. On a mismatch the backup is deleted and it rejects with ChangedFileError.
  */
 export async function saveBackup(b: Backup, opts: { id?: string; onCheck?: (bytesDone: number, bytesTotal: number) => void } = {}): Promise<string> {
   const id = opts.id ?? newBackupId(b.manifest.created);
@@ -126,7 +127,7 @@ function parseRaw(text: string, manifest: BackupManifest): Parsed<Map<string, Ui
   }
 }
 
-/** Each card file as stored, streamed through hashBlob and compared with the digest it was backed up with. */
+/** Each card file as stored, streamed through crc32Blob and compared with the CRC-32 and size it was backed up with. */
 async function checkStored(id: string, b: Backup, onCheck?: (bytesDone: number, bytesTotal: number) => void): Promise<void> {
   const zip = await storeGetBlob(NS, ZIP + id);
   if (!zip) throw new Error('This backup was not found in storage right after it was saved.');
@@ -135,13 +136,14 @@ async function checkStored(id: string, b: Backup, onCheck?: (bytesDone: number, 
   let done = 0;
   for (const f of b.manifest.files ?? []) {
     const want = b.cards.get(f.file)?.digest;
-    const got = await hashBlob(stored.get(f.file)!.data, {
+    const data = stored.get(f.file)!.data;
+    const crc = await crc32Blob(data, {
       onBytes: (n) => {
         done += n;
         onCheck?.(done, total);
       },
     });
-    if (!want || got.sha256 !== want.sha256 || got.crc32 !== want.crc32 || got.size !== want.size) throw new ChangedFileError(f.path);
+    if (!want || crc !== want.crc32 || data.size !== want.size) throw new ChangedFileError(f.path);
   }
 }
 
