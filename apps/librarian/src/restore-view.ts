@@ -6,6 +6,7 @@
 import { PROFILES_VERSION } from '@miditools/core';
 import type { DeviceProfile } from '@miditools/core';
 import { h } from '@miditools/ui';
+import { deviceChannel, usesChannel } from './channel';
 import { labelFor, state, type Ctx, type Device } from './common';
 import { DEMO_PROFILE } from './demo';
 import { loadBackup, saveBackup } from './library';
@@ -24,7 +25,7 @@ import {
   type RestoreOutcome,
   type RestoreSource,
 } from './restore';
-import { tally } from './summary';
+import { channelHint, tally } from './summary';
 import { slotKey, slotsOf, typeWord, type ReadableType, type SlotRef } from './slots';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -48,6 +49,8 @@ export class RestoreView {
   private prepared: Prepared | null = null;
   private disposed = false;
   private unplugged = false;
+  /** The MIDI channel the device's SysEx carries, as picked on its screen; undefined when its recipes have none. */
+  private channel: number | undefined;
   private unlisten: () => void = () => {};
   private readonly check = h('button', { class: 'btn', type: 'button', onclick: () => void this.dryRun() }, 'Check what will change');
   private readonly stopBtn = h('button', { class: 'btn', type: 'button', hidden: true, onclick: () => this.stop?.abort() }, 'Stop');
@@ -89,6 +92,7 @@ export class RestoreView {
       return;
     }
     const { sources, unusable } = await backupSources(b, this.types);
+    this.channel = usesChannel(this.types) ? await deviceChannel(d) : undefined;
     if (this.disposed) return;
     this.unlisten = this.ctx.onPortsChange(() => this.checkPlugged());
     const slotOptions = (t: SlotRef['type']) => slotsOf(this.types.find((x) => x.type === t)!);
@@ -106,6 +110,7 @@ export class RestoreView {
       back,
       h('h1', {}, `Restore · ${d.name}`),
       h('p', { class: 'dim' }, `From the backup of ${when(m.created)}${m.note ? ` · ${m.note}` : ''}${m.tags.length ? ` · tags: ${m.tags.join(', ')}` : ''}`),
+      ...(this.channel !== undefined ? [h('p', { class: 'channel-used' }, `Uses MIDI channel ${this.channel}, as picked on the device screen.`)] : []),
       h('p', {}, 'Tick what to restore. Each goes back to its own slot unless you pick another. Nothing is written until you have seen what will change and confirmed.'),
       ...(unusable.length ? [state('Some slots of this backup can’t be restored', unusable.map((u) => `${this.label(u)}: ${u.reason}.`))] : []),
       h(
@@ -204,6 +209,7 @@ export class RestoreView {
       prepared = await prepareRestore(d.ports, this.types, entries, {
         untested,
         deviceId: d.deviceId,
+        channel: this.channel,
         clock: this.ctx.clock,
         timeoutMs: this.ctx.replyTimeoutMs(),
         signal: stop.signal,
@@ -244,6 +250,7 @@ export class RestoreView {
         state('The restore can’t start', [
           `The device did not give up ${pr.blocked.map((b) => `${this.label(b)} (${b.reason})`).join(', ')}, so ${n === 1 ? 'that slot' : 'those slots'} can’t be backed up first. A restore never writes a slot without a backup of it.`,
           'Nothing was written. Check that the device is connected both ways and allows SysEx dumps, then check again.',
+          ...(this.channel !== undefined ? [channelHint(this.channel)] : []),
         ]),
       );
       return;
@@ -339,6 +346,7 @@ export class RestoreView {
         created: new Date().toISOString(),
         note: `Made before restoring from the backup of ${when(m.created)}.`,
         deviceId: d.deviceId,
+        channel: this.channel,
         clock: this.ctx.clock,
         timeoutMs: this.ctx.replyTimeoutMs(),
         signal: stop.signal,
