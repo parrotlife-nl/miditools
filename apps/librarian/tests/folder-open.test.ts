@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+/**
+ * The Devices screen's folder section: a folder opened with the button or dragged onto the drop zone opens the card
+ * screen with core's FolderTree, unreadable parts included; a drop that is not one folder, and an empty folder from the
+ * file input, say why. Folders and drops are core's simulated ones; expected values by hand.
+ */
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { simulatedDrop, simulatedFolder, SIMULATED_FOLDER_NAME, type DeviceProfile } from '@miditools/core';
+import type { OpenCard } from '../src/card-view';
+import { folderSection, guardWindowDrops } from '../src/folder-open';
+import { testProfile } from './helpers';
+
+const text = (s: string) => new TextEncoder().encode(s);
+const flush = async () => {
+  for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 0));
+};
+
+function harness(picker?: Parameters<typeof folderSection>[0]['picker']) {
+  const profile: DeviceProfile = { ...testProfile(8), id: 'cardbox', model: 'Cardbox' };
+  const opened: OpenCard[] = [];
+  const el = folderSection({ profiles: Promise.resolve([profile]), choice: null, onChoice: () => {}, onOpen: (c) => opened.push(c), picker });
+  document.body.replaceChildren(el);
+  const zone = el.querySelector<HTMLElement>('.drop-zone')!;
+  const drop = (data: DataTransfer | null) => {
+    const e = new Event('drop', { cancelable: true });
+    Object.defineProperty(e, 'dataTransfer', { value: data });
+    zone.dispatchEvent(e);
+    return e;
+  };
+  return { el, opened, profile, drop, zone };
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('folder section', () => {
+  test('the button opens a picked folder with unreadable parts, not refusing it: they come along as failed', async () => {
+    const files = [{ path: 'A.PRM', data: text('abc') }, { path: 'LOCKED/B.PRM', data: text('abc') }];
+    const h = harness(simulatedFolder(files, { unreadable: { 'LOCKED/': 'NotAllowedError' } }));
+    await flush();
+    h.el.querySelector('button')!.click();
+    await flush();
+    expect(h.opened).toHaveLength(1);
+    expect(h.opened[0]!.profile).toBe(h.profile);
+    expect(h.opened[0]!.picked.files.map((f) => f.path)).toEqual(['A.PRM']);
+    expect(h.opened[0]!.picked.failed).toEqual([{ path: 'LOCKED/', error: 'NotAllowedError' }]);
+    expect(h.el.querySelector('[role=alert]')!.textContent).toBe('');
+  });
+
+  test('a folder dropped on the drop zone opens the same way, read in the handler before the browser empties the drop', async () => {
+    const h = harness();
+    await flush();
+    const data = simulatedDrop([{ path: 'SYNTHS/SYNT001.XML', data: text('abc') }], { unreadable: { 'KITS/': 'NotReadableError' } });
+    // As in a browser: once the drop handler returns, the drop's items are gone.
+    let gone = false;
+    const items = data.items;
+    const fleeting = { get items() { return gone ? Object.assign([], { length: 0 }) : items; } } as unknown as DataTransfer;
+    const e = h.drop(fleeting);
+    gone = true;
+    expect(e.defaultPrevented).toBe(true);
+    await flush();
+    expect(h.opened).toHaveLength(1);
+    expect(h.opened[0]!.profile).toBe(h.profile);
+    expect(h.opened[0]!.picked.name).toBe(SIMULATED_FOLDER_NAME);
+    expect(h.opened[0]!.picked.files.map((f) => f.path)).toEqual(['SYNTHS/SYNT001.XML']);
+    expect(h.opened[0]!.picked.failed).toEqual([{ path: 'KITS/', error: 'NotReadableError' }]);
+  });
+
+  test('a drop of a single file, of two folders, or of nothing says to drop one folder, and opens nothing', async () => {
+    const h = harness();
+    await flush();
+    const fileEntry = { isFile: true, isDirectory: false, name: 'A.PRM' };
+    const one = { items: Object.assign([{ kind: 'file', type: '', webkitGetAsEntry: () => fileEntry }], { length: 1 }) } as unknown as DataTransfer;
+    const folder = simulatedDrop([{ path: 'A.PRM', data: text('a') }]).items[0]!;
+    const two = { items: Object.assign([folder, folder], { length: 2 }) } as unknown as DataTransfer;
+    for (const data of [one, two, null]) {
+      h.el.querySelector('[role=alert]')!.replaceChildren();
+      h.drop(data);
+      await flush();
+      expect(h.el.querySelector('[role=alert] h2')!.textContent).toBe('Drop one folder');
+      expect(h.el.querySelector('[role=alert] p')!.textContent).toBe('Drop one folder here, the card or drive itself or a folder on it: not single files, and not several at once.');
+    }
+    expect(h.opened).toEqual([]);
+  });
+
+  test('an empty folder picked through the file input (no folder picker in this browser) says so', async () => {
+    // jsdom has no showDirectoryPicker, so core uses the webkitdirectory input; picking an empty folder gives no files.
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+      this.dispatchEvent(new Event('change'));
+    });
+    const h = harness();
+    await flush();
+    h.el.querySelector('button')!.click();
+    await flush();
+    expect(h.opened).toEqual([]);
+    expect(h.el.querySelector('[role=alert] h2')!.textContent).toBe('The folder could not be opened');
+    expect(h.el.querySelector('[role=alert] p')!.textContent).toBe('This folder is empty: nothing to back up.');
+  });
+
+  test('an empty folder from the folder picker or a drop says so too, and opens nothing', async () => {
+    const h = harness(simulatedFolder([]));
+    await flush();
+    h.el.querySelector('button')!.click();
+    await flush();
+    expect(h.el.querySelector('[role=alert] h2')!.textContent).toBe('The folder could not be opened');
+    expect(h.el.querySelector('[role=alert] p')!.textContent).toBe('This folder is empty: nothing to back up.');
+    h.el.querySelector('[role=alert]')!.replaceChildren();
+    h.drop(simulatedDrop([]));
+    await flush();
+    expect(h.el.querySelector('[role=alert] p')!.textContent).toBe('This folder is empty: nothing to back up.');
+    expect(h.opened).toEqual([]);
+  });
+
+  test('the window guard takes drags and drops beside the zone, and is gone once removed', () => {
+    const fire = (type: string) => {
+      const e = new Event(type, { cancelable: true, bubbles: true });
+      document.body.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect([fire('dragover'), fire('drop')]).toEqual([false, false]);
+    const unguard = guardWindowDrops(window);
+    expect([fire('dragover'), fire('drop')]).toEqual([true, true]);
+    unguard();
+    expect([fire('dragover'), fire('drop')]).toEqual([false, false]);
+  });
+
+  test('the button stays the way in for keyboard and screen-reader users; the drop zone takes no focus', async () => {
+    const h = harness();
+    expect(h.el.querySelector('button')!.textContent).toBe('Open an SD card or drive folder');
+    expect(h.zone.hasAttribute('tabindex')).toBe(false);
+  });
+});

@@ -5,7 +5,7 @@
 import { PROFILES_VERSION } from '@miditools/core';
 import { h } from '@miditools/ui';
 import { channelHelp, deviceChannel, setDeviceChannel, usesChannel } from './channel';
-import { labelFor, state, type Ctx, type Device } from './common';
+import { labelFor, shownNotes, state, type Ctx, type Device } from './common';
 import { missingSlots, runBackup, type BackupResult, type SlotState } from './backup';
 import { runSummary } from './summary';
 import { DEMO_PROFILE } from './demo';
@@ -88,7 +88,7 @@ export class DeviceView {
       );
       this.channel = select;
     }
-    const checklist = p.storage?.checklist ?? [];
+    const checklist = shownNotes(p.storage?.checklist);
     this.el.replaceChildren(
       ...head,
       h('p', { class: 'dim' }, `${p.manufacturer} ${p.model}${d.firmware ? ` · firmware ${d.firmware}` : ''}${d.simulated ? ' · simulated in this page' : ''}`),
@@ -265,7 +265,7 @@ export class DeviceView {
   private async finish(r: BackupResult, slots: SlotRef[]): Promise<void> {
     const d = this.device;
     const p = d.profile!;
-    const sum = runSummary(r, slots, (s) => labelFor(p, s), { unplugged: this.unplugged, checklist: p.storage?.checklist, channel: this.channelUsed() });
+    const sum = runSummary(r, slots, (s) => labelFor(p, s), { unplugged: this.unplugged, checklist: shownNotes(p.storage?.checklist), channel: this.channelUsed() });
     // Tick the failed slots, ready for another try.
     for (const c of this.cells.values()) c.box.checked = r.failed.some((f) => slotKey(f) === slotKey(c.ref));
     this.updateSelected();

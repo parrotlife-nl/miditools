@@ -18,7 +18,7 @@ import { backupView, compareView, libraryView } from './library-view';
 import { writeMtlib, type Backup } from './mtlib';
 import { readableTypes, typeWord } from './slots';
 import { CardView, type OpenCard } from './card-view';
-import { pickFolder } from './folder-backup';
+import { folderSection, guardWindowDrops } from './folder-open';
 import { hasFilesRoute } from './layout';
 import { state, type Ctx, type Device } from './common';
 
@@ -92,6 +92,8 @@ export class App {
   private main = h('main', { id: 'main', tabindex: -1 });
   private statusMsg = h('span', { class: 'msg', role: 'status', 'aria-live': 'polite' });
   private unsubscribe: (() => void)[] = [];
+  /** Removes the window's drop guard (guardWindowDrops); set while the Devices screen is shown. */
+  private unguardDrops: (() => void) | null = null;
   /** Bumped on every route change, so a slow load never paints over a newer screen. */
   private ticket = 0;
   private readonly onHash = () => {
@@ -192,6 +194,8 @@ export class App {
     this.top.removeEventListener('click', this.onTopClick);
     for (const u of this.unsubscribe) u();
     this.unsubscribe = [];
+    this.unguardDrops?.();
+    this.unguardDrops = null;
     this.view?.dispose();
     this.view = null;
     this.hub.remove(this.demo.output);
@@ -359,6 +363,8 @@ export class App {
     const ticket = ++this.ticket;
     this.view?.dispose();
     this.view = null;
+    this.unguardDrops?.();
+    this.unguardDrops = null;
     const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
     const page = parts[0] || 'devices';
     const show = (el: HTMLElement) => {
@@ -393,7 +399,10 @@ export class App {
     } else if (page === 'library') libraryView(this.ctx, (focus) => this.route(focus)).then(show, fail);
     else if (page === 'backup') backupView(this.ctx, parts[1] ?? '').then(show, fail);
     else if (page === 'compare') compareView(this.ctx, parts[1] ?? '', parts[2] ?? '').then(show, fail);
-    else this.renderDevices();
+    else {
+      this.unguardDrops = guardWindowDrops(window);
+      this.renderDevices();
+    }
   }
 
   private renderDevices(): void {
@@ -451,46 +460,18 @@ export class App {
     );
   }
 
-  /**
-   * Open an SD card or drive folder (Librarian proposal §9): the device it is from, then the folder. The picker opens
-   * straight from the click, as browsers require; the device list is loaded before, so the click awaits nothing first.
-   */
+  /** Open an SD card or drive folder (Librarian proposal §9): the device it is from, then the folder (see folderSection). */
   private folderSection(): HTMLElement {
-    const pick = h('select', { id: 'card-device', 'aria-label': 'Which device is the folder from?' }, h('option', { value: '' }, 'Any device (whole folder)'));
-    const notice = h('div', { role: 'alert' });
-    let list: DeviceProfile[] = [];
-    void this.folderProfiles().then((ps) => {
-      list = ps;
-      pick.replaceChildren(...ps.map((p) => h('option', { value: p.id }, `${p.manufacturer} ${p.model}`)), h('option', { value: '' }, 'Any device (whole folder)'));
-      pick.value = this.cardChoice ?? ps[0]?.id ?? '';
-    });
-    pick.addEventListener('change', () => (this.cardChoice = pick.value));
-    const open = h('button', {
-      class: 'btn',
-      type: 'button',
-      onclick: () => {
-        const profile = list.find((p) => p.id === pick.value) ?? null;
-        this.cardChoice = pick.value;
-        notice.replaceChildren();
-        pickFolder().then(
-          (picked) => {
-            if (!picked) return;
-            this.card = { profile, picked };
-            if (this.page() === 'card') this.route();
-            else this.ctx.go('#/card');
-          },
-          (e: unknown) => notice.replaceChildren(state('The folder could not be opened', [message(e)])),
-        );
+    return folderSection({
+      profiles: this.folderProfiles(),
+      choice: this.cardChoice,
+      onChoice: (id) => (this.cardChoice = id),
+      onOpen: (card) => {
+        this.card = card;
+        if (this.page() === 'card') this.route();
+        else this.ctx.go('#/card');
       },
-    }, 'Open an SD card or drive folder');
-    return h(
-      'section',
-      { class: 'group cards' },
-      h('h2', {}, 'SD cards and drive folders'),
-      h('p', { class: 'dim' }, 'Devices that keep their memory on a card, or show up as a USB drive in a backup mode: pick the device, then open the card or drive. The whole folder is kept byte for byte.'),
-      h('div', { class: 'actions' }, pick, open),
-      notice,
-    );
+    });
   }
 
   /**

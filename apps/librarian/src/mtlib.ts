@@ -77,10 +77,23 @@ export interface ManifestFile {
   file: string;
 }
 
-/** A file of the folder the browser could not read. */
+/** A file of the folder the browser could not read, or a subfolder it could not list (see FOLDER_NOT_LISTED). */
 export interface ManifestFailedFile {
   path: string;
   reason: string;
+}
+
+/**
+ * Why a file was left out of a card backup: unsafe-name, its path can't be kept (see pathProblem); case-clash, another
+ * file kept has the same name but for case or Unicode form, which a memory card can't hold side by side.
+ */
+export type SkipReason = 'unsafe-name' | 'case-clash';
+
+/** A file of the folder left out of the backup. Its path is for display only: never extracted, never written to. */
+export interface ManifestSkippedFile {
+  /** As the browser gave it, made displayable (see skippedPath). */
+  path: string;
+  reason: SkipReason;
 }
 
 export interface BackupManifest {
@@ -104,20 +117,34 @@ export interface BackupManifest {
   files?: ManifestFile[];
   /** Route files: files that could not be read; present only when there were any. */
   failedFiles?: ManifestFailedFile[];
+  /** Route files: files left out of the backup; present only when there were any. */
+  skippedFiles?: ManifestSkippedFile[];
 }
+
+/**
+ * How a failed entry's reason starts when it is a subfolder the browser could not list, kept under its path without a
+ * trailing "/" (mtlib.schema.json's paths have none): none of its files is in the backup, and compare counts every file
+ * under it as not read.
+ */
+export const FOLDER_NOT_LISTED = 'a folder that could not be listed';
+
+/** Whether a failed entry is a subfolder the browser could not list. */
+export const isUnlistedFolder = (f: ManifestFailedFile) => f.reason.startsWith(FOLDER_NOT_LISTED + ':');
 
 /** Where a card file is kept in the ZIP. */
 export const FILES_DIR = 'raw/files/';
 
 /**
  * Why a path can't be a card file's path, or null: it must be "/"-separated from the folder's root, with no leading or
- * trailing "/", no empty, "." or ".." segment and no backslash, so it can never land outside a folder it is copied to.
+ * trailing "/", no empty, "." or ".." segment and no backslash, so it can never land outside a folder it is copied to,
+ * and no control character (U+0000–U+001F, U+007F), which no card file system can hold.
  */
 export function pathProblem(path: string): string | null {
   if (!path) return 'it is empty';
   if (path.includes('\\')) return 'it has a backslash';
   if (path.startsWith('/')) return 'it starts with /';
   if (path.endsWith('/')) return 'it ends with /';
+  if (/[\u0000-\u001f\u007f]/.test(path)) return 'it has a control character';
   const segs = path.split('/');
   if (segs.includes('')) return 'it has an empty folder name';
   if (segs.some((s) => s === '.' || s === '..')) return 'it has a . or .. folder';
@@ -207,8 +234,9 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 /**
  * Checks a manifest: the envelope first, in the Librarian's words (another kind or schema version is refused, never
  * converted: Core spec §4.7), then core's mtlib.schema.json, then what the schema can't say: a created that parses as
- * a date, one entry per slot, one entry per file (items and kept originals); for a card, its files only on a card
- * backup, each kept at raw/files/ + its path, no path twice ignoring case. Files in the ZIP and the hashes of
+ * a date, one entry per slot, one entry per file (items and kept originals); for a card, its files (read, failed and
+ * skipped) only on a card backup, each read one kept at raw/files/ + its path, no path twice ignoring case among the
+ * read and failed ones (skipped ones are left out of that check: a case clash matches a kept name by definition). Files in the ZIP and the hashes of
  * originals and card files are checked by readMtlib.
  */
 export function checkManifest(v: unknown): BackupManifest {
@@ -246,9 +274,10 @@ export function checkManifest(v: unknown): BackupManifest {
   if (m.route === 'files') {
     if (!m.files) bad('a card backup without its list of files');
     if (m.items.length) bad('a card backup with slots');
-  } else if (m.files || m.failedFiles || m.folder !== undefined) bad('files of a card in a backup that is not of a card');
+  } else if (m.files || m.failedFiles || m.skippedFiles || m.folder !== undefined) bad('files of a card in a backup that is not of a card');
   // FAT cards keep one file for two names that differ only in case, and compare matches by nameKey (also Unicode
-  // NFC), so such a pair can't be put back and compare would show only one of them.
+  // NFC), so such a pair can't be put back and compare would show only one of them. Read and failed files share one
+  // set of names; skipped ones are not in it, since a case clash is a skipped name matching a kept one.
   const seenPath = new Set<string>();
   (m.files ?? []).forEach((f, i) => {
     const why = pathProblem(f.path);
@@ -256,6 +285,11 @@ export function checkManifest(v: unknown): BackupManifest {
     if (f.file !== FILES_DIR + f.path) bad(`file ${i + 1} is not kept at ${FILES_DIR}${f.path}`);
     const key = nameKey(f.path);
     if (seenPath.has(key)) bad(`file ${i + 1} repeats a path listed before it, ignoring case and Unicode form (${f.path})`);
+    seenPath.add(key);
+  });
+  (m.failedFiles ?? []).forEach((f, i) => {
+    const key = nameKey(f.path);
+    if (seenPath.has(key)) bad(`file not read ${i + 1} repeats a path listed before it, ignoring case and Unicode form (${f.path})`);
     seenPath.add(key);
   });
   return m;

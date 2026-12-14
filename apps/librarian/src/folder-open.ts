@@ -1,0 +1,100 @@
+/**
+ * The Devices screen's "SD cards and drive folders" section (Librarian proposal §9): the device a folder is from, then
+ * the folder, opened with the button (the browser's folder picker, from the click, before any other await) or dragged
+ * onto the drop zone. The button stays the way in for keyboard and screen-reader users; the drop zone is an extra.
+ */
+import { readDroppedTree, readFolderTree, type DeviceProfile, type FolderPicker, type FolderTree } from '@miditools/core';
+import { h } from '@miditools/ui';
+import type { OpenCard } from './card-view';
+import { state } from './common';
+
+/** Core's error name for an empty folder picked through the file input, which can't name an empty folder. */
+const EMPTY_FOLDER = 'EmptyFolderError';
+
+export const EMPTY_FOLDER_TEXT = 'This folder is empty: nothing to back up.';
+export const DROP_ONE_FOLDER_TEXT = 'Drop one folder here, the card or drive itself or a folder on it: not single files, and not several at once.';
+
+/** Why a folder could not be opened, in the musician's words. */
+export function openFailureText(e: unknown): string {
+  if ((e as { name?: string } | null)?.name === EMPTY_FOLDER) return EMPTY_FOLDER_TEXT;
+  return e instanceof Error ? e.message : String(e);
+}
+
+/**
+ * While the Devices screen is shown: a folder dropped just beside the drop zone would make the browser leave the page
+ * to show it, losing what the page holds, so drags and drops anywhere on the window are taken by the page. Returns the
+ * function that removes the listeners again.
+ */
+export function guardWindowDrops(win: Window): () => void {
+  const take = (e: Event) => e.preventDefault();
+  win.addEventListener('dragover', take);
+  win.addEventListener('drop', take);
+  return () => {
+    win.removeEventListener('dragover', take);
+    win.removeEventListener('drop', take);
+  };
+}
+
+export interface FolderSectionOptions {
+  /** Profiles with a card or drive folder route, for the device choice. */
+  profiles: Promise<DeviceProfile[]>;
+  /** The device picked before ('' for any device); null picks the first. */
+  choice: string | null;
+  onChoice(id: string): void;
+  /** A folder was read: open its screen. */
+  onOpen(card: OpenCard): void;
+  /** What the button opens; the browser's folder picker when absent (a simulated one in tests). */
+  picker?: FolderPicker;
+}
+
+export function folderSection(o: FolderSectionOptions): HTMLElement {
+  const pick = h('select', { id: 'card-device', 'aria-label': 'Which device is the folder from?' }, h('option', { value: '' }, 'Any device (whole folder)'));
+  const notice = h('div', { role: 'alert' });
+  let list: DeviceProfile[] = [];
+  void o.profiles.then((ps) => {
+    list = ps;
+    pick.replaceChildren(...ps.map((p) => h('option', { value: p.id }, `${p.manufacturer} ${p.model}`)), h('option', { value: '' }, 'Any device (whole folder)'));
+    pick.value = o.choice ?? ps[0]?.id ?? '';
+  });
+  pick.addEventListener('change', () => o.onChoice(pick.value));
+  /** Takes the device as it is when the folder is chosen, and waits for the read. */
+  const read = (reading: Promise<FolderTree | null>, none?: () => void) => {
+    const profile = list.find((p) => p.id === pick.value) ?? null;
+    o.onChoice(pick.value);
+    notice.replaceChildren();
+    reading.then(
+      (picked) => {
+        if (!picked) return none?.();
+        // The folder picker and a drop give an empty folder as an empty tree; the file input throws EmptyFolderError.
+        if (!picked.files.length && !picked.failed.length) return notice.replaceChildren(state('The folder could not be opened', [EMPTY_FOLDER_TEXT]));
+        o.onOpen({ profile, picked });
+      },
+      (e: unknown) => notice.replaceChildren(state('The folder could not be opened', [openFailureText(e)])),
+    );
+  };
+  const open = h('button', { class: 'btn', type: 'button', onclick: () => read(readFolderTree(o.picker)) }, 'Open an SD card or drive folder');
+  const zone = h('div', { class: 'drop-zone dim' }, 'Or drag the card’s folder here from your file manager.');
+  zone.addEventListener('dragover', (e) => {
+    // Without this the browser opens the dropped item itself instead of handing it to the page.
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    zone.classList.add('over');
+  });
+  zone.addEventListener('dragleave', () => zone.classList.remove('over'));
+  zone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    zone.classList.remove('over');
+    // readDroppedTree first, before anything awaits: the browser empties the drop's items once the handler yields.
+    const reading = e.dataTransfer ? readDroppedTree(e.dataTransfer) : Promise.resolve(null);
+    read(reading, () => notice.replaceChildren(state('Drop one folder', [DROP_ONE_FOLDER_TEXT])));
+  });
+  return h(
+    'section',
+    { class: 'group cards' },
+    h('h2', {}, 'SD cards and drive folders'),
+    h('p', { class: 'dim' }, 'Devices that keep their memory on a card, or show up as a USB drive in a backup mode: pick the device, then open the card or drive. The whole folder is kept byte for byte.'),
+    h('div', { class: 'actions' }, pick, open),
+    zone,
+    notice,
+  );
+}

@@ -146,3 +146,49 @@ test('a folder for Any device is kept whole, without a layout check', async ({ p
   await expect(page.getByRole('heading', { level: 1, name: /^Any device \(whole folder\) · / })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Files in a' })).toContainText('b.txt');
 });
+
+test('a card folder dragged onto the drop zone opens the card screen as the picker does', async ({ page, browserName }, info) => {
+  // Chromium's DevTools protocol drops real paths, folders too, as a file manager does; other browsers have no such way.
+  test.skip(browserName !== 'chromium', 'needs the DevTools protocol to drop a folder');
+  const dir = writeCard(info.outputPath('DROPPED'), new Map([[`${BASE}/SYSTEM.PRM`, fill(1000, 3000)], [`${BASE}/KIT/KIT001.PRM`, fill(4000, 1001)]]));
+  await page.goto('/librarian/');
+  const pick = page.getByRole('combobox', { name: 'Which device is the folder from?' });
+  await expect(pick.getByRole('option', { name: 'Roland TR-8S' })).toBeAttached();
+  await pick.selectOption({ label: 'Roland TR-8S' });
+  const box = (await page.getByText('Or drag the card’s folder here from your file manager.').boundingBox())!;
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const cdp = await page.context().newCDPSession(page);
+  const data = { items: [], files: [dir], dragOperationsMask: 1 };
+  for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await cdp.send('Input.dispatchDragEvent', { type, ...at, data });
+  await expect(page.getByRole('heading', { level: 1, name: 'Roland TR-8S · DROPPED' })).toBeVisible();
+  await expect(page.getByText('2 files, 5.0 KB in the folder you picked.')).toBeVisible();
+  await page.getByRole('button', { name: 'Back up this folder' }).click();
+  await expect(page.getByRole('heading', { name: '2 files, 5.0 KB backed up' })).toBeFocused();
+});
+
+test('an empty folder picked through the file input says there is nothing to back up', async ({ page }, info) => {
+  const dir = info.outputPath('EMPTY');
+  mkdirSync(dir, { recursive: true });
+  await page.goto('/librarian/');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open an SD card or drive folder' }).click()]);
+  await chooser.setFiles(dir);
+  await expect(page.getByRole('alert')).toContainText('This folder is empty: nothing to back up.');
+});
+
+test('while the Devices screen is shown a drop beside the drop zone stays in the page; on another screen the guard is gone', async ({ page }) => {
+  await page.goto('/librarian/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Devices' })).toBeVisible();
+  const taken = () =>
+    page.evaluate(() => ['dragover', 'drop'].map((type) => {
+      const e = new Event(type, { cancelable: true, bubbles: true });
+      document.body.dispatchEvent(e);
+      return e.defaultPrevented;
+    }));
+  expect(await taken()).toEqual([true, true]);
+  await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Library' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+  expect(await taken()).toEqual([false, false]);
+  await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Devices' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Devices' })).toBeVisible();
+  expect(await taken()).toEqual([true, true]);
+});
