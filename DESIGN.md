@@ -22,7 +22,7 @@ The rules every piece of UI follows. Source: proposal §5.9. Review on screensho
 | `--text-dim` | `#9aa0a8` | Secondary text |
 | `--paper` | `#ffffff` | Score paper |
 | `--ink` | `#000000` | Score ink |
-| `--accent` | `#e5484d` | **Only** record and "active" (record button, armed, playing cursor, selected note) |
+| `--accent` | `#e5484d` | **Only** record, "active" (record button, armed, playing cursor, selected note), writing to a device, and anything needing attention (Core and conventions §7); never colour alone |
 | `--data` | `#4ea1ff` | The one data colour: charts, meters, readouts, piano-roll notes in tools |
 | `--focus` | `#7aa7ff` | Keyboard focus ring (accessibility, not decoration) |
 
