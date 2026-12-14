@@ -4,7 +4,9 @@
  * end-to-end tests with the simulated player (hardware timestamps are real time, so that is for simulated ports only).
  */
 import {
+  GRADE_WINDOWS,
   MidiHub,
+  STRICTNESS,
   SimulatedPlayer,
   Synth,
   barSeries,
@@ -36,7 +38,7 @@ import {
 import { exportReminderBanner, formatBytes, h, mountShelf, mountStorageView, noteName, putOnShelfButton, select, type ShelfView } from '@miditools/ui';
 import { TAP_CLICKS, TapTest, type TapResult } from './calibration/taptest';
 import { takeEvents } from './files';
-import { TEMPO_MAX_PCT, TEMPO_MIN_PCT, clampTempoPct, nextTempoPct, type Key, type Subdivision, type TakeResult, type WaitResult } from './judge';
+import { TEMPO_MAX_PCT, TEMPO_MIN_PCT, clampTempoPct, grooveSteps, nextTempoPct, type Key, type Subdivision, type TakeResult, type WaitResult } from './judge';
 import { playedNotes, progressFile, parseProgress, takeBars, takeCsv, takeJson, takeMidi } from './progress/exports';
 import { contentHash, gridKey, isWaitResult, judgeData, pieceKey, summarize, summarizeWait, type FullTake, type PieceHistory, type PieceSettings, type TakeMeta, type TakeSummary } from './progress/record';
 import { ProgressError, loadFullTakes, loadHistory, loadSettings, mergeAll, readAll, saveSettings, saveTake } from './progress/store';
@@ -55,6 +57,7 @@ import { draw, readPalette, type Palette } from './view/falling';
 import { fitRange, keyboard, lanes, type Column } from './view/geometry';
 import { NotationView } from './view/notationview';
 import { NOTATION_MARK } from './view/notation';
+import { grooveStrip } from './view/groovestrip';
 
 type Mode = 'notes' | 'timing';
 const BROWSER = 'browser';
@@ -1836,7 +1839,24 @@ export class App {
             h('tbody', {}, ...rep.groups.map((g) => h('tr', {}, h('th', { scope: 'row' }, g.name), h('td', { class: 'num' }, String(g.notes)), h('td', {}, g.tightness), h('td', { class: 'num' }, g.spread), h('td', { class: 'num' }, g.pushPull)))),
           )
         : null,
+      this.grooveStripOf(last.result, (k) => (drums ? (names.get(Number(k)) ?? String(k)) : noteName(Number(k)))),
     ));
+  }
+
+  /** The groove strip (§6.1, §10) for a drum part or a take against the grid; null for any other part. */
+  private grooveStripOf(result: TakeResult, nameOf: (k: Key) => string): HTMLElement | null {
+    const grid = this.transport.setup?.grid ?? null;
+    if (!grid && !this.drums) return null;
+    const meters = grid ? [] : this.barMeters(Math.max(0, ...result.notes.map((n) => n.expected.bar)));
+    const g = grooveSteps(result, { grid: grid?.subdivision, meterOf: (bar) => ({ count: meters[bar - 1]?.[0] ?? 4, unit: meters[bar - 1]?.[1] ?? 4 }) });
+    if (!g.voices.length) return null;
+    const el = h('div', { id: 'take-groove' });
+    grooveStrip(el, {
+      steps: g.steps,
+      voices: g.voices.map((v) => ({ id: String(v.key), label: nameOf(v.key), offsets: v.offsets, hits: v.hits })),
+      toleranceMs: GRADE_WINDOWS[0].upperMs * STRICTNESS[result.strictness],
+    });
+    return el;
   }
 
   /** A wait-mode take: notes only, no timing verdict (§8). */

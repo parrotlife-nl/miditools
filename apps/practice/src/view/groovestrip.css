@@ -1,0 +1,18 @@
+/* Groove strip: one column per voice, one row per step of the bar. */
+.groove-strip-wrap { overflow-x: auto; margin-top: var(--s4); }
+table.groove-strip { border-collapse: collapse; font-size: var(--fs-label); }
+table.groove-strip caption { text-align: left; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); padding-bottom: var(--s2); }
+table.groove-strip th, table.groove-strip td { padding: 2px var(--s2) 2px 0; border-bottom: 1px solid var(--line); white-space: nowrap; text-align: left; }
+table.groove-strip thead th { color: var(--text-dim); font-weight: 400; vertical-align: bottom; }
+table.groove-strip tbody th { color: var(--text-dim); font-weight: 400; font-family: var(--font-num); }
+/* a beat's first step: the count number in full text colour and a firmer line above */
+table.groove-strip tr.gs-beat > * { border-top: 1px solid var(--text-dim); }
+table.groove-strip tr.gs-beat th { color: var(--text); }
+.gs-cell { display: inline-flex; align-items: center; gap: var(--s1); }
+/* the offset as a tick on a short track: left of centre early, right late; ±2 × tolerance reaches the end */
+.gs-track { position: relative; display: inline-block; width: 24px; height: 12px; background: var(--frame-2); }
+.gs-track::before { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.gs-tick { position: absolute; top: 1px; bottom: 1px; width: 3px; margin-left: -1px; background: var(--data); }
+.gs-ms { display: inline-block; min-width: 3.5ch; text-align: right; color: var(--text); }
+.gs-out .gs-ms { font-weight: 600; }
+.gs-hits { color: var(--text-dim); }

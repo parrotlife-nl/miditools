@@ -178,6 +178,8 @@ test('goal 1: open a song, pick the bassline, play it at 70 % and see which bars
   await expect(rows).toHaveCount(1);
   await expect(rows.locator('th')).toHaveText('Bass');
   await expect(rows.locator('td').first()).toHaveText('862');
+  // No groove strip for a bass part in Notes + timing: it is for drum parts and takes against the grid.
+  await expect(panel.locator('#take-groove')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -225,11 +227,38 @@ test('goal 2: a groove on the pads against the click: tight or not, push or pull
   // Every hit played and On: every bar 100, no worst bars.
   expect(await barLabels(page)).toEqual(stripLabels({ ...want, bars: 112 }));
   await expect(panel.locator('#take-worst li')).toHaveCount(0);
+
+  // The groove strip: one column per drum, one row per 16th of the bar (the groove sits on eighths, all on 16ths).
+  // From goals.build.ts's DRUM_OFFSETS, every bar alike, so each step's mean is its one offset over 112 hits:
+  // kick +10 on 1 (eighth 0 = step 1) and +14 on 3 (eighth 4 = step 9); snare −6 on 2 (step 5) and −10 on 4
+  // (step 13); hat on every eighth i (step 2i + 1), +2 on even eighths (steps 1, 5, 9, 13), −2 on odd (3, 7, 11, 15).
+  // Take times are rounded to 0.1 ms, so the means round to these whole ms. The other steps are empty.
+  const strip = panel.locator('#take-groove table.groove-strip');
+  await expect(strip.locator('thead th')).toHaveText(['Step', ...names]);
+  await expect(strip.locator('tbody th')).toHaveText(['1', '1e', '1&', '1a', '2', '2e', '2&', '2a', '3', '3e', '3&', '3a', '4', '4e', '4&', '4a']);
+  const steps = (want: Record<number, number>) => Array.from({ length: 16 }, (_, i) => (i + 1 in want ? `${want[i + 1]}|112` : '|'));
+  const grooveWant: Record<string, Record<number, number>> = {
+    '36': { 1: 10, 9: 14 },
+    '38': { 5: -6, 13: -10 },
+    '42': { 1: 2, 3: -2, 5: 2, 7: -2, 9: 2, 11: -2, 13: 2, 15: -2 },
+  };
+  for (const k of keys) {
+    const got = await strip.locator(`td[data-voice="${k}"]`).evaluateAll((tds) => tds.map((td) => `${td.getAttribute('data-ms') ?? ''}|${td.getAttribute('data-hits') ?? ''}`));
+    expect(got, `groove of ${k}`).toEqual(steps(grooveWant[k]));
+  }
+  // Direction in text, not colour only: the kick's step 9 reads +14 ×112, the snare's step 13 −10, and a screen
+  // reader hears "14 ms late, 112 hits" and "10 ms early, 112 hits".
+  const cell = (k: string, step: number) => strip.locator(`td[data-voice="${k}"][data-step="${step}"]`);
+  await expect(cell('36', 9).locator('.gs-ms')).toHaveText('+14');
+  await expect(cell('36', 9).locator('.gs-hits')).toHaveText('×112');
+  await expect(cell('38', 13).locator('.gs-ms')).toHaveText('−10');
+  await expect(cell('36', 9).locator('.sr-only')).toHaveText('14 ms late, 112 hits');
+  await expect(cell('38', 13).locator('.sr-only')).toHaveText('10 ms early, 112 hits');
+  await expect(cell('36', 2).locator('.sr-only')).toHaveText('no hits');
+  // Every offset is within the On window (±20 ms at Normal): none is marked beyond it.
+  await expect(strip.locator('td.gs-out')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
-
-// Playwright has no test.todo: a known gap stays visible as a fixme, reported as skipped with its reason.
-test.fixme('goal 2: the groove strip (timing per step) for a drum part in the take panel (proposal §6.1, §10): not built yet', () => {});
 
 // ---- goal 3 ----
 
