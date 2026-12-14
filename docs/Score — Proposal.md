@@ -124,7 +124,7 @@ The tool should feel like music software, not a generic web app. The shared `DES
 **Design tokens (fixed in DESIGN.md)**
 
 - Two fonts at most: one quiet UI font and a monospaced font for numbers (BPM, bar counts, positions). Both are the operating system's own (`system-ui`, `ui-monospace`), so no font files are downloaded. The music font is separate and belongs to the engraver.
-- Colours per *Core and conventions* §7: one data colour (blue), one accent (amber) for record, writing to a device and anything needing attention.
+- Colours per *Core and conventions* §7: one data colour (blue), one accent (`--accent`, red) for record, writing to a device and anything needing attention.
 - A fixed spacing scale and only a few radius and shadow values.
 - Light theme for the paper; a dark frame is allowed, the score itself stays black on white so it matches the PDF.
 
