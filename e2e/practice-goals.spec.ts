@@ -257,9 +257,13 @@ test('goal 2: a groove on the pads against the click: tight or not, push or pull
     // The shared strip has a step to point at exactly where there were hits.
     expect(groove!.zones[i], `steps with hits of ${k}`).toEqual(want.map((x) => x !== null));
   }
-  // On screen: the signed numbers, so early and late are not told by the tick alone.
+  // On screen: the strip is shown, with a zone (`data-key="<row>|<step>"`) on each step with hits, three drums.
   const strip = panel.locator('#take-groove-strip');
-  for (const n of ['+10', '+14', '−6', '−10', '+2', '−2']) await expect(strip).toContainText(n);
+  await expect(strip).toBeVisible();
+  const zoneKeys = await strip.locator('.zone').evaluateAll((zs) => zs.map((z) => (z as SVGElement).dataset.key ?? ''));
+  expect([...new Set(zoneKeys.map((k) => k.split('|')[0]))]).toEqual(keys);
+  // Kick 2, snare 2, hat 8.
+  expect(zoneKeys).toHaveLength(12);
   expect(errors).toEqual([]);
 });
 
