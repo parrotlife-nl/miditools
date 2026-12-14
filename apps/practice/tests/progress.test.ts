@@ -145,6 +145,30 @@ describe('summaries and kept takes', () => {
     const again = judgeData(roundTrip(end.data), 'normal', r.base.drums);
     expect('advanced' in again && again.score).toBe(end.result.score);
   });
+
+  test('a wait-mode drum take drops crosstalk as it runs, and is judged again the same way', () => {
+    // drum-crosstalk-voices' part (1 tick = 1 ms): chords {kick 36, hat 42} at 0, {snare 38, hat} at 480,
+    // {kick, hat} at 960, {snare, hat} at 1440, ... Played (note-ons on channel 10):
+    //   0 kick 120: partial. 4 snare 36 (≤ 60, 4 ms after the kick, placed at 0 + 4; snare at 480 is 476 away): dropped.
+    //   5 hat 40: placed at 5, the hat written at 0 is within 45: kept, completes chord 1.
+    //   480 snare 100, 481 hat 80 (> 50 % of 100): chord 2. 958 hat 80, 960 kick 120: chord 3.
+    //   964 snare 36: 4 ms after the kick (and 6 after the hat, 36 ≤ 40), placed at 964 / 966, snare at 1440 far: dropped.
+    //   1440 hat 80: part of chord 4, which the take stops in. 3 chords, 6 of 6 notes, nothing wrong: 100.
+    const r = rig('drum-crosstalk-voices');
+    const on = (t: number, key: number, v: number) => ({ t, data: [0x99, key, v] });
+    const events = [on(0, 36, 120), on(4, 38, 36), on(5, 42, 40), on(480, 38, 100), on(481, 42, 80), on(958, 42, 80), on(960, 36, 120), on(964, 38, 36), on(1440, 42, 80)];
+    expect(r.base.drums).toBe(true);
+    r.transport.start({ ...r.base, wait: true, player: { port: r.base.player!.port, events } }, r.view);
+    r.clock.advanceTo(r.transport.origin + 2000);
+    r.transport.stop();
+    const end = r.ends[0];
+    if (end.kind !== 'wait') throw new Error(end.kind);
+    expect(end.partial).toBe(true);
+    expect(end.data.input).toMatchObject({ kind: 'wait', chords: 3 });
+    expect([end.result.advanced, end.result.expected, end.result.wrong, end.result.score]).toEqual([3, 6, 0, 100]);
+    expect(end.result.events.map((e) => e.kind)).toEqual(['partial', 'filtered', 'advance', 'partial', 'advance', 'partial', 'advance', 'filtered', 'done']);
+    expect(judgeData(roundTrip(end.data), 'normal', true)).toEqual(end.result);
+  });
 });
 
 // ------------------------------------------------------------------ the line
