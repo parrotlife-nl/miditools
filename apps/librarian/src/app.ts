@@ -4,7 +4,7 @@
  * demo synth and the receive-only demo FM are simulated in the page, so everything can be tried, and tested, without
  * hardware; ?simspeed=N runs them faster than real time.
  */
-import { buildStorageDump, createReceiver, download, fillStorageWrite, MidiHub, simulatedDeviceFor, noteExport, pageClock, PROFILES_VERSION, profileLoader, safeName, zipFiles } from '@miditools/core';
+import { buildStorageDump, createReceiver, download, fillStorageWrite, MidiHub, simulatedDeviceFor, noteExport, pageClock, PROFILES_VERSION, profileLoader } from '@miditools/core';
 import type { DeviceProfile, MidiInputPort, MidiOutputPort, ProfileLoader, SysexPorts, TimerClock, SysexDevice } from '@miditools/core';
 import { exportReminderBanner, h, type ExportReminderBanner } from '@miditools/ui';
 import { DEMO_DEVICE_ID, DEMO_FM_PROFILE, DEMO_PROFILE, demoProgram, demoPrograms } from './demo';
@@ -13,9 +13,10 @@ import { DeviceView } from './device-view';
 import { receiveOnlyTypes } from './receive-only';
 import { ReceiveView } from './receive-view';
 import { RestoreView } from './restore-view';
-import { listBackups, loadBackup, type LibraryEntry } from './library';
+import { listBackups, loadBackup, OLD_CARD_TEXT, type LibraryEntry } from './library';
 import { backupView, compareView, libraryView } from './library-view';
-import { EARLIER_CASE_CLASH_TEXT, writeMtlib, type Backup } from './mtlib';
+import { mtlibFileName, writeMtlib, type Backup } from './mtlib';
+import { exportAllInto } from './export-all';
 import { readableTypes, typeWord } from './slots';
 import { CardView, type OpenCard } from './card-view';
 import { folderSection, guardWindowDrops, STRAY_DROP_TEXT } from './folder-open';
@@ -78,7 +79,10 @@ export class App {
   /** Published profiles of receive-only devices, which can't say who they are: picked by hand on the Devices screen. */
   private receiveOnly: Promise<DeviceProfile[]> | null = null;
   /** The page's one export reminder, so its "Not now" holds on every screen until the page is loaded again. */
-  private readonly reminderEl = h('div', { class: 'reminder' });
+  /** The export reminder, with what Export all says below it (progress, a failure), moved to whichever screen shows it. */
+  private readonly bannerEl = h('div', {});
+  private readonly exportNote = h('div', { 'aria-live': 'polite' });
+  private readonly reminderEl = h('div', { class: 'reminder' }, this.bannerEl, this.exportNote);
   private reminder: ExportReminderBanner | null = null;
   /** Published profiles that can back something up, loaded once for recognising devices. */
   private profiles: Promise<DeviceProfile[]> | null = null;
@@ -158,7 +162,7 @@ export class App {
     this.hub.add(this.demo.output);
     this.hub.add(this.demo.input);
     this.hub.add(this.demoFm.output);
-    this.reminder = exportReminderBanner(this.reminderEl, 'librarian', () => this.exportAll());
+    this.reminder = exportReminderBanner(this.bannerEl, 'librarian', () => this.exportAll());
     const nav = h(
       'nav',
       { class: 'topnav', 'aria-label': 'Librarian' },
@@ -502,26 +506,33 @@ export class App {
 
   private async exportBackup(id: string): Promise<void> {
     const r = await loadBackup(id);
-    if (!('backup' in r)) throw new Error(r.problem === 'missing' ? 'This backup is no longer in the library.' : r.problem === 'earlier' ? EARLIER_CASE_CLASH_TEXT : 'This backup can’t be read, so it can’t be exported.');
-    download(await writeMtlib(r.backup), fileName(r.backup), 'application/zip');
+    if (!('backup' in r)) {
+      throw new Error(r.problem === 'missing' ? 'This backup is no longer in the library.' : r.problem === 'old-card' ? OLD_CARD_TEXT : 'This backup can’t be read, so it can’t be exported.');
+    }
+    download(await writeMtlib(r.backup), mtlibFileName(r.backup), 'application/zip');
     await noteExport('librarian');
   }
 
-  /** Every backup, each as its own .mtlib, in one ZIP. */
-  private async exportAll(): Promise<void> {
-    const files: { name: string; data: Uint8Array }[] = [];
-    for (const e of await listBackups().then((l) => l.entries)) {
-      const r = await loadBackup(e.id);
-      const b = 'backup' in r ? r.backup : null;
-      if (b) files.push({ name: fileName(b), data: new Uint8Array(await (await writeMtlib(b)).arrayBuffer()) });
-    }
-    if (!files.length) return;
-    download(await zipFiles(files), 'Librarian backups.zip', 'application/zip');
-    await noteExport('librarian');
+  /** Every backup, each as its own .mtlib, in as few ZIPs as core's limit allows; never rejects (see exportAllInto). */
+  private exportAll(): Promise<void> {
+    return exportAllInto(this.exportNote, {
+      backups: async () => {
+        const all: Backup[] = [];
+        for (const e of await listBackups().then((l) => l.entries)) {
+          const r = await loadBackup(e.id);
+          if ('backup' in r) all.push(r.backup);
+        }
+        return all;
+      },
+      save: (blob, name) => download(blob, name, 'application/zip'),
+      // The last part of several downloads long after Export was clicked: the banner is asked again then.
+      exported: async () => {
+        await noteExport('librarian');
+        void this.reminder?.refresh();
+      },
+    });
   }
 }
-
-const fileName = (b: Backup) => `${safeName(`${b.manifest.device.manufacturer} ${b.manifest.device.model} ${b.manifest.created.slice(0, 16).replace('T', ' ').replace(':', '-')}`)}.mtlib`;
 
 function recognisedText(d: Device): string {
   switch (d.state) {

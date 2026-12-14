@@ -2,15 +2,15 @@
  * The Library (Librarian proposal §9): every backup per device, newest first, with note and tags; opened, exported,
  * imported as .mtlib and deleted without the device connected; and Compare, two backups slot by slot.
  */
-import { download, safeName, zipFiles, type DeviceProfile } from '@miditools/core';
+import { download, safeName, type DeviceProfile } from '@miditools/core';
 import { h, mountStorageView } from '@miditools/ui';
 import { NO_CARD_WRITES } from './card-view';
-import { filesText, sizeText, skipReasonText } from './folder-backup';
+import { filesText, folderZip, sizeText, skipReasonText } from './folder-backup';
 import { byFolder, compareFolders, fileCountsText, type FileComparison } from './folder-compare';
 import { labelFor, state, type Ctx } from './common';
 import { changeCounts, compareBackups, type SlotComparison } from './compare';
-import { deleteBackup, listBackups, loadBackup, parseTags, saveBackup, updateBackup, type LibraryEntry, type Loaded } from './library';
-import { EARLIER_CASE_CLASH_TEXT, readMtlib, type Backup, type BackupManifest } from './mtlib';
+import { deleteBackup, listBackups, loadBackup, OLD_CARD_TEXT, parseTags, saveBackup, updateBackup, type LibraryEntry, type Loaded } from './library';
+import { readMtlib, type Backup, type BackupManifest } from './mtlib';
 import { restorableTypes } from './restore';
 import { readableTypes, slotsOf, typeWord, type SlotRef } from './slots';
 
@@ -37,12 +37,12 @@ function contents(m: BackupManifest): string {
 function cannotOpen(r: Exclude<Loaded, { backup: Backup }>, what = 'This backup'): HTMLElement {
   if (r.problem === 'missing') return state(`${what} is not in the library`, ['It may have been deleted.']);
   if (r.problem === 'other-version') return state(`${what} was saved by another version of the Librarian`, ['This version can’t open it.']);
-  if (r.problem === 'earlier') return state(`${what} can’t be opened`, [EARLIER_CASE_CLASH_TEXT]);
+  if (r.problem === 'old-card') return state(`${what} can’t be opened`, [OLD_CARD_TEXT]);
   return state(`${what} is damaged`, ['Its record in this browser’s storage can’t be read as a backup, so it can’t be opened.']);
 }
 
 export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) => void): Promise<HTMLElement> {
-  const { entries, otherVersion, damaged, earlier } = await listBackups();
+  const { entries, otherVersion, damaged, oldCards } = await listBackups();
   const notice = h('div', { role: 'alert', class: 'notice' });
   const file = h('input', { type: 'file', accept: '.mtlib', id: 'import', class: 'sr' });
   file.addEventListener('change', async () => {
@@ -77,10 +77,53 @@ export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) =
     reminder,
     not(otherVersion, 'saved by another version of the Librarian'),
     not(damaged, 'damaged, their records in this browser can’t be read'),
-    not(earlier, 'made by an earlier version of the Librarian, which listed a file whose name differs from another’s only in capitals as not read; make them again from the card'),
+    oldCardsLine(oldCards, notice, rerender),
     entries.length ? null : state('No backups yet', ['Open a device and use Back up everything; the backup lands here.'], h('a', { class: 'btn', href: '#/' }, 'Devices')),
     [...byDevice.values()].map((list) => deviceGroup(ctx, list, notice, rerender)),
     storage,
+  );
+}
+
+/**
+ * Old card backups can't be opened, yet each can hold hundreds of MB of the site's storage: the line that says they
+ * are not shown offers deleting them all, never in one click.
+ */
+function oldCardsLine(ids: readonly string[], notice: HTMLElement, rerender: (focusHeading?: boolean) => void): HTMLElement | null {
+  const n = ids.length;
+  if (!n) return null;
+  const actions = h('span', {});
+  const normal = () => actions.replaceChildren(h('button', { class: 'btn', type: 'button', onclick: confirm }, n === 1 ? 'Delete it…' : 'Delete them…'));
+  function confirm() {
+    const keep = h('button', { class: 'btn', type: 'button', onclick: () => (normal(), void 0) }, n === 1 ? 'Keep it' : 'Keep them');
+    actions.replaceChildren(
+      h('span', { class: 'confirm', role: 'group', 'aria-label': 'Delete the old card backups?' }, `Delete ${n === 1 ? 'this backup' : `these ${n} backups`}? It can’t be undone.`),
+      h(
+        'button',
+        {
+          class: 'btn',
+          type: 'button',
+          onclick: async () => {
+            try {
+              for (const id of ids) await deleteBackup(id);
+              rerender(true);
+            } catch (x) {
+              notice.replaceChildren(state('These backups could not all be deleted', [message(x)]));
+              normal();
+            }
+          },
+        },
+        'Delete for good',
+      ),
+      keep,
+    );
+    keep.focus();
+  }
+  normal();
+  return h(
+    'p',
+    { class: 'dim' },
+    `${n} backup${n === 1 ? ' is' : 's are'} not shown: card backups saved by an earlier version of the Librarian, which kept their files in a way this version no longer reads; make them again from the card. `,
+    actions,
   );
 }
 
@@ -204,10 +247,7 @@ export async function backupView(ctx: Ctx, id: string): Promise<HTMLElement> {
 function folderBackupView(ctx: Ctx, id: string, b: Backup, back: HTMLElement): HTMLElement {
   const m = b.manifest;
   const notice = h('div', { role: 'alert' });
-  const zip = async () => {
-    const files = (m.files ?? []).map((f) => ({ name: f.path, data: b.raw.get(f.file)! }));
-    download(await zipFiles(files), `${safeName(m.folder || 'folder')}.zip`, 'application/zip');
-  };
+  const zip = async () => download(folderZip(b), `${safeName(m.folder || 'folder')}.zip`, 'application/zip');
   return h(
     'div',
     { class: 'page' },

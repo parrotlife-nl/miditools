@@ -3,10 +3,10 @@
  * .mtlib reader refuses, compare file by file, and the layout check. Expected values by hand.
  */
 import { beforeEach, describe, expect, test } from 'vitest';
-import { readFolderTree, simulatedFolder, SIMULATED_FOLDER_NAME, validateFile, zipFiles, type FileStorageRecipe, type TreeFile } from '@miditools/core';
+import { openZip, readFolderTree, simulatedFolder, SIMULATED_FOLDER_NAME, StorageFullError, validateFile, zipBlob, zipFiles, ZipPathError, type FileStorageRecipe, type TreeFile } from '@miditools/core';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
 import { folderRunSummary, layoutText, progressAnnouncer } from '../src/card-view';
-import { backUpFolder, CASE_CLASH_REASON, READ_POOL, filesText, folderLimitText, makeFolderBackup, saveFailureText, sizeText, skippedPath, STOPPED_REASON, tooBigText } from '../src/folder-backup';
+import { archiveRoom, backUpFolder, CASE_CLASH_REASON, ChangedFileError, folderMaxBytes, READ_POOL, filesText, folderLimitText, makeFolderBackup, saveFailureText, sizeText, skippedPath, STOPPED_REASON, tooBigText } from '../src/folder-backup';
 import { byFolder, compareFolders, fileChangeCounts, fileCountsText } from '../src/folder-compare';
 import { checkLayout, normalise } from '../src/layout';
 import { loadBackup, saveBackup } from '../src/library';
@@ -24,8 +24,14 @@ const tree = (entries: Record<string, string>): TreeFile[] => Object.entries(ent
 /** A file whose bytes the browser refuses, as a card pulled out mid-read does. */
 const unreadable = (path: string, name = 'NotReadableError'): TreeFile => ({
   path,
-  file: Object.assign(new File([text('xx')], path.split('/').pop()!), { arrayBuffer: () => Promise.reject(new DOMException('gone', name)) }),
+  file: Object.assign(new File([text('xx')], path.split('/').pop()!), {
+    stream: () =>
+      new ReadableStream<Uint8Array>({
+        start: (c) => c.error(new DOMException('gone', name)),
+      }),
+  }),
 });
+const bytesOf = async (b: Blob | undefined) => Array.from(new Uint8Array(await b!.arrayBuffer()));
 
 describe('folder backup', () => {
   test('a picked tree: its name, every file with size and SHA-256 at raw/files/<path>; the manifest passes mtlib.schema.json and reads back', async () => {
@@ -50,8 +56,8 @@ describe('folder backup', () => {
     validateFile(asWritten(b.manifest), 'mtlib.schema.json', ['device-backup'], 'This backup');
     const back = await readMtlib(new Uint8Array(await (await writeMtlib(b)).arrayBuffer()));
     expect(back.manifest).toEqual(b.manifest);
-    expect(Array.from(back.raw.get('raw/files/ROLAND/TR-8S/BACKUP/A.PRM')!)).toEqual([0x61, 0x62, 0x63]);
-    expect(back.raw.get('raw/files/ROLAND/TR-8S/BACKUP/EMPTY.PRM')!.length).toBe(0);
+    expect(await bytesOf(back.cards.get('raw/files/ROLAND/TR-8S/BACKUP/A.PRM')?.data)).toEqual([0x61, 0x62, 0x63]);
+    expect(back.cards.get('raw/files/ROLAND/TR-8S/BACKUP/EMPTY.PRM')!.data.size).toBe(0);
   });
 
   test('a picked folder with an unreadable file and an unlistable subfolder is backed up; both go to failedFiles with why', async () => {
@@ -81,7 +87,7 @@ describe('folder backup', () => {
 
   test('parts that could not be read count against the 19,999-file limit, as files that fail on reading do', async () => {
     const reads: string[] = [];
-    const files = Array.from({ length: 19998 }, (_, i) => ({ path: `F${String(i).padStart(5, '0')}.WAV`, file: Object.assign(new File([], 'x'), { arrayBuffer: async () => (reads.push('x'), new ArrayBuffer(0)) }) }));
+    const files = Array.from({ length: 19998 }, (_, i) => ({ path: `F${String(i).padStart(5, '0')}.WAV`, file: Object.assign(new File([], 'x'), { stream: () => (reads.push('x'), new Blob([]).stream()) }) }));
     const two = [{ path: 'X.WAV', error: 'NotReadableError' }, { path: 'LOCKED/', error: 'NotReadableError' }];
     expect(folderLimitText(files, two.slice(0, 1))).toBeNull();
     expect(folderLimitText(files, two)).toBe('This folder holds 20000 files; the Librarian keeps card backups of up to 19999 files. Pick a smaller folder, e.g. the device’s backup folder.');
@@ -132,7 +138,8 @@ describe('folder backup', () => {
     const back = await readMtlib(await writeMtlib(b));
     expect(back.manifest.skippedFiles).toEqual(b.manifest.skippedFiles);
     // Never extracted: the ZIP holds manifest.json and the one file kept.
-    expect([...back.raw.keys()]).toEqual(['raw/files/KITS/kit1.xml']);
+    expect([...back.cards.keys()]).toEqual(['raw/files/KITS/kit1.xml']);
+    expect((await openZip(await writeMtlib(b), { maxEntries: 10, maxBytes: 1e6 })).entries.map((e) => e.path)).toEqual(['manifest.json', 'raw/files/KITS/kit1.xml']);
     expect(folderRunSummary(r)).toEqual({
       title: '1 file, 3 bytes backed up',
       lines: ['Saved in the library.', `Left out of the backup: KITS/KIT1.XML (${CASE_CLASH_REASON}), odd\\name.txt (it has a backslash).`],
@@ -195,13 +202,17 @@ describe('several files read at once', () => {
     const files: TreeFile[] = paths.map((path) => ({
       path,
       file: Object.assign(sized(new File([text(path)], path), sizes[path]), {
-        arrayBuffer: () =>
-          new Promise<ArrayBuffer>((resolve, reject) => {
-            pending.push(path);
-            most = Math.max(most, pending.length);
-            mostBytes = Math.max(mostBytes, pending.reduce((n, p) => n + (sizes[p] ?? p.length), 0));
-            const end = () => pending.splice(pending.indexOf(path), 1);
-            gates.set(path, { ok: () => (end(), resolve(text(path).buffer as ArrayBuffer)), fail: (e) => (end(), reject(e)) });
+        stream: () =>
+          new ReadableStream<Uint8Array>({
+            start: (c) => {
+              pending.push(path);
+              most = Math.max(most, pending.length);
+              mostBytes = Math.max(mostBytes, pending.reduce((n, p) => n + (sizes[p] ?? p.length), 0));
+              const end = () => pending.splice(pending.indexOf(path), 1);
+              gates.set(path, { ok: () => (end(), c.enqueue(text(path)), c.close()), fail: (e) => (end(), c.error(e)) });
+            },
+            // A streamed hash cut off by Stop cancels its read.
+            cancel: () => void (pending.includes(path) && pending.splice(pending.indexOf(path), 1)),
           }),
       }),
     }));
@@ -217,7 +228,8 @@ describe('several files read at once', () => {
   test('never more than the pool in flight; reads ending out of order still give the files in path order; the count only goes up', async () => {
     const g = gated(paths);
     const done: number[] = [];
-    const run = backUpFolder(g.files, { pool: 3, onProgress: (p) => done.push(p.done) });
+    // A clock that never moves: progress comes only as files end.
+    const run = backUpFolder(g.files, { pool: 3, now: () => 0, onProgress: (p) => done.push(p.done) });
     await settle();
     expect(g.pending).toEqual(['A.PRM', 'B.PRM', 'C.PRM']);
     g.ok('C.PRM');
@@ -267,27 +279,50 @@ describe('several files read at once', () => {
     expect(r.files.map((f) => f.path)).toEqual(['A.WAV', 'B.WAV', 'C.WAV']);
   });
 
-  test('a file of 100 MiB, over the cap by itself, goes alone; the small ones wait for it and then go together', async () => {
-    // 1 MiB each: A and B start; C (100 MiB) waits until nothing is in flight, then goes alone; then D and E.
+  test('a file over 64 MiB is streamed, holding only a chunk, so it goes beside the others; one of 64 MiB is held whole and counts', async () => {
+    // C (100 MiB) streams through the JS SHA-256 and counts as nothing: all five start at once.
     const sizes = { 'A.PRM': MiB, 'B.PRM': MiB, 'C.WAV': 100 * MiB, 'D.PRM': MiB, 'E.PRM': MiB };
     const g = gated(Object.keys(sizes), sizes);
     const run = backUpFolder(g.files);
     await settle();
-    expect(g.pending).toEqual(['A.PRM', 'B.PRM']);
-    g.ok('B.PRM');
+    expect(g.pending).toEqual(['A.PRM', 'B.PRM', 'C.WAV', 'D.PRM', 'E.PRM']);
+    for (const p of ['E.PRM', 'C.WAV', 'D.PRM', 'B.PRM', 'A.PRM']) g.ok(p);
+    const r = await run;
+    expect(r.files.map((f) => f.path)).toEqual(['A.PRM', 'B.PRM', 'C.WAV', 'D.PRM', 'E.PRM']);
+    // Exactly 64 MiB is hashed natively, held twice: with 1 MiB in flight it waits, then goes alone.
+    const at = { 'A.PRM': MiB, 'B.WAV': 64 * MiB, 'C.PRM': MiB };
+    const h = gated(Object.keys(at), at);
+    const run2 = backUpFolder(h.files);
+    await settle();
+    expect(h.pending).toEqual(['A.PRM']);
+    h.ok('A.PRM');
+    await settle();
+    expect(h.pending).toEqual(['B.WAV']);
+    h.ok('B.WAV');
+    await settle();
+    expect(h.pending).toEqual(['C.PRM']);
+    h.ok('C.PRM');
+    await run2;
+  });
+
+  test('Stop cuts a file over 64 MiB being streamed: listed as stopped; a small one in flight finishes and is kept', async () => {
+    const sizes = { 'A.PRM': MiB, 'B.WAV': 100 * MiB, 'C.PRM': MiB };
+    const g = gated(Object.keys(sizes), sizes);
+    const stop = new AbortController();
+    const run = backUpFolder(g.files, { pool: 2, signal: stop.signal });
+    await settle();
+    expect(g.pending).toEqual(['A.PRM', 'B.WAV']);
+    stop.abort();
     await settle();
     expect(g.pending).toEqual(['A.PRM']);
     g.ok('A.PRM');
-    await settle();
-    expect(g.pending).toEqual(['C.WAV']);
-    g.ok('C.WAV');
-    await settle();
-    expect(g.pending).toEqual(['D.PRM', 'E.PRM']);
-    g.ok('E.PRM');
-    g.ok('D.PRM');
     const r = await run;
-    expect(g.mostBytes()).toBe(100 * MiB);
-    expect(r.files.map((f) => f.path)).toEqual(['A.PRM', 'B.PRM', 'C.WAV', 'D.PRM', 'E.PRM']);
+    expect(r.end).toBe('stopped');
+    expect(r.files.map((f) => f.path)).toEqual(['A.PRM']);
+    expect(r.failed).toEqual([
+      { path: 'B.WAV', reason: STOPPED_REASON },
+      { path: 'C.PRM', reason: STOPPED_REASON },
+    ]);
   });
 
   test('many small files: the count limit of 16 holds; their bytes stay far under the cap', async () => {
@@ -305,19 +340,22 @@ describe('several files read at once', () => {
     expect(r.files).toHaveLength(40);
   });
 
-  test('files of 30 MiB: two in flight (60 MiB) fit under the cap, a third (90 MiB) does not', async () => {
-    const sizes = { 'A.WAV': 30 * MiB, 'B.WAV': 30 * MiB, 'C.WAV': 30 * MiB, 'D.WAV': 4 * MiB };
+  test('a file hashed natively counts twice its size (its chunks and one copy of them all): 30 MiB and 2 MiB make exactly 64 MiB, a second 30 MiB waits', async () => {
+    const sizes = { 'A.WAV': 30 * MiB, 'B.WAV': 2 * MiB, 'C.WAV': 30 * MiB };
     const g = gated(Object.keys(sizes), sizes);
     const run = backUpFolder(g.files);
     await settle();
+    // A holds 60 MiB, B 4 MiB: 64 MiB, which still fits; C's 60 MiB more does not.
     expect(g.pending).toEqual(['A.WAV', 'B.WAV']);
+    g.ok('B.WAV');
+    await settle();
+    expect(g.pending).toEqual(['A.WAV']);
     g.ok('A.WAV');
     await settle();
-    // B and C are 60 MiB; D's 4 MiB makes exactly 64 MiB, which still fits.
-    expect(g.pending).toEqual(['B.WAV', 'C.WAV', 'D.WAV']);
-    for (const p of ['B.WAV', 'C.WAV', 'D.WAV']) g.ok(p);
+    expect(g.pending).toEqual(['C.WAV']);
+    g.ok('C.WAV');
     await run;
-    expect(g.mostBytes()).toBe(64 * MiB);
+    expect(g.most()).toBe(2);
   });
 
   test('Stop with reads in flight: those finish and are kept, none starts, the rest are not read', async () => {
@@ -463,7 +501,7 @@ describe('a card backup in the library', () => {
     const id = await saveBackup(makeFolderBackup({ created: '2026-12-14T10:00:00.000Z', device: DEVICE, folder: 'CARD', result: r }));
     const l = await loadBackup(id);
     if (!('backup' in l)) throw new Error('not loaded');
-    expect(Array.from(l.backup.raw.get('raw/files/SONGS/SONG001.XML')!)).toEqual([0x61, 0x62, 0x63]);
+    expect(await bytesOf(l.backup.cards.get('raw/files/SONGS/SONG001.XML')?.data)).toEqual([0x61, 0x62, 0x63]);
   });
 });
 
@@ -627,19 +665,23 @@ describe('review fixes: size, wording, compare, Unicode, progress', () => {
   /** A file holding 3 bytes, its reads counted; withSize makes the browser report another size. */
   const sized = (path: string, reads: string[]): TreeFile => ({
     path,
-    file: Object.assign(new File([text('abc')], path), { arrayBuffer: async () => (reads.push(path), text('abc').buffer) }),
+    file: Object.assign(new File([text('abc')], path), { stream: () => (reads.push(path), new Blob([text('abc')]).stream()) }),
   });
   const withSize = (t: TreeFile, size: number): TreeFile => (Object.defineProperty(t.file, 'size', { value: size }), t);
 
-  test('a folder over 240 MiB (256 less room for the manifest) is refused before any file is read; one at the limit is read', async () => {
+  test('a folder over its limit (4 GiB less its archive room: 4094 MB for two files) is refused before any file is read; one at the limit, and one of 300 MiB, are read', async () => {
     const reads: string[] = [];
-    const over = await backUpFolder([withSize(sized('A.WAV', reads), 200 * 1048576), withSize(sized('B.WAV', reads), 40 * 1048576 + 1)]);
-    expect([over.end, over.files.length, over.bytes, reads]).toEqual(['too-big', 0, 240 * 1048576 + 1, []]);
-    expect(folderRunSummary(over)).toEqual({ title: 'This folder is too large', lines: ['This folder holds 241 MB; the Librarian keeps card backups up to 240 MB for now. Pick a smaller folder, e.g. the device’s backup folder.'], save: false });
-    const at = await backUpFolder([withSize(sized('A.WAV', reads), 240 * 1048576)]);
+    // Two short names need a little over 1 MiB of room (ENVELOPE_ROOM and a few hundred bytes): 4094 MiB and change fit.
+    const over = await backUpFolder([withSize(sized('A.WAV', reads), 4000 * 1048576), withSize(sized('B.WAV', reads), 95 * 1048576)]);
+    expect([over.end, over.files.length, over.bytes, reads]).toEqual(['too-big', 0, 4095 * 1048576, []]);
+    expect(folderRunSummary(over)).toEqual({ title: 'This folder is too large', lines: ['This folder holds 4095 MB; a card backup of its files can hold up to 4094 MB. Pick a smaller folder, e.g. the device’s backup folder.'], save: false });
+    const at = await backUpFolder([withSize(sized('A.WAV', reads), 4094 * 1048576)]);
     expect([at.end, reads]).toEqual(['finished', ['A.WAV']]);
-    expect(tooBigText(300 * 1048576)).toBe('This folder holds 300 MB; the Librarian keeps card backups up to 240 MB for now. Pick a smaller folder, e.g. the device’s backup folder.');
+    const was = await backUpFolder([withSize(sized('B.WAV', reads), 300 * 1048576)]);
+    expect([was.end, reads]).toEqual(['finished', ['A.WAV', 'B.WAV']]);
+    expect(tooBigText(5000 * 1048576, 4094.5 * 1048576)).toBe('This folder holds 5000 MB; a card backup of its files can hold up to 4094 MB. Pick a smaller folder, e.g. the device’s backup folder.');
   });
+
 
   test('a folder of more than 19,999 files is refused before any file is read (the manifest is a ZIP entry too); 19,999 pass', async () => {
     const reads: string[] = [];
@@ -656,23 +698,73 @@ describe('review fixes: size, wording, compare, Unicode, progress', () => {
     const r = await backUpFolder(tree);
     expect([r.end, r.files.length, reads.length]).toEqual(['finished', 300, 300]);
     const back = await readMtlib(await writeMtlib(makeFolderBackup({ created: '2026-12-14T10:00:00.000Z', device: DEVICE, folder: 'CARD', result: r })));
-    expect([back.manifest.files?.length, back.raw.size, back.manifest.files?.[299]?.path]).toEqual([300, 300, 'SAMPLES/S299.WAV']);
+    expect([back.manifest.files?.length, back.cards.size, back.manifest.files?.[299]?.path]).toEqual([300, 300, 'SAMPLES/S299.WAV']);
   });
 
-  test('the room left for manifest.json holds the manifest of 20,000 files with long paths', () => {
-    const path = (i: number) => `${'D'.repeat(100)}/${'F'.repeat(130)}${String(i).padStart(5, '0')}.WAV`;
-    const files = Array.from({ length: 20000 }, (_, i) => ({ path: path(i), file: `raw/files/${path(i)}`, data: new Uint8Array(0), size: 2 ** 31, sha256: 'f'.repeat(64) }));
-    const b = makeFolderBackup({ created: '2026-12-14T10:00:00.000Z', device: DEVICE, folder: 'CARD', result: { files, failed: [], skipped: [], bytes: 0, end: 'finished' } as never });
-    expect(new TextEncoder().encode(JSON.stringify(b.manifest, null, 2)).length).toBeLessThan(16 * 1048576);
+  test('19,999 files with paths of 1000 bytes: the room is worked out from the paths, past the 64 MiB a fixed room gave, and the .mtlib fits in it at the edge', async () => {
+    const path = (i: number) => `${'D'.repeat(100)}/${'F'.repeat(890)}${String(i).padStart(5, '0')}.WAV`;
+    expect(path(0).length).toBe(1000);
+    const each = 200_000;
+    const tree: TreeFile[] = Array.from({ length: 19999 }, (_, i) => ({ path: path(i), file: Object.defineProperty(new File([], 'x'), 'size', { value: each, configurable: true }) }));
+    // ZIP headers alone: 19,999 × (30 + 46 + 2 × 1010) = 41,917,904 bytes; manifest.json names each path twice more.
+    const room = archiveRoom(tree);
+    expect(room).toBeGreaterThan(41_917_904 + 19999 * 2000);
+    expect(room).toBeGreaterThan(64 * 1048576);
+    // What the .mtlib really holds beyond the files: every file read (the manifest's longest form here), and every one not read.
+    const empty = { sha256: SHA_EMPTY, crc32: 0, size: 0 };
+    const read = tree.map((t) => ({ path: t.path, file: `raw/files/${t.path}`, data: new Blob([]), digest: empty, size: each, sha256: 'f'.repeat(64) }));
+    const allRead = await writeMtlib(makeFolderBackup({ created: '2026-12-14T10:00:00.000Z', device: DEVICE, folder: 'CARD', result: { files: read, failed: [], skipped: [] } }));
+    expect(allRead.size).toBeLessThanOrEqual(room);
+    const noneRead = await writeMtlib(makeFolderBackup({ created: '2026-12-14T10:00:00.000Z', device: DEVICE, folder: 'CARD', result: { files: [], failed: tree.map((t) => ({ path: t.path, reason: STOPPED_REASON })), skipped: [] } }));
+    expect(noneRead.size).toBeLessThanOrEqual(room);
+    // At the edge: files of folderMaxBytes in all fit, one byte more does not; both under 4 GiB with the room.
+    const max = folderMaxBytes(tree);
+    expect(max + room).toBe(0xfffffffe);
+    const last = tree[19998]!.file;
+    Object.defineProperty(last, 'size', { value: max - each * 19998, configurable: true });
+    expect(folderLimitText(tree)).toBeNull();
+    Object.defineProperty(last, 'size', { value: max - each * 19998 + 1 });
+    expect(folderLimitText(tree)).toMatch(/^This folder holds \d+ MB; a card backup of its files can hold up to \d+ MB\./);
   });
 
-  test('a save that fails names the cause: too large for the browser, storage full, or what the browser said', () => {
-    expect(saveFailureText(new RangeError('Invalid string length'), 200 * 1048576)).toBe('This backup (200 MB) is too large for this browser to store in one piece. Pick a smaller folder, e.g. the device’s backup folder.');
-    expect(saveFailureText(new DOMException('full', 'QuotaExceededError'), 1)).toBe('This browser’s storage for this site is full. Export and delete older backups in the Library, then try again.');
-    expect(saveFailureText(new Error('nope'), 1)).toBe('This browser refused to store it (a private window can do that): nope');
+
+  test('a save that fails names the cause: no room (needed and free MB), storage full, or what the browser said', () => {
+    expect(saveFailureText(new StorageFullError(300 * 1048576 + 1, 120.5 * 1048576))).toBe(
+      'This backup needs 301 MB of storage, but only 120 MB is free for this site. Export and delete older backups in the Library, then try again.',
+    );
+    expect(saveFailureText(new StorageFullError(2 * 1048576, NaN))).toBe(
+      'This backup needs 2 MB of storage, and this browser has run out of room for this site. Export and delete older backups in the Library, then try again.',
+    );
+    expect(saveFailureText(new DOMException('full', 'QuotaExceededError'))).toBe('This browser’s storage for this site is full. Export and delete older backups in the Library, then try again.');
+    expect(saveFailureText(new Error('nope'))).toBe('This browser refused to store it (a private window can do that): nope');
+    // Files are stored as Blobs, never as one string: a RangeError is no longer the browser's string limit.
+    expect(saveFailureText(new RangeError('Invalid string length'))).toBe('This browser refused to store it (a private window can do that): Invalid string length');
   });
 
-  test.todo('card backups over 240 MB: stream the folder into the ZIP and back (memory copies in saveBackup plus core’s MAX_ZIP_BYTES); Core to provide streaming');
+  test('a save that fails because a file changed, or a name or size the ZIP refuses, says so, not "a private window"', () => {
+    const changed = 'A file changed or went away after it was read, so this backup was not kept. Back up again.';
+    expect(saveFailureText(new DOMException('gone', 'NotReadableError'))).toBe(changed);
+    expect(saveFailureText(new DOMException('gone', 'NotFoundError'))).toBe(changed);
+    expect(saveFailureText(new ChangedFileError('KITS/KIT1.XML'))).toBe('A file changed while it was being backed up (KITS/KIT1.XML), so this backup was not kept. Back up again.');
+    const clash = (() => {
+      try {
+        zipBlob([{ path: 'A.TXT', data: new Uint8Array(0), digest: { sha256: SHA_EMPTY, crc32: 0, size: 0 } }, { path: 'a.txt', data: new Uint8Array(0), digest: { sha256: SHA_EMPTY, crc32: 0, size: 0 } }], { maxEntries: 9, maxBytes: 9 });
+      } catch (e) {
+        return e;
+      }
+    })();
+    expect(clash).toBeInstanceOf(ZipPathError);
+    expect(saveFailureText(clash)).toMatch(/^This backup can’t be saved: some names can’t be kept in a backup file\. /);
+    const tooMany = (() => {
+      try {
+        zipBlob([{ path: 'A.TXT', data: new Uint8Array(0), digest: { sha256: SHA_EMPTY, crc32: 0, size: 0 } }], { maxEntries: 0, maxBytes: 9 });
+      } catch (e) {
+        return e;
+      }
+    })();
+    expect(saveFailureText(tooMany)).toMatch(/^This backup can’t be saved as one backup file: /);
+    expect(saveFailureText(tooMany)).not.toContain('private window');
+  });
 
   test('stopped before anything was read: nothing saved, and it says so; one file is "1 file"', async () => {
     const stop = new AbortController();

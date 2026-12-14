@@ -202,3 +202,47 @@ test('a drop beside the drop zone stays in the page on every screen and says whe
   await page.evaluate(() => (window as unknown as { miditools: { dispose(): void } }).miditools.dispose());
   expect(await taken()).toEqual([false, false]);
 });
+
+/*
+ * A card folder over the 256 MiB a whole-file .mtlib allowed: four samples of 64 MiB and one of 1 MiB, 257 MiB
+ * (269,484,032 bytes), backed up, exported, imported again and compared. Every file stays a Blob, never read whole.
+ */
+test('a card folder of 257 MiB backs up, exports, imports again and compares the same', async ({ page }, info) => {
+  const MiB = 1048576;
+  const files = new Map<string, Buffer>();
+  for (let n = 1; n <= 4; n++) {
+    const b = Buffer.alloc(64 * MiB, n);
+    b.writeUInt32BE(n, 64 * MiB - 4);
+    files.set(`SAMPLES/BIG${n}.WAV`, b);
+  }
+  files.set('SAMPLES/SMALL.WAV', fill(MiB, 5));
+  const dir = writeCard(info.outputPath('BIG CARD'), files);
+  files.clear();
+  const started = Date.now();
+  await page.goto('/librarian/');
+  const pick = page.getByRole('combobox', { name: 'Which device is the folder from?' });
+  await expect(pick.getByRole('option', { name: 'Roland TR-8S' })).toBeAttached();
+  await pick.selectOption({ label: 'Any device (whole folder)' });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open an SD card or drive folder' }).click()]);
+  await chooser.setFiles(dir);
+  await expect(page.getByText('5 files, 269.5 MB in the folder you picked.')).toBeVisible();
+  await page.getByRole('button', { name: 'Back up this folder' }).click();
+  await expect(page.getByRole('heading', { name: '5 files, 269.5 MB backed up' })).toBeFocused();
+  const backedUp = Date.now();
+  await page.getByRole('link', { name: 'Open in the library' }).click();
+  await expect(page.getByRole('table', { name: 'Files in SAMPLES' }).getByRole('row')).toHaveCount(6); // header + 5
+  const [mtlib] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export .mtlib' }).click()]);
+  const mtlibPath = (await mtlib.path())!;
+  const exported = Date.now();
+  await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Library' }).click();
+  await page.locator('#import').setInputFiles(mtlibPath);
+  const backups = page.getByRole('table', { name: 'Backups of Any device (whole folder)' });
+  await expect(backups.getByRole('row')).toHaveCount(3);
+  const imported = Date.now();
+  for (const box of await backups.getByRole('checkbox').all()) await box.check();
+  await page.getByRole('button', { name: 'Compare the two ticked backups' }).click();
+  await expect(page.getByText('0 changed, 0 added, 0 removed, 0 not read in one, 5 the same')).toBeVisible();
+  const ms = (a: number, b: number) => `${((b - a) / 1000).toFixed(1)} s`;
+  info.annotations.push({ type: 'timing', description: `back up ${ms(started, backedUp)}, export ${ms(backedUp, exported)}, import ${ms(exported, imported)}, all ${ms(started, Date.now())}` });
+  console.log(`257 MiB card: back up ${ms(started, backedUp)}, export ${ms(backedUp, exported)}, import ${ms(exported, imported)}, all ${ms(started, Date.now())}`);
+});

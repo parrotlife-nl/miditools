@@ -3,8 +3,9 @@
  * The card screen: a folder over the size limit is refused before anything is read, saying its size and the limit;
  * during a backup the progress bar has a name and the line that speaks is not the one that changes per file.
  */
+import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { storePut, zipFiles, type DeviceProfile, type TreeFile } from '@miditools/core';
+import { storeKeys, storePut, zipFiles, type DeviceProfile, type TreeFile } from '@miditools/core';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
 import { CardView } from '../src/card-view';
 import type { Ctx } from '../src/common';
@@ -14,11 +15,27 @@ import { readMtlib } from '../src/mtlib';
 import { backupView, compareView, libraryView } from '../src/library-view';
 import { testProfile } from './helpers';
 
+// jsdom's Blob can neither stream nor give its bytes, which the backup's archive needs as a browser's Blob does: Node's
+// Blob and File stand in for them.
+Object.assign(globalThis, { Blob: NodeBlob, File: NodeFile });
+
 const ctx = { exportReminder: () => document.createElement('div') } as unknown as Ctx;
+/** A stream of what `read` gives, as the browser's File.stream would: the backup hashes files as streams. */
+const streamOf = (read: () => Promise<ArrayBuffer>) =>
+  new ReadableStream<Uint8Array>({
+    start: async (c) => {
+      try {
+        c.enqueue(new Uint8Array(await read()));
+        c.close();
+      } catch (e) {
+        c.error(e);
+      }
+    },
+  });
 const file = (path: string, size: number, read: () => Promise<ArrayBuffer>): TreeFile => {
   const f = new File([new Uint8Array(3)], path);
   Object.defineProperty(f, 'size', { value: size });
-  return { path, file: Object.assign(f, { arrayBuffer: read }) };
+  return { path, file: Object.assign(f, { stream: () => streamOf(read) }) };
 };
 
 describe('card screen', () => {
@@ -31,7 +48,8 @@ describe('card screen', () => {
       ...Array.from({ length: 10 }, (_, i) => file(`R${String(i).padStart(2, '0')}.PRM`, 3, () => (i >= 8 ? pending : Promise.resolve(new ArrayBuffer(3))))),
       ...Array.from({ length: 10 }, (_, i) => file(`X\\${String(i).padStart(2, '0')}.PRM`, 3, () => Promise.resolve(new ArrayBuffer(3)))),
     ];
-    const v = new CardView({ profile: null, picked: { name: 'SD', files, failed: [] } }, ctx);
+    // A clock that never moves: only the count paces what is spoken.
+    const v = new CardView({ profile: null, picked: { name: 'SD', files, failed: [] } }, ctx, () => 0);
     await v.init();
     [...v.el.querySelectorAll('button')].find((b) => b.textContent === 'Back up this folder')!.click();
     for (let i = 0; i < 100 && !v.el.textContent!.includes('8 of 10 files read'); i++) await new Promise((r) => setTimeout(r, 0));
@@ -44,12 +62,12 @@ describe('card screen', () => {
 
   beforeEach(() => installFakeIndexedDB());
 
-  test('a folder over 240 MB: its size and the limit are said, and Back up is off', async () => {
+  test('a folder over its limit (4 GiB less its archive room, 4094 MB for one file): its size and the limit are said, and Back up is off', async () => {
     let reads = 0;
     const read = async () => (reads++, new ArrayBuffer(3));
-    const v = new CardView({ profile: null, picked: { name: 'SD', files: [file('A.WAV', 300 * 1048576, read)], failed: [] } }, ctx);
+    const v = new CardView({ profile: null, picked: { name: 'SD', files: [file('A.WAV', 4100 * 1048576, read)], failed: [] } }, ctx);
     await v.init();
-    expect(v.el.textContent).toContain('This folder holds 300 MB; the Librarian keeps card backups up to 240 MB for now.');
+    expect(v.el.textContent).toContain('This folder holds 4100 MB; a card backup of its files can hold up to 4094 MB.');
     const btn = [...v.el.querySelectorAll('button')].find((b) => b.textContent === 'Back up this folder')!;
     expect(btn.disabled).toBe(true);
     btn.click();
@@ -61,18 +79,48 @@ describe('card screen', () => {
     const pending = new Promise<ArrayBuffer>((r) => (release = r));
     // F05 and F06 hang; the other reads go on beside them, so 18 of 20 end, F19 last.
     const files = Array.from({ length: 20 }, (_, i) => file(`F${String(i).padStart(2, '0')}.PRM`, 3, () => (i === 5 || i === 6 ? pending : Promise.resolve(new ArrayBuffer(3)))));
-    const v = new CardView({ profile: null, picked: { name: 'SD', files, failed: [] } }, ctx);
+    const v = new CardView({ profile: null, picked: { name: 'SD', files, failed: [] } }, ctx, () => 0);
     await v.init();
     [...v.el.querySelectorAll('button')].find((b) => b.textContent === 'Back up this folder')!.click();
     for (let i = 0; i < 100 && !v.el.textContent!.includes('18 of 20 files read'); i++) await new Promise((r) => setTimeout(r, 0));
-    expect(v.el.querySelector('progress')!.getAttribute('aria-label')).toBe('Files read');
-    expect(v.el.querySelector('progress')!.value).toBe(18);
+    // By bytes: 18 files of 3 bytes read, of 60.
+    expect(v.el.querySelector('progress')!.getAttribute('aria-label')).toBe('Read so far');
+    expect([v.el.querySelector('progress')!.value, v.el.querySelector('progress')!.max]).toEqual([54, 60]);
     const live = [...v.el.querySelectorAll('[aria-live]')].filter((e) => e.closest('.progress'));
     // One live line. 10 % of 20 files is 2, so it speaks at 1, 3, … 17 files read; at 18 it still says 17.
     expect(live).toHaveLength(1);
     expect(live[0]!.textContent).toBe('17 of 20 files read');
-    expect(v.el.textContent).toContain('18 of 20 files read · F19.PRM');
+    expect(v.el.textContent).toContain('18 of 20 files · 0.0 of 0.0 MB · F19.PRM');
     release(new ArrayBuffer(3));
+    v.dispose();
+  });
+
+  test('a big file being read moves the bar by its bytes, at most every 250 ms of the clock given; what is spoken waits for whole files', async () => {
+    let t = 0;
+    let feed: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const big = new File([], 'BIG.WAV');
+    Object.defineProperty(big, 'size', { value: 4_000_000 });
+    Object.assign(big, { stream: () => new ReadableStream<Uint8Array>({ start: (c) => void (feed = c) }) });
+    const v = new CardView({ profile: null, picked: { name: 'SD', files: [{ path: 'BIG.WAV', file: big }], failed: [] } }, ctx, () => t);
+    await v.init();
+    [...v.el.querySelectorAll('button')].find((b) => b.textContent === 'Back up this folder')!.click();
+    const settle = async () => {
+      for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+    };
+    await settle();
+    const bar = () => v.el.querySelector('progress')!;
+    // 1 MB at 100 ms: too soon, nothing shown yet. 1 MB more at 300 ms: 2.0 of 4.0 MB.
+    t = 100;
+    feed!.enqueue(new Uint8Array(1_000_000));
+    await settle();
+    expect(bar().value).toBe(0);
+    t = 300;
+    feed!.enqueue(new Uint8Array(1_000_000));
+    await settle();
+    expect([bar().value, bar().max]).toEqual([2_000_000, 4_000_000]);
+    expect(v.el.querySelector('.progress')!.textContent).toContain('0 of 1 files · 2.0 of 4.0 MB · BIG.WAV');
+    const live = [...v.el.querySelectorAll('[aria-live]')].find((e) => e.closest('.progress'))!;
+    expect(live.textContent).toBe('');
     v.dispose();
   });
 });
@@ -96,10 +144,10 @@ function cardProfile(): DeviceProfile {
   return p;
 }
 
-/** jsdom's File has no arrayBuffer, so the bytes are given as the browser's would be. */
+/** jsdom's File has no stream, so the bytes are given as the browser's would be. */
 const textFile = (path: string, s: string): TreeFile => {
   const bytes = new TextEncoder().encode(s);
-  return { path, file: Object.assign(new File([bytes], path.split('/').pop()!), { arrayBuffer: async () => bytes.slice().buffer }) };
+  return { path, file: Object.assign(new File([bytes], path.split('/').pop()!), { stream: () => streamOf(async () => bytes.slice().buffer) }) };
 };
 
 describe('card screen: profile notes and unreadable parts', () => {
@@ -143,7 +191,7 @@ describe('a card backup in the library: files left out and folders not listed', 
   beforeEach(() => installFakeIndexedDB());
   const DEVICE = { profile: 'testcard', manufacturer: 'Acme', model: 'Cardbox' };
   const SHA_ABC = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
-  const fileOf = (path: string) => ({ path, size: 3, sha256: SHA_ABC, file: `raw/files/${path}`, data: new TextEncoder().encode('abc') });
+  const fileOf = (path: string) => ({ path, size: 3, sha256: SHA_ABC, file: `raw/files/${path}`, data: new Blob([new TextEncoder().encode('abc')]), digest: { sha256: SHA_ABC, crc32: 0x352441c2, size: 3 } });
   const locked = { path: 'LOCKED', reason: 'a folder that could not be listed: the browser was not allowed to read it' };
 
   test('the backup screen lists the files left out with why; compare shows them as left out, and a folder not listed as not read', async () => {
@@ -207,19 +255,43 @@ describe('a card backup made by #275 with a case clash among the files not read'
     await expect(readMtlib(await zipFiles([{ name: 'manifest.json', data: JSON.stringify({ ...manifest(stopped), files: [], failedFiles: [{ path: 'A.BIN', reason: stopped }, { path: 'a.bin', reason: stopped }] }) }]))).rejects.toThrow(EARLIER);
   });
 
-  test('in the library: counted apart, and opening it says why', async () => {
+  test('in the library: a card record kept with base64 files (as #275 and later until this version did) is counted apart, and opening it says to back up again', async () => {
+    const OLD_CARD = 'This card backup was saved by an earlier version of the Librarian, which kept its files in a way this version no longer reads. Make the backup again from the card.';
     await storePut('librarian', 'meta:old275', JSON.stringify({ schemaVersion: 1, manifest: manifest(OLD_CLASH) }));
     await storePut('librarian', 'raw:old275', JSON.stringify({ schemaVersion: 1, files: { 'raw/files/KITS/kit1.xml': 'YWJj' } }));
-    await storePut('librarian', 'meta:broken', JSON.stringify({ schemaVersion: 1, manifest: manifest('nope') }));
+    const fine = { ...manifest(OLD_CLASH), failedFiles: undefined };
+    await storePut('librarian', 'meta:oldfine', JSON.stringify({ schemaVersion: 1, manifest: fine }));
+    await storePut('librarian', 'raw:oldfine', JSON.stringify({ schemaVersion: 1, files: { 'raw/files/KITS/kit1.xml': 'YWJj' } }));
+    await storePut('librarian', 'meta:broken', JSON.stringify({ schemaVersion: 1, manifest: manifest('nope'), archive: true }));
     const list = await listBackups();
-    expect([list.entries.length, list.earlier, list.damaged]).toEqual([0, 1, 1]);
-    expect(await loadBackup('old275')).toEqual({ problem: 'earlier' });
-    const view = await backupView(ctx, 'old275');
+    expect([list.entries.length, list.oldCards, list.damaged]).toEqual([0, ['old275', 'oldfine'], 1]);
+    expect(await loadBackup('old275')).toEqual({ problem: 'old-card' });
+    expect(await loadBackup('oldfine')).toEqual({ problem: 'old-card' });
+    const view = await backupView(ctx, 'oldfine');
     expect(view.querySelector('h2')!.textContent).toBe('This backup can’t be opened');
-    expect(view.textContent).toContain(EARLIER);
+    expect(view.textContent).toContain(OLD_CARD);
     const lib = await libraryView({ ...ctx, exportReminder: () => document.createElement('div') } as Ctx, () => {});
     expect(lib.textContent).toContain(
-      '1 backup is not shown: made by an earlier version of the Librarian, which listed a file whose name differs from another’s only in capitals as not read; make them again from the card.',
+      '2 backups are not shown: card backups saved by an earlier version of the Librarian, which kept their files in a way this version no longer reads; make them again from the card.',
     );
   });
+
+  test('the old card backups not shown can be deleted from that line, after "can’t be undone"; their meta and raw records go, the rest stays', async () => {
+    await storePut('librarian', 'meta:old275', JSON.stringify({ schemaVersion: 1, manifest: manifest(OLD_CLASH) }));
+    await storePut('librarian', 'raw:old275', JSON.stringify({ schemaVersion: 1, files: { 'raw/files/KITS/kit1.xml': 'YWJj' } }));
+    await storePut('librarian', 'meta:broken', JSON.stringify({ schemaVersion: 1, manifest: manifest('nope'), archive: true }));
+    let rerendered = 0;
+    const lib = await libraryView({ ...ctx, exportReminder: () => document.createElement('div') } as Ctx, () => void rerendered++);
+    const button = (name: string) => [...lib.querySelectorAll('button')].find((b) => b.textContent === name)!;
+    button('Delete it…').click();
+    expect(lib.textContent).toContain('Delete this backup? It can’t be undone.');
+    expect(await storeKeys('librarian')).toEqual(['meta:broken', 'meta:old275', 'raw:old275']);
+    button('Keep it').click();
+    button('Delete it…').click();
+    button('Delete for good').click();
+    for (let i = 0; i < 50 && !rerendered; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(rerendered).toBe(1);
+    expect(await storeKeys('librarian')).toEqual(['meta:broken']);
+  });
+
 });
