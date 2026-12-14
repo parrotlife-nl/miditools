@@ -42,3 +42,8 @@ test('the start page links to Practice', async ({ page }) => {
   await expect(page).toHaveURL(/\/practice\/$/);
   await expect(page).toHaveTitle('Practice · Miditools');
 });
+
+test('the start page lists all seven tools as ready', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.tools .state')).toHaveText(['Ready', 'Ready', 'Ready', 'Ready', 'Ready', 'Ready', 'Ready']);
+});
