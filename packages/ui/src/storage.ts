@@ -30,9 +30,9 @@ export const STORAGE_LABELS: Record<StorageNamespace, { tool: string; data: stri
   setups: { tool: 'Setups', data: 'Your setups and their measured latencies', object: 'your setups and their measured latencies' },
 };
 
-/** 0 bytes, 512 bytes, 1.5 KB, 12 MB, 2.1 GB. */
+/** 0 bytes, 1 byte, 512 bytes, 1.5 KB, 12 MB, 2.1 GB. */
 export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} bytes`;
+  if (n < 1024) return `${n} ${n === 1 ? 'byte' : 'bytes'}`;
   const units = ['KB', 'MB', 'GB', 'TB'];
   let v = n / 1024;
   let i = 0;

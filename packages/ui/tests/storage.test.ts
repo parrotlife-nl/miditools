@@ -24,6 +24,9 @@ const names = (root: ParentNode) => [...root.querySelectorAll('button')].map((b)
 describe('storage view', () => {
   it('formats sizes in plain units', () => {
     expect(formatBytes(0)).toBe('0 bytes');
+    expect(formatBytes(1)).toBe('1 byte');
+    expect(formatBytes(2)).toBe('2 bytes');
+    expect(formatBytes(1023)).toBe('1023 bytes');
     expect(formatBytes(1536)).toBe('1.5 KB');
     expect(formatBytes(12 * 1024 * 1024)).toBe('12 MB');
   });
