@@ -3,6 +3,7 @@
  * schema profiles/schemas/mtpack.schema.json) and the exercises' MIDI files beside it. Read here before use: another
  * kind or schemaVersion is refused, saying which, and a damaged pack says what is wrong with it.
  */
+import { ProfileError, validateFile } from '@miditools/core';
 import { clampTempoPct } from '../judge';
 
 export const PACK_KIND = 'pack';
@@ -48,42 +49,8 @@ export interface PackFile {
 export class PackError extends Error {}
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isInt = (v: unknown, min: number, max = Infinity): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
-const isBpm = (v: unknown): v is number => typeof v === 'number' && v >= 20 && v <= 300;
-const TONIC = /^[A-G](#|b)?$/;
-const ID = /^[a-z0-9][a-z0-9-]*$/;
-/** Forward slashes, every segment starting with a letter or digit (so never '.' or '..'), ending in .mid. */
-const FILE = /^[A-Za-z0-9][A-Za-z0-9._ -]*(\/[A-Za-z0-9][A-Za-z0-9._ -]*)*\.mid$/;
-const EXERCISE_KEYS = new Set(['file', 'title', 'key', 'difficulty', 'tempo', 'mode', 'part', 'tags']);
-const PACK_KEYS = new Set(['app', 'kind', 'schemaVersion', 'created', 'id', 'title', 'description', 'licence', 'exercises']);
 
-/** What is wrong with one exercise, at `at` ("exercises[3]"); empty when it is fine. */
-function exerciseProblems(e: unknown, at: string): string[] {
-  if (!isObj(e)) return [`${at} is not an object`];
-  const out: string[] = [];
-  for (const k of EXERCISE_KEYS) if (!(k in e)) out.push(`${at} has no ${k}`);
-  for (const k of Object.keys(e)) if (!EXERCISE_KEYS.has(k)) out.push(`${at} has an unknown key ${k}`);
-  if ('file' in e && !(typeof e.file === 'string' && FILE.test(e.file))) out.push(`${at}.file must be a path inside the pack ending in .mid`);
-  if ('title' in e && !(typeof e.title === 'string' && e.title.length > 0)) out.push(`${at}.title must be text`);
-  if ('key' in e && e.key !== null) {
-    const k = e.key;
-    if (!isObj(k) || typeof k.tonic !== 'string' || !TONIC.test(k.tonic) || !(KEY_MODES as readonly unknown[]).includes(k.mode) || Object.keys(k).length !== 2)
-      out.push(`${at}.key must be null or a tonic (C, F#, Bb…) and a mode`);
-  }
-  if ('difficulty' in e && !isInt(e.difficulty, 1, 5)) out.push(`${at}.difficulty must be 1 to 5`);
-  if ('tempo' in e) {
-    const t = e.tempo;
-    if (!isObj(t) || !isBpm(t.min) || !isBpm(t.max) || !isBpm(t.start) || Object.keys(t).length !== 3) out.push(`${at}.tempo must be min, max and start in BPM (20–300)`);
-    else if (!(t.min <= t.start && t.start <= t.max)) out.push(`${at}.tempo must have min ≤ start ≤ max`);
-  }
-  if ('mode' in e && e.mode !== 'notes' && e.mode !== 'timing') out.push(`${at}.mode must be notes or timing`);
-  if ('part' in e) {
-    const p = e.part;
-    if (!isObj(p) || !isInt(p.track, 0) || !isInt(p.channel, 0, 15) || Object.keys(p).length !== 2) out.push(`${at}.part must be a track and a channel (0–15)`);
-  }
-  if ('tags' in e && !(Array.isArray(e.tags) && e.tags.every((x) => typeof x === 'string' && ID.test(x)))) out.push(`${at}.tags must be lower-case words`);
-  return out;
-}
+const summary = (found: string[]) => `${found.slice(0, 3).join('; ')}${found.length > 3 ? ` (and ${found.length - 3} more)` : ''}`;
 
 /**
  * A pack file's text as a pack. `where` names it in messages ("keys/pack.mtpack"). Throws PackError: not JSON,
@@ -100,25 +67,23 @@ export function parsePack(text: string, where: string): PackFile {
   if (v.kind !== PACK_KIND) throw new PackError(`${where} is a Miditools file of another kind (${String(v.kind)}), not a pack.`);
   if (v.schemaVersion !== PACK_SCHEMA_VERSION)
     throw new PackError(`${where} is a pack of schema version ${String(v.schemaVersion)}; this version of Practice reads version ${PACK_SCHEMA_VERSION} only.`);
-  const out: string[] = [];
-  for (const k of PACK_KEYS) if (!(k in v)) out.push(`it has no ${k}`);
-  for (const k of Object.keys(v)) if (!PACK_KEYS.has(k)) out.push(`it has an unknown key ${k}`);
-  if ('created' in v && !(typeof v.created === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v.created))) out.push('created must be a date');
-  if ('id' in v && !(typeof v.id === 'string' && ID.test(v.id))) out.push('id must be lower case (letters, digits, -)');
-  if ('title' in v && !(typeof v.title === 'string' && v.title.length > 0)) out.push('title must be text');
-  if ('description' in v && typeof v.description !== 'string') out.push('description must be text');
-  if ('licence' in v && v.licence !== 'CC0-1.0') out.push('licence must be CC0-1.0');
-  if ('exercises' in v) {
-    if (!Array.isArray(v.exercises) || !v.exercises.length) out.push('exercises must be a list of at least one');
-    else {
-      v.exercises.forEach((e, i) => out.push(...exerciseProblems(e, `exercises[${i}]`)));
-      const files = v.exercises.map((e) => (isObj(e) ? e.file : null));
-      const twice = files.find((f, i) => typeof f === 'string' && files.indexOf(f) !== i);
-      if (twice) out.push(`${String(twice)} is listed twice`);
-    }
+  try {
+    validateFile(v, 'mtpack.schema.json', [PACK_KIND], 'Practice pack');
+  } catch (e) {
+    if (!(e instanceof ProfileError)) throw e;
+    throw new PackError(`${where} is damaged: ${summary(e.problems.map((p) => p.message))}.`);
   }
-  if (out.length) throw new PackError(`${where} is damaged: ${out.slice(0, 3).join('; ')}${out.length > 3 ? ` (and ${out.length - 3} more)` : ''}.`);
-  return v as unknown as PackFile;
+  // What the schema cannot say: relations between fields and between exercises.
+  const pack = v as unknown as PackFile;
+  const out: string[] = [];
+  pack.exercises.forEach((e, i) => {
+    if (!(e.tempo.min <= e.tempo.start && e.tempo.start <= e.tempo.max)) out.push(`exercises[${i}].tempo must have min ≤ start ≤ max`);
+  });
+  const files = pack.exercises.map((e) => e.file);
+  const twice = files.find((f, i) => files.indexOf(f) !== i);
+  if (twice) out.push(`${twice} is listed twice`);
+  if (out.length) throw new PackError(`${where} is damaged: ${summary(out)}.`);
+  return pack;
 }
 
 /** A pack ready to offer: its file, where it came from, and a loader per exercise's MIDI file. */

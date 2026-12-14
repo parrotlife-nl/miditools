@@ -121,7 +121,7 @@ describe('SysEx sandbox', () => {
     const clock = new VirtualClock();
     const wrong = [...SLOT1_DUMP];
     wrong[3] = 0x13;
-    const dev = createSysexDevice({ clock, sysex: true, rules: [{ match: 'F0 7D 10 11 00 F7', reply: [wrong] }] });
+    const dev = createSysexDevice({ clock, sysex: true, writable: false, rules: [{ match: 'F0 7D 10 11 00 F7', reply: [wrong] }] });
     const sandbox = alone({ output: dev.output, input: dev.input }, clock);
     sandbox.section.querySelector<HTMLButtonElement>('#sbx-read')!.click();
     await settle(clock);
@@ -138,7 +138,7 @@ describe('SysEx sandbox', () => {
     const clock = new VirtualClock();
     const bad = [...SLOT1_DUMP];
     bad[14] = 0x2c;
-    const dev = createSysexDevice({ clock, sysex: true, rules: [{ match: 'F0 7D 10 11 00 F7', reply: [bad] }] });
+    const dev = createSysexDevice({ clock, sysex: true, writable: false, rules: [{ match: 'F0 7D 10 11 00 F7', reply: [bad] }] });
     const p = profile();
     p.storage!.routes![0].sysex_storage_recipes!.sound = { ...RECIPE, messages: 2 };
     const sandbox = alone({ output: dev.output, input: dev.input }, clock, p);
@@ -152,7 +152,7 @@ describe('SysEx sandbox', () => {
 
   test('no answer has its designed state', async () => {
     const clock = new VirtualClock();
-    const dev = createSysexDevice({ clock, sysex: true, rules: [] });
+    const dev = createSysexDevice({ clock, sysex: true, writable: false, rules: [] });
     const sandbox = alone({ output: dev.output, input: dev.input }, clock);
     sandbox.section.querySelector<HTMLButtonElement>('#sbx-read')!.click();
     await settle(clock);
@@ -211,7 +211,7 @@ describe('SysEx sandbox', () => {
 
   test('without ports it asks for them and sends nothing; a port change aborts the read in flight', async () => {
     const clock = new VirtualClock();
-    const dev = createSysexDevice({ clock, sysex: true, rules: [{ match: 'F0 7D 10 11 00 F7', reply: [SLOT1_DUMP] }] });
+    const dev = createSysexDevice({ clock, sysex: true, writable: false, rules: [{ match: 'F0 7D 10 11 00 F7', reply: [SLOT1_DUMP] }] });
     let ports: SysexPorts | null = null;
     const sandbox = new SandboxPanel(profile(), { scheduler: new Scheduler({ clock, ticks: clock.ticks() }), ports: () => ports, channel: () => 1 });
     document.body.replaceChildren(sandbox.section);
@@ -278,7 +278,7 @@ describe('SysEx sandbox', () => {
     const clock = new VirtualClock();
     // F0, 4998 data bytes, F7: 5000 bytes, so 904 are not drawn.
     const big = [0xf0, ...Array<number>(4998).fill(0x01), 0xf7];
-    const dev = createSysexDevice({ clock, sysex: true, rules: [{ match: 'F0 7D 01 F7', reply: [big] }] });
+    const dev = createSysexDevice({ clock, sysex: true, writable: false, rules: [{ match: 'F0 7D 01 F7', reply: [big] }] });
     const sandbox = alone({ output: dev.output, input: dev.input }, clock);
     const raw = sandbox.section.querySelector<HTMLTextAreaElement>('#sbx-raw')!;
     raw.value = 'F0 7D 01 F7';
