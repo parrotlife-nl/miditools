@@ -1,6 +1,6 @@
 /**
  * Librarian (Librarian proposal §9): Devices, a device's screen with its backup, Restore, a receive-only device's
- * screen, the Library and Compare. Only core touches Web MIDI; the page asks for it with SysEx, after saying why. The
+ * screen, a card or drive folder's screen, the Library and Compare. Only core touches Web MIDI; the page asks for it with SysEx, after saying why. The
  * demo synth and the receive-only demo FM are simulated in the page, so everything can be tried, and tested, without
  * hardware; ?simspeed=N runs them faster than real time.
  */
@@ -17,6 +17,9 @@ import { listBackups, loadBackup, type LibraryEntry } from './library';
 import { backupView, compareView, libraryView } from './library-view';
 import { writeMtlib, type Backup } from './mtlib';
 import { readableTypes, typeWord } from './slots';
+import { CardView, type OpenCard } from './card-view';
+import { pickFolder } from './folder-backup';
+import { hasFilesRoute } from './layout';
 import { state, type Ctx, type Device } from './common';
 
 const DEMO_NAME = 'Miditools Demo synth (simulated)';
@@ -79,6 +82,12 @@ export class App {
   private reminder: ExportReminderBanner | null = null;
   /** Published profiles that can back something up, loaded once for recognising devices. */
   private profiles: Promise<DeviceProfile[]> | null = null;
+  /** Published profiles with a card or drive folder route, for the folder picker on the Devices screen. */
+  private cardProfiles: Promise<DeviceProfile[]> | null = null;
+  /** The folder last opened, shown at #/card; kept in the page only, it is read again on every pick. */
+  private card: OpenCard | null = null;
+  /** The device picked for a folder ('' for any device), kept while the Devices screen is drawn again; null before a pick. */
+  private cardChoice: string | null = null;
   private view: View | null = null;
   private main = h('main', { id: 'main', tabindex: -1 });
   private statusMsg = h('span', { class: 'msg', role: 'status', 'aria-live': 'polite' });
@@ -262,6 +271,20 @@ export class App {
     return this.profiles;
   }
 
+  private folderProfiles(): Promise<DeviceProfile[]> {
+    if (!this.cardProfiles) {
+      this.cardProfiles = this.loader
+        .index()
+        .then((idx) => Promise.all(idx.profiles.filter((p) => p.known.storage).map((p) => this.loader.profile(p.id).catch(() => null))))
+        .then((list) => list.filter((p): p is DeviceProfile => !!p && hasFilesRoute(p)).sort((a, b) => `${a.manufacturer} ${a.model}`.localeCompare(`${b.manufacturer} ${b.model}`)))
+        .catch(() => {
+          this.cardProfiles = null;
+          return [];
+        });
+    }
+    return this.cardProfiles;
+  }
+
   private receiveOnlyProfiles(): Promise<DeviceProfile[]> {
     if (!this.receiveOnly) {
       this.receiveOnly = this.loader
@@ -356,6 +379,12 @@ export class App {
       this.view = view;
       show(view.el);
       void view.init();
+    } else if (page === 'card') {
+      if (!this.card) return show(state('No folder open', ['Open an SD card or drive folder on the Devices screen first.'], h('a', { class: 'btn', href: '#/' }, '← Devices')));
+      const view = new CardView(this.card, this.ctx);
+      this.view = view;
+      show(view.el);
+      void view.init().catch(fail);
     } else if (page === 'restore') {
       const view = new RestoreView(this.ctx, parts[1] ?? '', parts[2]);
       this.view = view;
@@ -417,7 +446,50 @@ export class App {
         ...boxes,
         s === 'ready' && !hardware.length ? h('p', { class: 'dim' }, 'No MIDI devices are connected. Connect one with a cable both ways, or try the demo synth.') : null,
         table,
+        this.folderSection(),
       ),
+    );
+  }
+
+  /**
+   * Open an SD card or drive folder (Librarian proposal §9): the device it is from, then the folder. The picker opens
+   * straight from the click, as browsers require; the device list is loaded before, so the click awaits nothing first.
+   */
+  private folderSection(): HTMLElement {
+    const pick = h('select', { id: 'card-device', 'aria-label': 'Which device is the folder from?' }, h('option', { value: '' }, 'Any device (whole folder)'));
+    const notice = h('div', { role: 'alert' });
+    let list: DeviceProfile[] = [];
+    void this.folderProfiles().then((ps) => {
+      list = ps;
+      pick.replaceChildren(...ps.map((p) => h('option', { value: p.id }, `${p.manufacturer} ${p.model}`)), h('option', { value: '' }, 'Any device (whole folder)'));
+      pick.value = this.cardChoice ?? ps[0]?.id ?? '';
+    });
+    pick.addEventListener('change', () => (this.cardChoice = pick.value));
+    const open = h('button', {
+      class: 'btn',
+      type: 'button',
+      onclick: () => {
+        const profile = list.find((p) => p.id === pick.value) ?? null;
+        this.cardChoice = pick.value;
+        notice.replaceChildren();
+        pickFolder().then(
+          (picked) => {
+            if (!picked) return;
+            this.card = { profile, picked };
+            if (this.page() === 'card') this.route();
+            else this.ctx.go('#/card');
+          },
+          (e: unknown) => notice.replaceChildren(state('The folder could not be opened', [message(e)])),
+        );
+      },
+    }, 'Open an SD card or drive folder');
+    return h(
+      'section',
+      { class: 'group cards' },
+      h('h2', {}, 'SD cards and drive folders'),
+      h('p', { class: 'dim' }, 'Devices that keep their memory on a card, or show up as a USB drive in a backup mode: pick the device, then open the card or drive. The whole folder is kept byte for byte.'),
+      h('div', { class: 'actions' }, pick, open),
+      notice,
     );
   }
 

@@ -71,7 +71,7 @@ export class DeviceView {
     }
     this.unlisten = this.ctx.onPortsChange(() => this.checkPlugged());
     // Names from the latest backup of this device, until this one reads them again.
-    const latest = (await this.ctx.library().catch(() => [])).find((e) => e.manifest.device.profile === p.id);
+    const latest = (await this.ctx.library().catch(() => [])).find((e) => e.manifest.device.profile === p.id && e.manifest.route === 'sysex');
     // Unplugged while the library loaded: the unplugged state is already on screen; don't paint the grid over it.
     if (this.disposed || this.unplugged) return;
     const known = new Map(latest?.manifest.items.map((i) => [slotKey(i), i.name]) ?? []);

@@ -1,7 +1,8 @@
 /**
  * The backup file (Librarian proposal §10, Core spec §5.2): a ZIP `.mtlib` with manifest.json, carrying the shared
  * envelope, and raw/<type>-<slot>.syx per slot, the messages exactly as the device sent them. Each slot's SHA-256 is
- * of its unpacked data, so two dumps of the same sound packed differently still compare as the same.
+ * of its unpacked data, so two dumps of the same sound packed differently still compare as the same. A card or drive
+ * folder (route files) has no slots: its files go under raw/files/ at their path from the picked folder.
  */
 import { ProfileError, unzipFiles, validateFile, zipFiles } from '@miditools/core';
 import type { StorageItemType, StorageRouteType } from '@miditools/core';
@@ -57,6 +58,24 @@ export interface ManifestFailed {
   reason: string;
 }
 
+/** One file of a card or drive folder. */
+export interface ManifestFile {
+  /** "/"-separated from the picked folder's root (see pathProblem). */
+  path: string;
+  /** Bytes. */
+  size: number;
+  /** SHA-256 of the file, lowercase hex. */
+  sha256: string;
+  /** raw/files/ + path. */
+  file: string;
+}
+
+/** A file of the folder the browser could not read. */
+export interface ManifestFailedFile {
+  path: string;
+  reason: string;
+}
+
 export interface BackupManifest {
   app: 'miditools';
   kind: typeof MTLIB_KIND;
@@ -72,6 +91,30 @@ export interface BackupManifest {
   failed?: ManifestFailed[];
   /** Files kept as they came in; present only when there are any. */
   originals?: ManifestOriginal[];
+  /** Route files: the picked folder's name. */
+  folder?: string;
+  /** Route files: every file read from the folder. */
+  files?: ManifestFile[];
+  /** Route files: files that could not be read; present only when there were any. */
+  failedFiles?: ManifestFailedFile[];
+}
+
+/** Where a card file is kept in the ZIP. */
+export const FILES_DIR = 'raw/files/';
+
+/**
+ * Why a path can't be a card file's path, or null: it must be "/"-separated from the folder's root, with no leading or
+ * trailing "/", no empty, "." or ".." segment and no backslash, so it can never land outside a folder it is copied to.
+ */
+export function pathProblem(path: string): string | null {
+  if (!path) return 'it is empty';
+  if (path.includes('\\')) return 'it has a backslash';
+  if (path.startsWith('/')) return 'it starts with /';
+  if (path.endsWith('/')) return 'it ends with /';
+  const segs = path.split('/');
+  if (segs.includes('')) return 'it has an empty folder name';
+  if (segs.some((s) => s === '.' || s === '..')) return 'it has a . or .. folder';
+  return null;
 }
 
 /** One backup: its manifest and the raw files it names. */
@@ -157,8 +200,9 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 /**
  * Checks a manifest: the envelope first, in the Librarian's words (another kind or schema version is refused, never
  * converted: Core spec §4.7), then core's mtlib.schema.json, then what the schema can't say: a created that parses as
- * a date, one entry per slot, one entry per file (items and kept originals). Files in the ZIP and the originals' hashes
- * are checked by readMtlib.
+ * a date, one entry per slot, one entry per file (items and kept originals); for a card, its files only on a card
+ * backup, each kept at raw/files/ + its path, no path twice ignoring case. Files in the ZIP and the hashes of
+ * originals and card files are checked by readMtlib.
  */
 export function checkManifest(v: unknown): BackupManifest {
   if (!isObj(v) || v.app !== 'miditools') throw new MtlibError('This is not a Miditools file.');
@@ -192,10 +236,27 @@ export function checkManifest(v: unknown): BackupManifest {
     if (seenOriginal.has(o.file)) bad(`kept original ${i + 1} names a file listed before it (${o.file})`);
     seenOriginal.add(o.file);
   });
+  if (m.route === 'files') {
+    if (!m.files) bad('a card backup without its list of files');
+    if (m.items.length) bad('a card backup with slots');
+  } else if (m.files || m.failedFiles || m.folder !== undefined) bad('files of a card in a backup that is not of a card');
+  // FAT cards keep one file for two names that differ only in case, so such a pair can't be put back.
+  const seenPath = new Set<string>();
+  (m.files ?? []).forEach((f, i) => {
+    const why = pathProblem(f.path);
+    if (why) bad(`file ${i + 1} has a path that can't be used (${why})`);
+    if (f.file !== FILES_DIR + f.path) bad(`file ${i + 1} is not kept at ${FILES_DIR}${f.path}`);
+    const key = f.path.toLowerCase();
+    if (seenPath.has(key)) bad(`file ${i + 1} repeats a path listed before it, ignoring case (${f.path})`);
+    seenPath.add(key);
+  });
   return m;
 }
 
-/** Reads a .mtlib. Refuses another kind or version, and a manifest naming a raw file the ZIP lacks. */
+/**
+ * Reads a .mtlib. Refuses another kind or version, a manifest naming a raw file the ZIP lacks, and a kept original or
+ * card file whose bytes are not the ones its manifest describes.
+ */
 export async function readMtlib(data: Blob | Uint8Array): Promise<Backup> {
   const files = await unzipFiles(data);
   const entry = files.find((f) => f.name === 'manifest.json');
@@ -208,13 +269,14 @@ export async function readMtlib(data: Blob | Uint8Array): Promise<Backup> {
   }
   const manifest = checkManifest(json);
   const raw = new Map<string, Uint8Array>();
+  const byName = new Map(files.map((f) => [f.name, f]));
   for (const it of manifest.items) {
-    const f = files.find((x) => x.name === it.file);
+    const f = byName.get(it.file);
     if (!f) throw new MtlibError(`This backup is missing ${it.file}.`);
     raw.set(it.file, f.bytes);
   }
-  for (const o of manifest.originals ?? []) {
-    const f = files.find((x) => x.name === o.file);
+  for (const o of [...(manifest.originals ?? []), ...(manifest.files ?? [])]) {
+    const f = byName.get(o.file);
     if (!f) throw new MtlibError(`This backup is missing ${o.file}.`);
     if (f.bytes.length !== o.size || (await sha256Hex(f.bytes)) !== o.sha256) throw new MtlibError(`${o.file} in this backup is not the file its manifest describes: its size or fingerprint differs.`);
     raw.set(o.file, f.bytes);
