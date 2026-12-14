@@ -125,9 +125,25 @@ const errorName = (e: unknown): string => {
   return typeof name === 'string' && name ? name : 'Error';
 };
 
+/**
+ * Orders strings by Unicode code point, so a backup's file order is the same on every machine whatever its locale.
+ * Not `<`, which compares UTF-16 code units and puts characters beyond U+FFFF before U+E000–U+FFFF.
+ */
+export function byCodePoint(a: string, b: string): number {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    // The strings agree before i, so i starts a code point in both.
+    const x = a.codePointAt(i)!;
+    const y = b.codePointAt(i)!;
+    if (x !== y) return x - y;
+    if (x > 0xffff) i++;
+  }
+  return a.length - b.length;
+}
+
 function sortTree(tree: FolderTree): FolderTree {
-  tree.files.sort((a, b) => a.path.localeCompare(b.path));
-  tree.failed.sort((a, b) => a.path.localeCompare(b.path));
+  tree.files.sort((a, b) => byCodePoint(a.path, b.path));
+  tree.failed.sort((a, b) => byCodePoint(a.path, b.path));
   return tree;
 }
 
@@ -136,7 +152,8 @@ function sortTree(tree: FolderTree): FolderTree {
  * File System Access the picker is used; elsewhere a `webkitdirectory` input, which skips unreadable files unseen, so
  * `failed` is empty there. A file whose read throws, or a subfolder whose listing throws, goes to `failed` and the
  * rest is still read: a card backup keeps everything it can. Only a picked folder that can't be listed at all rejects,
- * since then nothing was read. Null when the user cancels.
+ * since then nothing was read, as does an empty folder picked through the input (EmptyFolderError: the input can't
+ * tell its name). Null when the user cancels.
  */
 export async function readFolderTree(picker: FolderPicker | undefined = browserPicker()): Promise<FolderTree | null> {
   if (picker) {
@@ -171,8 +188,10 @@ export async function readFolderTree(picker: FolderPicker | undefined = browserP
   }
   const files = await pickWithInput();
   if (!files) return null;
+  // The input names the folder only through its files' paths, so an empty folder has no name to give.
+  if (!files.length) throw Object.assign(new Error('The picked folder holds no files'), { name: 'EmptyFolderError' });
   // webkitRelativePath starts with the picked folder's own name, which the paths leave out.
-  const tree: FolderTree = { name: files[0]?.webkitRelativePath.split('/')[0] ?? '', files: [], failed: [] };
+  const tree: FolderTree = { name: files[0]!.webkitRelativePath.split('/')[0]!, files: [], failed: [] };
   for (const file of files) tree.files.push({ path: file.webkitRelativePath.split('/').slice(1).join('/'), file });
   return sortTree(tree);
 }
