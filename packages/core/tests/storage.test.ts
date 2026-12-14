@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   STORAGE_DB,
+  StorageFullError,
   STORAGE_NAMESPACES,
   clearNamespace,
   exportReminder,
@@ -10,8 +11,10 @@ import {
   storageEstimate,
   storeDelete,
   storeGet,
+  storeGetBlob,
   storeKeys,
   storePut,
+  storePutBlob,
   storeWrite,
 } from '@miditools/core';
 import { installFakeIndexedDB, type FakeIndexedDB } from '../../../tests/fake-indexeddb';
@@ -214,7 +217,7 @@ describe('storeWrite', () => {
   it('refuses a key both put and deleted, and a value that is not a string, writing nothing', async () => {
     await seed();
     await expect(storeWrite('practice', { put: { 'full:0': 'x' }, delete: ['full:0'] })).rejects.toThrow('storeWrite: full:0 both put and deleted');
-    await expect(storeWrite('practice', { put: { 'sum:1': 's1', n: 5 as unknown as string } })).rejects.toThrow('storeWrite: n not a string');
+    await expect(storeWrite('practice', { put: { 'sum:1': 's1', n: 5 as unknown as string } })).rejects.toThrow('storeWrite: n neither a string nor a Blob');
     expect(await storeGet('practice', 'sum:1')).toBe('s0');
     expect(await storeGet('practice', 'full:0')).toBe('f0');
     expect(changed('practice')).toBe(false);
@@ -224,5 +227,130 @@ describe('storeWrite', () => {
     await storePut('score', 'current', 'a');
     await storeWrite('practice', { put: { k: 'v' }, delete: ['current'] });
     expect(await storeGet('score', 'current')).toBe('a');
+  });
+});
+
+describe('Blob values', () => {
+  const savedStorage = Object.getOwnPropertyDescriptor(globalThis.navigator, 'storage');
+  /** Stands in for navigator.storage: an estimate (null: the browser has none) and a counted persist. */
+  function stubStorage(estimate: { quota: number; usage: number } | null) {
+    const calls = { persist: 0, estimate: 0 };
+    const value: Record<string, unknown> = {
+      persist: async () => (calls.persist++, true),
+    };
+    if (estimate) value.estimate = async () => (calls.estimate++, estimate);
+    Object.defineProperty(globalThis.navigator, 'storage', { value, configurable: true });
+    return calls;
+  }
+  afterEach(() => {
+    if (savedStorage) Object.defineProperty(globalThis.navigator, 'storage', savedStorage);
+    else delete (globalThis.navigator as { storage?: unknown }).storage;
+  });
+  const bytes = (n: number, from = 0) => Uint8Array.from({ length: n }, (_, i) => (from + i) & 0xff);
+  const read = async (b: Blob) => [...new Uint8Array(await b.arrayBuffer())];
+
+  it('round-trips a Blob with the same bytes and type', async () => {
+    stubStorage({ quota: 1000, usage: 0 });
+    await storePutBlob('librarian', 'take:1', new Blob([Uint8Array.of(0xf0, 0x42, 0x30, 0xf7)], { type: 'application/octet-stream' }));
+    const back = await storeGetBlob('librarian', 'take:1');
+    expect(back).toBeInstanceOf(Blob);
+    expect(back!.type).toBe('application/octet-stream');
+    expect(await read(back!)).toEqual([0xf0, 0x42, 0x30, 0xf7]);
+    expect(await storeGetBlob('librarian', 'absent')).toBeUndefined();
+  });
+
+  it('storeWrite puts a manifest string and two Blobs in one transaction', async () => {
+    stubStorage({ quota: 1000, usage: 0 });
+    await storeWrite('librarian', { put: { manifest: '{"n":2}', 'f:a': new Blob([bytes(3)]), 'f:b': new Blob([bytes(5, 10)]) } });
+    expect(await storeKeys('librarian')).toEqual(['f:a', 'f:b', 'manifest']);
+    expect(await storeGet('librarian', 'manifest')).toBe('{"n":2}');
+    expect(await read((await storeGetBlob('librarian', 'f:a'))!)).toEqual([0, 1, 2]);
+    expect(await read((await storeGetBlob('librarian', 'f:b'))!)).toEqual([10, 11, 12, 13, 14]);
+  });
+
+  it('storeWrite over the quota writes nothing and says the storage is full', async () => {
+    stubStorage({ quota: 1000, usage: 0 });
+    await storePut('librarian', 'manifest', 'old');
+    // 'old' is 3 units; the new manifest (3) and Blobs of 4 and 6 bytes make 13, over the 12 allowed.
+    fake.quota = 12;
+    const err = await storeWrite('librarian', { put: { manifest: 'new', 'f:a': new Blob([bytes(4)]), 'f:b': new Blob([bytes(6)]) } }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(StorageFullError);
+    expect(err).toMatchObject({ needed: 10, free: 1000 });
+    expect(await storeKeys('librarian')).toEqual(['manifest']);
+    expect(await storeGet('librarian', 'manifest')).toBe('old');
+  });
+
+  it('refuses up front when the estimate leaves less room than the Blob needs, without opening the database', async () => {
+    stubStorage({ quota: 110, usage: 100 });
+    const open = vi.spyOn(fake, 'open');
+    const err = await storePutBlob('librarian', 'take:1', new Blob([bytes(20)])).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(StorageFullError);
+    expect(err).toMatchObject({ name: 'StorageFullError', needed: 20, free: 10 });
+    expect(open).not.toHaveBeenCalled();
+    const err2 = await storeWrite('librarian', { put: { m: 'x', b: new Blob([bytes(20)]) } }).catch((e: unknown) => e);
+    expect(err2).toMatchObject({ needed: 20, free: 10 });
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
+    expect(await storeKeys('librarian')).toEqual([]);
+  });
+
+  it('a QuotaExceededError while committing Blobs becomes StorageFullError, free from a fresh estimate', async () => {
+    const calls = stubStorage({ quota: 100, usage: 40 });
+    fake.quota = 10;
+    const err = await storePutBlob('librarian', 'take:1', new Blob([bytes(20)])).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(StorageFullError);
+    expect(err).toMatchObject({ needed: 20, free: 60 });
+    expect(calls.estimate).toBe(2);
+    expect(await storeKeys('librarian')).toEqual([]);
+  });
+
+  it('without an estimate it skips the pre-check; a failed commit gives free NaN', async () => {
+    stubStorage(null);
+    await storePutBlob('librarian', 'ok', new Blob([bytes(5)]));
+    fake.quota = 10;
+    const err = await storePutBlob('librarian', 'big', new Blob([bytes(20)])).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(StorageFullError);
+    expect((err as StorageFullError).needed).toBe(20);
+    expect((err as StorageFullError).free).toBeNaN();
+    expect(await storeKeys('librarian')).toEqual(['ok']);
+  });
+
+  it('asks for persistence once per page, on the first Blob write, never for strings', async () => {
+    vi.resetModules();
+    const core = await import('@miditools/core');
+    const calls = stubStorage({ quota: 1000, usage: 0 });
+    await core.storePut('librarian', 's', 'x');
+    await core.storeWrite('librarian', { put: { t: 'y' } });
+    expect(calls.persist).toBe(0);
+    await core.storePutBlob('librarian', 'a', new Blob([bytes(2)]));
+    await core.storeWrite('librarian', { put: { b: new Blob([bytes(2)]) } });
+    expect(calls.persist).toBe(1);
+  });
+
+  it('a key holds one kind: each read refuses the other kind', async () => {
+    stubStorage({ quota: 1000, usage: 0 });
+    await storePut('librarian', 'text', 'hello');
+    await storePutBlob('librarian', 'blob', new Blob([bytes(2)]));
+    await expect(storeGet('librarian', 'blob')).rejects.toThrow('storeGet: librarian/blob holds a Blob; read it with storeGetBlob');
+    await expect(storeGetBlob('librarian', 'text')).rejects.toThrow('storeGetBlob: librarian/text holds a string; read it with storeGet');
+  });
+
+  it('namespaceUsage counts a Blob by its size', async () => {
+    stubStorage({ quota: 1000, usage: 0 });
+    await storePut('librarian', 'm', 'é');
+    await storePutBlob('librarian', 'b', new Blob([bytes(300)]));
+    expect((await namespaceUsage()).find((x) => x.ns === 'librarian')).toEqual({ ns: 'librarian', records: 2, bytes: 302 });
+  });
+
+  it('storeDelete and clearNamespace remove Blob records', async () => {
+    stubStorage({ quota: 1000, usage: 0 });
+    await storePutBlob('librarian', 'a', new Blob([bytes(2)]));
+    await storePutBlob('librarian', 'b', new Blob([bytes(2)]));
+    await storePutBlob('librarian', 'c', new Blob([bytes(2)]));
+    await storeDelete('librarian', 'a');
+    expect(await storeKeys('librarian')).toEqual(['b', 'c']);
+    await clearNamespace('librarian');
+    expect(await storeKeys('librarian')).toEqual([]);
+    expect(await storeGetBlob('librarian', 'b')).toBeUndefined();
   });
 });
