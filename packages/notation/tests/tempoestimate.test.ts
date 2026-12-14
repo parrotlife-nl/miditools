@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { RawRecording } from '@miditools/core';
-import { estimateTempo } from '../src/transcribe/tempoestimate';
+import { estimateTempo, type TempoWork } from '../src/transcribe/tempoestimate';
 
 /** Deterministic jitter in ±ms, so a human-like take is the same on every run. */
 function jitter(ms: number) {
@@ -102,13 +102,22 @@ describe('tempo estimation without clock (§6.2, phase 3)', () => {
     expect(Math.abs(e.origin - 2000)).toBeLessThan(40);
   });
 
-  test('five minutes of steady 16ths at 140: found, and quickly', () => {
-    const notes = range(175 * 16, (i) => ({ beat: i / 4, p: i % 16 === 0 ? 40 : 60 + (i % 5), v: i % 4 === 0 ? 105 : 70 }));
-    const raw = take(notes, 140, 1000, 4);
-    const t0 = performance.now();
-    const e = estimateTempo(raw, FOUR)!;
-    expect(performance.now() - t0).toBeLessThan(300);
+  // Speed is counted, not timed, so a busy machine can't fail it: the work must grow with the take's length, not its
+  // square. The 300 ms wall-clock figure is the opt-in tempoestimate.bench.test.ts (BENCH=1).
+  test('five minutes of steady 16ths at 140: found, with work in proportion to the take', () => {
+    const n = 175 * 16;
+    const notes = range(n, (i) => ({ beat: i / 4, p: i % 16 === 0 ? 40 : 60 + (i % 5), v: i % 4 === 0 ? 105 : 70 }));
+    const counts: TempoWork = { pairs: 0, tracked: 0 };
+    const e = estimateTempo(take(notes, 140, 1000, 4), FOUR, [9], counts)!;
     expect(Math.abs(e.bpm - 140)).toBeLessThan(0.5);
+    // A 16th at 140 is 107.1 ms, so with ±4 ms jitter each onset has 14 or 15 later onsets within the 1600 ms window:
+    // at most 15 × 2800 = 42 000 pairs, against 2800 × 2799 / 2 = 3 918 600 for every pair.
+    expect(counts.pairs).toBeGreaterThanOrEqual(14 * (n - 15));
+    expect(counts.pairs).toBeLessThanOrEqual(15 * n);
+    // Three tracker starts (no swing on a steady grid). Each moves forward over the 2800 onsets once and looks at
+    // most one onset per pulse, since its ±⅓-pulse window (71 ms) is narrower than a 16th; about 2800 pulses in the
+    // 300 s take, with a few to spare for the period's drift: at most 3 × (2800 + 2850).
+    expect(counts.tracked).toBeLessThanOrEqual(3 * (n + 2850));
   });
 
   test('6/8 at a slow dotted quarter of 60 with running eighths: 90 quarters per minute, not 270', () => {
