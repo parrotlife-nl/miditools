@@ -6,7 +6,7 @@
  * matched again, with the same rule as the full judge (matchInWindows); the final result still comes from judge().
  */
 import { RETRIGGER_FILTER_MS, gradeForOffset, type Strictness } from '@miditools/core';
-import { checkRetriggerMs } from './retrigger';
+import { PadFilter } from './retrigger';
 import { nearestGridLine, type Subdivision } from './grid';
 import { dedupeExpected, matchInWindows, windows } from './match';
 import type { ExpectedNote, Key, NoteResult, PlayedNote } from './types';
@@ -28,29 +28,16 @@ function lowerBound<T>(list: readonly T[], t: number, time: (x: T) => number): n
   return lo;
 }
 
-/** Drops a hit within the retrigger window of the last kept hit on its key, as filterRetriggers does. */
-class Retrigger {
-  private last = new Map<Key, number>();
-  readonly dropped: PlayedNote[] = [];
-  constructor(private windowMs: number) {
-    checkRetriggerMs(windowMs);
-  }
-  keep(n: PlayedNote): boolean {
-    const prev = this.last.get(n.key);
-    if (prev !== undefined && n.t - prev <= this.windowMs) {
-      this.dropped.push(n);
-      return false;
-    }
-    this.last.set(n.key, n.t);
-    return true;
-  }
-}
-
 export interface LiveOptions {
   strictness: Strictness;
   /** Subtracted from every played time, once, as calibrate() does. */
   latencyMs: number;
   retriggerMs?: number;
+}
+
+export interface LiveJudgeOptions extends LiveOptions {
+  /** A drum part: the crosstalk rule applies, as in judge(). */
+  drums: boolean;
 }
 
 export class LiveJudge {
@@ -62,13 +49,13 @@ export class LiveJudge {
   private readonly played = new Map<Key, PlayedNote[]>();
   private readonly pairOf = new Map<number, { p: PlayedNote; offsetMs: number }>();
   private readonly paired = new Set<PlayedNote>();
-  private readonly retrigger: Retrigger;
+  private readonly pads: PadFilter;
   private readonly all: PlayedNote[] = [];
   private readonly indexOf: Map<number, number>;
 
   constructor(
     part: readonly ExpectedNote[],
-    private options: LiveOptions,
+    private options: LiveJudgeOptions,
   ) {
     this.expected = dedupeExpected(part);
     this.win = windows(this.expected, options.strictness);
@@ -78,14 +65,14 @@ export class LiveJudge {
       this.byKey.set(e.key, list);
     });
     for (const list of this.byKey.values()) list.sort((a, b) => this.expected[a].t - this.expected[b].t || a - b);
-    this.retrigger = new Retrigger(options.retriggerMs ?? RETRIGGER_FILTER_MS);
+    this.pads = new PadFilter(options.retriggerMs ?? RETRIGGER_FILTER_MS, options.drums ? { expected: this.expected, strictness: options.strictness } : null);
     this.indexOf = new Map(this.expected.map((e, i) => [e.id, i]));
   }
 
   /** A played note (raw, before latency), in arrival order. */
   add(raw: PlayedNote) {
     const n = { ...raw, t: raw.t - this.options.latencyMs };
-    if (!this.retrigger.keep(n)) return;
+    if (!this.pads.keep(n)) return;
     this.all.push(n);
     const plays = this.played.get(n.key) ?? [];
     plays.splice(lowerBound(plays, n.t + 1e-9, (p) => p.t), 0, n);
@@ -145,16 +132,16 @@ export class LiveJudge {
 
 /** Against the grid, live: each played note judged on its own against the nearest grid line, as judgeGrid does. */
 export class LiveGrid {
-  private readonly retrigger: Retrigger;
+  private readonly pads: PadFilter;
   readonly graded: { t: number; key: Key; grade: NoteResult['grade'] }[] = [];
 
   constructor(private options: LiveOptions & { subdivision: Subdivision; bpm: number }) {
-    this.retrigger = new Retrigger(options.retriggerMs ?? RETRIGGER_FILTER_MS);
+    this.pads = new PadFilter(options.retriggerMs ?? RETRIGGER_FILTER_MS, null);
   }
 
   add(raw: PlayedNote) {
     const n = { ...raw, t: raw.t - this.options.latencyMs };
-    if (!this.retrigger.keep(n)) return;
+    if (!this.pads.keep(n)) return;
     const line = nearestGridLine(n.t, this.options.subdivision, [{ at: 0, bpm: this.options.bpm }]);
     this.graded.push({ t: n.t, key: n.key, grade: gradeForOffset(n.t - line.t, this.options.strictness) });
   }

@@ -3,10 +3,11 @@ import { describe, expect, test } from 'vitest';
 import {
   calibrate,
   chordSpreads,
-  filterRetriggers,
+  filterPads,
   checkRetriggerMs,
   judge,
   judgeGrid,
+  LiveJudge,
   matchNotes,
   nextTempoPct,
   nearestGridLine,
@@ -22,9 +23,9 @@ import {
 const ex = (t: number, key: number | string = 60, bar = 1): ExpectedNote => ({ id: 0, t, key, bar });
 const exs = (list: [number, number | string, number?][]) => list.map(([t, key, bar], id) => ({ id, t, key, bar: bar ?? 1 }));
 const pl = (t: number, key: number | string = 60, velocity = 100): PlayedNote => ({ t, key, velocity });
-const opts = { precisionFloorMs: 0, barStarts: [0] };
+const opts = { drums: false, precisionFloorMs: 0, barStarts: [0] };
 const run = (expected: ExpectedNote[], played: PlayedNote[], extra: Partial<Parameters<typeof judge>[2]> = {}) =>
-  judge(expected, calibrate(played, 0), { ...opts, ...extra });
+  judge(expected, calibrate(played, 0), { ...opts, ...extra, drums: extra.drums ?? false });
 
 describe('grades at the boundaries (§9.1), inclusive', () => {
   // Hand values: Normal 20 / 45 / 90; Relaxed × 1.5 = 30 / 67.5 / 135; Strict × 0.6 = 12 / 27 / 54.
@@ -162,18 +163,18 @@ describe('score, notes %, push/pull, spread, verdict (§9.2)', () => {
 describe('retrigger filter (§9.3)', () => {
   test('drops a second hit on the same key within the window (inclusive), measured from the last kept hit', () => {
     // 0 kept, 8 dropped (8 ≤ 8), 9 kept (9 after the kept 0), 15 dropped (6 after 9); the other key at 3 kept.
-    const { kept, dropped } = filterRetriggers([pl(0), pl(3, 62), pl(8), pl(9), pl(15)]);
+    const { kept, dropped } = filterPads([pl(0), pl(3, 62), pl(8), pl(9), pl(15)], null);
     expect(kept.map((n) => n.t)).toEqual([0, 3, 9]);
     expect(dropped.map((n) => n.t)).toEqual([8, 15]);
   });
 
   test('a flam (10 ms or more apart) is kept', () => {
-    expect(filterRetriggers([pl(0), pl(10)]).kept.length).toBe(2);
+    expect(filterPads([pl(0), pl(10)], null).kept.length).toBe(2);
   });
 
   test('the window can change but must stay below the flam window', () => {
-    expect(filterRetriggers([pl(0), pl(5)], 4).kept.length).toBe(2);
-    expect(filterRetriggers([pl(0), pl(9.9)], 9.9).kept.length).toBe(1);
+    expect(filterPads([pl(0), pl(5)], null, 4).kept.length).toBe(2);
+    expect(filterPads([pl(0), pl(9.9)], null, 9.9).kept.length).toBe(1);
     expect(() => checkRetriggerMs(10)).toThrow(RangeError);
     expect(() => checkRetriggerMs(-1)).toThrow(RangeError);
     expect(() => run([ex(0)], [pl(0)], { retriggerMs: 12 })).toThrow(RangeError);
@@ -188,6 +189,92 @@ describe('retrigger filter (§9.3)', () => {
     expect(r.notes[0].offsetMs).toBe(-3);
     expect(r.extras).toEqual([]);
     expect(r.summary.filtered).toBe(1);
+  });
+});
+
+describe('crosstalk onto another voice (§9.3, drum parts)', () => {
+  // Kick 36 at 1000 expected and played at velocity 100; a soft snare (38) hit just after it, no snare written.
+  const KICK = [ex(1000, 36)];
+  const drums = (expected: ExpectedNote[], played: PlayedNote[], extra: Partial<Parameters<typeof judge>[2]> = {}) =>
+    run(expected, played, { ...extra, drums: true });
+  const counts = (r: ReturnType<typeof run>) => [r.summary.extras, r.summary.filtered];
+
+  test('8 ms after the kept hit is dropped; 8.1 ms is an extra', () => {
+    expect(counts(drums(KICK, [pl(1000, 36), pl(1008, 38, 50)]))).toEqual([0, 1]);
+    expect(counts(drums(KICK, [pl(1000, 36), pl(1008.1, 38, 50)]))).toEqual([1, 0]);
+    // The window follows the retrigger setting: at 4 ms, a hit 5 ms after is an extra.
+    expect(counts(drums(KICK, [pl(1000, 36), pl(1005, 38, 50)], { retriggerMs: 4 }))).toEqual([1, 0]);
+  });
+
+  test('at most 50 % of the source velocity is dropped; above is an extra', () => {
+    expect(counts(drums(KICK, [pl(1000, 36), pl(1004, 38, 50)]))).toEqual([0, 1]);
+    expect(counts(drums(KICK, [pl(1000, 36), pl(1004, 38, 51)]))).toEqual([1, 0]);
+    // Source 101: 50 is 49.5 % (dropped), 51 is 50.5 % (an extra).
+    expect(counts(drums([ex(1000, 36)], [pl(1000, 36, 101), pl(1004, 38, 50)]))).toEqual([0, 1]);
+    expect(counts(drums([ex(1000, 36)], [pl(1000, 36, 101), pl(1004, 38, 51)]))).toEqual([1, 0]);
+  });
+
+  test('an expected note on that voice within its Close window keeps the hit (a written ghost note)', () => {
+    // Snare played at 1004. Normal Close 45: snare written at 1049 (45 away) keeps it, matched −45 (close);
+    // written at 1050 (46 away) it is dropped and the snare is missed.
+    const near = drums(exs([[1000, 36], [1049, 38]]), [pl(1000, 36), pl(1004, 38, 40)]);
+    expect(near.notes.map((n) => [n.grade, n.offsetMs])).toEqual([['on', 0], ['close', -45]]);
+    expect(counts(near)).toEqual([0, 0]);
+    const far = drums(exs([[1000, 36], [1050, 38]]), [pl(1000, 36), pl(1004, 38, 40)]);
+    expect(far.notes.map((n) => n.grade)).toEqual(['on', 'missed']);
+    expect(counts(far)).toEqual([0, 1]);
+    // Before the hit counts too: written at 959 (45 before) keeps it, matched +45.
+    expect(drums(exs([[1000, 36], [959, 38]]), [pl(1000, 36), pl(1004, 38, 40)]).notes[1].offsetMs).toBe(45);
+    // At the take's strictness: Strict Close 0.6 × 45 = 27 (1031 keeps, 1032 drops); Relaxed 67.5 (1071.5 keeps, 1072 drops).
+    expect(counts(drums(exs([[1000, 36], [1031, 38]]), [pl(1000, 36), pl(1004, 38, 40)], { strictness: 'strict' }))).toEqual([0, 0]);
+    expect(counts(drums(exs([[1000, 36], [1032, 38]]), [pl(1000, 36), pl(1004, 38, 40)], { strictness: 'strict' }))).toEqual([0, 1]);
+    expect(counts(drums(exs([[1000, 36], [1071.5, 38]]), [pl(1000, 36), pl(1004, 38, 40)], { strictness: 'relaxed' }))).toEqual([0, 0]);
+    expect(counts(drums(exs([[1000, 36], [1072, 38]]), [pl(1000, 36), pl(1004, 38, 40)], { strictness: 'relaxed' }))).toEqual([0, 1]);
+  });
+
+  test('hits on the same voice are left to the retrigger filter', () => {
+    // A soft kick 4 ms after the kick: the retrigger filter drops it, drum part or not.
+    expect(counts(drums(KICK, [pl(1000, 36), pl(1004, 36, 40)]))).toEqual([0, 1]);
+    expect(counts(run(KICK, [pl(1000, 36), pl(1004, 36, 40)]))).toEqual([0, 1]);
+    // 9 ms after: past the retrigger window, and the crosstalk rule needs another voice, so an extra.
+    expect(counts(drums(KICK, [pl(1000, 36), pl(1009, 36, 40)]))).toEqual([1, 0]);
+  });
+
+  test('only a kept hit is a source: a dropped crosstalk hit does not drop the next one', () => {
+    // Snare at 1003 (40) dropped as crosstalk of the kick; hat at 1010 (20) is 10 ms after the kick, 7 after the
+    // dropped snare: kept, an extra.
+    const r = drums(KICK, [pl(1000, 36), pl(1003, 38, 40), pl(1010, 42, 20)]);
+    expect(r.filtered.map((n) => n.key)).toEqual([38]);
+    expect(r.extras.map((n) => n.key)).toEqual([42]);
+  });
+
+  test('a keys part is unaffected', () => {
+    expect(counts(run(KICK, [pl(1000, 36), pl(1004, 38, 40)]))).toEqual([1, 0]);
+    // C at 1000, a soft E 4 ms after with no E written: an extra on keys.
+    expect(counts(run([ex(1000, 60)], [pl(1000, 60), pl(1004, 64, 40)]))).toEqual([1, 0]);
+  });
+
+  test('live grading drops the same hits as the whole-take judge (the drum-crosstalk-voices case)', () => {
+    // The case's notes as they arrive (tests/fixtures/practice/drum-crosstalk-voices): kicks, snares (one +30),
+    // hats (the first soft at 5), the player's crosstalk snares at kick + 4 and tom at 2886.
+    const expected = exs([
+      [0, 36], [960, 36], [1920, 36], [2880, 36], [480, 38], [1440, 38], [2400, 38], [3360, 38],
+      ...[0, 480, 960, 1440, 1920, 2400, 2880, 3360].map((t) => [t, 42] as [number, number]),
+    ]);
+    const played = [
+      pl(0, 36, 120), pl(4, 38, 36), pl(5, 42, 40), pl(480, 38), pl(480, 42, 80), pl(960, 36, 120), pl(960, 42, 80), pl(964, 38, 36),
+      pl(1440, 42, 80), pl(1470, 38), pl(1920, 36, 120), pl(1920, 42, 80), pl(1924, 38, 36), pl(2400, 38), pl(2400, 42, 80),
+      pl(2880, 36, 127), pl(2880, 42, 80), pl(2884, 38, 38), pl(2886, 45, 76), pl(3360, 38), pl(3360, 42, 80),
+    ];
+    const whole = drums(expected, played, { barStarts: [0, 1920] });
+    const live = new LiveJudge(expected, { strictness: 'normal', latencyMs: 0, drums: true });
+    for (const p of played) live.add(p);
+    expect(expected.map((e) => live.grade(e.id))).toEqual(whole.notes.map((n) => ({ grade: n.grade, offsetMs: n.offsetMs })));
+    expect(live.extras().map((x) => [x.t, x.key])).toEqual(whole.extras.map((x) => [x.t, x.key]));
+    // Hand values (fixture comments): 15 On, 1 Close, the tom the one extra, the 4 crosstalk snares filtered.
+    expect(whole.summary.grades).toEqual({ on: 15, close: 1, off: 0, missed: 0 });
+    expect(whole.extras.map((x) => [x.t, x.key])).toEqual([[2886, 45]]);
+    expect(whole.filtered.map((x) => x.t)).toEqual([4, 964, 1924, 2884]);
   });
 });
 
