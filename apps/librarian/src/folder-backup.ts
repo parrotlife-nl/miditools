@@ -5,6 +5,7 @@
  * lets the reads already started finish (but cuts a big file's streamed hash) and starts no more.
  */
 import { hashBlob, NATIVE_HASH_MAX, StorageFullError, zipBlob, ZipPathError, type Digest, type TreeFailure, type TreeFile } from '@miditools/core';
+import { formatBytes } from '@miditools/ui';
 import { nameKey } from './layout';
 import { FILES_DIR, FOLDER_NOT_LISTED, MTLIB_KIND, MTLIB_MAX_BYTES, MTLIB_MAX_ENTRIES, MTLIB_SCHEMA_VERSION, MTLIB_ZIP_LIMITS, pathProblem, type Backup, type BackupDevice, type ManifestFailedFile, type ManifestFile, type ManifestSkippedFile, type SkipReason } from './mtlib';
 
@@ -177,7 +178,7 @@ export function skippedPath(path: string): string {
 }
 
 /**
- * Files hashed at once. The goal 2 card (297 small files, 3.9 MB), from Back up to the result in Chromium, the save
+ * Files hashed at once. The goal 2 card (297 small files, 3.8 MB), from Back up to the result in Chromium, the save
  * and its check included, medians of 5 in two rounds: 0.96 and 1.05 s one at a time; 0.73–0.82 s with 4, 8, 16 or 32,
  * but for one round each of 8 (2.15 s) and 16 (1.54 s), with single runs from 0.7 to 4.5 s. Past one at a time the
  * pool hardly matters next to the save; 16 stays.
@@ -354,14 +355,7 @@ export function folderZip(b: Backup): Blob {
   return zipBlob((b.manifest.files ?? []).map((f) => ({ path: f.path, ...b.cards.get(f.file)! })), MTLIB_ZIP_LIMITS);
 }
 
-/** "312 bytes", "4.2 KB", "3.1 MB" (1 KB = 1000 bytes, one decimal). */
-export function sizeText(bytes: number): string {
-  if (bytes < 1000) return `${bytes} byte${bytes === 1 ? '' : 's'}`;
-  if (bytes < 1_000_000) return `${(bytes / 1000).toFixed(1)} KB`;
-  return `${(bytes / 1_000_000).toFixed(1)} MB`;
-}
-
-/** "297 files, 4.1 MB". */
+/** "297 files, 3.8 MB", in the storage panel's units (formatBytes: 1 KB = 1024 bytes). */
 export function filesText(files: readonly { size: number }[]): string {
-  return `${files.length} file${files.length === 1 ? '' : 's'}, ${sizeText(files.reduce((n, f) => n + f.size, 0))}`;
+  return `${files.length} file${files.length === 1 ? '' : 's'}, ${formatBytes(files.reduce((n, f) => n + f.size, 0))}`;
 }

@@ -4,12 +4,9 @@
  * doesn't write to cards yet; a backup can be downloaded as a ZIP and copied back by hand.
  */
 import { PROFILES_VERSION, type DeviceProfile, type FolderTree } from '@miditools/core';
-import { h } from '@miditools/ui';
+import { formatBytes, h } from '@miditools/ui';
 import { shownNotes, state, type Ctx } from './common';
 import { backUpFolder, filesText, folderLimitText, makeFolderBackup, PROGRESS_MS, saveFailureText, STOPPED_REASON, type FolderBackupResult } from './folder-backup';
-
-/** Bytes as MB (1,000,000), one decimal. */
-const mbText = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 import { checkLayout, fileRecipes, normalise, type LayoutCheck } from './layout';
 import { saveBackup } from './library';
 import type { BackupDevice } from './mtlib';
@@ -209,7 +206,7 @@ export class CardView {
       onProgress: (p) => {
         bar.max = p.bytesTotal || p.total;
         bar.value = p.bytesTotal ? p.bytesDone : p.done;
-        line.textContent = `${p.done} of ${p.total} files · ${mbText(p.bytesDone)} of ${mbText(p.bytesTotal)} MB · ${p.path}`;
+        line.textContent = `${p.done} of ${p.total} files · ${formatBytes(p.bytesDone)} of ${formatBytes(p.bytesTotal)} · ${p.path}`;
         speak ??= progressAnnouncer(p.total, this.now);
         if (p.done > 0 && p.done !== lastDone && speak(p.done)) spoken.textContent = `${p.done} of ${p.total} files read`;
         lastDone = p.done;
@@ -237,7 +234,7 @@ export class CardView {
             last = t;
             checkBar.max = total;
             checkBar.value = done;
-            checkLine.textContent = `Checking what was stored · ${mbText(done)} of ${mbText(total)} MB`;
+            checkLine.textContent = `Checking what was stored · ${formatBytes(done)} of ${formatBytes(total)}`;
           },
         });
         this.progress.replaceChildren();

@@ -1,9 +1,9 @@
 /**
  * Export all: every backup, in as few downloads as core's 4 GiB limit allows (planBundle), with progress while the
- * .mtlib files are hashed for a ZIP and any failure said where the export was started. Planned from the sizes
+ * .mtlib files are read for a ZIP and any failure said where the export was started. Planned from the sizes
  * before anything is read, so a library too big for one ZIP is split, never refused after a minute of hashing.
  */
-import { h } from '@miditools/ui';
+import { formatBytes, h } from '@miditools/ui';
 import { state } from './common';
 import { bundlePartBlob, planBundle, type Backup, type BundlePart } from './mtlib';
 
@@ -20,13 +20,11 @@ export interface ExportAllDeps {
   maxBytes?: number;
 }
 
-const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1);
-
 /**
  * Runs Export all, saying in `note` what it does and what went wrong. Never rejects: the caller is a plain button.
  * A download must start inside a click, or a browser may ask about or block it unseen (from the second one on), and
- * hashing a ZIP part can take a minute. So a part that is a single .mtlib downloads on one click, at once; a ZIP part
- * takes two: "Prepare" hashes and zips it with progress, then "Download" saves it inside its own click, nothing
+ * reading a ZIP part can take a minute. So a part that is a single .mtlib downloads on one click, at once; a ZIP part
+ * takes two: "Prepare" reads and zips it with progress, then "Download" saves it inside its own click, nothing
  * awaited first. One single-file part needs no button at all: it saves at once, inside the Export click. A part counts
  * as downloaded on its download click; the export is noted (`exported`) once every part's download was started.
  * A prepared part is kept until it is downloaded: a Blob laid out around the stored files (slices of what is in
@@ -61,6 +59,7 @@ export async function exportAllInto(note: HTMLElement, deps: ExportAllDeps): Pro
   const ready = new Map<number, Blob>();
   let preparing = false;
   let noted = false;
+  const downloaded = () => (started.size ? ` ${started.size} of ${n} parts downloaded.` : '');
   const label = (i: number) => {
     const again = started.has(i) ? ' again' : '';
     return parts[i]!.alone || ready.has(i) ? `Download ${partName(i)}${again}` : `Prepare ${partName(i)}${again}`;
@@ -110,7 +109,7 @@ export async function exportAllInto(note: HTMLElement, deps: ExportAllDeps): Pro
     const line = h('p', { class: 'dim' }, '');
     const bar = h('progress', { max: Math.max(1, total), value: 0, 'aria-label': 'Export prepared so far' });
     const show = () => {
-      line.textContent = `Preparing ${partName(i)}: ${mb(done)} of ${mb(total)} MB`;
+      line.textContent = `Preparing ${partName(i)}: ${formatBytes(done)} of ${formatBytes(total)}`;
       bar.value = done;
     };
     show();
@@ -125,13 +124,18 @@ export async function exportAllInto(note: HTMLElement, deps: ExportAllDeps): Pro
           show();
         }),
       );
-      status.textContent = `${cap(partName(i))} is ready: download it.`;
+      status.textContent = `${cap(partName(i))} is ready: download it.${downloaded()}`;
     } catch (e) {
       problem.replaceChildren(failed(e, `${cap(partName(i))} could not be prepared`));
     } finally {
       progress.replaceChildren();
       preparing = false;
       refresh();
+      // The Prepare button was disabled while its part was read, and a browser drops focus from a disabled button:
+      // the next step is this part's Download button, or after a failure its Prepare button again, beside the error.
+      // Focus elsewhere on the page is left where it is.
+      const at = document.activeElement;
+      if (!at || at === document.body || note.contains(at)) buttons[i]!.focus();
     }
   }
   refresh();

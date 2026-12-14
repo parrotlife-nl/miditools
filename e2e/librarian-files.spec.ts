@@ -78,23 +78,23 @@ test('user goal 2: back up a full TR-8S card folder, a month later back it up ag
 
   await openCard(page, before);
   await expect(page.getByRole('heading', { level: 1, name: 'Roland TR-8S · SD 2026-11' })).toBeVisible();
-  await expect(page.getByText('297 files, 3.9 MB in the folder you picked.')).toBeVisible();
+  await expect(page.getByText('297 files, 3.8 MB in the folder you picked.')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Folder layout not known yet for this device' })).toBeVisible();
   await expect(page.getByText('The device writes a full backup to ROLAND/TR-8S/BACKUP on the SD card.')).toBeVisible();
   await expect(page.getByText('The Librarian doesn’t write to cards yet.', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'Back up this folder' }).click();
-  await expect(page.getByRole('heading', { name: '297 files, 3.9 MB backed up' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: '297 files, 3.8 MB backed up' })).toBeFocused();
 
   await openCard(page, after);
   await expect(page.getByRole('heading', { level: 1, name: 'Roland TR-8S · SD 2026-12' })).toBeVisible();
   await page.getByRole('button', { name: 'Back up this folder' }).click();
-  await expect(page.getByRole('heading', { name: '298 files, 4.1 MB backed up' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: '298 files, 3.9 MB backed up' })).toBeFocused();
 
   await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Library' }).click();
   const backups = page.getByRole('table', { name: 'Backups of Roland TR-8S' });
   await expect(backups.getByRole('row')).toHaveCount(3);
-  await expect(backups.getByRole('row').nth(1)).toContainText('Folder SD 2026-12: 298 files, 4.1 MB');
-  await expect(backups.getByRole('row').nth(2)).toContainText('Folder SD 2026-11: 297 files, 3.9 MB');
+  await expect(backups.getByRole('row').nth(1)).toContainText('Folder SD 2026-12: 298 files, 3.9 MB');
+  await expect(backups.getByRole('row').nth(2)).toContainText('Folder SD 2026-11: 297 files, 3.8 MB');
   for (const box of await backups.getByRole('checkbox').all()) await box.check();
   await page.getByRole('button', { name: 'Compare the two ticked backups' }).click();
 
@@ -161,9 +161,9 @@ test('a card folder dragged onto the drop zone opens the card screen as the pick
   const data = { items: [], files: [dir], dragOperationsMask: 1 };
   for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await cdp.send('Input.dispatchDragEvent', { type, ...at, data });
   await expect(page.getByRole('heading', { level: 1, name: 'Roland TR-8S · DROPPED' })).toBeVisible();
-  await expect(page.getByText('2 files, 5.0 KB in the folder you picked.')).toBeVisible();
+  await expect(page.getByText('2 files, 4.9 KB in the folder you picked.')).toBeVisible();
   await page.getByRole('button', { name: 'Back up this folder' }).click();
-  await expect(page.getByRole('heading', { name: '2 files, 5.0 KB backed up' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: '2 files, 4.9 KB backed up' })).toBeFocused();
 });
 
 test('an empty folder picked through the file input says there is nothing to back up', async ({ page }, info) => {
@@ -225,9 +225,9 @@ test('a card folder of 257 MiB backs up, exports, imports again and compares the
   await pick.selectOption({ label: 'Any device (whole folder)' });
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open an SD card or drive folder' }).click()]);
   await chooser.setFiles(dir);
-  await expect(page.getByText('5 files, 269.5 MB in the folder you picked.')).toBeVisible();
+  await expect(page.getByText('5 files, 257 MB in the folder you picked.')).toBeVisible();
   await page.getByRole('button', { name: 'Back up this folder' }).click();
-  await expect(page.getByRole('heading', { name: '5 files, 269.5 MB backed up' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: '5 files, 257 MB backed up' })).toBeFocused();
   const backedUp = Date.now();
   await page.getByRole('link', { name: 'Open in the library' }).click();
   await expect(page.getByRole('table', { name: 'Files in SAMPLES' }).getByRole('row')).toHaveCount(6); // header + 5

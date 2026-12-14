@@ -3,9 +3,9 @@
  * imported as .mtlib and deleted without the device connected; and Compare, two backups slot by slot.
  */
 import { download, safeName, type DeviceProfile } from '@miditools/core';
-import { h, mountStorageView } from '@miditools/ui';
+import { formatBytes, h, mountStorageView } from '@miditools/ui';
 import { NO_CARD_WRITES } from './card-view';
-import { filesText, folderZip, sizeText, skipReasonText } from './folder-backup';
+import { filesText, folderZip, skipReasonText } from './folder-backup';
 import { byFolder, compareFolders, fileCountsText, type FileComparison } from './folder-compare';
 import { labelFor, state, type Ctx } from './common';
 import { changeCounts, compareBackups, type SlotComparison } from './compare';
@@ -18,7 +18,7 @@ const when = (iso: string) => new Date(iso).toLocaleString();
 const deviceName = (m: BackupManifest) => `${m.device.manufacturer} ${m.device.model}`;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** "64 programs", "63 programs, 1 not read"; for a card, "Folder BACKUP: 297 files, 4.1 MB", then any not read or left out. */
+/** "64 programs", "63 programs, 1 not read"; for a card, "Folder BACKUP: 297 files, 3.8 MB", then any not read or left out. */
 function contents(m: BackupManifest): string {
   if (m.route === 'files') {
     return `Folder ${m.folder ?? ''}: ${filesText(m.files ?? [])}${m.failedFiles?.length ? `, ${m.failedFiles.length} not read` : ''}${m.skippedFiles?.length ? `, ${m.skippedFiles.length} left out` : ''}`;
@@ -276,7 +276,7 @@ function folderBackupView(ctx: Ctx, id: string, b: Backup, back: HTMLElement): H
           h(
             'tbody',
             {},
-            files.map((f) => h('tr', {}, h('td', {}, f.path.slice(folder ? folder.length + 1 : 0)), h('td', { class: 'num' }, sizeText(f.size)), h('td', { class: 'num', title: `SHA-256 ${f.sha256}` }, f.sha256.slice(0, 12)))),
+            files.map((f) => h('tr', {}, h('td', {}, f.path.slice(folder ? folder.length + 1 : 0)), h('td', { class: 'num' }, formatBytes(f.size)), h('td', { class: 'num', title: `SHA-256 ${f.sha256}` }, f.sha256.slice(0, 12)))),
           ),
         ),
       ),
@@ -305,7 +305,7 @@ function fileChangeText(r: FileComparison): string {
 function folderCompareView(older: BackupManifest, newer: BackupManifest, back: HTMLElement): HTMLElement {
   const rows = compareFolders(older, newer);
   const differ = rows.filter((r) => r.change !== 'same');
-  const size = (b?: number) => (b === undefined ? '—' : sizeText(b));
+  const size = (b?: number) => (b === undefined ? '—' : formatBytes(b));
   return h(
     'div',
     { class: 'page' },

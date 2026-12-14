@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import { openZip, readFolderTree, simulatedFolder, SIMULATED_FOLDER_NAME, StorageFullError, validateFile, zipBlob, zipFiles, ZipPathError, type FileStorageRecipe, type TreeFile } from '@miditools/core';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
 import { folderRunSummary, layoutText, progressAnnouncer } from '../src/card-view';
-import { archiveRoom, backUpFolder, CASE_CLASH_REASON, ChangedFileError, folderMaxBytes, READ_POOL, filesText, folderLimitText, makeFolderBackup, saveFailureText, sizeText, skippedPath, STOPPED_REASON, tooBigText } from '../src/folder-backup';
+import { archiveRoom, backUpFolder, CASE_CLASH_REASON, ChangedFileError, folderMaxBytes, READ_POOL, filesText, folderLimitText, makeFolderBackup, saveFailureText, skippedPath, STOPPED_REASON, tooBigText } from '../src/folder-backup';
 import { byFolder, compareFolders, fileChangeCounts, fileCountsText } from '../src/folder-compare';
 import { checkLayout, normalise } from '../src/layout';
 import { loadBackup, saveBackup } from '../src/library';
@@ -184,8 +184,11 @@ describe('folder backup', () => {
   });
 
   test('sizes in words', () => {
-    expect([sizeText(1), sizeText(999), sizeText(1000), sizeText(4_150_000)]).toEqual(['1 byte', '999 bytes', '1.0 KB', '4.2 MB']);
+    // The storage panel's units: 1 KB = 1024 bytes. 2,000 bytes is 1.95 KB; 4,150,000 is 3.96 MiB; 269,484,032 is 257 MiB.
     expect(filesText([{ size: 1500 }, { size: 500 }])).toBe('2 files, 2.0 KB');
+    expect(filesText([{ size: 1023 }])).toBe('1 file, 1023 bytes');
+    expect(filesText([{ size: 4_150_000 }])).toBe('1 file, 4.0 MB');
+    expect(filesText([{ size: 268_435_456 }, { size: 1_048_576 }])).toBe('2 files, 257 MB');
   });
 });
 

@@ -4,7 +4,21 @@
  * ZIP, every part handed to the browser, and a failure said, never lost in a rejected promise.
  */
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
+
+/** Set to make core's crc32Blob fail once, as a browser does when a stored file can't be read. */
+let failNextCrc = false;
+vi.mock('@miditools/core', async (original) => {
+  const core = await original<typeof import('@miditools/core')>();
+  return {
+    ...core,
+    crc32Blob: (blob: Blob, o?: Parameters<typeof core.crc32Blob>[1]) => {
+      if (!failNextCrc) return core.crc32Blob(blob, o);
+      failNextCrc = false;
+      return Promise.reject(new DOMException('gone', 'NotReadableError'));
+    },
+  };
+});
 import { exportAllInto } from '../src/export-all';
 import { makeFolderBackup } from '../src/folder-backup';
 import type { Backup } from '../src/mtlib';
@@ -64,7 +78,7 @@ describe('Export all', () => {
     button().click();
     expect(button().disabled).toBe(true);
     await settle();
-    expect(seen.some((x) => x.includes('Preparing the export: 4.0 of 4.0 MB'))).toBe(true);
+    expect(seen.some((x) => x.includes('Preparing the export: 3.8 MB of 3.8 MB'))).toBe(true);
     expect([button().textContent, button().disabled, status(), saved, exported]).toEqual(['Download the export', false, 'The export is ready: download it.', [], 0]);
     button().click();
     // Synchronously, before any microtask: the save comes from the click itself.
@@ -101,7 +115,7 @@ describe('Export all', () => {
     click(1);
     expect(buttons().map(([, d]) => d)).toEqual([true, true, true]);
     await settle();
-    expect(seen.some((x) => x.includes('Preparing part 2 of 3: 2.0 of 2.0 MB'))).toBe(true);
+    expect(seen.some((x) => x.includes('Preparing part 2 of 3: 1.9 MB of 1.9 MB'))).toBe(true);
     // Prepared, not downloaded: nothing saved or counted yet.
     expect(buttons()).toEqual([
       ['Prepare part 1 of 3', false],
@@ -120,7 +134,8 @@ describe('Export all', () => {
 
     click(0);
     await settle();
-    expect([saved.length, exported]).toEqual([2, 0]);
+    // Ready, and the count of what was downloaded still in sight.
+    expect([saved.length, exported, status()]).toEqual([2, 0, 'Part 1 of 3 is ready: download it. 2 of 3 parts downloaded.']);
     click(0);
     expect(saved[2]).toBe('Librarian backups, part 1 of 3.zip');
     await settle();
@@ -130,6 +145,52 @@ describe('Export all', () => {
     click(2);
     await settle();
     expect([saved.length, status(), exported]).toEqual([4, 'All 3 parts downloaded.', 1]);
+  });
+
+  test('a prepared part takes focus to its Download button, unless focus went elsewhere on the page meanwhile', async () => {
+    const note = document.createElement('div');
+    const other = document.createElement('input');
+    document.body.replaceChildren(note, other);
+    await exportAllInto(note, { backups: async () => [card(1), card(2)], save: () => {}, exported: async () => {} });
+    const button = note.querySelector('button')!;
+    button.focus();
+    button.click();
+    // A browser drops focus from a button it disables, to the page; jsdom keeps it (and won't blur a disabled button),
+    // so focus is sent to the page here by way of the other field.
+    other.focus();
+    other.blur();
+    expect(document.activeElement).toBe(document.body);
+    await settle();
+    expect(button.textContent).toBe('Download the export');
+    expect(document.activeElement).toBe(button);
+
+    button.click();
+    button.focus();
+    button.click(); // Prepare again
+    other.focus();
+    await settle();
+    expect(button.textContent).toBe('Download the export again');
+    expect(document.activeElement).toBe(other);
+    document.body.replaceChildren();
+  });
+
+  test('a part that fails to be prepared says so and gives focus back to its Prepare button', async () => {
+    const note = document.createElement('div');
+    const other = document.createElement('input');
+    document.body.replaceChildren(note, other);
+    await exportAllInto(note, { backups: async () => [card(1), card(2)], save: () => {}, exported: async () => {} });
+    const button = note.querySelector('button')!;
+    failNextCrc = true;
+    button.focus();
+    button.click();
+    // As above: jsdom keeps focus on a disabled button, so focus goes to the page by way of the other field.
+    other.focus();
+    other.blur();
+    expect(document.activeElement).toBe(document.body);
+    await settle();
+    expect([button.textContent, button.disabled, document.activeElement === button]).toEqual(['Prepare the export', false, true]);
+    expect(note.querySelector('h2')!.textContent).toBe('The export could not be prepared');
+    document.body.replaceChildren();
   });
 
   test('a failure is said where the export was started, nothing is noted as exported, and it never rejects', async () => {
