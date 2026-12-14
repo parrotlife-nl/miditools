@@ -137,6 +137,14 @@ export function takeMidi(take: FullTake, pieceName: string): Uint8Array {
 
 // ------------------------------------------------------------------ take results, plain
 
+/**
+ * A wait-mode take's played notes with what each did, in the order they were stepped (as they arrived, which is not
+ * always time order with two input ports); times in ms of the take, after calibration.
+ */
+export function waitNotes(result: WaitResult, latencyMs: number): { t: number; key: number; event: WaitResult['events'][number]['kind'] }[] {
+  return result.played.map((p, i) => ({ t: p.t - latencyMs, key: Number(p.key), event: result.events[i].kind }));
+}
+
 const num = (x: number | null) => (x === null ? '' : String(Math.round(x * 10) / 10));
 const csvCell = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
 const csv = (rows: (string | number)[][]) => rows.map((r) => r.map((c) => csvCell(String(c))).join(',')).join('\n') + '\n';
@@ -148,8 +156,7 @@ const csv = (rows: (string | number)[][]) => rows.map((r) => r.map((c) => csvCel
  */
 export function takeCsv(result: TakeResult | WaitResult, take: FullTake): string {
   if (isWaitResult(result)) {
-    const played = calibrate(take.data.played.slice(), take.data.latencyMs).notes;
-    return csv([['played_ms', 'key', 'event'], ...result.events.map((e, i) => [num(played[i]?.t ?? null), String(played[i]?.key ?? ''), e.kind])]);
+    return csv([['played_ms', 'key', 'event'], ...waitNotes(result, take.data.latencyMs).map((n) => [num(n.t), String(n.key), n.event])]);
   }
   const rows: (string | number)[][] = [['bar', 'beat', 'key', 'expected_ms', 'played_ms', 'offset_ms', 'grade', 'credit']];
   for (const n of result.notes) {

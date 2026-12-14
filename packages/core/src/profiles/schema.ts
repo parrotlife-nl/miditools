@@ -109,6 +109,9 @@ function check(v: unknown, s: Schema, root: Schema, path: string, dot: string, o
       case 'minLength':
         if (typeof v === 'string' && [...v].length < (rule as number)) fail(`shorter than ${rule}`);
         break;
+      case 'maxLength':
+        if (typeof v === 'string' && [...v].length > (rule as number)) fail(`longer than ${rule}`);
+        break;
       case 'minimum':
         if (typeof v === 'number' && v < (rule as number)) fail(`below ${rule}`);
         break;

@@ -85,8 +85,13 @@ export interface LoopSetup {
   range: BarRange;
   start: number;
   end: number;
-  /** The tempo % of the next pass, asked once a pass is over with its score: the speed trainer, or the tempo as set. */
+  /**
+   * The tempo % of the next pass, asked once a pass is over with its score: the speed trainer, or the tempo as set.
+   * It runs in the scheduler's refill, before that refill's events go out: no drawing here, that is onTempo's.
+   */
   nextTempo: (score: number | null) => number;
+  /** The next pass's tempo is settled, for the view. A throw is reported (Transport.onError); the timeline goes on. */
+  onTempo: (pct: number) => void;
 }
 
 export interface TakeSetup {
@@ -266,6 +271,8 @@ export class Transport {
   onSilent: (n: number) => void = () => {};
   /** A played note-on or note-off, for redrawing between frames. */
   onInput: () => void = () => {};
+  /** A loop callback threw inside the scheduler's refill: caught there, so that refill's events still go out. */
+  onError: (err: unknown) => void = () => {};
 
   constructor(
     readonly scheduler: Scheduler,
@@ -521,7 +528,19 @@ export class Transport {
       p.deferred = s === undefined;
       score = s ?? null;
     }
-    this.addPass(loop, loop.nextTempo(score));
+    // The app's callbacks run inside the refill: one that throws must not keep this refill's events from going out.
+    let pct = p.tempoPct;
+    try {
+      pct = loop.nextTempo(score);
+    } catch (err) {
+      this.onError(err);
+    }
+    this.addPass(loop, pct);
+    try {
+      loop.onTempo(pct);
+    } catch (err) {
+      this.onError(err);
+    }
   }
 
   /** The pass's played notes (as arrived so far), calibrated, within its window. */
@@ -703,6 +722,7 @@ export class Transport {
 
   private halt(at: number) {
     this.running = false;
+    this.nextDecision = null;
     this.metronome?.stop();
     this.metronome = null;
     for (const cancel of this.timers) cancel();
