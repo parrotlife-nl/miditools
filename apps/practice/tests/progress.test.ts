@@ -177,15 +177,19 @@ describe('summaries and kept takes', () => {
     // notes, 1 wrong: 100 × 2 / 3.
     const r = rig('drum-crosstalk-voices');
     const listeners: ((m: MidiMessage) => void)[] = [];
+    // Stands in for the inputs' merged stream: messages arrive in the order given, each with its own stamp.
     const input: MidiInputPort = {
       id: 'two-ports',
       name: 'two ports',
+      manufacturer: '',
+      kind: 'simulated',
       direction: 'input',
+      state: 'connected',
       addListener(fn) {
         listeners.push(fn);
-        return () => listeners.splice(listeners.indexOf(fn), 1);
+        return () => void listeners.splice(listeners.indexOf(fn), 1);
       },
-    } as MidiInputPort;
+    };
     r.transport.start({ ...r.base, wait: true, input, player: null }, r.view);
     const o = r.transport.origin;
     const hit = (t: number, key: number, v: number) => listeners.forEach((fn) => fn({ data: new Uint8Array([0x99, key, v]), timeStamp: o + t }));
