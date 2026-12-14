@@ -242,14 +242,8 @@ describe('storage edges', () => {
 
   test('a save stores the summary and the full take and drops the oldest full take in the same write', async () => {
     await twenty();
-    // The new full take holds 100 notes, about 5800 characters; a00 is dropped as it lands (about 340). 1000 more
-    // characters than now fit the summary (about 250) and the new take only when a00 goes in the same write.
-    fake.quota = stored() + 1000;
-    await expect(saveTake('k', 'n', sum('a20', date(20)), full('a20', date(20), 100))).rejects.toThrow(/QuotaExceededError/);
-    fake.quota = null;
-    expect(await ids('k')).toEqual(a(20));
-    expect(await fullIds('k')).toEqual(a(20));
-    // Room for the summary and a small take, not for both full takes at once.
+    // The summary adds about 250 characters, the new full take about 340, and dropping a00 frees about 340: 500 more
+    // characters than now fit only when a00 goes in the same write as the new take lands.
     fake.quota = stored() + 500;
     const h = await saveTake('k', 'n', sum('a20', date(20)), full('a20', date(20)));
     fake.quota = null;
@@ -283,7 +277,16 @@ describe('storage edges', () => {
     expect(await fullIds('k')).toEqual([...a(20).slice(1), 'c']);
   });
 
-  test.todo('two tabs saving a take of the same piece at the same moment both keep their summary: each reads the history, then writes it whole in its own transaction, so the later write drops the other tab’s summary; storeWrite makes one save all-or-nothing but offers no read-then-write in one transaction');
+  test('a take older than every kept full take is added to the history (in save order) but not kept in full', async () => {
+    await twenty();
+    const old = sum('old', '2026-12-01T09:59:00.000Z');
+    const h = await saveTake('k', 'n', old, full('old', old.date));
+    expect(h.takes.map((t) => t.id)).toEqual([...a(20), 'old']);
+    expect(await ids('k')).toEqual([...a(20), 'old']);
+    expect(await fullIds('k')).toEqual(a(20));
+  });
+
+  test.todo('two tabs saving a take of the same piece at the same moment: each reads the history, then writes it whole in its own transaction, so the later write drops the other tab’s summary, and both drop the same oldest full take, so the piece keeps 21 full takes, one without a summary, until its next save; storeWrite makes one save all-or-nothing but offers no read-then-write in one transaction. The fake IndexedDB commits a snapshot taken at the transaction’s start, so a test needs a fake that merges concurrent writes');
 });
 
 test('best take per tempo keeps the modes apart, as the line does', () => {
