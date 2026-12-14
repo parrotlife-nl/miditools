@@ -4,7 +4,13 @@
  * of its unpacked data, so two dumps of the same sound packed differently still compare as the same. A card or drive
  * folder (route files) has no slots: its files go under raw/files/ at their path from the picked folder.
  */
-import { ProfileError, unzipFiles, validateFile, zipFiles } from '@miditools/core';
+import { MAX_ZIP_BYTES, ProfileError, unzipFiles, validateFile, zipFiles } from '@miditools/core';
+
+/**
+ * Entries a .mtlib may hold: a card backup keeps every file of an SD card or drive (sample folders run to thousands),
+ * so core's default of 1000 is too low here; the byte limit stays core's.
+ */
+export const MTLIB_MAX_ENTRIES = 20000;
 import type { StorageItemType, StorageRouteType } from '@miditools/core';
 import type { BackedUpSlot, FailedSlot } from './backup';
 import { slotStem } from './slots';
@@ -258,7 +264,7 @@ export function checkManifest(v: unknown): BackupManifest {
  * card file whose bytes are not the ones its manifest describes.
  */
 export async function readMtlib(data: Blob | Uint8Array): Promise<Backup> {
-  const files = await unzipFiles(data);
+  const files = await unzipFiles(data, { maxEntries: MTLIB_MAX_ENTRIES, maxBytes: MAX_ZIP_BYTES });
   const entry = files.find((f) => f.name === 'manifest.json');
   if (!entry) throw new MtlibError('This file has no manifest.json, so it is not a Miditools backup.');
   let json: unknown;

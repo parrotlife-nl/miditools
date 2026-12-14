@@ -111,6 +111,12 @@ describe('a card backup on import', () => {
     await expect(readMtlib(await zipWith({ ...good, files: [f('A/B.PRM')] }, ['raw/files/A/B.PRM']))).resolves.toBeTruthy();
   });
 
+  test("a card backup of 1001 files (over core's default 1000 ZIP entries) is read", async () => {
+    const paths = Array.from({ length: 1001 }, (_, i) => `S/${String(i).padStart(4, '0')}.WAV`);
+    const b = await readMtlib(await zipWith({ ...good, files: paths.map((p) => f(p)) }, paths.map((p) => `raw/files/${p}`)));
+    expect(b.manifest.files!.length).toBe(1001);
+  });
+
   test.each([
     ['..', 'A/../B.PRM'],
     ['a leading /', '/A.PRM'],
