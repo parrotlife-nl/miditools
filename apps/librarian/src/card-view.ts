@@ -6,7 +6,7 @@
 import { PROFILES_VERSION, type DeviceProfile } from '@miditools/core';
 import { h } from '@miditools/ui';
 import { state, type Ctx } from './common';
-import { backUpFolder, folderBytes, filesText, makeFolderBackup, MAX_FOLDER_BYTES, saveFailureText, STOPPED_REASON, tooBigText, type FolderBackupResult, type PickedFolder } from './folder-backup';
+import { backUpFolder, filesText, folderLimitText, makeFolderBackup, saveFailureText, STOPPED_REASON, type FolderBackupResult, type PickedFolder } from './folder-backup';
 import { checkLayout, fileRecipes, normalise, type LayoutCheck } from './layout';
 import { saveBackup } from './library';
 import type { BackupDevice } from './mtlib';
@@ -80,7 +80,7 @@ export function folderRunSummary(r: FolderBackupResult): { title: string; lines:
   const save = r.files.length > 0;
   const saved = save ? ['Saved in the library.'] : ['Nothing was read, so nothing was saved.'];
   const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`;
-  if (r.end === 'too-big') return { title: 'This folder is too large', lines: [tooBigText(r.bytes)], save: false };
+  if (r.end === 'too-big') return { title: 'This folder is too large', lines: [r.limit ?? ''], save: false };
   if (r.end === 'stopped')
     return save
       ? { title: 'Backup stopped halfway', lines: [`${files(r.files.length)} read and saved as a partial backup; ${files(stopped)} not read.`, ...failedLine, ...skipped], save }
@@ -150,10 +150,10 @@ export class CardView {
       this.reminder,
     );
     if (!picked.files.length) this.backUpBtn.disabled = true;
-    const bytes = folderBytes(picked.files);
-    if (bytes > MAX_FOLDER_BYTES) {
+    const limit = folderLimitText(picked.files);
+    if (limit) {
       this.backUpBtn.disabled = true;
-      this.result.replaceChildren(state('This folder is too large', [tooBigText(bytes)]));
+      this.result.replaceChildren(state('This folder is too large', [limit]));
     }
   }
 

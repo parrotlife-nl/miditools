@@ -5,7 +5,7 @@
  */
 import { MAX_ZIP_BYTES, readFolderTree, type FolderPicker, type TreeFile } from '@miditools/core';
 import { nameKey } from './layout';
-import { FILES_DIR, MTLIB_KIND, MTLIB_SCHEMA_VERSION, pathProblem, sha256Hex, type Backup, type BackupDevice, type ManifestFailedFile, type ManifestFile } from './mtlib';
+import { FILES_DIR, MTLIB_KIND, MTLIB_MAX_ENTRIES, MTLIB_SCHEMA_VERSION, pathProblem, sha256Hex, type Backup, type BackupDevice, type ManifestFailedFile, type ManifestFile } from './mtlib';
 
 /** A folder the musician picked: its name and every file under it. */
 export interface PickedFolder {
@@ -57,8 +57,10 @@ export interface FolderBackupResult {
   skipped: ManifestFailedFile[];
   /** The sizes the browser gave for the whole folder, before reading. */
   bytes: number;
-  /** too-big: the folder is over MAX_FOLDER_BYTES, so nothing was read (see tooBigText). */
+  /** too-big: the folder is over MAX_FOLDER_BYTES or MAX_FOLDER_FILES, so nothing was read; `limit` says which. */
   end: 'finished' | 'stopped' | 'too-big';
+  /** With too-big: what the screen says (see folderLimitText). */
+  limit?: string;
 }
 
 /**
@@ -70,6 +72,9 @@ export interface FolderBackupResult {
 export const MANIFEST_ROOM = 16 * 1048576;
 export const MAX_FOLDER_BYTES = MAX_ZIP_BYTES - MANIFEST_ROOM;
 
+/** Most files a card backup may hold: every file is a ZIP entry, and so is manifest.json, against readMtlib's limit. */
+export const MAX_FOLDER_FILES = MTLIB_MAX_ENTRIES - 1;
+
 /** Sum of the sizes the browser gives, before anything is read. */
 export const folderBytes = (tree: readonly TreeFile[]) => tree.reduce((n, t) => n + t.file.size, 0);
 
@@ -79,6 +84,19 @@ const mib = (bytes: number) => Math.ceil(bytes / 1048576);
 /** What the screen says for a folder over MAX_FOLDER_BYTES. */
 export function tooBigText(bytes: number): string {
   return `This folder holds ${mib(bytes)} MB; the Librarian keeps card backups up to ${MAX_FOLDER_BYTES / 1048576} MB for now. Pick a smaller folder, e.g. the device’s backup folder.`;
+}
+
+/** What the screen says for a folder with more than MAX_FOLDER_FILES files. */
+export function tooManyText(count: number): string {
+  return `This folder holds ${count} files; the Librarian keeps card backups of up to ${MAX_FOLDER_FILES} files. Pick a smaller folder, e.g. the device’s backup folder.`;
+}
+
+/** Why this folder can't be backed up before anything is read, or null when it fits; checked on open and again on start. */
+export function folderLimitText(tree: readonly TreeFile[]): string | null {
+  const bytes = folderBytes(tree);
+  if (bytes > MAX_FOLDER_BYTES) return tooBigText(bytes);
+  if (tree.length > MAX_FOLDER_FILES) return tooManyText(tree.length);
+  return null;
 }
 
 /** Why a backup could not be saved, naming the real cause where the browser gives it. */
@@ -109,7 +127,8 @@ export async function backUpFolder(tree: readonly TreeFile[], opts: { signal?: A
   const bytesTotal = folderBytes(tree);
   const out: FolderBackupResult = { files: [], failed: [], skipped: [], end: 'finished', bytes: bytesTotal };
   const seen = new Set<string>();
-  if (bytesTotal > MAX_FOLDER_BYTES) return { ...out, end: 'too-big' };
+  const limit = folderLimitText(tree);
+  if (limit) return { ...out, end: 'too-big', limit };
   let bytesDone = 0;
   for (let i = 0; i < tree.length; i++) {
     const { path, file } = tree[i]!;
