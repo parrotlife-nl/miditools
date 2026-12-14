@@ -11,12 +11,14 @@ import {
 } from '@miditools/core';
 import { isCalibrated, type CalibratedTake } from './calibrate';
 import { dedupeExpected, matchNotes } from './match';
-import { filterRetriggers } from './retrigger';
+import { filterPads } from './retrigger';
 import type { ExpectedNote, NoteResult, PlayedNote, Summary, TakeResult } from './types';
 
 export interface JudgeOptions {
   strictness?: Strictness;
-  /** Retrigger filter window, ms (default RETRIGGER_FILTER_MS); must stay below the flam window. */
+  /** A drum part: hits on another voice can be dropped as crosstalk (§9.3); keys parts never are. */
+  drums: boolean;
+  /** Retrigger and crosstalk window, ms (default RETRIGGER_FILTER_MS); must stay below the flam window. */
   retriggerMs?: number;
   /** The setup's precision floor, ms (Core spec §4.3), for the timing verdict. */
   precisionFloorMs: number;
@@ -85,7 +87,7 @@ export function judge(part: readonly ExpectedNote[], take: CalibratedTake, optio
   if (!isCalibrated(take)) throw new TypeError('judge: the take must come from calibrate()');
   const expected = dedupeExpected(part);
   const strictness = options.strictness ?? 'normal';
-  const { kept, dropped } = filterRetriggers(take.notes, options.retriggerMs ?? RETRIGGER_FILTER_MS);
+  const { kept, dropped } = filterPads(take.notes, options.drums ? { expected, strictness } : null, options.retriggerMs ?? RETRIGGER_FILTER_MS);
   const pairs = matchNotes(expected, kept, strictness);
   const byExpected = new Map(pairs.map((p) => [p.e, p]));
   const usedPlayed = new Set(pairs.map((p) => p.p));

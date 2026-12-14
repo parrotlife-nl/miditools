@@ -87,7 +87,7 @@ function run(c: GoalCase, song: Uint8Array, take: Uint8Array): Record<string, un
   const expected = expectedNotes(song, part);
   const starts = barStarts(song);
   const played = calibrate(playLive(take), s.latency_ms);
-  const opts = { precisionFloorMs: 0 };
+  const opts = { precisionFloorMs: 0, drums: s.roles.Bass !== 'play' };
   if (!s.loop) {
     const k = 100 / s.tempo_pct;
     return readings(judge(atTempo(expected, s.tempo_pct), played, { ...opts, barStarts: starts.map((b) => b * k) }));

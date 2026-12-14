@@ -15,7 +15,7 @@ import { msToTick, parseProgress, progressFile, takeBars, takeCsv, takeJson, tak
 import { bestPerTempo, progressLine, seriesOf, tempoShade } from '../src/progress/line';
 import { FULL_TAKES_KEPT, contentHash, gridKey, judgeData, pieceKey, reviveData, summarize, type FullTake, type TakeMeta, type TakeSummary } from '../src/progress/record';
 import { ProgressError, loadFullTakes, loadHistory, mergeAll, readAll, saveTake } from '../src/progress/store';
-import { defaultRoles, partNotes, readSong } from '../src/song';
+import { defaultRoles, partNotes, playsDrums, readSong } from '../src/song';
 import { Transport, type PassReport, type TakeData, type TakeEnd, type TakeSetup } from '../src/transport';
 
 const FIX = decodeURIComponent(new URL('../../../tests/fixtures/practice/', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1');
@@ -53,7 +53,7 @@ function rig(file: string) {
   const expected = partNotes(song, roles);
   const player = createPlayer({ clock });
   const base: TakeSetup = {
-    song, roles, expected, grid: null, strictness: 'normal', countInBars: 0, metronome: false, tempoPct: 100, loop: null, wait: false,
+    song, roles, expected, drums: playsDrums(song.rows, roles), grid: null, strictness: 'normal', countInBars: 0, metronome: false, tempoPct: 100, loop: null, wait: false,
     latencyMs: 0, precisionFloorMs: 0, input: player, sound: null, clockOutput: null, player: { port: player, events: takeEvents(read(`${file}.take.mid`)) },
   };
   const view = expected.map((e) => ({ id: e.id, t: e.t, end: e.t + 100, key: Number(e.key), track: 0 }));
@@ -95,11 +95,11 @@ describe('summaries and kept takes', () => {
     r.clock.advance(20_000);
     const end = r.ends[0];
     if (end.kind !== 'judged') throw new Error(end.kind);
-    const again = judgeData(roundTrip(end.data), 'normal') as TakeResult;
+    const again = judgeData(roundTrip(end.data), 'normal', r.base.drums) as TakeResult;
     expect(again.summary).toEqual(end.result.summary);
     // 30 − 12 = 18 ms late: On at Normal (≤ 20) and Close at Strict (≤ 12 is On there).
     expect(again.summary.grades.on).toBe(16);
-    expect((judgeData(roundTrip(end.data), 'strict') as TakeResult).summary.grades.close).toBe(16);
+    expect((judgeData(roundTrip(end.data), 'strict', r.base.drums) as TakeResult).summary.grades.close).toBe(16);
   });
 
   test('stopped early: judged again up to the same point', () => {
@@ -110,7 +110,7 @@ describe('summaries and kept takes', () => {
     const end = r.ends[0];
     if (end.kind !== 'judged') throw new Error(end.kind);
     expect(end.until).toBe(1500);
-    expect((judgeData(roundTrip(end.data), 'normal') as TakeResult).summary).toEqual(end.result.summary);
+    expect((judgeData(roundTrip(end.data), 'normal', r.base.drums) as TakeResult).summary).toEqual(end.result.summary);
   });
 
   test('a loop pass is kept with its own window and judges again to its result', () => {
@@ -122,7 +122,7 @@ describe('summaries and kept takes', () => {
     expect(r.passes).toHaveLength(1);
     const p = r.passes[0];
     expect(p.data.played).toHaveLength(16);
-    expect((judgeData(roundTrip(p.data), 'normal') as TakeResult).summary).toEqual(p.result.summary);
+    expect((judgeData(roundTrip(p.data), 'normal', r.base.drums) as TakeResult).summary).toEqual(p.result.summary);
   });
 
   test('a take against the grid judges again', () => {
@@ -133,7 +133,7 @@ describe('summaries and kept takes', () => {
     const end = r.ends[0];
     if (end.kind !== 'judged') throw new Error(end.kind);
     expect(end.data.input).toEqual({ kind: 'grid', subdivision: '16th', bpm: 120 });
-    expect((judgeData(roundTrip(end.data), 'normal') as TakeResult).summary).toEqual(end.result.summary);
+    expect((judgeData(roundTrip(end.data), 'normal', r.base.drums) as TakeResult).summary).toEqual(end.result.summary);
   });
 
   test('a wait-mode take is kept with its mode and judges again', () => {
@@ -142,7 +142,7 @@ describe('summaries and kept takes', () => {
     r.clock.advance(60_000);
     const end = r.ends[0];
     if (end.kind !== 'wait') throw new Error(end.kind);
-    const again = judgeData(roundTrip(end.data), 'normal');
+    const again = judgeData(roundTrip(end.data), 'normal', r.base.drums);
     expect('advanced' in again && again.score).toBe(end.result.score);
   });
 });
@@ -245,7 +245,7 @@ const TAKE: FullTake = {
     precisionFloorMs: 0,
   },
 };
-const RESULT = judge(EXPECTED, calibrate(TAKE.data.played, 20), { strictness: 'normal', precisionFloorMs: 0, barStarts: [0, 2000] });
+const RESULT = judge(EXPECTED, calibrate(TAKE.data.played, 20), { strictness: 'normal', drums: false, precisionFloorMs: 0, barStarts: [0, 2000] });
 
 describe('exports', () => {
   test('played notes: latency subtracted once, ends from the releases, an open note 100 ms long', () => {

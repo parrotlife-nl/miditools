@@ -145,8 +145,11 @@ export function summarizeWait(meta: TakeMeta, r: WaitResult): TakeSummary {
   return { ...meta, score: r.score, notesPct: r.notesPct, pushPullMs: null, spreadMs: null, verdict: null, bars: [], groupBy: 'track', groups: [] };
 }
 
-/** Judges a kept take again, at its own strictness or another; the latency is subtracted once, as when it was played. */
-export function judgeData(d: TakeData, strictness: Strictness): TakeResult | WaitResult {
+/**
+ * Judges a kept take again, at its own strictness or another; the latency is subtracted once, as when it was played.
+ * `drums` is the take's own (FullTake.drums), so crosstalk is dropped as it was when the take was played.
+ */
+export function judgeData(d: TakeData, strictness: Strictness, drums: boolean): TakeResult | WaitResult {
   const i = d.input;
   if (i.kind === 'wait') return judgeWait(chordsOf(i.expected).slice(0, i.chords), d.played);
   if (i.kind === 'grid') {
@@ -155,7 +158,7 @@ export function judgeData(d: TakeData, strictness: Strictness): TakeResult | Wai
   const played = i.until === null ? d.played.slice() : d.played.filter((p) => p.t <= i.until!);
   const take = sliceTake(calibrate(played, d.latencyMs), i.from, i.to);
   const expected = i.until === null ? i.expected : i.expected.filter((e) => e.t <= i.until!);
-  return judge(expected, take, { strictness, precisionFloorMs: d.precisionFloorMs, barStarts: i.barStarts });
+  return judge(expected, take, { strictness, drums, precisionFloorMs: d.precisionFloorMs, barStarts: i.barStarts });
 }
 
 export const isWaitResult = (r: TakeResult | WaitResult): r is WaitResult => 'advanced' in r;
