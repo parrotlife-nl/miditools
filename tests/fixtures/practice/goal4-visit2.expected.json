@@ -1,0 +1,40 @@
+{
+  "case": "goal4-visit2",
+  "description": "The same piece, part and tempo after a reload: on time but for bar 90 (30 ms late) and two notes of bar 5 left out, still 31 ms of audio delay.",
+  "source": "generated",
+  "expect": {
+    "setup": {
+      "roles": {
+        "Drums": "backing",
+        "Keys": "backing",
+        "Bass": "play",
+        "Lead": "backing"
+      },
+      "mode": "notes",
+      "tempo_pct": 80,
+      "latency_ms": 31
+    },
+    "on": 858,
+    "close": 8,
+    "off": 0,
+    "missed": 2,
+    "extras": 0,
+    "score": {
+      "value": 99.4931,
+      "tolerance": 0.01
+    },
+    "notes_pct": {
+      "value": 99.7696,
+      "tolerance": 0.01
+    },
+    "push_pull_ms": {
+      "value": 0.2771,
+      "tolerance": 0.05
+    },
+    "spread_ms": {
+      "value": 2.8701,
+      "tolerance": 0.05
+    },
+    "verdict": "tight"
+  }
+}

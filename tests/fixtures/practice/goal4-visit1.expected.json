@@ -1,0 +1,61 @@
+{
+  "case": "goal4-visit1",
+  "description": "After the tap test (click heard 31 ms late through browser audio), the bass at 80 %: every note 25 ms late as the player meant it, plus the 31 ms of audio delay; four notes of bar 33 left out.",
+  "source": "generated",
+  "expect": {
+    "setup": {
+      "roles": {
+        "Drums": "backing",
+        "Keys": "backing",
+        "Bass": "play",
+        "Lead": "backing"
+      },
+      "mode": "notes",
+      "tempo_pct": 80,
+      "latency_ms": 31,
+      "calibration": {
+        "audio_delay_ms": 31,
+        "tap_offsets": [
+          2,
+          -3,
+          0,
+          5,
+          -1,
+          1,
+          -4,
+          0,
+          3,
+          -2,
+          0,
+          6,
+          -5,
+          1,
+          -1,
+          0
+        ]
+      }
+    },
+    "on": 0,
+    "close": 864,
+    "off": 0,
+    "missed": 4,
+    "extras": 0,
+    "score": {
+      "value": 69.6774,
+      "tolerance": 0.01
+    },
+    "notes_pct": {
+      "value": 99.5392,
+      "tolerance": 0.01
+    },
+    "push_pull_ms": {
+      "value": 25,
+      "tolerance": 0.05
+    },
+    "spread_ms": {
+      "value": 0,
+      "tolerance": 0.05
+    },
+    "verdict": "tight"
+  }
+}
