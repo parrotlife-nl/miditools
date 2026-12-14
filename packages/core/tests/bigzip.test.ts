@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { crc32 as zlibCrc32 } from 'node:zlib';
 import JSZip from 'jszip';
-import { describe, expect, it } from 'vitest';
-import { caseClashes, hashBlob, openZip, zipBlob, ZipPathError, type Digest, type ZipEntryIn } from '@miditools/core';
+import { describe, expect, it, vi } from 'vitest';
+import { caseClashes, hashBlob, NATIVE_HASH_MAX, openZip, zipBlob, ZipPathError, type Digest, type ZipEntryIn } from '@miditools/core';
 import { Crc32, Sha256, zipParts } from '../src/files/bigzip';
 
 const enc = new TextEncoder();
@@ -55,6 +55,25 @@ describe('SHA-256 and CRC-32', () => {
       expect(c.value, `chunks of ${n}`).toBe(zlibCrc32(data));
     }
   });
+
+  it('hashes up to 64 MiB with WebCrypto and anything larger with the streaming JS SHA-256, same digests', async () => {
+    expect(NATIVE_HASH_MAX).toBe(64 * 1024 * 1024);
+    const digest = vi.spyOn(crypto.subtle, 'digest');
+    try {
+      const at = new Uint8Array(NATIVE_HASH_MAX).map((_, i) => (i * 31 + 7) & 255);
+      const over = new Uint8Array(NATIVE_HASH_MAX + 1);
+      over.set(at);
+      over[NATIVE_HASH_MAX] = 0x5a;
+      const a = await hashBlob(new Blob([at as BlobPart]));
+      expect(digest).toHaveBeenCalledTimes(1);
+      expect(a).toEqual({ sha256: nodeSha(at), crc32: zlibCrc32(at), size: NATIVE_HASH_MAX });
+      const b = await hashBlob(new Blob([over as BlobPart]));
+      expect(digest).toHaveBeenCalledTimes(1);
+      expect(b).toEqual({ sha256: nodeSha(over), crc32: zlibCrc32(over), size: NATIVE_HASH_MAX + 1 });
+    } finally {
+      digest.mockRestore();
+    }
+  }, 60_000);
 
   it('CRC-32 of "123456789" is cbf43926', async () => {
     expect(crcOf(enc.encode('123456789'))).toBe(0xcbf43926);

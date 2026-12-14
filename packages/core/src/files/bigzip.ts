@@ -151,32 +151,49 @@ export class Sha256 {
 }
 
 /**
- * SHA-256 and CRC-32 of a Blob or File, read once as a stream, chunk by chunk. `onBytes` gets each chunk's byte
- * count (sum them for progress across files). When `signal` aborts, the read is cancelled and the promise rejects
+ * Largest blob hashBlob hashes with WebCrypto, holding its bytes once. WebCrypto can't hash in parts, so a larger
+ * blob goes through the JS SHA-256, which streams but runs several times slower (about 60 MB/s against hundreds).
+ * Card samples are mostly well under this.
+ */
+export const NATIVE_HASH_MAX = 64 * 1024 * 1024;
+
+/**
+ * SHA-256 and CRC-32 of a Blob or File, read once as a stream, chunk by chunk; up to NATIVE_HASH_MAX bytes the chunks
+ * are kept and hashed with WebCrypto at the end. `onBytes` gets each chunk's byte count (sum them for progress
+ * across files). When `signal` aborts, the read is cancelled and the promise rejects
  * with the signal's reason (an `AbortError` by default).
  */
 export async function hashBlob(blob: Blob, o: { signal?: AbortSignal; onBytes?: (n: number) => void } = {}): Promise<Digest> {
   const { signal, onBytes } = o;
+  const native = blob.size <= NATIVE_HASH_MAX && typeof crypto !== 'undefined' && !!crypto.subtle;
   signal?.throwIfAborted();
   const reader = blob.stream().getReader();
   // A read that is waiting when the signal fires ends at once instead of after the next chunk.
   const onAbort = () => void reader.cancel(signal!.reason).catch(() => {});
   signal?.addEventListener('abort', onAbort);
   try {
-    const sha = new Sha256();
+    const sha = native ? null : new Sha256();
+    const chunks: Uint8Array[] = [];
     const crc = new Crc32();
     let size = 0;
     for (;;) {
       const r = await reader.read();
       signal?.throwIfAborted();
       if (r.done) break;
-      sha.update(r.value);
+      if (sha) sha.update(r.value);
+      else chunks.push(r.value);
       crc.update(r.value);
       size += r.value.length;
       onBytes?.(r.value.length);
       signal?.throwIfAborted();
     }
-    return { sha256: sha.hex(), crc32: crc.value, size };
+    if (sha) return { sha256: sha.hex(), crc32: crc.value, size };
+    const all = new Uint8Array(size);
+    let at = 0;
+    for (const c of chunks) all.set(c, (at += c.length) - c.length);
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', all));
+    signal?.throwIfAborted();
+    return { sha256: [...digest].map((b) => b.toString(16).padStart(2, '0')).join(''), crc32: crc.value, size };
   } catch (e) {
     await reader.cancel(e).catch(() => {});
     throw e;
