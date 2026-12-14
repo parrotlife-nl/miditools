@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The merge queue runs check and e2e on its merge commit; preview and deploy skip it (their ifs need a pull request
+  # or a push to main).
+  merge_group:
 
 permissions:
   contents: read
