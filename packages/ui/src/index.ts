@@ -3,6 +3,7 @@
 import './tokens.css';
 
 export * from './dom';
+export { GrooveStrip, type GrooveRow, type GrooveStripOptions } from './groove';
 export * from './pianoroll';
 export * from './shelf';
 export * from './storage';
