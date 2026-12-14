@@ -93,6 +93,8 @@ export interface PracticeTestHook {
   /** The tempo % as set. */
   tempo(): number;
   running(): boolean;
+  /** Takes started since the page opened; Enter on a running take starts one more. */
+  started(): number;
   /** Offer a simulated MIDI output ("Receiver (simulated)"), as if a device were plugged in. */
   addOutput(): void;
   /** Unplug the simulated player, as a cable pulled mid-take. */
@@ -145,6 +147,8 @@ export class App {
   private groove: { part: GrooveStrip; opts: GrooveStripOptions; take: number; section: HTMLElement; strip: HTMLElement } | null = null;
   /** Counts takes (a loop pass is a take), so a new take gets a new groove strip and a re-judge does not. */
   private takeNo = 0;
+  /** Takes started since the page opened, a restart included: for the test hook. */
+  private takesStarted = 0;
   private last:
     | { kind: 'take'; result: TakeResult; partial: boolean; tempoPct: number; /** The loop pass, 1-based; null for a plain take. */ pass: number | null }
     | { kind: 'wait'; result: WaitResult; partial: boolean; tempoPct: number }
@@ -237,6 +241,7 @@ export class App {
       },
       tempo: () => this.tempoPct,
       running: () => this.transport.running,
+      started: () => this.takesStarted,
       addOutput: () => this.hub.add(createReceiver({ clock: this.clock }).output),
       useTapper: (audioDelayMs, offsets) => {
         if (this.tapper) this.hub.remove(this.tapper.input);
@@ -588,6 +593,7 @@ export class App {
       },
       this.viewNotes,
     );
+    this.takesStarted++;
     this.render();
     this.loop();
   }

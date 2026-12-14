@@ -94,15 +94,16 @@ test('a part without notes on the chosen track, and Enter restarting a take', as
   // At 20× a take is over in well under a second of real time, so a slow machine can judge it before a polled
   // assertion sees it running. Start and restart in one task instead: the first take is surely still running.
   const restart = await page.evaluate(() => {
-    const hook = (window as unknown as { __practice: { running(): boolean; summary(): unknown } }).__practice;
+    const hook = (window as unknown as { __practice: { running(): boolean; summary(): unknown; started(): number } }).__practice;
     const enter = () => document.getElementById('main')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+    const before = hook.started();
     enter();
     const first = hook.running();
-    // Enter again drops the running take, unjudged, and starts a new one.
+    // Enter again drops the running take, unjudged, and starts a new one: one more take started, not the same one running on.
     enter();
-    return { first, second: hook.running(), judged: hook.summary() !== null };
+    return { first, second: hook.running(), judged: hook.summary() !== null, started: hook.started() - before };
   });
-  expect(restart).toEqual({ first: true, second: true, judged: false });
+  expect(restart).toEqual({ first: true, second: true, judged: false, started: 2 });
   // The new take still ends with a judged take.
   await expect(page.locator('#take-score')).toHaveText('70');
 });
