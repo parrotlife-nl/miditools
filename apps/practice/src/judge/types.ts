@@ -41,7 +41,7 @@ export interface Summary {
   expected: number;
   matched: number;
   extras: number;
-  /** Hits the retrigger filter dropped (§9.3): neither matched nor extra. */
+  /** Hits the pad filters dropped (§9.3: double triggers, crosstalk): neither matched nor extra. */
   filtered: number;
   grades: Record<Exclude<Grade, 'extra'>, number>;
   credit: number;
@@ -61,7 +61,7 @@ export interface TakeResult {
   notes: NoteResult[];
   /** Played notes (calibrated) that matched nothing, with the bar they fall in. */
   extras: (PlayedNote & { bar: number })[];
-  /** Played notes (calibrated) the retrigger filter dropped. */
+  /** Played notes (calibrated) the pad filters dropped. */
   filtered: PlayedNote[];
   summary: Summary;
   strictness: Strictness;

@@ -1,0 +1,47 @@
+/** What the Librarian's screens share: the device model, the page context, designed states and slot labels. */
+import type { DeviceProfile, SysexPorts, TimerClock } from '@miditools/core';
+import { h } from '@miditools/ui';
+import type { LibraryEntry } from './library';
+import { readableTypes, slotLabel, type SlotRef } from './slots';
+
+/** One device on the Devices screen: a port pair, and what it turned out to be. */
+export interface Device {
+  key: string;
+  name: string;
+  ports: SysexPorts | null;
+  simulated: boolean;
+  /** asking: Identity Request out; found: a profile matched; unknown: it answered, no profile; silent: no answer; no-input: no input to hear it. */
+  state: 'asking' | 'found' | 'unknown' | 'silent' | 'no-input';
+  profile: DeviceProfile | null;
+  deviceId: number;
+  firmware?: string;
+}
+
+/** What the screens need from the page. */
+export interface Ctx {
+  clock: TimerClock;
+  go(hash: string): void;
+  library(): Promise<LibraryEntry[]>;
+  /** The profile a backup was made with: the demo synth's, or a published one; null when it can't be loaded. */
+  profileFor(id: string): Promise<DeviceProfile | null>;
+  exportBackup(id: string): Promise<void>;
+  exportAll(): Promise<void>;
+  /** Longest wait for an answer during a backup, ms; undefined for core's default. */
+  replyTimeoutMs(): number | undefined;
+  /** Whether the device is still connected (its ports are still on the list). */
+  isConnected(d: Device): boolean;
+  /** Runs `fn` after every change to the port list; returns the function that stops it. */
+  onPortsChange(fn: () => void): () => void;
+}
+
+/** A designed state: a title, lines in musician language, an optional action. */
+export function state(title: string, lines: string[], action?: HTMLElement): HTMLElement {
+  return h('div', { class: 'midi-state', role: 'status' }, h('h2', {}, title), ...lines.map((l) => h('p', { class: 'dim' }, l)), action ?? null);
+}
+
+/** A slot as the device shows it ("A12"), from the profile; "bank 2, 12" without one. */
+export function labelFor(profile: DeviceProfile | null, ref: SlotRef): string {
+  const t = profile ? readableTypes(profile).find((x) => x.type === ref.type) : undefined;
+  if (t) return slotLabel(t, ref);
+  return ref.bank === undefined ? String(ref.slot + 1) : `bank ${ref.bank + 1}, ${ref.slot + 1}`;
+}

@@ -7,7 +7,7 @@ import { VirtualClock, createPlayer, createScheduler, createReceiver, type MidiO
 import { describe, expect, test } from 'vitest';
 import { expectedNotes, playedFromMessages, takeEvents } from '../src/files';
 import { calibrate, judge } from '../src/judge';
-import { defaultRoles, partNotes, readSong, type Song } from '../src/song';
+import { defaultRoles, partNotes, playsDrums, readSong, type Song } from '../src/song';
 import { MidiSound, type Sound } from '../src/sound/sound';
 import { Transport, type TakeEnd, type TakeSetup } from '../src/transport';
 import { conductor, note, practiceCases, smf } from './fixtures.build';
@@ -28,6 +28,7 @@ function rig(song: Song) {
     song,
     roles,
     expected,
+    drums: playsDrums(song.rows, roles),
     grid: null,
     strictness: 'normal',
     countInBars: 0,
@@ -129,13 +130,14 @@ describe('live grading', () => {
       const player = createPlayer({ ...c.player, clock: r.clock });
       const got: { t: number; data: number[] }[] = [];
       const events = takeEvents(c.take());
-      r.transport.start({ ...r.base, roles, expected, input: player, player: { port: player, events } }, view);
+      const drums = playsDrums(song.rows, roles);
+      r.transport.start({ ...r.base, roles, expected, drums, input: player, player: { port: player, events } }, view);
       const o = r.transport.origin;
       player.addListener((m) => got.push({ t: m.timeStamp - o, data: [...m.data] }));
       r.clock.advanceTo(o + Math.max(...events.map((e) => e.t)) + 1);
       expect(r.ends).toEqual([]);
       const live = r.transport.frame(Infinity, -Infinity, Infinity).notes.filter((n) => n.id !== null);
-      const final = judge(expectedNotes(bytes), calibrate(playedFromMessages(got), 0), { precisionFloorMs: 0, barStarts: song.barStarts });
+      const final = judge(expectedNotes(bytes), calibrate(playedFromMessages(got), 0), { drums, precisionFloorMs: 0, barStarts: song.barStarts });
       expect(live.map((n) => [n.id, n.status, n.offsetMs])).toEqual(final.notes.map((n) => [n.expected.id, n.grade, n.offsetMs]));
       expect(r.transport.frame(Infinity, -Infinity, Infinity).extras.map((x) => [x.t, x.key])).toEqual(final.extras.map((x) => [x.t, Number(x.key)]));
     });
