@@ -157,49 +157,71 @@ export class Sha256 {
  */
 export const NATIVE_HASH_MAX = 64 * 1024 * 1024;
 
+type ReadOptions = { signal?: AbortSignal; onBytes?: (n: number) => void };
+
 /**
- * SHA-256 and CRC-32 of a Blob or File, read once as a stream, chunk by chunk; up to NATIVE_HASH_MAX bytes the chunks
- * are kept and hashed with WebCrypto at the end. `onBytes` gets each chunk's byte count (sum them for progress
- * across files). When `signal` aborts, the read is cancelled and the promise rejects
- * with the signal's reason (an `AbortError` by default).
+ * Reads a Blob once as a stream, handing each chunk to `use`. `onBytes` gets each chunk's byte count; when `signal`
+ * aborts, the read is cancelled and the promise rejects with the signal's reason.
  */
-export async function hashBlob(blob: Blob, o: { signal?: AbortSignal; onBytes?: (n: number) => void } = {}): Promise<Digest> {
+async function readBlob(blob: Blob, o: ReadOptions, use: (chunk: Uint8Array) => void): Promise<void> {
   const { signal, onBytes } = o;
-  const native = blob.size <= NATIVE_HASH_MAX && typeof crypto !== 'undefined' && !!crypto.subtle;
   signal?.throwIfAborted();
   const reader = blob.stream().getReader();
   // A read that is waiting when the signal fires ends at once instead of after the next chunk.
   const onAbort = () => void reader.cancel(signal!.reason).catch(() => {});
   signal?.addEventListener('abort', onAbort);
   try {
-    const sha = native ? null : new Sha256();
-    const chunks: Uint8Array[] = [];
-    const crc = new Crc32();
-    let size = 0;
     for (;;) {
       const r = await reader.read();
       signal?.throwIfAborted();
-      if (r.done) break;
-      if (sha) sha.update(r.value);
-      else chunks.push(r.value);
-      crc.update(r.value);
-      size += r.value.length;
+      if (r.done) return;
+      use(r.value);
       onBytes?.(r.value.length);
       signal?.throwIfAborted();
     }
-    if (sha) return { sha256: sha.hex(), crc32: crc.value, size };
-    const all = new Uint8Array(size);
-    let at = 0;
-    for (const c of chunks) all.set(c, (at += c.length) - c.length);
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', all));
-    signal?.throwIfAborted();
-    return { sha256: [...digest].map((b) => b.toString(16).padStart(2, '0')).join(''), crc32: crc.value, size };
   } catch (e) {
     await reader.cancel(e).catch(() => {});
     throw e;
   } finally {
     signal?.removeEventListener('abort', onAbort);
   }
+}
+
+/**
+ * SHA-256 and CRC-32 of a Blob or File, read once as a stream, chunk by chunk; up to NATIVE_HASH_MAX bytes the chunks
+ * are kept and hashed with WebCrypto at the end. `onBytes` gets each chunk's byte count (sum them for progress
+ * across files). When `signal` aborts, the read is cancelled and the promise rejects
+ * with the signal's reason (an `AbortError` by default).
+ */
+export async function hashBlob(blob: Blob, o: ReadOptions = {}): Promise<Digest> {
+  const native = blob.size <= NATIVE_HASH_MAX && typeof crypto !== 'undefined' && !!crypto.subtle;
+  const sha = native ? null : new Sha256();
+  const chunks: Uint8Array[] = [];
+  const crc = new Crc32();
+  let size = 0;
+  await readBlob(blob, o, (c) => {
+    if (sha) sha.update(c);
+    else chunks.push(c);
+    crc.update(c);
+    size += c.length;
+  });
+  if (sha) return { sha256: sha.hex(), crc32: crc.value, size };
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) all.set(c, (at += c.length) - c.length);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', all));
+  o.signal?.throwIfAborted();
+  return { sha256: [...digest].map((b) => b.toString(16).padStart(2, '0')).join(''), crc32: crc.value, size };
+}
+
+/**
+ * CRC-32 (the ZIP polynomial) of a Blob or File, as an unsigned number, from one streamed read: for when the SHA-256
+ * of hashBlob isn't needed, such as a ZIP entry's CRC. `signal` and `onBytes` work as in hashBlob.
+ */
+export async function crc32Blob(blob: Blob, o: ReadOptions = {}): Promise<number> {
+  const crc = new Crc32();
+  await readBlob(blob, o, (c) => crc.update(c));
+  return crc.value;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
