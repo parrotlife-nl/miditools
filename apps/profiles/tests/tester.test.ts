@@ -216,7 +216,7 @@ describe('CC and NRPN sliders', () => {
 describe('Identity Request', () => {
   /** A device that answers like a TB-3 (Roland 41, family 02 00 … as in the TB-3 extension's pattern), on the same clock. */
   function tb3Like(clock: VirtualClock, reply: string) {
-    return createSysexDevice({ clock, sysex: true, rules: [{ match: 'F0 7E 7F 06 01 F7', reply }] });
+    return createSysexDevice({ clock, sysex: true, writable: false, rules: [{ match: 'F0 7E 7F 06 01 F7', reply }] });
   }
 
   test('sends F0 7E 7F 06 01 F7 and shows a reply that matches the profile', async () => {
@@ -260,7 +260,7 @@ describe('Identity Request', () => {
 
   test('no reply after one second', async () => {
     const clock = new VirtualClock();
-    const dev = createSysexDevice({ clock, sysex: true, rules: [] });
+    const dev = createSysexDevice({ clock, sysex: true, writable: false, rules: [] });
     const t = tester(clock, dev.output, 1, dev.input);
     let settled = false;
     const r = t.requestIdentity(TB3_PATTERN).finally(() => (settled = true));
@@ -274,7 +274,7 @@ describe('Identity Request', () => {
 
   test('a waiting request is cancelled when the page goes', async () => {
     const clock = new VirtualClock();
-    const dev = createSysexDevice({ clock, sysex: true, rules: [] });
+    const dev = createSysexDevice({ clock, sysex: true, writable: false, rules: [] });
     const t = tester(clock, dev.output, 1, dev.input);
     const r = t.requestIdentity(TB3_PATTERN);
     await step(clock, 100);
