@@ -36,6 +36,7 @@ import {
   LiveGrid,
   LiveJudge,
   SPEED_TRAINER_PASS_SCORE,
+  WaitPads,
   atTempo,
   calibrate,
   chordsOf,
@@ -49,7 +50,6 @@ import {
   percent,
   sliceTake,
   startWait,
-  waitStep,
   type Chord,
   type ExpectedNote,
   type LoopPass,
@@ -242,6 +242,7 @@ export class Transport {
   private lastBarEnd: number | null = null;
   private chords: Chord[] = [];
   private waitState: WaitState = startWait();
+  private waitPads: WaitPads | null = null;
   private wrongAt: { t: number; key: number }[] = [];
   private viewNotes: ViewNote[] = [];
   private handles: ScheduleHandle[] = [];
@@ -281,6 +282,7 @@ export class Transport {
     this.wrongAt = [];
     this.chords = [];
     this.waitState = startWait();
+    this.waitPads = null;
   }
 
   start(setup: TakeSetup, viewNotes: ViewNote[]) {
@@ -327,6 +329,7 @@ export class Transport {
     else if (setup.wait) {
       this.chords = chordsOf(setup.expected);
       this.waitState = startWait();
+      this.waitPads = new WaitPads(this.chords, { drums: setup.drums, strictness: setup.strictness, part: setup.expected });
       this.segs.push({ at: origin, from: 0, to: this.chords[0]?.t ?? song!.durationMs, rate });
     } else this.segs.push({ at: origin, from: 0, to: Infinity, rate });
 
@@ -604,7 +607,7 @@ export class Transport {
 
   /** Wait mode: a played note steps the chord; a finished chord lets the timeline run on to the next one. */
   private waitInput(p: PlayedNote, at: number) {
-    const r = waitStep(this.chords, this.waitState, p);
+    const r = this.waitPads!.step(this.waitState, p);
     this.waitState = r.state;
     if (r.event.kind === 'wrong') this.wrongAt.push({ t: this.position(at), key: Number(p.key) });
     if (r.event.kind !== 'advance') return;
@@ -662,7 +665,7 @@ export class Transport {
         return;
       }
       const data: TakeData = { input: { kind: 'wait', expected: [...s.expected], chords: chords.length }, bars: null, played: this.played.slice(), releases: this.releases.slice(), latencyMs: s.latencyMs, precisionFloorMs: s.precisionFloorMs };
-      this.onEnd({ kind: 'wait', result: judgeWait(chords, this.played), partial: !done, data });
+      this.onEnd({ kind: 'wait', result: judgeWait(chords, this.played, { drums: s.drums, strictness: s.strictness, part: s.expected }), partial: !done, data });
       return;
     }
     const until = partial ? at - this.origin : null;
