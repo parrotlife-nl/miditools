@@ -85,7 +85,30 @@ export class App {
   private unsubscribe: (() => void)[] = [];
   /** Bumped on every route change, so a slow load never paints over a newer screen. */
   private ticket = 0;
-  private readonly onHash = () => this.route();
+  private readonly onHash = () => {
+    const l = this.leaving;
+    if (l) {
+      // A run that writes to a device can't be left halfway by moving away: put the address back and say why.
+      if (location.hash !== l.hash) {
+        history.replaceState(null, '', l.hash || location.pathname + location.search);
+        this.status(l.message);
+      }
+      return;
+    }
+    this.route();
+  };
+  /** While a restore or a send runs: the address it runs at and what to say when the musician tries to leave. */
+  private leaving: { hash: string; message: string } | null = null;
+  private readonly onBeforeUnload = (e: BeforeUnloadEvent) => {
+    e.preventDefault();
+    e.returnValue = '';
+  };
+  private readonly onTopClick = (e: MouseEvent) => {
+    if (!this.leaving || !(e.target instanceof Element) || !e.target.closest('a')) return;
+    e.preventDefault();
+    this.status(this.leaving.message);
+  };
+  private top = h('header', { id: 'top' });
   private readonly ctx: Ctx = {
     clock: this.clock,
     go: (hash) => (location.hash = hash),
@@ -105,6 +128,18 @@ export class App {
       void this.reminder?.refresh();
       return this.reminderEl;
     },
+    blockLeaving: (message) => {
+      this.leaving = message ? { hash: location.hash, message } : null;
+      if (message) window.addEventListener('beforeunload', this.onBeforeUnload);
+      else {
+        window.removeEventListener('beforeunload', this.onBeforeUnload);
+        this.status('');
+      }
+      for (const a of this.top.querySelectorAll('a')) {
+        if (message) a.setAttribute('aria-disabled', 'true');
+        else a.removeAttribute('aria-disabled');
+      }
+    },
   };
   private portListeners = new Set<() => void>();
 
@@ -123,7 +158,7 @@ export class App {
       h(
         'div',
         { id: 'app' },
-        h('header', { id: 'top' }, h('a', { class: 'brand', href: '#/' }, 'Librarian'), h('span', { class: 'dim' }, 'Back up what is stored in your devices'), nav),
+        this.top,
         this.main,
         h('footer', { id: 'status' }, h('a', { href: '/' }, 'Miditools'), this.statusMsg, h('span', { class: 'spacer' }), h('span', { class: 'num' }, `Profile data ${PROFILES_VERSION}`)),
       ),
@@ -132,6 +167,8 @@ export class App {
       this.hub.onStatusChange(() => this.portsChanged()),
       this.hub.onStateChange(() => this.portsChanged()),
     );
+    this.top.replaceChildren(h('a', { class: 'brand', href: '#/' }, 'Librarian'), h('span', { class: 'dim' }, 'Back up what is stored in your devices'), nav);
+    this.top.addEventListener('click', this.onTopClick);
     window.addEventListener('hashchange', this.onHash);
     this.portsChanged();
     // Without a prompt, and only where access was given before.
@@ -142,6 +179,8 @@ export class App {
   /** Removes the page-lifetime listeners and takes the demo synth off the port list. */
   dispose(): void {
     window.removeEventListener('hashchange', this.onHash);
+    window.removeEventListener('beforeunload', this.onBeforeUnload);
+    this.top.removeEventListener('click', this.onTopClick);
     for (const u of this.unsubscribe) u();
     this.unsubscribe = [];
     this.view?.dispose();

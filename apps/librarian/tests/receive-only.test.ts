@@ -8,7 +8,8 @@ import { createReceiver, VirtualClock } from '@miditools/core';
 import type { DeviceProfile } from '@miditools/core';
 import { packVoice, readDx7File, unpackVoice } from '../src/dx7';
 import { drive } from './helpers';
-import { checkSyx, libraryItems, loadableFromItems, messagesFor, receiveOnlyTypes, sendMessages } from '../src/receive-only';
+import { checkSyx, keptLoadable, libraryItems, loadableFromItems, messagesFor, receiveOnlyTypes, sendMessages } from '../src/receive-only';
+import { makeBackup, readMtlib, writeMtlib } from '../src/mtlib';
 
 /** A stripped-down receive-only DX7 device, as the volca fm's recipe describes one (not the live profile). */
 const PROFILE: Pick<DeviceProfile, 'storage'> = {
@@ -82,7 +83,7 @@ describe('DX7 files', () => {
   test('refused before sending: wrong length, header or checksum, a byte above 7F, a missing F7', () => {
     const cases: [string, (b: Uint8Array) => Uint8Array, string][] = [
       ['short', (b) => b.slice(0, 4103), 'A DX7 bank of 32 voices is 4104 bytes; this file has 4103.'],
-      ['byte count', (b) => ((b[4] = 0x10), b), 'This DX7 bank’s byte count is 10 00, not 20 00 (4096 bytes).'],
+      ['byte count', (b) => ((b[4] = 0x11), b), 'This DX7 bank’s byte count is 11 00, not 20 00 (4096 bytes).'],
       ['maker', (b) => ((b[1] = 0x42), b), 'This file is not Yamaha DX7 SysEx: its maker byte is 42, not 43.'],
       ['format', (b) => ((b[3] = 0x02), b), 'This Yamaha file is not a DX7 voice or 32-voice bank: its format byte is 02, not 00 or 09.'],
       ['checksum', (b) => ((b[4102] = 0x06), b), 'This DX7 bank has a wrong checksum, so it is damaged.'],
@@ -94,6 +95,13 @@ describe('DX7 files', () => {
     }
     expect(() => checkSyx(TYPE, voiceFile(0x18))).toThrow('This DX7 voice has a wrong checksum, so it is damaged.');
     expect(() => checkSyx(TYPE, new Uint8Array())).toThrow('This file is empty.');
+  });
+
+  test('a bank with byte count 10 00, a known mistake in some files, is taken as Edisyn takes it', () => {
+    const b = bank();
+    b[4] = 0x10;
+    const l = checkSyx(TYPE, b);
+    expect([l.kind, l.items.length, l.items[2]!.name]).toEqual(['bank', 32, 'E.PIANO 1']);
   });
 
   test('a single voice is taken with its DX7 checksum or with 7F there (saved for the volca fm)', () => {
@@ -145,5 +153,20 @@ describe('sending to a receive-only device', () => {
     expect([items[2]!.raw.length, items[2]!.raw[161], items[2]!.raw[162]]).toEqual([163, 0x7f, 0xf7]);
     const again = loadableFromItems(TYPE, items.map((i) => ({ slot: i.slot, name: i.name, data: i.data })));
     expect(Array.from(messagesFor(TYPE, again, 1)[0]!)).toEqual(Array.from(bank()));
+  });
+  test('sent again from the library: the kept original byte for byte, stray bits in unused fields included', async () => {
+    // Voice 1's packed byte 11 holds the two curves in bits 0–3; here bits 4–6 are set too (70), which no parameter
+    // uses. Checksum: 22907 + 112 = 23019; mod 128 = 107; 128 − 107 = 21 = 15.
+    const stray = bank();
+    stray[6 + 11] = 0x70;
+    stray[4102] = 0x15;
+    const l = checkSyx(TYPE, stray, 'stray.syx');
+    const b = await makeBackup({ created: '2026-12-14T10:00:00.000Z', device: { profile: 'fm', manufacturer: 'Acme', model: 'FM' }, route: 'receive_only', done: libraryItems(TYPE, l), failed: [], originals: [l.original!] });
+    const kept = await readMtlib(new Uint8Array(await (await writeMtlib(b)).arrayBuffer()));
+    expect(Array.from(messagesFor(TYPE, await keptLoadable(TYPE, kept), 1)[0]!)).toEqual(Array.from(stray));
+    // Rebuilt from the items alone, the unused bits are gone: why the original is kept.
+    const { originals: _, ...withoutOriginals } = kept.manifest;
+    const rebuilt = messagesFor(TYPE, await keptLoadable(TYPE, { ...kept, manifest: withoutOriginals }), 1)[0]!;
+    expect([rebuilt[6 + 11], rebuilt[4102]]).toEqual([0x00, 0x05]);
   });
 });

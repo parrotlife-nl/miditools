@@ -43,6 +43,7 @@ export class RestoreView {
   private types: ReadableType[] = [];
   private backup: Backup | null = null;
   private rows: Row[] = [];
+  private all: HTMLInputElement | null = null;
   private stop: AbortController | null = null;
   private prepared: Prepared | null = null;
   private disposed = false;
@@ -100,7 +101,7 @@ export class RestoreView {
       );
       return { source, box, target };
     });
-    const all = h('input', { type: 'checkbox', checked: true, 'aria-label': 'Restore all', onchange: () => (this.rows.forEach((r) => (r.box.checked = all.checked)), this.changed()) });
+    const all = (this.all = h('input', { type: 'checkbox', checked: true, 'aria-label': 'Restore all', onchange: () => (this.rows.forEach((r) => (r.box.checked = all.checked)), this.changed()) }));
     this.el.replaceChildren(
       back,
       h('h1', {}, `Restore · ${d.name}`),
@@ -129,6 +130,7 @@ export class RestoreView {
   dispose(): void {
     this.disposed = true;
     this.unlisten();
+    if (this.stop) this.ctx.blockLeaving(null);
     this.stop?.abort();
   }
 
@@ -166,6 +168,7 @@ export class RestoreView {
   private setBusy(busy: boolean): void {
     this.stopBtn.hidden = !busy;
     this.check.disabled = busy || this.unplugged || !this.entries().length;
+    if (this.all) this.all.disabled = busy;
     for (const r of this.rows) {
       r.box.disabled = busy;
       r.target.disabled = busy;
@@ -293,7 +296,9 @@ export class RestoreView {
           'label',
           { class: 'confirm-extra' },
           h('input', { type: 'checkbox', onchange: () => this.syncWrite() }),
-          ` The device reports ${d.firmware ? `firmware ${d.firmware}` : 'no firmware version'}; its profile was checked with: ${p.identity.firmware}. Restore anyway.`,
+          p.identity.firmware?.trim()
+            ? ` The device reports firmware ${d.firmware}; its profile was checked with: ${p.identity.firmware}. Restore anyway.`
+            : ` The device reports firmware ${d.firmware}; this profile names no firmware it was checked with. Restore anyway.`,
         ),
       );
     }
@@ -319,6 +324,7 @@ export class RestoreView {
     const pr = this.prepared;
     if (this.stop || !pr || pr.end !== 'ready' || !d.ports) return;
     const stop = (this.stop = new AbortController());
+    this.ctx.blockLeaving('A restore is running: stop it first.');
     this.setBusy(true);
     this.stopBtn.focus();
     const line = h('span', {}, '');
@@ -346,6 +352,7 @@ export class RestoreView {
       });
     } catch (e) {
       this.stop = null;
+      this.ctx.blockLeaving(null);
       this.progress.replaceChildren();
       this.setBusy(false);
       this.result.replaceChildren(state('The restore could not run', [message(e)]));
@@ -353,6 +360,7 @@ export class RestoreView {
       return;
     }
     this.stop = null;
+    this.ctx.blockLeaving(null);
     this.progress.replaceChildren();
     // Written once is enough to make this dry run stale.
     this.prepared = null;
@@ -377,6 +385,10 @@ export class RestoreView {
     if (out.end === 'not-saved') {
       title = 'The backup before restoring could not be saved';
       lines.unshift('This browser refused to store it (private window, or storage full), so nothing was written.', ...(out.saveError ? [out.saveError] : []));
+    } else if (out.end === 'failed' && out.error) {
+      title = `Restore stopped at ${this.label(out.failedAt!.row.target)}: the MIDI port refused it`;
+      lines.unshift(`${this.label(out.failedAt!.row.target)}: ${out.failedAt!.reason}. Check that the device is still connected.`);
+      lines.push(safetyLine);
     } else if (out.end === 'failed') {
       title = `Restore stopped: ${this.label(out.failedAt!.row.target)} did not verify`;
       lines.unshift(`${this.label(out.failedAt!.row.target)} could not be verified after two tries: ${out.failedAt!.reason}. The restore stopped there.`);

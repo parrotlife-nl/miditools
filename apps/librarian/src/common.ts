@@ -44,6 +44,11 @@ export interface Ctx {
    * holds until the page is loaded again, whichever screen it was pressed on.
    */
   exportReminder(): HTMLElement;
+  /**
+   * While a run writes to a device (a restore, a send), the page can't be left: the top links are off, a change of
+   * address is undone with `message` shown, and closing the tab asks first. Null lets go. Stop is the way out.
+   */
+  blockLeaving(message: string | null): void;
 }
 
 /** A designed state: a title, lines in musician language, an optional action. */

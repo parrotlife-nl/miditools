@@ -9,7 +9,7 @@ import { state, type Ctx, type Device } from './common';
 import { DEMO_FM_PROFILE } from './demo';
 import { loadBackup, saveBackup, type LibraryEntry } from './library';
 import { makeBackup } from './mtlib';
-import { checkSyx, keptItems, libraryItems, LoadError, loadableFromItems, messagesFor, receiveOnlyTypes, sendMessages, type Loadable, type ReceiveOnlyType } from './receive-only';
+import { checkSyx, keptLoadable, libraryItems, LoadError, messagesFor, receiveOnlyTypes, sendMessages, type Loadable, type ReceiveOnlyType } from './receive-only';
 import { untestedRecipe } from './restore';
 import { typeWord } from './slots';
 
@@ -88,7 +88,7 @@ export class ReceiveView {
     this.result.replaceChildren();
     let l: Loadable;
     try {
-      l = checkSyx(this.t, new Uint8Array(await f.arrayBuffer()));
+      l = checkSyx(this.t, new Uint8Array(await f.arrayBuffer()), f.name);
     } catch (e) {
       if (!(e instanceof LoadError)) throw e;
       this.loaded.replaceChildren(state('This file can’t be sent', [`${f.name}: ${e.message}`, 'Nothing was sent.']));
@@ -151,6 +151,7 @@ export class ReceiveView {
       return;
     }
     const stop = (this.stop = new AbortController());
+    this.ctx.blockLeaving('Sending is running: stop it first.');
     for (const b of this.loaded.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button')) b.disabled = true;
     this.stopBtn.hidden = false;
     this.stopBtn.focus();
@@ -163,6 +164,7 @@ export class ReceiveView {
       this.result.replaceChildren(state('Sending failed', [message(e)]));
     }
     this.stop = null;
+    this.ctx.blockLeaving(null);
     this.stopBtn.hidden = true;
     this.progress.replaceChildren();
     this.loaded.replaceChildren();
@@ -183,6 +185,7 @@ export class ReceiveView {
           route: 'receive_only',
           done: libraryItems(this.t, l),
           failed: [],
+          originals: l.original ? [l.original] : [],
           note: l.kind === 'bank' ? `Sent as a bank of ${l.items.length}.` : 'Sent as one sound.',
         });
         keptId = await saveBackup(b);
@@ -238,8 +241,7 @@ export class ReceiveView {
       return;
     }
     try {
-      const items = await keptItems(this.t, r.backup);
-      this.offer(loadableFromItems(this.t, items), `Kept in the library on ${new Date(e.manifest.created).toLocaleString()}`, false);
+      this.offer(await keptLoadable(this.t, r.backup), `Kept in the library on ${new Date(e.manifest.created).toLocaleString()}`, false);
     } catch (x) {
       this.loaded.replaceChildren(state('This can’t be sent', [message(x)]));
     }

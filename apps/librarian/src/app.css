@@ -16,6 +16,7 @@ h2 { font-size: var(--fs-title); font-weight: 600; margin: var(--s4) 0 var(--s2)
 .topnav { display: flex; gap: var(--s3); margin-left: auto; }
 .topnav a { color: var(--text-dim); text-decoration: none; padding: var(--s1) 0; }
 .topnav a:hover { color: var(--text); text-decoration: underline; }
+#top a[aria-disabled='true'] { color: var(--text-dim); text-decoration: none; cursor: not-allowed; }
 
 #main { overflow: auto; padding: var(--s4) var(--s5); min-height: 0; }
 #main:focus { outline: none; }

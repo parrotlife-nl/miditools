@@ -7,7 +7,7 @@
 import { describe, expect, test } from 'vitest';
 import { fillStorageWrite, formatBytes, readStorageWrite, simulatedDeviceFor, VirtualClock } from '@miditools/core';
 import type { DeviceProfile, MidiOutputPort, SysexDeviceOptions, SysexStorageRecipe, VerificationStatus } from '@miditools/core';
-import { makeBackup, type Backup } from '../src/mtlib';
+import { makeBackup, sha256Hex, type Backup } from '../src/mtlib';
 import { backupSources, commitRestore, firmwareUnchecked, planProblems, prepareRestore, restorableTypes, safetySlots, SAFETY_TAG, untestedRecipe, type RestoreEntry, type RestoreProgress, type RestoreSource } from '../src/restore';
 import { programs, RECIPE, SLOT2_DATA, SLOT2_DUMP, testProfile } from './helpers';
 
@@ -103,7 +103,7 @@ describe('restore', () => {
   });
 
   test('the safety backup covers the target slots for a tested recipe, every slot for an untested one', async () => {
-    for (const [status, reads] of [[null, ['11:5']], ['documentation', ['11:5']], ['untested', [0, 1, 2, 3, 4, 5, 6, 7].map((n) => `11:${n}`)], ['community', [0, 1, 2, 3, 4, 5, 6, 7].map((n) => `11:${n}`)]] as const) {
+    for (const [status, reads] of [[null, [0, 1, 2, 3, 4, 5, 6, 7].map((n) => `11:${n}`)], ['documentation', ['11:5']], ['hardware', ['11:5']], ['untested', [0, 1, 2, 3, 4, 5, 6, 7].map((n) => `11:${n}`)], ['community', [0, 1, 2, 3, 4, 5, 6, 7].map((n) => `11:${n}`)]] as const) {
       const p = profileWith(status);
       const s = setup(p);
       const src = await bass(s.types);
@@ -116,24 +116,101 @@ describe('restore', () => {
   });
 
   test('a recipe is untested by a storage source marked community or untested, or a TODO in its notes', () => {
-    expect(untestedRecipe(profileWith(null))).toBe(false);
+    // No source speaks for the storage section at all: untested.
+    expect(untestedRecipe(profileWith(null))).toBe(true);
+    expect(untestedRecipe(profileWith('documentation'))).toBe(false);
     expect(untestedRecipe(profileWith('hardware'))).toBe(false);
     expect(untestedRecipe(profileWith('untested'))).toBe(true);
     expect(untestedRecipe(profileWith('community'))).toBe(true);
     // A community source about something else says nothing about the recipe.
-    expect(untestedRecipe({ ...profileWith(null), sources: [{ about: ['controls'], source: 'MIDI Guide', status: 'community' }] })).toBe(false);
+    expect(untestedRecipe({ ...profileWith(null), sources: [{ about: ['controls'], source: 'MIDI Guide', status: 'community' }, { about: ['storage'], source: 'manual', status: 'documentation' }] })).toBe(false);
+    expect(untestedRecipe({ ...profileWith(null), sources: [{ about: ['controls'], source: 'MIDI Guide', status: 'hardware' }] })).toBe(true);
     expect(untestedRecipe({ ...profileWith(null), sources: [{ about: ['storage.routes.sysex_storage_recipes.program'], source: 'x', status: 'untested' }] })).toBe(true);
-    expect(untestedRecipe(profileWith(null, 8, { ...RECIPE, notes: ['TODO: slot numbering unchecked'] }))).toBe(true);
-    expect(untestedRecipe(profileWith(null, 8, { ...RECIPE, notes: ['Checked on the unit.'] }))).toBe(false);
+    expect(untestedRecipe(profileWith('documentation', 8, { ...RECIPE, notes: ['TODO: slot numbering unchecked'] }))).toBe(true);
+    expect(untestedRecipe(profileWith('documentation', 8, { ...RECIPE, notes: ['Checked on the unit.'] }))).toBe(false);
   });
 
-  test('firmware: a warning only when the profile names firmware and the device reports another, or none', () => {
+  test('firmware: unchecked when the profile names none, or none of its versions is the reported one, whole', () => {
     const p = (firmware?: string) => ({ identity: { id: 'x', manufacturer: 'Acme', model: 'X', ...(firmware ? { firmware } : {}) } });
-    expect(firmwareUnchecked(p(), '1.0.0.0')).toBe(false);
+    // The profile names no firmware it was checked with: a reported one is unchecked.
+    expect(firmwareUnchecked(p(), '1.0.0.0')).toBe(true);
+    // Nothing reported: nothing to compare.
     expect(firmwareUnchecked(p(), undefined)).toBe(false);
+    expect(firmwareUnchecked(p('Checked with 1.2.0.0'), undefined)).toBe(false);
     expect(firmwareUnchecked(p('Checked with 1.2.0.0 and 1.3.0.0'), '1.3.0.0')).toBe(false);
     expect(firmwareUnchecked(p('Checked with 1.2.0.0 and 1.3.0.0'), '2.0.0.0')).toBe(true);
-    expect(firmwareUnchecked(p('Checked with 1.2.0.0'), undefined)).toBe(true);
+    // Whole version numbers, not text inside one.
+    expect(firmwareUnchecked(p('Checked with 2.10'), '2.1')).toBe(true);
+    expect(firmwareUnchecked(p('Checked with 2.10'), '2.10')).toBe(false);
+    expect(firmwareUnchecked(p('Checked with 12.1'), '2.1')).toBe(true);
+  });
+
+  test('without pace_ms in the recipe, 500 ms or more between the safety read, each write and its read-back', async () => {
+    const s = setup(profileWith('documentation', 8, { ...RECIPE }));
+    const src = await bass(s.types);
+    const prepared = await run(s.clock, prepareRestore(s.ports, s.types, [to(src, 5), to(src, 6)], { untested: false, deviceId: 0x10, clock: s.clock }));
+    const out = await run(s.clock, commitRestore(s.ports, s.types, prepared, { deviceId: 0x10, clock: s.clock, ...saver(), device: DEVICE, created: CREATED }));
+    expect(out.verified.map((r) => r.target.slot)).toEqual([5, 6]);
+    expect(kinds(s.dev)).toEqual(['11:5', '11:6', '13:5', '11:5', '13:6', '11:6']);
+    const t = s.dev.requests.map((r) => r.t);
+    for (const i of [2, 3, 4, 5]) expect(t[i]! - t[i - 1]!, `request ${i}`).toBeGreaterThanOrEqual(500);
+  });
+
+  test('an error from the port on the second write ends the restore with the lists and the error named', async () => {
+    const s = setup(profileWith(null));
+    let writes = 0;
+    const broken = new Proxy(s.dev.output, {
+      get(target, key) {
+        if (key === 'send')
+          return (data: Uint8Array, t?: number) => {
+            if (data[3] === 0x13 && ++writes === 2) throw new DOMException('The port is closed', 'InvalidStateError');
+            target.send(data, t);
+          };
+        const v = Reflect.get(target, key) as unknown;
+        return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    const ports = { input: s.dev.input, output: broken };
+    const src = await bass(s.types);
+    const prepared = await run(s.clock, prepareRestore(ports, s.types, [to(src, 3), to(src, 4), to(src, 5)], { untested: false, deviceId: 0x10, clock: s.clock }));
+    const out = await run(s.clock, commitRestore(ports, s.types, prepared, { deviceId: 0x10, clock: s.clock, ...saver(), device: DEVICE, created: CREATED }));
+    expect(out.end).toBe('failed');
+    expect(out.verified.map((r) => r.target.slot)).toEqual([3]);
+    expect(out.unverified).toEqual([]);
+    expect(out.notWritten.map((r) => r.target.slot)).toEqual([4, 5]);
+    expect(out.error).toBe('InvalidStateError: The port is closed');
+    expect(out.failedAt?.row.target.slot).toBe(4);
+    expect(out.failedAt?.reason).toBe('the MIDI port refused it (InvalidStateError: The port is closed)');
+  });
+
+  test('a write that went astray into a slot verified earlier moves that slot to written, not verified', async () => {
+    const s = setup(profileWith(null));
+    // Writes for slot 5 land in slot 4, which this run wrote and verified first, with other data.
+    const mangled = new Proxy(s.dev.output, {
+      get(target, key) {
+        if (key === 'send')
+          return (data: Uint8Array, t?: number) => {
+            const w = readStorageWrite(RECIPE, data, { deviceId: 0x10 });
+            target.send(w?.data && w.slot === 5 ? fillStorageWrite(RECIPE, { slot: 4, deviceId: 0x10 }, w.data) : data, t);
+          };
+        const v = Reflect.get(target, key) as unknown;
+        return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    const ports = { input: s.dev.input, output: mangled };
+    const bassSrc = await bass(s.types);
+    // Slot 4 gets helpers' program(7) ("PROG008 …"), slot 5 gets BASS 01.
+    const prog8: RestoreSource = { type: 'program', slot: 7, name: 'PROG008', data: Uint8Array.from(programs(8)[7]!.data), sha256: await sha256Hex(Uint8Array.from(programs(8)[7]!.data)) };
+    const prepared = await run(s.clock, prepareRestore(ports, s.types, [to(prog8, 4), to(bassSrc, 5)], { untested: false, deviceId: 0x10, clock: s.clock }));
+    const out = await run(s.clock, commitRestore(ports, s.types, prepared, { deviceId: 0x10, clock: s.clock, ...saver(), device: DEVICE, created: CREATED }));
+    expect(out.end).toBe('failed');
+    expect(out.verified).toEqual([]);
+    expect(out.unverified.map((u) => [u.row.target.slot, u.reason])).toEqual([
+      [4, 'read again after a later write went astray, it no longer holds the restored data'],
+      [5, 'read back, it holds different data: the write did not land in this slot'],
+    ]);
+    // Slot 4 was read again once at the end.
+    expect(kinds(s.dev).slice(-1)).toEqual(['11:4']);
   });
 
   test('a write that lands in another slot fails its check twice, stops the restore and names the slot', async () => {
@@ -164,8 +241,9 @@ describe('restore', () => {
     // Slot 5 still holds its own program; slot 6 was overwritten.
     expect(s.dev.memory('program', 5)![0]).toBe(0x50); // "P" of PROG006
     expect(Array.from(s.dev.memory('program', 6)!)).toEqual(SLOT2_DATA);
-    // Safety reads 4 5 7; slot 4 written and read; slot 5 written and read twice; nothing for slot 7.
-    expect(kinds(s.dev)).toEqual(['11:4', '11:5', '11:7', '13:4', '11:4', '13:6', '11:5', '13:6', '11:5']);
+    // Safety reads 4 5 7; slot 4 written and read; slot 5 written and read twice; slot 4 read again (still right, so
+    // it stays verified); nothing for slot 7.
+    expect(kinds(s.dev)).toEqual(['11:4', '11:5', '11:7', '13:4', '11:4', '13:6', '11:5', '13:6', '11:5', '11:4']);
     expect(progress.filter((x) => x.state === 'retrying').map((x) => [x.row.target.slot, x.detail])).toEqual([[5, 'read back, it holds different data: the write did not land in this slot']]);
   });
 

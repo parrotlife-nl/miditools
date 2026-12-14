@@ -95,12 +95,14 @@ export function planProblems(entries: readonly RestoreEntry[], types: readonly R
 }
 
 /**
- * Whether the profile's restore recipe has not been checked on hardware (§11, issue #239): a source about storage
- * marked community or untested, or a note of a recipe for `types` saying TODO.
+ * Whether the profile's restore recipe has not been checked on hardware (§11, issue #239): no source speaks for its
+ * storage at all, or one about storage is marked community or untested, or a note of a recipe for `types` says TODO.
  */
 export function untestedRecipe(p: Pick<DeviceProfile, 'sources' | 'storage'>, types?: readonly StorageItemType[]): boolean {
   const aboutStorage = (path: string) => path === 'storage' || path.startsWith('storage.');
-  if (p.sources.some((s) => (s.status === 'community' || s.status === 'untested') && s.about.some(aboutStorage))) return true;
+  const storageSources = p.sources.filter((s) => s.about.some(aboutStorage));
+  if (!storageSources.length) return true;
+  if (storageSources.some((s) => s.status === 'community' || s.status === 'untested')) return true;
   for (const route of p.storage?.routes ?? []) {
     for (const [type, recipe] of Object.entries(route.sysex_storage_recipes ?? {})) {
       if (types && !types.includes(type as StorageItemType)) continue;
@@ -110,15 +112,17 @@ export function untestedRecipe(p: Pick<DeviceProfile, 'sources' | 'storage'>, ty
   return false;
 }
 
+/** Version numbers in a text, whole: "Checked with 1.2 and 2.10" gives 1.2 and 2.10. */
+const versions = (text: string): string[] => text.match(/\d+(?:\.\d+)*/g) ?? [];
+
 /**
- * Whether the device reports a firmware the profile was not checked against: the profile names firmware in
- * identity.firmware and the reported version is not in that text, or the device reported none. No firmware named in
- * the profile: nothing to warn about.
+ * Whether the device reports a firmware the profile was not checked against (§11): the profile names no firmware it
+ * was checked with, or none of the versions it names is the reported one, compared as whole version numbers (2.1 is
+ * not 2.10). A device that reports no firmware gives nothing to compare, so no warning.
  */
 export function firmwareUnchecked(p: Pick<DeviceProfile, 'identity'>, reported: string | undefined): boolean {
-  const listed = p.identity.firmware?.trim();
-  if (!listed) return false;
-  return !reported || !listed.includes(reported);
+  if (!reported) return false;
+  return !versions(p.identity.firmware ?? '').includes(reported);
 }
 
 /** The slots the safety backup reads: the targets, or for an untested recipe every slot of each type restored. */
@@ -235,7 +239,18 @@ export interface RestoreOutcome {
   safetyId?: string;
   /** Why the safety backup could not be saved, for not-saved. */
   saveError?: string;
+  /** For failed by an error from the MIDI port (not a missing or wrong answer): the error, named. */
+  error?: string;
 }
+
+/**
+ * Least time between a write and its read-back, and between two writes, when the recipe gives no pace_ms, ms. A
+ * conservative default (§11), not a device fact: a device such as the minilogue xd stores a received program to flash
+ * and answers with a status message, so it needs time before it is asked again.
+ */
+export const DEFAULT_WRITE_SETTLE_MS = 500;
+
+const errorText = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
 
 const isAbort = (e: unknown, signal?: AbortSignal) => !!signal?.aborted || (e instanceof DOMException && e.name === 'AbortError');
 
@@ -263,18 +278,31 @@ export async function commitRestore(ports: SysexPorts, types: readonly ReadableT
   for (let index = 0; index < total; index++) {
     const row = todo[index]!;
     const t = types.find((x) => x.type === row.target.type)!;
+    const paced = { ...t.recipe, pace_ms: t.recipe.pace_ms ?? DEFAULT_WRITE_SETTLE_MS };
     const params = { slot: row.target.slot, bank: row.target.bank, deviceId: opts.deviceId, channel: opts.channel };
     const message = fillStorageWrite(t.recipe, params, row.source.data);
     let written = false;
     let reason = '';
     let ok = false;
+    let astray = false;
+    // An error from the port (not a missing answer) ends the restore here, with what was done so far.
+    const broke = (e: unknown): RestoreOutcome => {
+      const error = errorText(e);
+      const why = `the MIDI port refused it (${error})`;
+      if (written) out.unverified.push({ row, reason: why });
+      out.notWritten = todo.slice(written ? index + 1 : index);
+      out.end = 'failed';
+      out.failedAt = { row, reason: why };
+      out.error = error;
+      return out;
+    };
     for (let attempt = 0; attempt < TRIES && !ok; attempt++) {
       opts.onProgress?.({ row, state: attempt ? 'retrying' : 'writing', index, total, ...(attempt ? { detail: reason } : {}) });
       try {
-        await exchangeSysex(ports, message, { count: 0, paceMs: t.recipe.pace_ms, clock: opts.clock, signal: opts.signal });
+        await exchangeSysex(ports, message, { count: 0, paceMs: paced.pace_ms, clock: opts.clock, signal: opts.signal });
       } catch (e) {
-        if (!isAbort(e, opts.signal)) throw e;
-        return stopped(out, todo, index, row, written);
+        if (isAbort(e, opts.signal)) return stopped(out, todo, index, row, written);
+        return broke(e);
       }
       written = true;
       if (!t.recipe.request) {
@@ -283,14 +311,17 @@ export async function commitRestore(ports: SysexPorts, types: readonly ReadableT
       }
       opts.onProgress?.({ row, state: 'checking', index, total });
       try {
-        const r = await readStorageItem(ports, t.recipe, row.target.slot, { bank: row.target.bank, deviceId: opts.deviceId, channel: opts.channel, timeoutMs: opts.timeoutMs, clock: opts.clock, signal: opts.signal });
+        const r = await readStorageItem(ports, paced, row.target.slot, { bank: row.target.bank, deviceId: opts.deviceId, channel: opts.channel, timeoutMs: opts.timeoutMs, clock: opts.clock, signal: opts.signal });
         if (r.problems.length) reason = `damaged answer when read back: ${r.problems.join('; ')}`;
         else if ((await sha256Hex(r.data)) === row.source.sha256) ok = true;
-        // The target slot still holds something else: the write was refused, or landed in another slot.
-        else reason = 'read back, it holds different data: the write did not land in this slot';
+        else {
+          // The target slot still holds something else: the write was refused, or landed in another slot.
+          reason = 'read back, it holds different data: the write did not land in this slot';
+          astray = true;
+        }
       } catch (e) {
         if (isAbort(e, opts.signal)) return stopped(out, todo, index, row, true);
-        if (!(e instanceof SysexTimeoutError)) throw e;
+        if (!(e instanceof SysexTimeoutError)) return broke(e);
         reason = 'no answer when read back';
       }
     }
@@ -305,9 +336,40 @@ export async function commitRestore(ports: SysexPorts, types: readonly ReadableT
     out.notWritten = todo.slice(index + 1);
     out.end = 'failed';
     out.failedAt = { row, reason };
+    // A write that went astray may have landed in a slot verified earlier in this run: read those again.
+    if (astray) await recheck(ports, types, out, opts);
     return out;
   }
   return out;
+}
+
+/** Reads the verified slots again; one that no longer holds its restored data (or gives no answer) is moved to unverified. */
+async function recheck(ports: SysexPorts, types: readonly ReadableType[], out: RestoreOutcome, opts: CommitOptions): Promise<void> {
+  const still: DryRunRow[] = [];
+  const moved: RestoreOutcome['unverified'] = [];
+  for (const row of out.verified) {
+    if (opts.signal?.aborted) {
+      still.push(row);
+      continue;
+    }
+    const t = types.find((x) => x.type === row.target.type)!;
+    const paced = { ...t.recipe, pace_ms: t.recipe.pace_ms ?? DEFAULT_WRITE_SETTLE_MS };
+    let why = '';
+    try {
+      const r = await readStorageItem(ports, paced, row.target.slot, { bank: row.target.bank, deviceId: opts.deviceId, channel: opts.channel, timeoutMs: opts.timeoutMs, clock: opts.clock, signal: opts.signal });
+      if (r.problems.length || (await sha256Hex(r.data)) !== row.source.sha256) why = 'read again after a later write went astray, it no longer holds the restored data';
+    } catch (e) {
+      if (isAbort(e, opts.signal)) {
+        still.push(row);
+        continue;
+      }
+      why = `it could not be read again after a later write went astray (${e instanceof SysexTimeoutError ? 'no answer' : errorText(e)})`;
+    }
+    if (why) moved.push({ row, reason: why });
+    else still.push(row);
+  }
+  out.verified = still;
+  out.unverified = [...moved, ...out.unverified];
 }
 
 function stopped(out: RestoreOutcome, todo: DryRunRow[], index: number, row: DryRunRow, written: boolean): RestoreOutcome {

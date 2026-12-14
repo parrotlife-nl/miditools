@@ -5,9 +5,10 @@
  *
  * Facts from Edisyn (github.com/eclab/edisyn, Apache-2.0) at commit d17e89930ece5049c7873e71e7874298bb4db411, file
  * edisyn/synth/yamahadx7/YamahaDX7.java: recognize() and recognizeBulk() (a voice is 163 bytes F0 43 0n 00 01 1B, a
- * bank 4104 bytes F0 43 0n 09 20 00); emit() (the voice's 155 bytes from byte 6, its checksum at byte 161, F7);
- * emitBank() (the bank's 4096 data bytes from byte 6, its checksum at byte 4102, F7); produceChecksum() (the checksum
- * is (128 − (sum of the data bytes mod 128)) mod 128, so data plus checksum sum to 0 mod 128, as the TX816 manual it
+ * bank 4104 bytes F0 43 0n 09 20 00; recognizeBulk() leaves byte 4 unchecked, as some files carry byte count 10 00 by
+ * mistake); emit() (the voice's 155 bytes from byte 6, its checksum at byte 161, F7); emitBank() (the bank's 4096
+ * data bytes from byte 6, its checksum at byte 4102, F7); produceChecksum() (the checksum is
+ * (128 − (sum of the data bytes mod 128)) mod 128, so data plus checksum sum to 0 mod 128, as the TX816 manual it
  * quotes says); emitBankPatch() and parseFromBank() (the 128-byte packed layout below: per operator 17 bytes, the name
  * in bytes 118–127). Only these facts are used; no code was copied.
  */
@@ -126,7 +127,9 @@ export function readDx7File(bytes: Uint8Array): Dx7File {
   if (bytes[1] !== 0x43) throw new Dx7Error(`This file is not Yamaha DX7 SysEx: its maker byte is ${hex(bytes[1]!)}, not 43.`);
   if ((bytes[2]! & 0xf0) !== 0) throw new Dx7Error(`This file is not a DX7 voice dump: byte 3 is ${hex(bytes[2]!)}, not 00–0F.`);
   if (bytes[3] === 0x09) {
-    if (bytes[4] !== 0x20 || bytes[5] !== 0x00) throw new Dx7Error(`This DX7 bank’s byte count is ${hex(bytes[4]!)} ${hex(bytes[5]!)}, not 20 00 (4096 bytes).`);
+    // Byte count 20 00; some bank files carry 10 00 by mistake, which Edisyn's recognizeBulk() also accepts (it does
+    // not check byte 4), so those load too.
+    if ((bytes[4] !== 0x20 && bytes[4] !== 0x10) || bytes[5] !== 0x00) throw new Dx7Error(`This DX7 bank’s byte count is ${hex(bytes[4]!)} ${hex(bytes[5]!)}, not 20 00 (4096 bytes).`);
     if (bytes.length !== BANK_MESSAGE_BYTES) throw new Dx7Error(`A DX7 bank of 32 voices is ${BANK_MESSAGE_BYTES} bytes; this file has ${bytes.length}.`);
     checkFrame(bytes, 'bank');
     const data = bytes.subarray(6, 6 + BANK_DATA_BYTES);

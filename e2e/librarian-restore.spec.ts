@@ -5,7 +5,7 @@ const URL = '/librarian/?simspeed=20';
 
 const nav = (page: Page, name: string) => page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name }).click();
 
-type Hooks = { miditools: { demoEdit(b: number, s: number, n: string): void; demoFmReceived(): number[][] } };
+type Hooks = { miditools: { demoEdit(b: number, s: number, n: string): void; demoFmReceived(): number[][]; demoHoldAfter(n: number): void; demoRelease(): void } };
 
 async function openDemo(page: Page, name = 'Miditools Demo synth (simulated)') {
   await page.goto(URL);
@@ -42,6 +42,9 @@ test('restore the one changed program from a backup: dry run, safety backup, wri
   const write = page.getByRole('button', { name: 'Restore 1 program' });
   await expect(write).toBeDisabled();
   await page.getByRole('checkbox', { name: /restore recipe has not been checked on hardware/ }).check();
+  await expect(write).toBeDisabled();
+  // The demo profile names no firmware it was checked with, and the demo synth reports 0.0.0.0.
+  await page.getByRole('checkbox', { name: 'The device reports firmware 0.0.0.0; this profile names no firmware it was checked with. Restore anyway.' }).check();
   await write.click();
 
   await expect(page.getByRole('heading', { name: '1 program restored and verified' })).toBeFocused();
@@ -62,6 +65,60 @@ test('restore the one changed program from a backup: dry run, safety backup, wri
   await backUpEverything(page);
   await expect(page.locator('label.slot[data-slot="A03"]')).toContainText('Dark Pad');
 });
+
+for (const end of ['release', 'stop'] as const) {
+  test(`a running restore can’t be left; ${end === 'stop' ? 'Stop' : 'its end'} shows what was written and verified`, async ({ page }) => {
+    await openDemo(page);
+    await backUpEverything(page);
+    await page.evaluate(() => {
+      const m = (window as unknown as Hooks).miditools;
+      m.demoEdit(0, 2, 'Night Pad');
+      m.demoEdit(0, 3, 'Night Keys');
+    });
+    await page.getByRole('button', { name: 'Restore…' }).click();
+    await page.getByRole('region', { name: 'Restore from a backup' }).getByRole('link').first().click();
+    await page.getByRole('button', { name: 'Check what will change' }).click();
+    await expect(page.getByRole('table', { name: 'Slots that will change' }).getByRole('row')).toHaveCount(3);
+    for (const box of await page.locator('.confirm-extra input').all()) await box.check();
+    // The read-back of A03 is answered; the one of A04 is held until released.
+    await page.evaluate(() => (window as unknown as Hooks).miditools.demoHoldAfter(1));
+    await page.getByRole('button', { name: 'Restore 2 programs' }).click();
+    await expect(page.locator('.progress')).toContainText('Reading back program A04 · 2 of 2');
+    await expect(page.getByRole('checkbox', { name: 'Restore all' })).toBeDisabled();
+
+    const library = page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Library' });
+    await expect(library).toHaveAttribute('aria-disabled', 'true');
+    await library.click({ force: true });
+    await expect(page.locator('#status')).toContainText('A restore is running: stop it first.');
+    await expect(page.getByRole('heading', { level: 1, name: 'Restore · Miditools Demo synth (simulated)' })).toBeVisible();
+    // Typing another address, or going back, is undone the same way.
+    const here = await page.evaluate(() => location.hash);
+    await page.evaluate(() => (location.hash = '#/library'));
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe(here);
+    await expect(page.locator('.progress')).toContainText('Reading back program A04');
+
+    if (end === 'release') {
+      await page.evaluate(() => (window as unknown as Hooks).miditools.demoRelease());
+      await expect(page.getByRole('heading', { name: '2 programs restored and verified' })).toBeFocused();
+      await expect(page.locator('.result')).toContainText('Written and verified: program A03, program A04.');
+    } else {
+      // Closing the tab asks first; dismissed, the page stays.
+      const dialog = page.waitForEvent('dialog');
+      await page.close({ runBeforeUnload: true });
+      const d = await dialog;
+      expect(d.type()).toBe('beforeunload');
+      await d.dismiss();
+      await page.getByRole('button', { name: 'Stop' }).click();
+      await expect(page.getByRole('heading', { name: 'Restore stopped' })).toBeFocused();
+      await expect(page.locator('.result')).toContainText('Written and verified: program A03.');
+      await expect(page.locator('.result')).toContainText('Written but not verified: program A04 (the restore was stopped before it was checked).');
+    }
+    // Free again.
+    await expect(library).not.toHaveAttribute('aria-disabled', 'true');
+    await library.click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+  });
+}
 
 test('a backup offers Restore…, and two programs into one slot are refused before anything is read', async ({ page }) => {
   await openDemo(page);
@@ -98,8 +155,9 @@ test('the export reminder’s Not now holds for the rest of the session', async 
 
 /**
  * A DX7 bank built by hand: 32 packed voices of 128 bytes, all zero but their names, "INIT VOICE", and voice 3
- * "E.PIANO 1 ". Checksum: "INIT VOICE" sums to 714, ×31 = 22134, plus "E.PIANO 1 " 603 = 22737; mod 128 = 81;
- * 128 − 81 = 47 = 2F.
+ * "E.PIANO 1 ", and voice 1's byte 11 at 70: bits 4–6, which no parameter uses (the curves sit in bits 0–3). Checksum:
+ * "INIT VOICE" sums to 714, ×31 = 22134, plus "E.PIANO 1 " 603 = 22737, plus 112 = 22849; mod 128 = 65; 128 − 65 = 63
+ * = 3F.
  */
 function bank(): number[] {
   const b = new Array<number>(4104).fill(0);
@@ -108,7 +166,8 @@ function bank(): number[] {
     const name = v === 2 ? 'E.PIANO 1 ' : 'INIT VOICE';
     for (let i = 0; i < 10; i++) b[6 + v * 128 + 118 + i] = name.charCodeAt(i);
   }
-  b[4102] = 0x2f;
+  b[6 + 11] = 0x70;
+  b[4102] = 0x3f;
   b[4103] = 0xf7;
   return b;
 }
@@ -143,6 +202,14 @@ test('load a DX7 bank into the receive-only demo device: checked, sent as is, no
   const received = await page.evaluate(() => (window as unknown as Hooks).miditools.demoFmReceived());
   expect(received).toEqual([bank()]);
   await expect(page.getByRole('heading', { name: 'Sent before, kept in the library' })).toBeVisible();
+
+  // Sent again from the library: the file as it came in, byte for byte, the unused bits included.
+  await page.getByRole('button', { name: /^Send again: / }).click();
+  await expect(page.getByRole('heading', { name: 'A bank of 32 sounds, checked' })).toBeFocused();
+  await page.getByRole('checkbox', { name: /recipe has not been checked on hardware/ }).check();
+  await page.getByRole('button', { name: 'Send the bank to the Demo FM' }).click();
+  await expect(page.getByRole('heading', { name: 'Sent the bank of 32 sounds' })).toBeFocused();
+  expect(await page.evaluate(() => (window as unknown as Hooks).miditools.demoFmReceived())).toEqual([bank(), bank()]);
 
   await nav(page, 'Library');
   await expect(page.getByRole('table', { name: 'Backups of Miditools Demo FM' })).toContainText('32 sounds');

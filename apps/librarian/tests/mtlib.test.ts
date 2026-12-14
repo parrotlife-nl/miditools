@@ -92,4 +92,28 @@ describe('.mtlib', () => {
       "This backup's manifest is damaged: slot entry 2 names a file listed before it (raw/a.syx).",
     );
   });
+  test('a kept original goes in raw/originals/ and comes back byte for byte, with its hash and size', async () => {
+    // "abc" as the original file: 3 bytes, SHA-256 known (SHA_ABC).
+    const abc = new TextEncoder().encode('abc');
+    const b = await makeBackup({ created: '2026-12-14T10:00:00.000Z', device: DEVICE, route: 'receive_only', done: [], failed: [], originals: [{ name: 'C:\\Downloads\\My Bank.SYX', data: abc }] });
+    expect(b.manifest.originals).toEqual([{ file: 'raw/originals/My Bank.syx', sha256: SHA_ABC, size: 3 }]);
+    const back = await readMtlib(new Uint8Array(await (await writeMtlib(b)).arrayBuffer()));
+    expect(back.manifest.originals).toEqual(b.manifest.originals);
+    expect(Array.from(back.raw.get('raw/originals/My Bank.syx')!)).toEqual([0x61, 0x62, 0x63]);
+  });
+
+  test('a kept original whose size or hash differs, outside raw/originals/, missing or named twice is refused', async () => {
+    const abc = { name: 'raw/originals/a.syx', data: new TextEncoder().encode('abc') };
+    const o = (file: string, size = 3, sha256 = SHA_ABC) => ({ file, sha256, size });
+    await expect(readMtlib(await zipWith({ ...good, originals: [o('raw/originals/a.syx')] }, [abc]))).resolves.toBeTruthy();
+    await expect(readMtlib(await zipWith({ ...good, originals: [o('raw/originals/a.syx', 4)] }, [abc]))).rejects.toThrow(
+      'raw/originals/a.syx in this backup is not the file its manifest describes: its size or fingerprint differs.',
+    );
+    await expect(readMtlib(await zipWith({ ...good, originals: [o('raw/originals/a.syx', 3, '0'.repeat(64))] }, [abc]))).rejects.toThrow('its size or fingerprint differs');
+    await expect(readMtlib(await zipWith({ ...good, originals: [o('raw/a.syx')] }, [{ ...abc, name: 'raw/a.syx' }]))).rejects.toThrow("This backup's manifest is damaged: kept original 1.");
+    await expect(readMtlib(await zipWith({ ...good, originals: [o('raw/originals/b.syx')] }, [abc]))).rejects.toThrow('This backup is missing raw/originals/b.syx.');
+    await expect(readMtlib(await zipWith({ ...good, originals: [o('raw/originals/a.syx'), o('raw/originals/a.syx')] }, [abc]))).rejects.toThrow(
+      "This backup's manifest is damaged: kept original 2 names a file listed before it (raw/originals/a.syx).",
+    );
+  });
 });

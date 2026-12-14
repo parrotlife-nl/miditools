@@ -37,6 +37,19 @@ export interface ManifestItem {
   file: string;
 }
 
+/**
+ * A file kept exactly as it came in (a .syx sent to a receive-only device), beside the items read from it. The items
+ * stay the source for browsing and compare; the original is what is sent again, byte for byte.
+ */
+export interface ManifestOriginal {
+  /** raw/originals/<name>.syx */
+  file: string;
+  /** SHA-256 of the file, lowercase hex. */
+  sha256: string;
+  /** Bytes. */
+  size: number;
+}
+
 export interface ManifestFailed {
   type: StorageItemType;
   slot: number;
@@ -57,6 +70,8 @@ export interface BackupManifest {
   items: ManifestItem[];
   /** Slots the backup could not read; present only when there were any, so a partial backup says so. */
   failed?: ManifestFailed[];
+  /** Files kept as they came in; present only when there are any. */
+  originals?: ManifestOriginal[];
 }
 
 /** One backup: its manifest and the raw files it names. */
@@ -87,6 +102,18 @@ export interface NewBackup {
   failed: readonly FailedSlot[];
   note?: string;
   tags?: string[];
+  /** Files to keep as they came in: a name (any path dropped) and the bytes. */
+  originals?: { name: string; data: Uint8Array }[];
+}
+
+const ORIGINAL_FILE = /^raw\/originals\/[^/]+\.syx$/;
+
+/** Where an original is kept: raw/originals/<name>.syx, the name without folders, ending in .syx. */
+export function originalPath(name: string, taken: ReadonlySet<string> = new Set()): string {
+  const base = (name.split(/[\\/]/).pop() || 'file').replace(/\.syx$/i, '') || 'file';
+  let path = `raw/originals/${base}.syx`;
+  for (let n = 2; taken.has(path); n++) path = `raw/originals/${base} (${n}).syx`;
+  return path;
 }
 
 const ref = <T extends { type: StorageItemType; slot: number; bank?: number }>(r: T) => ({ type: r.type, slot: r.slot, ...(r.bank !== undefined ? { bank: r.bank } : {}) });
@@ -100,6 +127,12 @@ export async function makeBackup(b: NewBackup): Promise<Backup> {
     raw.set(file, s.raw);
     items.push({ ...ref(s), name: s.name, size: s.data.length, sha256: await sha256Hex(s.data), file });
   }
+  const originals: ManifestOriginal[] = [];
+  for (const o of b.originals ?? []) {
+    const file = originalPath(o.name, new Set(originals.map((x) => x.file)));
+    raw.set(file, o.data);
+    originals.push({ file, sha256: await sha256Hex(o.data), size: o.data.length });
+  }
   const manifest: BackupManifest = {
     app: 'miditools',
     kind: MTLIB_KIND,
@@ -111,6 +144,7 @@ export async function makeBackup(b: NewBackup): Promise<Backup> {
     tags: b.tags ?? [],
     items,
     ...(b.failed.length ? { failed: b.failed.map((f) => ({ ...ref(f), reason: f.reason })) } : {}),
+    ...(originals.length ? { originals } : {}),
   };
   return { manifest, raw };
 }
@@ -172,6 +206,16 @@ export function checkManifest(v: unknown): BackupManifest {
       if (!isObj(f) || !ITEM_TYPES.includes(f.type as string) || !slotOk(f.slot) || typeof f.reason !== 'string') bad(`failed slot ${i + 1}`);
     });
   }
+  if (v.originals !== undefined) {
+    if (!Array.isArray(v.originals)) bad('the kept originals are not a list');
+    const seen = new Set<string>();
+    (v.originals as unknown[]).forEach((o, i) => {
+      if (!isObj(o) || typeof o.file !== 'string' || !ORIGINAL_FILE.test(o.file) || typeof o.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(o.sha256) || !Number.isInteger(o.size)) bad(`kept original ${i + 1}`);
+      const file = (o as { file: string }).file;
+      if (seen.has(file)) bad(`kept original ${i + 1} names a file listed before it (${file})`);
+      seen.add(file);
+    });
+  }
   return v as unknown as BackupManifest;
 }
 
@@ -192,6 +236,12 @@ export async function readMtlib(data: Blob | Uint8Array): Promise<Backup> {
     const f = files.find((x) => x.name === it.file);
     if (!f) throw new MtlibError(`This backup is missing ${it.file}.`);
     raw.set(it.file, f.bytes);
+  }
+  for (const o of manifest.originals ?? []) {
+    const f = files.find((x) => x.name === o.file);
+    if (!f) throw new MtlibError(`This backup is missing ${o.file}.`);
+    if (f.bytes.length !== o.size || (await sha256Hex(f.bytes)) !== o.sha256) throw new MtlibError(`${o.file} in this backup is not the file its manifest describes: its size or fingerprint differs.`);
+    raw.set(o.file, f.bytes);
   }
   return { manifest, raw };
 }

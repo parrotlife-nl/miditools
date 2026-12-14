@@ -33,6 +33,7 @@ function harness(library: Promise<LibraryEntry[]> = Promise.resolve([])) {
     },
     devices: () => [device],
     exportReminder: () => document.createElement('div'),
+    blockLeaving: () => {},
   };
   const unplug = () => {
     connected = false;

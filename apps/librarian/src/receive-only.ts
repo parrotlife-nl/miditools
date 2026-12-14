@@ -40,6 +40,8 @@ export interface Loadable {
   items: { slot: number; name: string | null; data: Uint8Array }[];
   /** For a bank: the message as read from the file. */
   bank?: Uint8Array;
+  /** The file as it came in, kept in the library beside the items and sent again byte for byte. */
+  original?: { name: string; data: Uint8Array };
 }
 
 /** A file that can't be sent; the message says why, for the musician. */
@@ -54,7 +56,11 @@ export class LoadError extends Error {
  * Checks a .syx file against the receive-only recipe before anything is sent. A DX7 voice recipe takes a DX7 32-voice
  * bank or one DX7 voice; any other recipe takes one message that is its write, at its length. Throws LoadError.
  */
-export function checkSyx(t: ReceiveOnlyType, bytes: Uint8Array): Loadable {
+export function checkSyx(t: ReceiveOnlyType, bytes: Uint8Array, name = 'file.syx'): Loadable {
+  return { ...checkBytes(t, bytes), original: { name, data: Uint8Array.from(bytes) } };
+}
+
+function checkBytes(t: ReceiveOnlyType, bytes: Uint8Array): Loadable {
   if (!bytes.length) throw new LoadError('This file is empty.');
   if (isDx7VoiceRecipe(t.recipe)) {
     try {
@@ -120,6 +126,20 @@ export async function keptItems(t: ReceiveOnlyType, b: Backup): Promise<Loadable
     out.push({ slot: it.slot, name: it.name, data });
   }
   return out;
+}
+
+/**
+ * What a library entry sends again: its kept original, checked as when it was opened, so it goes out byte for byte
+ * (only the channel byte follows the chosen channel, as for any file); without one, rebuilt from its items.
+ */
+export async function keptLoadable(t: ReceiveOnlyType, b: Backup): Promise<Loadable> {
+  const o = b.manifest.originals?.[0];
+  const bytes = o ? b.raw.get(o.file) : undefined;
+  if (o && bytes) {
+    if (bytes.length !== o.size || (await sha256Hex(bytes)) !== o.sha256) throw new LoadError('The file kept in this library entry does not match its fingerprint, so it is not sent.');
+    return checkSyx(t, bytes, o.file.slice(o.file.lastIndexOf('/') + 1));
+  }
+  return loadableFromItems(t, await keptItems(t, b));
 }
 
 export interface SendOptions {
