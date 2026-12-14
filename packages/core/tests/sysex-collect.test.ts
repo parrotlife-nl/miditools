@@ -73,7 +73,7 @@ describe('exchangeSysex until quiet', () => {
   test('collects a 3-message reply in order, with times after sending, and ends quietMs after the last', async () => {
     const clock = new VirtualClock(100);
     const dev = createSysexDevice({
-      clock, sysex: true, replyDelay: 5, gapMs: 5,
+      clock, sysex: true, writable: false, replyDelay: 5, gapMs: 5,
       rules: [{ match: 'F0 41 10 11 F7', reply: ['F0 41 10 12 01 F7', 'F0 41 10 12 02 F7', 'F0 41 10 12 03 F7'] }],
     });
     const p = exchangeSysex(dev, [0xf0, 0x41, 0x10, 0x11, 0xf7], { clock, until: { quietMs: 20, maxMs: 1000 } });

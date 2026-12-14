@@ -276,6 +276,7 @@ export function simulatedDevice(p: DeviceProfile, clock?: TimerClock): SysexDevi
   const deviceId = profileDeviceId(p);
   const options = {
     name: `Simulated ${p.model} (no sound)`,
+    writable: false,
     ...(deviceId !== null ? { deviceId } : {}),
     channel: defaultChannel(p),
     ...(clock ? { clock } : {}),
