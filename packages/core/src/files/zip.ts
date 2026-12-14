@@ -5,8 +5,8 @@
 
 export interface NamedFile {
   name: string;
-  /** Text is written as UTF-8. */
-  data: Uint8Array | string;
+  /** Text is written as UTF-8. A Blob is streamed into a folder, never read whole. */
+  data: Uint8Array | string | Blob;
 }
 
 /**

@@ -7,6 +7,7 @@ import {
   checkRetriggerMs,
   judge,
   judgeGrid,
+  LiveGrid,
   LiveJudge,
   matchNotes,
   nextTempoPct,
@@ -276,6 +277,23 @@ describe('crosstalk onto another voice (§9.3, drum parts)', () => {
     expect(whole.extras.map((x) => [x.t, x.key])).toEqual([[2886, 45]]);
     expect(whole.filtered.map((x) => x.t)).toEqual([4, 964, 1924, 2884]);
   });
+
+  test('live, a note arriving after a later-stamped one (two ports): graded as the whole-take judge', () => {
+    // Kick 36 and hat 42 written at 0, snare 38 at 480. Arrival: kick 0 (120), snare 9 (20), hat 5 (40). In time order
+    // the hat at 5 is kept (a hat is written within 45 ms of it); the snare at 9 is 9 ms after the kick (> 8) but 4 ms
+    // after the hat at 20 ≤ 50 % of 40, no snare written within 45 ms: crosstalk, dropped. Kick On 0, hat On +5, the
+    // snare at 480 missed, no extra.
+    const expected = exs([[0, 36], [0, 42], [480, 38]]);
+    const played = [pl(0, 36, 120), pl(9, 38, 20), pl(5, 42, 40)];
+    const whole = drums(expected, played);
+    expect(whole.notes.map((n) => [n.grade, n.offsetMs])).toEqual([['on', 0], ['on', 5], ['missed', null]]);
+    expect(whole.extras).toEqual([]);
+    expect(whole.filtered.map((x) => [x.t, x.key])).toEqual([[9, 38]]);
+    const live = new LiveJudge(expected, { strictness: 'normal', latencyMs: 0, drums: true });
+    for (const p of played) live.add(p);
+    expect([0, 1, 2].map((id) => live.grade(id))).toEqual([{ grade: 'on', offsetMs: 0 }, { grade: 'on', offsetMs: 5 }, null]);
+    expect(live.extras()).toEqual([]);
+  });
 });
 
 describe('latency calibration (§9.6): applied once and only once', () => {
@@ -325,6 +343,18 @@ describe('against the grid (§6.1)', () => {
   const tempoMap = [{ at: 0, bpm: 125 }]; // 16th = 120 ms, 8th = 240, eighth triplet = 160
   const grid = (played: PlayedNote[], subdivision: '8th' | '16th' | 'triplet', strictness?: 'strict') =>
     judgeGrid(calibrate(played, 0), { ...opts, tempoMap, subdivision, strictness });
+
+  test('live, a note arriving after a later-stamped one (two ports): graded as the whole-take judge', () => {
+    // Snare hits stamped 5 and 0 arrive in that order. In time order the hit at 0 is kept, On the line at 0; the one at
+    // 5 is 5 ms after it on the same key (≤ 8): a double trigger, dropped.
+    const played = [pl(5, 38), pl(0, 38)];
+    const whole = grid(played, '16th');
+    expect(whole.notes.map((n) => [n.played!.t, n.grade])).toEqual([[0, 'on']]);
+    expect(whole.filtered.map((n) => n.t)).toEqual([5]);
+    const live = new LiveGrid({ strictness: 'normal', latencyMs: 0, subdivision: '16th', bpm: 125 });
+    for (const p of played) live.add(p);
+    expect(live.graded).toEqual([{ t: 0, key: 38, grade: 'on' }]);
+  });
 
   test('nearest line, ties to the earlier line', () => {
     expect(nearestGridLine(170, '16th', tempoMap).t).toBe(120);

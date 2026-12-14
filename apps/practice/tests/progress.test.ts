@@ -3,7 +3,7 @@
  * storage with its version check, and the exports (CSV, JSON, MIDI, .mtprogress). Expected values are worked out by
  * hand from the inputs written here.
  */
-import { VirtualClock, clearNamespace, createPlayer, createScheduler, readMidiFile, storeGet, storePut } from '@miditools/core';
+import { VirtualClock, clearNamespace, createPlayer, createScheduler, readMidiFile, storeGet, storePut, type MidiInputPort, type MidiMessage } from '@miditools/core';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
@@ -11,7 +11,7 @@ import { takeEvents } from '../src/files';
 import type { ExpectedNote, TakeResult } from '../src/judge';
 import { judge } from '../src/judge/judge';
 import { calibrate } from '../src/judge/calibrate';
-import { msToTick, parseProgress, progressFile, takeBars, takeCsv, takeJson, takeMidi, playedNotes } from '../src/progress/exports';
+import { msToTick, parseProgress, progressFile, takeBars, takeCsv, takeJson, takeMidi, playedNotes, waitNotes } from '../src/progress/exports';
 import { bestPerTempo, progressLine, seriesOf, tempoShade } from '../src/progress/line';
 import { FULL_TAKES_KEPT, contentHash, gridKey, judgeData, pieceKey, reviveData, summarize, type FullTake, type TakeMeta, type TakeSummary } from '../src/progress/record';
 import { ProgressError, loadFullTakes, loadHistory, mergeAll, readAll, saveTake } from '../src/progress/store';
@@ -116,7 +116,7 @@ describe('summaries and kept takes', () => {
   test('a loop pass is kept with its own window and judges again to its result', () => {
     const r = rig('scale-late');
     // Two bars of 1920 ms at 125 BPM, looped; the take plays them once, so pass 1 is judged and pass 2 is silent.
-    r.transport.start({ ...r.base, loop: { range: { from: 0, to: 1 }, start: 0, end: 3840, nextTempo: () => 100 } }, r.view);
+    r.transport.start({ ...r.base, loop: { range: { from: 0, to: 1 }, start: 0, end: 3840, nextTempo: () => 100, onTempo: () => {} } }, r.view);
     r.clock.advance(8000);
     r.transport.stop();
     expect(r.passes).toHaveLength(1);
@@ -167,6 +167,46 @@ describe('summaries and kept takes', () => {
     expect(end.data.input).toMatchObject({ kind: 'wait', chords: 3 });
     expect([end.result.advanced, end.result.expected, end.result.wrong, end.result.score]).toEqual([3, 6, 0, 100]);
     expect(end.result.events.map((e) => e.kind)).toEqual(['partial', 'filtered', 'advance', 'partial', 'advance', 'partial', 'advance', 'filtered', 'done']);
+    expect(judgeData(roundTrip(end.data), 'normal', true)).toEqual(end.result);
+  });
+
+  test('wait mode, a note arriving after a later-stamped one (two ports): judged in the order it moved the take, live and after', () => {
+    // Chord 1 is {kick 36, hat 42} at 0, chord 2 {snare 38, hat} at 480. Arrival order: kick 0 (120), snare 9 (20), hat
+    // 5 (40). Kick: partial. Snare 9: 9 ms after the kick (> 8), so no crosstalk source; not in chord 1: wrong. Hat 5:
+    // before the snare, so the snare is no source either; completes chord 1: advance. Stopped there: 1 chord, 2 of 2
+    // notes, 1 wrong: 100 × 2 / 3.
+    const r = rig('drum-crosstalk-voices');
+    const listeners: ((m: MidiMessage) => void)[] = [];
+    // Stands in for the inputs' merged stream: messages arrive in the order given, each with its own stamp.
+    const input: MidiInputPort = {
+      id: 'two-ports',
+      name: 'two ports',
+      manufacturer: '',
+      kind: 'simulated',
+      direction: 'input',
+      state: 'connected',
+      addListener(fn) {
+        listeners.push(fn);
+        return () => void listeners.splice(listeners.indexOf(fn), 1);
+      },
+    };
+    r.transport.start({ ...r.base, wait: true, input, player: null }, r.view);
+    const o = r.transport.origin;
+    const hit = (t: number, key: number, v: number) => listeners.forEach((fn) => fn({ data: new Uint8Array([0x99, key, v]), timeStamp: o + t }));
+    r.clock.advanceTo(o + 20);
+    hit(0, 36, 120);
+    hit(9, 38, 20);
+    hit(5, 42, 40);
+    // Live: the wrong snare is shown, and chord 1 is done (both its notes show as played).
+    const f = r.transport.frame(r.transport.position(r.clock.now()), -1000, 5000);
+    expect(f.extras.map((x) => x.key)).toEqual([38]);
+    expect(f.notes.filter((n) => n.status === 'on').map((n) => n.key).sort()).toEqual([36, 42]);
+    r.transport.stop();
+    const end = r.ends[0];
+    if (end.kind !== 'wait') throw new Error(end.kind);
+    expect(end.result.events.map((e) => e.kind)).toEqual(['partial', 'wrong', 'advance']);
+    expect([end.result.advanced, end.result.expected, end.result.wrong]).toEqual([1, 2, 1]);
+    expect(end.result.score).toBeCloseTo(200 / 3, 9);
     expect(judgeData(roundTrip(end.data), 'normal', true)).toEqual(end.result);
   });
 });
@@ -304,6 +344,46 @@ describe('exports', () => {
       [250, 'noteOff', 60],
       [480, 'noteOn', 62],
       [576, 'noteOff', 62],
+    ]);
+  });
+
+  test('a wait-mode drum take with a note arriving after a later-stamped one: CSV and replay rows pair each note with what it did', () => {
+    // Chords {kick 36, hat 42} at 0 and {snare 38, hat 42} at 480; arrival order kick 0 (120), snare 9 (20), hat 5 (40),
+    // judged in that order, 10 ms latency. Kick: partial. Snare: 9 ms after the kick (> 8), not in chord 1: wrong. Hat:
+    // completes chord 1: advance. Calibrated times 0 − 10, 9 − 10, 5 − 10.
+    const expected: ExpectedNote[] = [
+      { id: 0, t: 0, key: 36, bar: 1 },
+      { id: 1, t: 0, key: 42, bar: 1 },
+      { id: 2, t: 480, key: 38, bar: 1 },
+      { id: 3, t: 480, key: 42, bar: 1 },
+    ];
+    const take: FullTake = {
+      ...META,
+      wait: true,
+      partial: true,
+      drums: true,
+      meters: [[4, 4]],
+      data: {
+        input: { kind: 'wait', expected, chords: 1 },
+        bars: null,
+        played: [
+          { t: 0, key: 36, velocity: 120 },
+          { t: 9, key: 38, velocity: 20 },
+          { t: 5, key: 42, velocity: 40 },
+        ],
+        releases: [],
+        latencyMs: 10,
+        precisionFloorMs: 0,
+      },
+    };
+    const r = judgeData(take.data, 'normal', true);
+    if (!('advanced' in r)) throw new Error('not a wait result');
+    expect(takeCsv(r, take)).toBe('played_ms,key,event\n-10,36,partial\n-1,38,wrong\n-5,42,advance\n');
+    // The replay table's rows.
+    expect(waitNotes(r, 10)).toEqual([
+      { t: -10, key: 36, event: 'partial' },
+      { t: -1, key: 38, event: 'wrong' },
+      { t: -5, key: 42, event: 'advance' },
     ]);
   });
 

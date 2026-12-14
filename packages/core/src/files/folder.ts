@@ -10,7 +10,8 @@
  */
 import { uniqueNames, type NamedFile } from './zip';
 
-export interface Writable {
+/** A file's writable, as the browser's FileSystemWritableFileStream: a WritableStream (for pipeTo) with write and close. */
+export interface Writable extends WritableStream<BlobPart> {
   write(d: BlobPart): Promise<void>;
   close(): Promise<void>;
 }
@@ -66,8 +67,13 @@ export async function writeToFolder(files: readonly NamedFile[], picker: FolderP
   );
   for (let i = 0; i < files.length; i++) {
     const w = await (await dir.getFileHandle(names[i]!, { create: true })).createWritable();
-    await w.write(files[i]!.data as BlobPart);
-    await w.close();
+    const data = files[i]!.data;
+    // pipeTo closes the writable when the Blob's stream ends and aborts it (dropping the unwritten data) when either side errors.
+    if (typeof data !== 'string' && !(data instanceof Uint8Array)) await data.stream().pipeTo(w);
+    else {
+      await w.write(data as BlobPart);
+      await w.close();
+    }
   }
   return { folder: dir.name, written: names, renamed: names.filter((n, i) => n !== files[i]!.name).length };
 }

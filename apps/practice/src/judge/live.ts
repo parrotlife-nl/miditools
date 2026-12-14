@@ -16,6 +16,29 @@ export interface LiveGrade {
   offsetMs: number | null;
 }
 
+/** Index of the first element with time > t in a list sorted by time. */
+function upperBound<T>(list: readonly T[], t: number, time: (x: T) => number): number {
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (time(list[mid]) <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * Notes received so far (raw), by time; equal times in arrival order, as the whole-take judge's stable sort has them.
+ * Returns whether the new note came in before one received earlier (only possible with several input ports): the pad
+ * filters decide in time order, so the caller then runs them again over everything.
+ */
+function insertByTime(list: PlayedNote[], n: PlayedNote): boolean {
+  const at = upperBound(list, n.t, (p) => p.t);
+  list.splice(at, 0, n);
+  return at < list.length - 1;
+}
+
 /** Index of the first element with time ≥ t in a list sorted by time. */
 function lowerBound<T>(list: readonly T[], t: number, time: (x: T) => number): number {
   let lo = 0;
@@ -49,8 +72,10 @@ export class LiveJudge {
   private readonly played = new Map<Key, PlayedNote[]>();
   private readonly pairOf = new Map<number, { p: PlayedNote; offsetMs: number }>();
   private readonly paired = new Set<PlayedNote>();
-  private readonly pads: PadFilter;
+  private pads: PadFilter;
+  /** Kept played notes (calibrated), by time. */
   private readonly all: PlayedNote[] = [];
+  private readonly received: PlayedNote[] = [];
   private readonly indexOf: Map<number, number>;
 
   constructor(
@@ -65,12 +90,31 @@ export class LiveJudge {
       this.byKey.set(e.key, list);
     });
     for (const list of this.byKey.values()) list.sort((a, b) => this.expected[a].t - this.expected[b].t || a - b);
-    this.pads = new PadFilter(options.retriggerMs ?? RETRIGGER_FILTER_MS, options.drums ? { expected: this.expected, strictness: options.strictness } : null);
+    this.pads = this.newPads();
     this.indexOf = new Map(this.expected.map((e, i) => [e.id, i]));
   }
 
-  /** A played note (raw, before latency), in arrival order. */
+  private newPads() {
+    const o = this.options;
+    return new PadFilter(o.retriggerMs ?? RETRIGGER_FILTER_MS, o.drums ? { expected: this.expected, strictness: o.strictness } : null);
+  }
+
+  /**
+   * A played note (raw, before latency), as it arrives. One that comes in before a later-stamped one (two input
+   * ports) has every note so far judged again in time order, so the grades are the whole-take judge's.
+   */
   add(raw: PlayedNote) {
+    if (!insertByTime(this.received, raw)) return this.place(raw);
+    this.pads = this.newPads();
+    this.played.clear();
+    this.pairOf.clear();
+    this.paired.clear();
+    this.all.length = 0;
+    for (const p of this.received) this.place(p);
+  }
+
+  /** One played note, later than (or as late as) every note placed so far. */
+  private place(raw: PlayedNote) {
     const n = { ...raw, t: raw.t - this.options.latencyMs };
     if (!this.pads.keep(n)) return;
     this.all.push(n);
@@ -124,7 +168,7 @@ export class LiveJudge {
     return pr ? { grade: gradeForOffset(pr.offsetMs, this.options.strictness), offsetMs: pr.offsetMs } : null;
   }
 
-  /** Kept played notes (calibrated) that matched nothing so far, in arrival order. */
+  /** Kept played notes (calibrated) that matched nothing so far, by time. */
   extras(from = -Infinity, to = Infinity): PlayedNote[] {
     return this.all.filter((p) => p.t >= from && p.t <= to && !this.paired.has(p));
   }
@@ -132,14 +176,24 @@ export class LiveJudge {
 
 /** Against the grid, live: each played note judged on its own against the nearest grid line, as judgeGrid does. */
 export class LiveGrid {
-  private readonly pads: PadFilter;
+  private pads: PadFilter;
+  private readonly received: PlayedNote[] = [];
+  /** Kept notes graded, by time. */
   readonly graded: { t: number; key: Key; grade: NoteResult['grade'] }[] = [];
 
   constructor(private options: LiveOptions & { subdivision: Subdivision; bpm: number }) {
     this.pads = new PadFilter(options.retriggerMs ?? RETRIGGER_FILTER_MS, null);
   }
 
+  /** A played note (raw), as it arrives; one before a later-stamped one has all graded again in time order, as LiveJudge. */
   add(raw: PlayedNote) {
+    if (!insertByTime(this.received, raw)) return this.place(raw);
+    this.pads = new PadFilter(this.options.retriggerMs ?? RETRIGGER_FILTER_MS, null);
+    this.graded.length = 0;
+    for (const p of this.received) this.place(p);
+  }
+
+  private place(raw: PlayedNote) {
     const n = { ...raw, t: raw.t - this.options.latencyMs };
     if (!this.pads.keep(n)) return;
     const line = nearestGridLine(n.t, this.options.subdivision, [{ at: 0, bpm: this.options.bpm }]);
