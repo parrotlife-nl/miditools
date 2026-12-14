@@ -432,6 +432,20 @@ describe('openZip refusals', () => {
     await expect(openZip(damagedEnd(5), { maxEntries: 20000, maxBytes: 4 * GiB - 1 })).rejects.toThrow(`This ZIP file can't be opened: its file list is damaged.`);
   });
 
+  it('reads a damaged file list that claims 20,000 entries in parts, never 64 MiB at once', async () => {
+    // 20,000 × (46 + 3 × 65,535) bytes would allow a 3.9 GB list, so only reading in parts keeps this to small reads.
+    await expect(openZip(damagedEnd(20000), { maxEntries: 20000, maxBytes: 4 * GiB - 1 })).rejects.toThrow(`This ZIP file can't be opened: its file list is damaged.`);
+  });
+
+  it('reads a valid file list longer than one 4 MiB part, entries crossing part boundaries', async () => {
+    // 3,000 names of 1,500 bytes make a list of 3,000 × (46 + 1,500) = 4,638,000 bytes, past 4 MiB (4,194,304).
+    const paths = Array.from({ length: 3000 }, (_, i) => `${String(i).padStart(4, '0')}/${'n'.repeat(1495)}`);
+    const zip = zipBlob(paths.map((p, i) => entry(p, Uint8Array.of(i & 255))), LIMITS);
+    const r = await openZip(zip, LIMITS);
+    expect(r.entries.map((e) => e.path)).toEqual(paths);
+    expect([...(await bytesOf(await r.blob(r.entries[2999]!)))]).toEqual([2999 & 255]);
+  });
+
   it('refuses more entries than maxEntries before reading the file list', async () => {
     await expect(openZip(damagedEnd(30000), { maxEntries: 20000, maxBytes: 4 * GiB - 1 })).rejects.toThrow(`This ZIP file can't be opened: it holds 30000 entries, more than the 20000 allowed.`);
   });

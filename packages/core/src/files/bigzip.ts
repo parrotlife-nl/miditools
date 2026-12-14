@@ -399,7 +399,7 @@ export interface ZipReader {
 const notZip = (why: string) => new Error(`This ZIP file can't be opened: ${why}.`);
 const ZIP64 = 'it uses ZIP64 (made by another tool for very large archives), which this page cannot read';
 const CUT = 'it is cut short, or is not a ZIP file';
-/** Most bytes read at once to reach a run of local headers. */
+/** Most bytes read at once: a run of local headers, or a part of the file list. */
 const HEADER_READ = 4 * 1048576;
 
 async function bytesAt(zip: Blob, start: number, end: number): Promise<DataView> {
@@ -445,26 +445,40 @@ export async function openZip(zip: Blob, limits: ZipLimits): Promise<ZipReader> 
   // entries count here too; zipBlob writes none.
   if (count > limits.maxEntries) throw notZip(`it holds ${count} entries, more than the ${limits.maxEntries} allowed`);
   if (cdSize > count * (46 + 3 * 0xffff)) throw notZip('its file list is damaged');
-  const cd = await bytesAt(zip, cdOffset, cdOffset + cdSize);
+  // The file list is read in parts of up to HEADER_READ bytes: one entry is at most 46 + 3 × 65,535 bytes, so a part
+  // always holds a whole entry, and a damaged list that claims gigabytes is never asked for in one read.
+  const cdEnd = cdOffset + cdSize;
+  let win: DataView = new DataView(new ArrayBuffer(0));
+  let winStart = cdOffset;
+  let pos = cdOffset;
+  /** The offset in `win` of the `n` bytes at `pos`, reading the next part when they aren't all there yet. */
+  const need = async (n: number): Promise<number> => {
+    if (pos + n > cdEnd) throw notZip('its file list is damaged');
+    if (pos + n > winStart + win.byteLength) {
+      win = await bytesAt(zip, pos, Math.min(cdEnd, pos + Math.max(n, HEADER_READ)));
+      winStart = pos;
+    }
+    return pos - winStart;
+  };
 
   const dec = new TextDecoder();
   type Entry = ZipEntryOut & { localOffset: number; csize: number; start: number };
   const all: Entry[] = [];
-  let p = 0;
   for (let k = 0; k < count; k++) {
-    if (p + 46 > cd.byteLength || u32(cd, p) !== SIG_CENTRAL) throw notZip('its file list is damaged');
-    const flags = u16(cd, p + 8);
-    const method = u16(cd, p + 10);
-    const crc32 = u32(cd, p + 16);
-    const csize = u32(cd, p + 20);
-    const usize = u32(cd, p + 24);
-    const nameLen = u16(cd, p + 28);
-    const next = p + 46 + nameLen + u16(cd, p + 30) + u16(cd, p + 32);
-    const localOffset = u32(cd, p + 42);
-    if (next > cd.byteLength) throw notZip('its file list is damaged');
+    let q = await need(46);
+    if (u32(win, q) !== SIG_CENTRAL) throw notZip('its file list is damaged');
+    const nameLen = u16(win, q + 28);
+    const length = 46 + nameLen + u16(win, q + 30) + u16(win, q + 32);
+    q = await need(length);
+    const flags = u16(win, q + 8);
+    const method = u16(win, q + 10);
+    const crc32 = u32(win, q + 16);
+    const csize = u32(win, q + 20);
+    const usize = u32(win, q + 24);
+    const localOffset = u32(win, q + 42);
     // Names are read as UTF-8 whether or not flag bit 11 says so; ASCII names, the usual case otherwise, read the same.
-    const path = dec.decode(new Uint8Array(cd.buffer, cd.byteOffset + p + 46, nameLen));
-    p = next;
+    const path = dec.decode(new Uint8Array(win.buffer, win.byteOffset + q + 46, nameLen));
+    pos += length;
     if (csize === 0xffffffff || usize === 0xffffffff || localOffset === 0xffffffff) throw notZip(ZIP64);
     const why = unsafeZipName(path);
     if (why) throw notZip(`the name "${path}" ${why}`);
