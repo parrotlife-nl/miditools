@@ -34,10 +34,14 @@ export function partOf(some: readonly SlotRef[], all: readonly SlotRef[]): strin
     .join(', ');
 }
 
-/** `slots`: every slot the run was asked to read. `unplugged`: the run was stopped because the device went away. */
-export function runSummary(r: BackupResult, slots: readonly SlotRef[], label: (s: SlotRef) => string, opts: { unplugged?: boolean; checklist?: readonly string[] } = {}): RunSummary {
+/**
+ * `slots`: every slot the run was asked to read. `unplugged`: the run was stopped because the device went away.
+ * `channel`: the MIDI channel the requests carried, for a device whose SysEx carries one.
+ */
+export function runSummary(r: BackupResult, slots: readonly SlotRef[], label: (s: SlotRef) => string, opts: { unplugged?: boolean; checklist?: readonly string[]; channel?: number } = {}): RunSummary {
   // The profile's "before you start" steps are what usually stops a device from sending dumps.
   const checklist = opts.checklist?.length ? [`Check on the device: ${opts.checklist.join(' ')}`] : [];
+  const channel = opts.channel === undefined ? [] : [channelHint(opts.channel)];
   const save = r.done.length > 0;
   const failedLine = r.failed.length ? [`Could not be read: ${r.failed.map((f) => `${label(f)} (${f.reason})`).join(', ')}. Tick them and use Back up selected to try again.`] : [];
   const partial = save ? [`${partOf(r.done, slots)} read and saved in the library as a partial backup.`] : ['Nothing was read, so nothing was saved.'];
@@ -49,6 +53,7 @@ export function runSummary(r: BackupResult, slots: readonly SlotRef[], label: (s
           title: 'The device answers but sends no dumps',
           lines: [
             'It answered its Identity Request, so it is connected, but it sent nothing for the slots asked for. Check that it allows SysEx dumps, that memory protect is off, and that its device id is the one the profile expects.',
+            ...channel,
             ...checklist,
             ...partial,
           ],
@@ -56,15 +61,18 @@ export function runSummary(r: BackupResult, slots: readonly SlotRef[], label: (s
         }
       : {
           title: 'The device is not answering',
-          lines: ['Check that MIDI goes both ways (your out to its in, its out to your in), that SysEx receive is on, and that its device id is the one the profile expects.', ...checklist, ...partial, ...failedLine],
+          lines: ['Check that MIDI goes both ways (your out to its in, its out to your in), that SysEx receive is on, and that its device id is the one the profile expects.', ...channel, ...checklist, ...partial, ...failedLine],
           save,
         };
   if (!save)
     return {
       title: 'Nothing could be read',
-      lines: [`None of the ${tally(slots)} could be read, so nothing was saved.`, 'Check that the device allows SysEx dumps, that memory protect is off, and that its device id is the one the profile expects.', ...checklist, ...failedLine],
+      lines: [`None of the ${tally(slots)} could be read, so nothing was saved.`, 'Check that the device allows SysEx dumps, that memory protect is off, and that its device id is the one the profile expects.', ...channel, ...checklist, ...failedLine],
       save,
     };
   if (r.failed.length) return { title: `${partOf(r.done, slots)} backed up`, lines: ['Saved in the library as a partial backup.', ...failedLine], save };
   return { title: `${tally(r.done)} backed up`, lines: ['Saved in the library.'], save };
 }
+
+/** For a device whose SysEx carries a channel: it ignores requests on another one, so it looks silent. */
+export const channelHint = (channel: number) => `Check that the device’s MIDI channel is ${channel}.`;

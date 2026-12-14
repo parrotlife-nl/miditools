@@ -294,7 +294,8 @@ export class GrooveStrip {
   /**
    * HTML, not SVG text: the strip is stretched (preserveAspectRatio none), which would distort the digits.
    * Staggered: steps 1, 3, 5… on the first line and 2, 4, 6… on the second, each placed in its own grid column; the CSS
-   * widens each number to two cells (negative margins), centred on its step, so neighbours on a line just touch.
+   * widens each number to two cells less --s1 (negative margins), centred on its step, so neighbours on a line keep a
+   * --s1 gap.
    */
   private numberRows(r: GrooveRow, isOut: (off: number | null | undefined) => boolean): HTMLElement[] {
     const { steps, numbers } = this.opts;

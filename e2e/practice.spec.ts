@@ -94,15 +94,16 @@ test('a part without notes on the chosen track, and Enter restarting a take', as
   // At 20× a take is over in well under a second of real time, so a slow machine can judge it before a polled
   // assertion sees it running. Start and restart in one task instead: the first take is surely still running.
   const restart = await page.evaluate(() => {
-    const hook = (window as unknown as { __practice: { running(): boolean; summary(): unknown } }).__practice;
+    const hook = (window as unknown as { __practice: { running(): boolean; summary(): unknown; started(): number } }).__practice;
     const enter = () => document.getElementById('main')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+    const before = hook.started();
     enter();
     const first = hook.running();
-    // Enter again drops the running take, unjudged, and starts a new one.
+    // Enter again drops the running take, unjudged, and starts a new one: one more take started, not the same one running on.
     enter();
-    return { first, second: hook.running(), judged: hook.summary() !== null };
+    return { first, second: hook.running(), judged: hook.summary() !== null, started: hook.started() - before };
   });
-  expect(restart).toEqual({ first: true, second: true, judged: false });
+  expect(restart).toEqual({ first: true, second: true, judged: false, started: 2 });
   // The new take still ends with a judged take.
   await expect(page.locator('#take-score')).toHaveText('70');
 });
@@ -194,6 +195,34 @@ test('a keys part in Timing mode gets one groove strip row for the whole part; N
   await expect(panel.locator('#take-score')).toHaveText('89');
   await expect(panel.locator('#take-groove')).toHaveCount(0);
   expect(await groove()).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test('a part of two keys tracks in Timing mode: one groove strip row named after both', async ({ page }) => {
+  test.slow();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(URL);
+  // goal1-bass (apps/practice/tests/goals.build.ts): tracks Drums, Keys, Bass, Lead in that order, 112 bars.
+  await open(page, 'goal1-bass.mid');
+  const row = (name: string) => page.getByRole('radiogroup', { name, exact: true });
+  await row('Bass').getByText('Play', { exact: true }).click();
+  await row('Drums').getByText('Mute', { exact: true }).click();
+  await row('Lead').getByText('Mute', { exact: true }).click();
+  await expect(row('Keys').getByLabel('Play')).toBeChecked();
+  await expect(row('Bass').getByLabel('Play')).toBeChecked();
+  await page.locator('#mode').selectOption('timing');
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
+  // The demo take plays both parts.
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible({ timeout: 90_000 });
+  const panel = page.getByRole('complementary', { name: 'Take' });
+  await expect(panel.locator('#take-groove-strip')).toBeVisible();
+  // One row for the whole part, its tracks' names in file order joined with " + ".
+  const labels = await page.evaluate(() => (window as unknown as { __practice: { groove(): { rows: { label: string }[] } | null } }).__practice.groove()?.rows.map((r) => r.label));
+  expect(labels).toEqual(['Keys + Bass']);
   expect(errors).toEqual([]);
 });
 
@@ -370,6 +399,26 @@ test('the demo player in a loop with the speed trainer: the passes after a tempo
   await page.keyboard.press('Space');
   expect((await hook(page, (h) => h.passes())).slice(0, 6).some((p) => p.tempoPct > 80)).toBe(true);
   expect(errors).toEqual([]);
+});
+
+test('a view update that throws during a loop: a notice, the passes go on, and the next take clears it', async ({ page }) => {
+  await page.goto(URL);
+  await open(page, 'loop-speed-trainer.mid');
+  await page.locator('#main').click();
+  await page.keyboard.press('l');
+  await expect(page.locator('#loop')).toBeChecked();
+  await page.evaluate(() => (window as unknown as { __practice: { failNextViewUpdate(): void } }).__practice.failNextViewUpdate());
+  await page.keyboard.press('Space');
+  // The first pass decision's view update throws; the loop plays on and later passes are judged.
+  await expect.poll(() => hook(page, (h) => h.passes().length), { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
+  await expect(page.locator('#notice')).toContainText('The page could not be updated during the take');
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  // The next take starts without it.
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await expect(page.locator('#notice')).not.toContainText('The page could not be updated during the take');
+  await page.keyboard.press('Space');
 });
 
 test('the strip chooses bars with the keyboard, and Loop these bars loops a worst bar', async ({ page }) => {

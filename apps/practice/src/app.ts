@@ -39,7 +39,7 @@ import { GrooveStrip, type GrooveStripOptions, exportReminderBanner, formatBytes
 import { TAP_CLICKS, TapTest, type TapResult } from './calibration/taptest';
 import { takeEvents } from './files';
 import { TEMPO_MAX_PCT, TEMPO_MIN_PCT, clampTempoPct, grooveSteps, nextTempoPct, type Key, type Subdivision, type TakeResult, type WaitResult } from './judge';
-import { playedNotes, progressFile, parseProgress, takeBars, takeCsv, takeJson, takeMidi } from './progress/exports';
+import { playedNotes, waitNotes, progressFile, parseProgress, takeBars, takeCsv, takeJson, takeMidi } from './progress/exports';
 import { contentHash, gridKey, isWaitResult, judgeData, pieceKey, summarize, summarizeWait, type FullTake, type PieceHistory, type PieceSettings, type TakeMeta, type TakeSummary } from './progress/record';
 import { ProgressError, loadFullTakes, loadHistory, loadSettings, mergeAll, readAll, saveSettings, saveTake } from './progress/store';
 import { progressSection, takeName } from './progress/view';
@@ -93,6 +93,10 @@ export interface PracticeTestHook {
   /** The tempo % as set. */
   tempo(): number;
   running(): boolean;
+  /** Takes started since the page opened; Enter on a running take starts one more. */
+  started(): number;
+  /** Make the next loop pass's view update (at its tempo decision, inside the scheduler's refill) throw once. */
+  failNextViewUpdate(): void;
   /** Offer a simulated MIDI output ("Receiver (simulated)"), as if a device were plugged in. */
   addOutput(): void;
   /** Unplug the simulated player, as a cable pulled mid-take. */
@@ -145,6 +149,10 @@ export class App {
   private groove: { part: GrooveStrip; opts: GrooveStripOptions; take: number; section: HTMLElement; strip: HTMLElement } | null = null;
   /** Counts takes (a loop pass is a take), so a new take gets a new groove strip and a re-judge does not. */
   private takeNo = 0;
+  /** Takes started since the page opened, a restart included: for the test hook. */
+  private takesStarted = 0;
+  /** Test hook: the next loop pass's view update throws. */
+  private failViewUpdate = false;
   private last:
     | { kind: 'take'; result: TakeResult; partial: boolean; tempoPct: number; /** The loop pass, 1-based; null for a plain take. */ pass: number | null }
     | { kind: 'wait'; result: WaitResult; partial: boolean; tempoPct: number }
@@ -165,6 +173,8 @@ export class App {
   /** The open file's saved settings can't be read: they are not saved over until deleted in the storage view. */
   private settingsProblem: string | null = null;
   private storageWarn: string | null = null;
+  /** A view update during a take failed; the take went on. */
+  private viewProblem: string | null = null;
   private setupInfo: { name: string; roundTripMs?: number; floorMs?: number } | null = null;
   private setupProblem: string | null = null;
   private tapper: Tapper | null = null;
@@ -217,6 +227,10 @@ export class App {
       this.render();
     };
     this.transport.onInput = () => this.paint();
+    // Not drawn from here: the drawing may be what threw. The next render shows it.
+    this.transport.onError = (err) => {
+      this.viewProblem = errText(err);
+    };
   }
 
   get testHook(): PracticeTestHook {
@@ -231,6 +245,10 @@ export class App {
       },
       tempo: () => this.tempoPct,
       running: () => this.transport.running,
+      started: () => this.takesStarted,
+      failNextViewUpdate: () => {
+        this.failViewUpdate = true;
+      },
       addOutput: () => this.hub.add(createReceiver({ clock: this.clock }).output),
       useTapper: (audioDelayMs, offsets) => {
         if (this.tapper) this.hub.remove(this.tapper.input);
@@ -547,14 +565,21 @@ export class App {
         ...this.loopSpan(range),
         nextTempo: (score) => {
           if (this.trainer) this.tempoPct = nextTempoPct(this.tempoPct, score);
-          this.render();
           return this.tempoPct;
+        },
+        onTempo: () => {
+          if (this.failViewUpdate) {
+            this.failViewUpdate = false;
+            throw new Error('the view update failed (test hook)');
+          }
+          this.render();
         },
       };
     }
     const playerTake: PlayerTake | null = input !== this.player ? null : this.testTake ? { events: this.testTake } : this.demo(grid);
     const out: MidiOutputPort | null = this.outputId !== BROWSER ? this.hub.output(this.outputId) : null;
     this.problem = this.problem?.kind === 'file' ? this.problem : null;
+    this.viewProblem = null;
     this.last = null;
     this.passes = [];
     this.silentPass = null;
@@ -581,6 +606,7 @@ export class App {
       },
       this.viewNotes,
     );
+    this.takesStarted++;
     this.render();
     this.loop();
   }
@@ -1069,8 +1095,8 @@ export class App {
     const head = h('div', { class: 'replay-head' }, h('h3', {}, `Replay: ${takeName(n, t)}`), close);
     const canvas = h('canvas', { id: 'replay-canvas', role: 'img', 'aria-label': 'Your notes (filled) over the expected ones (outlined), joined by their offsets; the table below lists every note.' });
     if (isWaitResult(r)) {
-      // Wait mode: every played note with what it did, in the order played (judgeWait's events, one per note).
-      const played = playedNotes(t);
+      // Wait mode: every played note with what it did, in the order it was stepped (as it arrived).
+      const played = waitNotes(r, t.data.latencyMs);
       const names = this.groupNames(played.map((p) => p.key));
       const did = { partial: 'part of the chord', advance: 'completed the chord', wrong: 'wrong note', repeat: 'played again', done: 'after the last chord', filtered: 'dropped (double trigger or crosstalk)' } as const;
       return h(
@@ -1097,7 +1123,7 @@ export class App {
                   h('td', { class: 'num' }, String(i + 1)),
                   h('td', { class: 'num' }, `${(p.t / 1000).toFixed(2)} s`),
                   h('td', {}, names.drums || t.drums ? names.nameOf(p.key) : noteName(p.key)),
-                  h('td', {}, r.events[i] ? did[r.events[i].kind] : ''),
+                  h('td', {}, did[p.event]),
                 ),
               ),
             ),
@@ -1634,6 +1660,7 @@ export class App {
     if (this.problem?.kind === 'file') lines.push(notice('This file cannot be played', this.problem.text, true));
     if (this.historyProblem) lines.push(notice('Practice history can’t be read', `${this.historyProblem} Until then, takes of this piece are not saved.`, true));
     if (this.settingsProblem) lines.push(notice('Saved settings of this file can’t be read', `${this.settingsProblem} Until then, part choices and strictness are not saved for this file.`, true));
+    if (this.viewProblem) lines.push(notice('The page could not be updated during the take', `${this.viewProblem} The take went on; reload the page if what it shows looks wrong.`, true));
     if (this.storageWarn) lines.push(notice(this.storageWarn.startsWith('All Miditools') ? 'Storage nearly full' : 'Take not saved', this.storageWarn, true));
     if (status === 'unsupported')
       lines.push(notice('Web MIDI is not available in this browser', 'Safari and iOS have no Web MIDI: open Practice in Chrome, Edge or Firefox to play from your own keyboard or pads. The simulated player works here.'));

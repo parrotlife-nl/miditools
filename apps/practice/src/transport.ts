@@ -73,8 +73,8 @@ export const END_TAIL_MS = 500;
 /** A pass is judged this long after its cutoff, so a note stamped just before it has surely arrived. */
 export const PASS_GRACE_MS = 50;
 /**
- * The next pass's tempo is settled at least this long before it starts, so its backing, click and clock events go out
- * on time even when a main-thread timer runs late.
+ * The next pass's tempo is settled at least this long before it starts, within the scheduler's look-ahead (200 ms), so
+ * its backing, click and clock events go out on time.
  */
 export const PASS_LEAD_MS = 100;
 /** A click this late is skipped rather than played out of time, ms. */
@@ -85,8 +85,13 @@ export interface LoopSetup {
   range: BarRange;
   start: number;
   end: number;
-  /** The tempo % of the next pass, asked once a pass is over with its score: the speed trainer, or the tempo as set. */
+  /**
+   * The tempo % of the next pass, asked once a pass is over with its score: the speed trainer, or the tempo as set.
+   * It runs in the scheduler's refill, before that refill's events go out: no drawing here, that is onTempo's.
+   */
   nextTempo: (score: number | null) => number;
+  /** The next pass's tempo is settled, for the view. A throw is reported (Transport.onError); the timeline goes on. */
+  onTempo: (pct: number) => void;
 }
 
 export interface TakeSetup {
@@ -257,6 +262,8 @@ export class Transport {
   private startTick = 0;
   /** MIDI clock pulses are handed over only up to here: the end of the last pass planned, so a jump comes first. */
   private clockUntil = Infinity;
+  /** The loop pass whose successor is planned next, and the clock time from which that can be decided. */
+  private nextDecision: { pass: Pass; at: number } | null = null;
   onEnd: (end: TakeEnd) => void = () => {};
   /** A loop pass is over and judged. */
   onPass: (pass: PassReport) => void = () => {};
@@ -264,6 +271,8 @@ export class Transport {
   onSilent: (n: number) => void = () => {};
   /** A played note-on or note-off, for redrawing between frames. */
   onInput: () => void = () => {};
+  /** A loop callback threw inside the scheduler's refill: caught there, so that refill's events still go out. */
+  onError: (err: unknown) => void = () => {};
 
   constructor(
     readonly scheduler: Scheduler,
@@ -333,6 +342,14 @@ export class Transport {
       this.segs.push({ at: origin, from: 0, to: this.chords[0]?.t ?? song!.durationMs, rate });
     } else this.segs.push({ at: origin, from: 0, to: Infinity, rate });
 
+    this.nextDecision = null;
+    // The next pass is planned in the scheduler's refill, not a main-thread timer: the refill runs on worker ticks, so
+    // a stalled timer (a hidden tab) cannot delay the next pass's events. Added first, so the click, backing, clock
+    // and player sources pulled after it in the same refill already see the new pass.
+    if (setup.loop) {
+      const loop = setup.loop;
+      this.handles.push(this.scheduler.add({ done: false, pull: () => (this.planNext(loop), []) }));
+    }
     const sound = this.sound;
     const metronome = new Metronome(this.scheduler, (t, accent) => sound?.click(t, accent));
     metronome.enabled = setup.metronome;
@@ -471,29 +488,14 @@ export class Transport {
         mc.songPosition(this.startTick / (PPQ / 4), seg.at);
         mc.continue(seg.at);
       }
-      // Hand the new pass's first events over now rather than at the next refill.
-      this.scheduler.refill();
     }
     if (this.midiClock) this.clockUntil = clockOf(seg, seg.to);
     // The next tempo needs this pass's score; it is settled before the pass ends even when the cutoff is later.
     const decideAt = this.origin + Math.min(cutoff + PASS_GRACE_MS, plan.end - PASS_LEAD_MS);
+    this.nextDecision = { pass: p, at: decideAt };
+    // Reporting the pass is for the view only: a timer, late in a stalled tab, delays nothing on the timeline.
     const closeAt = Math.max(decideAt, this.origin + cutoff + PASS_GRACE_MS);
     this.timers.push(
-      this.clock.at(decideAt, () => {
-        if (!this.running) return;
-        // Once one pass is late, every later one is too, so each pass's score is used once and in order.
-        const prev = this.passes[this.passes.indexOf(p) - 1];
-        let score: number | null;
-        if (prev?.deferred) {
-          score = prev.result?.summary.score ?? null;
-          p.deferred = true;
-        } else {
-          const d = this.decision(p, decideAt);
-          p.deferred = d === undefined;
-          score = d ?? null;
-        }
-        this.addPass(loop, loop.nextTempo(score));
-      }),
       this.clock.at(closeAt, () => {
         if (!this.running) return;
         if (!this.passTake(p).notes.length) {
@@ -506,6 +508,39 @@ export class Transport {
         this.onPass({ n: p.n, tempoPct: p.tempoPct, result: p.result, data: this.passData(p) });
       }),
     );
+  }
+
+  /** On a refill from the time the next pass can be decided: its tempo from the speed trainer, then the pass itself. */
+  private planNext(loop: LoopSetup) {
+    const d = this.nextDecision;
+    if (!this.running || !d || this.scheduler.now() < d.at) return;
+    this.nextDecision = null;
+    const p = d.pass;
+    // Once one pass is late, every later one is too, so each pass's score is used once and in order. The late pass is
+    // judged here, past its cutoff, rather than read from its report, which a stalled timer may not have made yet.
+    const prev = this.passes[this.passes.indexOf(p) - 1];
+    let score: number | null;
+    if (prev?.deferred) {
+      score = this.decision(prev, d.at) ?? null;
+      p.deferred = true;
+    } else {
+      const s = this.decision(p, d.at);
+      p.deferred = s === undefined;
+      score = s ?? null;
+    }
+    // The app's callbacks run inside the refill: one that throws must not keep this refill's events from going out.
+    let pct = p.tempoPct;
+    try {
+      pct = loop.nextTempo(score);
+    } catch (err) {
+      this.onError(err);
+    }
+    this.addPass(loop, pct);
+    try {
+      loop.onTempo(pct);
+    } catch (err) {
+      this.onError(err);
+    }
   }
 
   /** The pass's played notes (as arrived so far), calibrated, within its window. */
@@ -687,6 +722,7 @@ export class Transport {
 
   private halt(at: number) {
     this.running = false;
+    this.nextDecision = null;
     this.metronome?.stop();
     this.metronome = null;
     for (const cancel of this.timers) cancel();

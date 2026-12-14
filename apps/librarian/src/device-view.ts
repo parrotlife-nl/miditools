@@ -4,6 +4,7 @@
  */
 import { PROFILES_VERSION } from '@miditools/core';
 import { h } from '@miditools/ui';
+import { channelHelp, deviceChannel, setDeviceChannel, usesChannel } from './channel';
 import { labelFor, state, type Ctx, type Device } from './common';
 import { missingSlots, runBackup, type BackupResult, type SlotState } from './backup';
 import { runSummary } from './summary';
@@ -52,6 +53,8 @@ export class DeviceView {
   private progress = h('div', { class: 'progress', role: 'status', 'aria-live': 'polite' });
   private result = h('div', { class: 'result', tabindex: -1 });
   private reminder = h('div', { class: 'reminder' });
+  /** For a device whose SysEx carries its MIDI channel; null when its recipes don't. */
+  private channel: HTMLSelectElement | null = null;
 
   constructor(readonly device: Device, private readonly ctx: Ctx) {
     this.types = device.profile ? readableTypes(device.profile) : [];
@@ -75,11 +78,22 @@ export class DeviceView {
     // Unplugged while the library loaded: the unplugged state is already on screen; don't paint the grid over it.
     if (this.disposed || this.unplugged) return;
     const known = new Map(latest?.manifest.items.map((i) => [slotKey(i), i.name]) ?? []);
+    const channel = usesChannel(this.types) ? await deviceChannel(d) : null;
+    if (this.disposed || this.unplugged) return;
+    if (channel !== null) {
+      const select = h(
+        'select',
+        { id: 'channel', 'aria-describedby': 'channel-help', onchange: () => setDeviceChannel(d, Number(select.value)) },
+        Array.from({ length: 16 }, (_, i) => h('option', { value: String(i + 1), selected: i + 1 === channel }, String(i + 1))),
+      );
+      this.channel = select;
+    }
     const checklist = p.storage?.checklist ?? [];
     this.el.replaceChildren(
       ...head,
       h('p', { class: 'dim' }, `${p.manufacturer} ${p.model}${d.firmware ? ` · firmware ${d.firmware}` : ''}${d.simulated ? ' · simulated in this page' : ''}`),
       ...(checklist.length ? [h('section', { class: 'checklist' }, h('h2', {}, 'Before you start'), h('ul', {}, checklist.map((c) => h('li', {}, c))))] : []),
+      ...(this.channel ? [h('div', { class: 'actions channel' }, h('label', { for: 'channel' }, 'MIDI channel'), this.channel, h('span', { id: 'channel-help', class: 'dim' }, channelHelp(d)))] : []),
       h('div', { class: 'actions' }, this.buttons.all, this.buttons.selected, restorableTypes(p).length ? this.buttons.restore : null, this.buttons.stop),
       this.restorePick,
       this.progress,
@@ -175,6 +189,7 @@ export class DeviceView {
     this.buttons.restore.disabled = running || this.unplugged;
     this.buttons.stop.hidden = !running;
     for (const c of this.cells.values()) c.box.disabled = running;
+    if (this.channel) this.channel.disabled = running;
     this.updateSelected();
   }
 
@@ -199,6 +214,7 @@ export class DeviceView {
     try {
       r = await runBackup(d.ports, this.types, slots, {
         deviceId: d.deviceId,
+        channel: this.channelUsed(),
         clock: this.ctx.clock,
         timeoutMs: this.ctx.replyTimeoutMs(),
         signal: stop.signal,
@@ -233,6 +249,11 @@ export class DeviceView {
     await this.finish(r, slots);
   }
 
+  /** The channel the requests carry; undefined for a device whose recipes have none. */
+  private channelUsed(): number | undefined {
+    return this.channel ? Number(this.channel.value) : undefined;
+  }
+
   private focusResult(): void {
     if (this.disposed) return;
     const heading = this.result.querySelector('h2');
@@ -244,7 +265,7 @@ export class DeviceView {
   private async finish(r: BackupResult, slots: SlotRef[]): Promise<void> {
     const d = this.device;
     const p = d.profile!;
-    const sum = runSummary(r, slots, (s) => labelFor(p, s), { unplugged: this.unplugged, checklist: p.storage?.checklist });
+    const sum = runSummary(r, slots, (s) => labelFor(p, s), { unplugged: this.unplugged, checklist: p.storage?.checklist, channel: this.channelUsed() });
     // Tick the failed slots, ready for another try.
     for (const c of this.cells.values()) c.box.checked = r.failed.some((f) => slotKey(f) === slotKey(c.ref));
     this.updateSelected();

@@ -337,8 +337,11 @@ key sits at the object that lacks it (`(root): missing layers` has path null).
 Librarian `.mtlib` backup; no unknown keys at the top level, in `device`, items, `failed`, `originals`, `files` or
 `failedFiles`. A card or drive backup (route `files`, `items` empty) lists the picked folder's files in `files`
 (`path` '/'-separated from the folder's root, with no leading or trailing '/', no empty, '.' or '..' segment and no
-backslash; `file` under `raw/files/`), unreadable ones in `failedFiles`, and the folder's name in `folder`. Checked by
-the reader, not the schema: no two items with one (type, bank, slot); no two items with one `file`; no two `files` whose
+backslash; `file` under `raw/files/`), unreadable ones in `failedFiles`, ones left out because their names can't be written safely in `skippedFiles`
+(`{ path, reason: 'unsafe-name' | 'case-clash' }`; `path` 1–1024 characters with no control characters and otherwise
+free, so it is only ever shown, never extracted or written), and the folder's name in `folder`. Checked by
+the reader, not the schema: route `files` has a `files` list and empty `items`, and no other route has `folder`,
+`files`, `failedFiles` or `skippedFiles` (one backup is a slot backup or a folder backup, never both); no two items with one (type, bank, slot); no two items with one `file`; no two `files` whose
 paths differ only in case (FAT cards); each `files[].file` is `raw/files/` + its `path`; every listed file is in the
 ZIP; each original's and card file's sha256 and size match its bytes; `created` parses as a date (the validator does
 not check `format`, so the schema says only string); another kind or `schemaVersion` gets its own message.
@@ -384,11 +387,16 @@ await exportReminder('timing');  // { due, lastExport, changedSince }; { after: 
 ```
 
 - `due`: the namespace has records changed since the last export (or never exported) and that export is older than
-  `after` days or never happened. `storePut` and `storeDelete` mark the namespace changed in the same transaction;
+  `after` days or never happened. `storePut`, `storeDelete` and `storeWrite` mark the namespace changed in the same transaction;
   `noteExport` records the time and clears the mark, so no clock comparison is involved.
 - The mark and the export time live under keys `['_meta', ns, …]`, outside every namespace's range: they never show
   up in `storeKeys`, records or bytes. `clearNamespace` removes them with the records.
+- `storeWrite(ns, { put?, delete? })`: puts and deletes in one transaction, so all land or none does (another tab or
+  an interruption never sees half). A key both put and deleted, or a value that isn't a string, is refused before
+  anything is written; empty ops write nothing, not even the changed mark.
 - Tests run against the repository's `tests/fake-indexeddb.ts` (`installFakeIndexedDB()`), a small in-memory IndexedDB.
+  Its transactions are all or nothing; set `quota` (characters of string values) to make a commit fail with
+  `QuotaExceededError` and write nothing.
 
 ## Shared shelf (`src/shelf/`)
 
@@ -419,10 +427,11 @@ const off = onShelfChange((c) => refresh());   // { type: 'put' | 'rename' | 're
 ## ZIP and folders
 
 - `zipFiles(files)` → a ZIP `Blob`; `unzipFiles(zip)` → `{ name, bytes }[]`. `unzipFiles` refuses names that could land outside a folder (`..`, a leading `/`, a drive letter, backslashes) and more than `MAX_ZIP_ENTRIES` (1000) files or `MAX_ZIP_BYTES` (256 MiB) unpacked. JSZip is loaded on first use. Repeated names are numbered by `uniqueNames(names, taken?)`: " (2)" before the extension, compared without case.
-- `canWriteFolders()`: true in Chrome and Edge (File System Access). `writeToFolder(files)` writes into a folder the user picks and never overwrites a file already there; it returns `{ folder, written, renamed }`, or null when the user cancels.
+- `canWriteFolders()`: true in Chrome and Edge (File System Access). `writeToFolder(files)` (each file's `data` is a `Uint8Array`, a string or a `Blob`; a Blob is streamed into the file with `pipeTo`, never read whole, so a large take costs no memory) writes into a folder the user picks and never overwrites a file already there; it returns `{ folder, written, renamed }`, or null when the user cancels.
 - Call `writeToFolder`, `readFolder` and `readFolderTree` from a user gesture (a click or key handler, before any other `await`); browsers refuse the picker otherwise.
 - `readFolder(match?)` → the folder's own files (not subfolders), sorted by name; it uses a `webkitdirectory` input where File System Access is missing. Elsewhere, write several files as a ZIP with `download`.
-- `readFolderTree()` → every file under the folder, subfolders included, as `{ path, file }[]` sorted by path; `path` is "/"-separated and relative to the picked folder (`ROLAND/TR-8S/BACKUP/PTN01.PRM`, without the folder's own name). Null when the user cancels; a `webkitdirectory` input where File System Access is missing.
-- Each takes an optional `FolderPicker` last (the browser's by default). `FolderHandle` and `FileEntry` are the parts of File System Access's directory and file handles used: `values()`, `getFileHandle(name, { create })`, `getDirectoryHandle(name, { create })`, `getFile()`, `createWritable()`.
-- Tests: `simulatedFolder([{ path, data }])` → a `FolderPicker` opening an in-memory folder tree (named `SIMULATED_FOLDER_NAME`); every call opens the same tree, so files `writeToFolder` writes are read back by `readFolder` and `readFolderTree`.
+- `readFolderTree()` → a `FolderTree` `{ name, files, failed }`: `name` is the picked folder's own name; `files` is every readable file under it, subfolders included, as `{ path, file }[]` sorted by path, by code point (`byCodePoint`, so the order is the same in every locale); `path` is "/"-separated and relative to the picked folder (`ROLAND/TR-8S/BACKUP/PTN01.PRM`, without the folder's own name). `failed` is `{ path, error }[]`, sorted the same way: a file whose read throws, or a subfolder whose listing throws (its path ends in "/"), with the error's name (`NotReadableError`; `Error` when it has none); the rest is still read. Only a picked folder that can't be listed at all rejects. Null when the user cancels; a `webkitdirectory` input where File System Access is missing, which skips unreadable files unseen, so `failed` is empty there, and which names the folder only through its files' paths, so an empty folder picked there rejects with an `EmptyFolderError`.
+- `readDroppedTree(dataTransfer)` → the same `FolderTree` for a folder dragged onto the page, read through `webkitGetAsEntry()` (all of `readEntries`' batches, at most 100 each). Null unless exactly one item was dropped and it is a folder. Call it in the drop handler before any other `await`: the browser empties `items` once the handler yields.
+- Each takes an optional `FolderPicker` last (the browser's by default). `FolderHandle` and `FileEntry` are the parts of File System Access's directory and file handles used: `values()`, `getFileHandle(name, { create })`, `getDirectoryHandle(name, { create })`, `getFile()`, `createWritable()` (a `WritableStream` with `write` and `close`, like the browser's).
+- Tests: `simulatedFolder([{ path, data }])` → a `FolderPicker` opening an in-memory folder tree (named `SIMULATED_FOLDER_NAME`); every call opens the same tree, so files `writeToFolder` writes are read back by `readFolder` and `readFolderTree`. `simulatedFolder(files, { unreadable: { 'ROLAND/x.bin': 'NotReadableError', 'LOCKED/': 'NotAllowedError' } })` makes that file's `getFile()` throw a `DOMException` with that name (a listed path needn't be in `files`), and a path ending in "/" makes that subfolder's listing throw. `simulatedDrop(files, { unreadable })` → a `DataTransfer` holding one dropped folder (named `SIMULATED_FOLDER_NAME`) for `readDroppedTree`; its `readEntries` hands out at most 100 entries per call, as browsers do.
 

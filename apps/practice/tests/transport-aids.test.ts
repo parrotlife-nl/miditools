@@ -2,7 +2,7 @@
  * The practice aids on the transport, on a virtual clock (proposal §8, §9.4): tempo % over the whole timeline, loop
  * passes judged one by one with the speed trainer, and wait mode holding the timeline at each chord.
  */
-import { SimulatedOutput, VirtualClock, createPlayer, createReceiver, createScheduler } from '@miditools/core';
+import { SimulatedOutput, VirtualClock, createPlayer, createReceiver, createScheduler, type TimerClock } from '@miditools/core';
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { takeEvents } from '../src/files';
@@ -16,9 +16,11 @@ const FIX = decodeURIComponent(new URL('../../../tests/fixtures/practice/', impo
 const read = (f: string) => new Uint8Array(readFileSync(FIX + f));
 const START = 10_000;
 
-function rig(song: Song) {
+/** `timers`: the clock the transport's own (main-thread) timers run on; the scheduler always ticks on the virtual clock. */
+function rig(song: Song, timers?: (clock: VirtualClock) => TimerClock) {
   const clock = new VirtualClock(START);
-  const transport = new Transport(createScheduler(clock), clock);
+  const scheduler = createScheduler(clock);
+  const transport = new Transport(scheduler, timers ? timers(clock) : clock);
   const ends: TakeEnd[] = [];
   const passes: PassReport[] = [];
   transport.onEnd = (e) => ends.push(e);
@@ -51,7 +53,7 @@ function rig(song: Song) {
     player: null,
   };
   const view = expected.map((e) => ({ id: e.id, t: e.t, end: e.t + 200, key: Number(e.key), track: 0 }));
-  return { clock, transport, ends, passes, base, view, player, clicks, notes, silent };
+  return { clock, scheduler, transport, ends, passes, base, view, player, clicks, notes, silent };
 }
 
 describe('tempo %: the whole timeline slows, the windows stay in ms', () => {
@@ -131,6 +133,7 @@ describe('a loop with the speed trainer: loop-speed-trainer', () => {
             nexts.push(pct);
             return pct;
           },
+          onTempo: () => {},
         },
         player: { port: r.player, events: takeEvents(read('loop-speed-trainer.take.mid')) },
       },
@@ -172,10 +175,6 @@ describe('a loop with the speed trainer: loop-speed-trainer', () => {
     // The view's position starts again at the loop's start.
     expect(r.transport.position(o + 4800 + 564.70588235)).toBeCloseTo(480, 4);
   });
-
-  test.todo(
-    'the pass decision runs in a main-thread timer; a stall longer than PASS_LEAD_MS at a pass boundary delays the next pass’s events and clock (move the decision into the scheduler refill)',
-  );
 
   test('the view shows the current pass’s grades and the next pass coming in, still to play', () => {
     const r = run();
@@ -273,8 +272,8 @@ describe('loop passes near the loop’s end, silent passes and the MIDI clock at
     { t: t + 50, data: [0x80, key, 0] },
   ];
 
-  function loop90(events: { t: number; data: number[] }[], part = song) {
-    const r = rig(part);
+  function loop90(events: { t: number; data: number[] }[], part = song, more: { timers?: (clock: VirtualClock) => TimerClock; setup?: (clock: VirtualClock) => Partial<TakeSetup>; onTempo?: (pct: number) => void; nextTempoThrows?: (call: number) => boolean } = {}) {
+    const r = rig(part, more.timers);
     let pct = 90;
     const scores: (number | null)[] = [];
     r.transport.start(
@@ -288,10 +287,13 @@ describe('loop passes near the loop’s end, silent passes and the MIDI clock at
           end: 1920,
           nextTempo: (score) => {
             scores.push(score);
+            if (more.nextTempoThrows?.(scores.length)) throw new Error('trainer failed');
             return (pct = nextTempoPct(pct, score));
           },
+          onTempo: more.onTempo ?? (() => {}),
         },
         player: { port: r.player, events },
+        ...more.setup?.(r.clock),
       },
       r.view,
     );
@@ -376,12 +378,124 @@ describe('loop passes near the loop’s end, silent passes and the MIDI clock at
     expect(r.ends).toEqual([{ kind: 'loop', passes: 0 }]);
   });
 
+  test('main-thread timers stalled across a pass boundary: the next passes’ click and clock still go out on time', () => {
+    // A hidden tab: the scheduler's (worker) ticks come on time, the transport's own timers due from 2000 to 2400 ms
+    // of the take run only at 2400, well past pass 1's end (2133.3) and its tempo decision (2033.3).
+    const o = START + LEAD_MS;
+    const stall = (clock: VirtualClock): TimerClock => ({
+      now: () => clock.now(),
+      at: (t, fn) => clock.at(t >= o + 2000 && t < o + 2400 ? o + 2400 : t, fn),
+    });
+    let received: { t: number; data: number[] }[] = [];
+    // Every note of pass 1 On (raw = due + 40); passes 2 and 3 play nothing.
+    const r = loop90(
+      [0, 480, 960, 1440, 1800].flatMap((t) => on(t * k + 40)),
+      song,
+      {
+        timers: stall,
+        setup: (clock) => {
+          const receiver = createReceiver({ clock });
+          received = receiver.received;
+          return { metronome: true, clockOutput: receiver.output };
+        },
+      },
+    );
+    expect(r.transport.origin).toBe(o);
+    r.clock.advanceTo(o + 6400);
+    // Nothing was handed over after its time.
+    expect(r.scheduler.stats.late).toBe(0);
+    // Pass 1 at 90 %: a beat is 480 / 0.9 = 533.33 ms, the pass 6400 / 3 = 2133.33 ms. Undecided at 2033.3, pass 2
+    // keeps 90 %; pass 1’s 100 raises pass 3 to 95 %: from 4266.67, a beat of 480 / 0.95 = 505.26 ms; pass 4 (95 %, the
+    // silent pass 2 gives no score) starts at 4266.67 + 2021.05 = 6287.72.
+    const want = [0, 1600 / 3, 3200 / 3, 1600, 6400 / 3, 8000 / 3, 3200, 11200 / 3, 12800 / 3, 12800 / 3 + 9600 / 19, 12800 / 3 + 19200 / 19, 12800 / 3 + 28800 / 19, 12800 / 3 + 38400 / 19];
+    expect(r.clicks.length).toBe(want.length);
+    r.clicks.forEach(([t, accent], i) => {
+      expect(t - o).toBeCloseTo(want[i], 6);
+      expect(accent).toBe(i % 4 === 0);
+    });
+    // MIDI clock at each jump back: Stop, Song Position 0, Continue, then the first pulse, at the pass's start.
+    const at = (t: number) => received.filter((m) => Math.abs(m.t - t) < 1e-6).map((m) => m.data);
+    expect(at(o + 6400 / 3)).toEqual([[0xfc], [0xf2, 0, 0], [0xfb], [0xf8]]);
+    expect(at(o + 12800 / 3)).toEqual([[0xfc], [0xf2, 0, 0], [0xfb], [0xf8]]);
+    // 125 × 0.95 = 118.75 BPM: a pulse every 60000 / 118.75 / 24 = 21.05 ms.
+    expect(at(o + 12800 / 3 + 400 / 19)).toEqual([[0xf8]]);
+    // The trainer and the Passes table as without the stall; pass 3 follows the silent pass 2: no score.
+    expect(r.scores).toEqual([null, 100, null]);
+    expect(r.pct()).toBe(95);
+    expect(r.passes.map((p) => [p.n, p.tempoPct, p.result.summary.score, p.result.summary.grades.on])).toEqual([[1, 90, 100, 5]]);
+    // Pass 3 is closed at its cutoff + 50: (6161.40 + 6287.72) / 2 + 50 = 6274.56, before 6400.
+    expect(r.silent).toEqual([2, 3]);
+  });
+
+  test('the tempo callback throws at the first pass decision: reported, the pass keeps the current tempo, the timeline goes on', () => {
+    const errors: unknown[] = [];
+    // Every note of pass 1 On. The first nextTempo (pass 2's, at 2033.3 ms) throws: pass 2 keeps pass 1's 90 %, which
+    // the trainer would also give (undecided, null). Pass 1's 100 still raises pass 3 to 95 %.
+    const r = loop90([0, 480, 960, 1440, 1800].flatMap((t) => on(t * k + 40)), song, { setup: () => ({ metronome: true }), nextTempoThrows: (n) => n === 1 });
+    r.transport.onError = (err) => errors.push(err);
+    const o = r.transport.origin;
+    r.clock.advanceTo(o + 6400);
+    expect(errors.map((e) => (e as Error).message)).toEqual(['trainer failed']);
+    expect(r.scheduler.stats.late).toBe(0);
+    // Pass 1 and 2 at 90 % (beat 533.33 ms, pass 2133.33 ms); pass 3 from 4266.67 at 95 % (beat 480 / 0.95 = 505.26 ms).
+    const want = [0, 1600 / 3, 3200 / 3, 1600, 6400 / 3, 8000 / 3, 3200, 11200 / 3, 12800 / 3, 12800 / 3 + 9600 / 19, 12800 / 3 + 19200 / 19, 12800 / 3 + 28800 / 19, 12800 / 3 + 38400 / 19];
+    expect(r.clicks.length).toBe(want.length);
+    r.clicks.forEach(([t], i) => expect(t - o).toBeCloseTo(want[i], 6));
+    expect(r.scores).toEqual([null, 100, null]);
+    expect(r.passes.map((p) => [p.n, p.tempoPct, p.result.summary.score])).toEqual([[1, 90, 100]]);
+  });
+
+  test('the tempo callback throws at the second pass decision: pass 3 keeps 90 % instead of the trainer’s 95 %', () => {
+    const errors: unknown[] = [];
+    // As above; the second nextTempo (pass 3's, at 4166.67 ms, from pass 1's 100) throws, so pass 3 keeps 90 %.
+    const r = loop90([0, 480, 960, 1440, 1800].flatMap((t) => on(t * k + 40)), song, { setup: () => ({ metronome: true }), nextTempoThrows: (n) => n === 2 });
+    r.transport.onError = (err) => errors.push(err);
+    const o = r.transport.origin;
+    // Up to just before pass 3's own decision (6400 − 100 = 6300 ms).
+    r.clock.advanceTo(o + 6250);
+    expect(errors.map((e) => (e as Error).message)).toEqual(['trainer failed']);
+    expect(r.scheduler.stats.late).toBe(0);
+    // Three passes at 90 %: a click every 1600 / 3 ms from 0, the last before 6250 at 11 × 1600 / 3 = 5866.67.
+    const want = Array.from({ length: 12 }, (_, i) => (i * 1600) / 3);
+    expect(r.clicks.length).toBe(want.length);
+    r.clicks.forEach(([t], i) => expect(t - o).toBeCloseTo(want[i], 6));
+    expect(r.scores).toEqual([null, 100]);
+  });
+
+  test('the view callback throws at a pass decision: reported, and the next passes still play at the trainer’s tempo', () => {
+    const errors: unknown[] = [];
+    let calls = 0;
+    // Every note of pass 1 On; the first onTempo (pass 2's tempo, settled at 2033.3 ms) throws, as a failing render would.
+    const r = loop90(
+      [0, 480, 960, 1440, 1800].flatMap((t) => on(t * k + 40)),
+      song,
+      {
+        setup: () => ({ metronome: true }),
+        onTempo: () => {
+          if (++calls === 1) throw new Error('render failed');
+        },
+      },
+    );
+    r.transport.onError = (err) => errors.push(err);
+    const o = r.transport.origin;
+    r.clock.advanceTo(o + 6400);
+    expect(errors.map((e) => (e as Error).message)).toEqual(['render failed']);
+    expect(r.scheduler.stats.late).toBe(0);
+    // As without the throw: pass 1 at 90 % (beat 533.33, pass 2133.33 ms), undecided at 2033.3 so pass 2 keeps 90 %;
+    // pass 1's 100 raises pass 3 (from 4266.67) to 95 %, a beat of 480 / 0.95 = 505.26 ms.
+    const want = [0, 1600 / 3, 3200 / 3, 1600, 6400 / 3, 8000 / 3, 3200, 11200 / 3, 12800 / 3, 12800 / 3 + 9600 / 19, 12800 / 3 + 19200 / 19, 12800 / 3 + 28800 / 19, 12800 / 3 + 38400 / 19];
+    expect(r.clicks.length).toBe(want.length);
+    r.clicks.forEach(([t], i) => expect(t - o).toBeCloseTo(want[i], 6));
+    expect(r.scores).toEqual([null, 100, null]);
+    expect(calls).toBe(3);
+  });
+
   test('at the jump back the MIDI clock sends Stop, Song Position (the loop’s start) and Continue, then pulses on', () => {
     // Loop bar 2 (from 1920) at 100 %: a pass is 1920 ms, a pulse every 20 ms at 125 BPM.
     const two = readSong(smf([conductor(), [[0, { meta: true, type: 'trackName', text: 'Piano' }], ...[0, 1920].flatMap((t) => note(t, 60, 60))]]), 'two.mid');
     const r = rig(two);
     const receiver = createReceiver({ clock: r.clock });
-    r.transport.start({ ...r.base, input: null, clockOutput: receiver.output, loop: { range: { from: 1, to: 1 }, start: 1920, end: 3840, nextTempo: () => 100 } }, r.view);
+    r.transport.start({ ...r.base, input: null, clockOutput: receiver.output, loop: { range: { from: 1, to: 1 }, start: 1920, end: 3840, nextTempo: () => 100, onTempo: () => {} } }, r.view);
     const o = r.transport.origin;
     r.clock.advanceTo(o + 1920 + 100);
     const at = (t: number) => receiver.received.filter((m) => Math.abs(m.t - t) < 1e-6).map((m) => m.data);
