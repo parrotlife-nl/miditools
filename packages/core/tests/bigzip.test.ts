@@ -41,6 +41,12 @@ describe('SHA-256 and CRC-32', () => {
     expect(d.size).toBe(data.length);
   });
 
+  it.each(vectors)('NIST vector through the streaming JS SHA-256 (larger blobs): %s', (_, data, hex) => {
+    const s = new Sha256();
+    s.update(data);
+    expect(s.hex()).toBe(hex);
+  });
+
   it('gives the same digest whatever the chunk size', () => {
     const data = Uint8Array.from({ length: 1000 }, (_, i) => (i * 37 + 11) & 255);
     const whole = nodeSha(data);
@@ -127,6 +133,22 @@ describe('caseClashes', () => {
     ]);
     expect(caseClashes(['x', 'y'])).toEqual([]);
     expect(caseClashes([])).toEqual([]);
+  });
+
+  it('zipBlob refuses a name over 65,535 UTF-8 bytes, which the 16-bit length field would wrap', () => {
+    const ok = 'a'.repeat(0xffff);
+    expect(() => zipBlob([entry(ok, enc.encode('x'))], LIMITS)).not.toThrow();
+    // 21,846 three-byte characters are 65,538 bytes though only 21,846 characters.
+    for (const path of ['a'.repeat(0x10001), '\u20ac'.repeat(21846)]) {
+      let err: unknown;
+      try {
+        zipBlob([entry(path, enc.encode('x'))], LIMITS);
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(ZipPathError);
+      expect((err as ZipPathError).problems).toEqual([{ path, why: 'is longer than the 65535 bytes a ZIP name can hold' }]);
+    }
   });
 
   it('zipBlob throws one ZipPathError with every unsafe path and clash', () => {
@@ -370,6 +392,50 @@ describe('openZip refusals', () => {
     expect(await r.text(r.entries[1]!)).toBe('second');
   });
 
+  it('a stored entry whose file list lies about its CRC or its size fails on stream()', async () => {
+    const crcLie = await small();
+    view(crcLie).setUint32(cdAt(crcLie) + 16, 0x01020304, true);
+    let r = await open(crcLie);
+    await expect(readAll(r.stream(r.entries[0]!))).rejects.toThrow(`"a.txt" is damaged: its CRC-32 doesn't match`);
+    // 12 instead of 11 bytes, stored and unpacked alike: the extra byte is the next header's first, so the CRC differs.
+    const sizeLie = await small();
+    view(sizeLie).setUint32(cdAt(sizeLie) + 20, 12, true);
+    view(sizeLie).setUint32(cdAt(sizeLie) + 24, 12, true);
+    r = await open(sizeLie);
+    expect(r.entries[0]!.size).toBe(12);
+    await expect(readAll(r.stream(r.entries[0]!))).rejects.toThrow(`"a.txt" is damaged: its CRC-32 doesn't match`);
+  });
+
+  it('refuses an end record whose file list lies outside the file', async () => {
+    const b = await small();
+    view(b).setUint32(b.length - 22 + 16, b.length, true);
+    await expect(open(b)).rejects.toThrow(`This ZIP file can't be opened: it is cut short, or is not a ZIP file.`);
+    const c = await small();
+    view(c).setUint32(c.length - 22 + 12, c.length, true);
+    await expect(open(c)).rejects.toThrow('it is cut short, or is not a ZIP file');
+  });
+
+  /** A 1 GiB file of zeros ending in an end record that claims `count` entries in a 1 GiB file list at offset 0. */
+  const damagedEnd = (count: number) => {
+    const end = new Uint8Array(22);
+    const v = view(end);
+    v.setUint32(0, 0x06054b50, true);
+    v.setUint16(8, count, true);
+    v.setUint16(10, count, true);
+    v.setUint32(12, GiB, true);
+    v.setUint32(16, 0, true);
+    // virtualBlob throws on any read over 64 MiB, so reading the claimed list whole fails the test.
+    return virtualBlob([{ size: GiB, fill: 0 }, end]) as unknown as Blob;
+  };
+
+  it('refuses a file list too large for its entry count without reading it', async () => {
+    await expect(openZip(damagedEnd(5), { maxEntries: 20000, maxBytes: 4 * GiB - 1 })).rejects.toThrow(`This ZIP file can't be opened: its file list is damaged.`);
+  });
+
+  it('refuses more entries than maxEntries before reading the file list', async () => {
+    await expect(openZip(damagedEnd(30000), { maxEntries: 20000, maxBytes: 4 * GiB - 1 })).rejects.toThrow(`This ZIP file can't be opened: it holds 30000 entries, more than the 20000 allowed.`);
+  });
+
   it('stops a deflated entry that unpacks to more than its declared size', async () => {
     const j = new JSZip();
     j.file('x.txt', 'a'.repeat(1000));
@@ -426,7 +492,7 @@ describe('openZip refusals', () => {
   });
 
   it('refuses more entries or declared bytes than the limits', async () => {
-    await expect(open(await small(), { maxEntries: 1, maxBytes: 1000 })).rejects.toThrow('it holds 2 files, more than the 1 allowed');
+    await expect(open(await small(), { maxEntries: 1, maxBytes: 1000 })).rejects.toThrow('it holds 2 entries, more than the 1 allowed');
     await expect(open(await small(), { maxEntries: 2, maxBytes: 16 })).rejects.toThrow('its files unpack to more than 0 MB');
   });
 });

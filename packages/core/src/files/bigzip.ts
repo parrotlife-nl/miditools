@@ -279,12 +279,16 @@ const sizeOf = (data: Blob | Uint8Array) => (data instanceof Uint8Array ? data.b
  * The archive's parts in order: header, data, header, data, …, central directory, end record. The data parts are
  * the entries' own objects. Kept out of the package index; tests lay out archives too large for a real Blob with it.
  */
+const NAME_BYTES = new TextEncoder();
+
 export function zipParts(entries: readonly ZipEntryIn[], limits: ZipLimits): (Uint8Array | Blob)[] {
   if (entries.length > limits.maxEntries) throw cantMake(`it would hold ${entries.length} files, more than the ${limits.maxEntries} allowed`);
   if (entries.length > MAX_PLAIN_ENTRIES) throw cantMake(`it would hold ${entries.length} files, more than the ${MAX_PLAIN_ENTRIES} a ZIP file without ZIP64 can hold`);
   const problems: { path: string; why: string }[] = [];
   for (const e of entries) {
-    const why = unsafeZipName(e.path) ?? (e.path.endsWith('/') ? 'names a folder' : null);
+    // The name's length field is 16 bits: a longer name would wrap and corrupt the archive.
+    const long = NAME_BYTES.encode(e.path).length > 0xffff ? `is longer than the ${0xffff} bytes a ZIP name can hold` : null;
+    const why = unsafeZipName(e.path) ?? (e.path.endsWith('/') ? 'names a folder' : long);
     if (why) problems.push({ path: e.path, why });
   }
   const clashes = caseClashes(entries.map((e) => e.path));
@@ -437,6 +441,10 @@ export async function openZip(zip: Blob, limits: ZipLimits): Promise<ZipReader> 
   if (u16(tail, endAt + 8) === 0xffff || count === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) throw notZip(ZIP64);
   if (u16(tail, endAt + 4) !== 0 || u16(tail, endAt + 6) !== 0 || u16(tail, endAt + 8) !== count) throw notZip('it is split across several files');
   if (cdOffset + cdSize > endPos) throw notZip(CUT);
+  // Both checked before the file list is read, so a damaged end record can't make the page load gigabytes. Folder
+  // entries count here too; zipBlob writes none.
+  if (count > limits.maxEntries) throw notZip(`it holds ${count} entries, more than the ${limits.maxEntries} allowed`);
+  if (cdSize > count * (46 + 3 * 0xffff)) throw notZip('its file list is damaged');
   const cd = await bytesAt(zip, cdOffset, cdOffset + cdSize);
 
   const dec = new TextDecoder();
