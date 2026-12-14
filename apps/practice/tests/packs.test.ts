@@ -128,12 +128,16 @@ describe('the pack loader', () => {
   });
 
   test('a damaged pack says what is wrong', () => {
-    const bad = { ...good.exercises[0], file: '../a.mid' };
-    expect(() => parsePack(text({ exercises: [bad] }), 'x')).toThrow('x is damaged');
-    expect(() => parsePack(text({ id: 'Mine' }), 'x')).toThrow('x is damaged');
-    expect(() => parsePack(text({ extra: 1 }), 'x')).toThrow('x is damaged');
-    expect(() => parsePack(text({ exercises: [{ ...good.exercises[0], key: { tonic: 'H', mode: 'major' } }] }), 'x')).toThrow('x is damaged');
-    expect(() => parsePack(text({ exercises: [{ ...good.exercises[0], difficulty: 6 }] }), 'x')).toThrow('x is damaged');
+    // Each refused for its own reason: the one place the schema finds wrong (null: the pack itself), then the refusal.
+    const refusedAt = (over: Record<string, unknown>, at: string | null) => {
+      expect(paths(JSON.parse(text(over))), JSON.stringify(over)).toEqual([at]);
+      expect(() => parsePack(text(over), 'x')).toThrow('x is damaged');
+    };
+    refusedAt({ exercises: [{ ...good.exercises[0], file: '../a.mid' }] }, 'exercises[0].file');
+    refusedAt({ id: 'Mine' }, 'id');
+    refusedAt({ extra: 1 }, null);
+    refusedAt({ exercises: [{ ...good.exercises[0], key: { tonic: 'H', mode: 'major' } }] }, 'exercises[0].key');
+    refusedAt({ exercises: [{ ...good.exercises[0], difficulty: 6 }] }, 'exercises[0].difficulty');
   });
 
   test("Practice's own checks: min ≤ start ≤ max and a file listed twice, named in the message", () => {
