@@ -337,9 +337,11 @@ key sits at the object that lacks it (`(root): missing layers` has path null).
 Librarian `.mtlib` backup; no unknown keys at the top level, in `device`, items, `failed`, `originals`, `files` or
 `failedFiles`. A card or drive backup (route `files`, `items` empty) lists the picked folder's files in `files`
 (`path` '/'-separated from the folder's root, with no leading or trailing '/', no empty, '.' or '..' segment and no
-backslash; `file` under `raw/files/`), unreadable ones in `failedFiles`, and the folder's name in `folder`. Checked by
+backslash; `file` under `raw/files/`), unreadable ones in `failedFiles`, ones left out because their names can't be written safely in `skippedFiles`
+(`{ path, reason: 'unsafe-name' | 'case-clash' }`; `path` 1–1024 characters with no control characters and otherwise
+free, so it is only ever shown, never extracted or written), and the folder's name in `folder`. Checked by
 the reader, not the schema: route `files` has a `files` list and empty `items`, and no other route has `folder`,
-`files` or `failedFiles` (one backup is a slot backup or a folder backup, never both); no two items with one (type, bank, slot); no two items with one `file`; no two `files` whose
+`files`, `failedFiles` or `skippedFiles` (one backup is a slot backup or a folder backup, never both); no two items with one (type, bank, slot); no two items with one `file`; no two `files` whose
 paths differ only in case (FAT cards); each `files[].file` is `raw/files/` + its `path`; every listed file is in the
 ZIP; each original's and card file's sha256 and size match its bytes; `created` parses as a date (the validator does
 not check `format`, so the schema says only string); another kind or `schemaVersion` gets its own message.
