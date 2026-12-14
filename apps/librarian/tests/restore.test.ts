@@ -350,3 +350,7 @@ describe('restore', () => {
     expect(safetySlots(types, [to(src, 6), to(src, 1)], false)).toEqual([{ type: 'program', slot: 1 }, { type: 'program', slot: 6 }]);
   });
 });
+
+describe('user goal 1, restore leg (§16)', () => {
+  test.todo('a full-size minilogue xd (500 programs, live recipe) restores one changed slot through a dropped message, safety backup first, read back after: comes with the goals PR, which builds the full-size fixture');
+});
