@@ -110,7 +110,10 @@ export class WaitPads {
 
 export interface WaitResult {
   state: WaitState;
+  /** What each played note did: events[i] is played[i]'s. */
   events: WaitEvent[];
+  /** The played notes (raw, before latency) in the order they were stepped: as they arrived, not by time. */
+  played: PlayedNote[];
   /** Chords completed. */
   advanced: number;
   done: boolean;
@@ -140,6 +143,7 @@ export function judgeWait(chords: readonly Chord[], played: readonly PlayedNote[
   return {
     state,
     events,
+    played: [...played],
     advanced: state.index,
     done: state.index === chords.length,
     expected,

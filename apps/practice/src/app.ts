@@ -39,7 +39,7 @@ import { GrooveStrip, type GrooveStripOptions, exportReminderBanner, formatBytes
 import { TAP_CLICKS, TapTest, type TapResult } from './calibration/taptest';
 import { takeEvents } from './files';
 import { TEMPO_MAX_PCT, TEMPO_MIN_PCT, clampTempoPct, grooveSteps, nextTempoPct, type Key, type Subdivision, type TakeResult, type WaitResult } from './judge';
-import { playedNotes, progressFile, parseProgress, takeBars, takeCsv, takeJson, takeMidi } from './progress/exports';
+import { playedNotes, waitNotes, progressFile, parseProgress, takeBars, takeCsv, takeJson, takeMidi } from './progress/exports';
 import { contentHash, gridKey, isWaitResult, judgeData, pieceKey, summarize, summarizeWait, type FullTake, type PieceHistory, type PieceSettings, type TakeMeta, type TakeSummary } from './progress/record';
 import { ProgressError, loadFullTakes, loadHistory, loadSettings, mergeAll, readAll, saveSettings, saveTake } from './progress/store';
 import { progressSection, takeName } from './progress/view';
@@ -1082,8 +1082,8 @@ export class App {
     const head = h('div', { class: 'replay-head' }, h('h3', {}, `Replay: ${takeName(n, t)}`), close);
     const canvas = h('canvas', { id: 'replay-canvas', role: 'img', 'aria-label': 'Your notes (filled) over the expected ones (outlined), joined by their offsets; the table below lists every note.' });
     if (isWaitResult(r)) {
-      // Wait mode: every played note with what it did, in the order played (judgeWait's events, one per note).
-      const played = playedNotes(t);
+      // Wait mode: every played note with what it did, in the order it was stepped (as it arrived).
+      const played = waitNotes(r, t.data.latencyMs);
       const names = this.groupNames(played.map((p) => p.key));
       const did = { partial: 'part of the chord', advance: 'completed the chord', wrong: 'wrong note', repeat: 'played again', done: 'after the last chord', filtered: 'dropped (double trigger or crosstalk)' } as const;
       return h(
@@ -1110,7 +1110,7 @@ export class App {
                   h('td', { class: 'num' }, String(i + 1)),
                   h('td', { class: 'num' }, `${(p.t / 1000).toFixed(2)} s`),
                   h('td', {}, names.drums || t.drums ? names.nameOf(p.key) : noteName(p.key)),
-                  h('td', {}, r.events[i] ? did[r.events[i].kind] : ''),
+                  h('td', {}, did[p.event]),
                 ),
               ),
             ),

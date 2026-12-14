@@ -11,7 +11,7 @@ import { takeEvents } from '../src/files';
 import type { ExpectedNote, TakeResult } from '../src/judge';
 import { judge } from '../src/judge/judge';
 import { calibrate } from '../src/judge/calibrate';
-import { msToTick, parseProgress, progressFile, takeBars, takeCsv, takeJson, takeMidi, playedNotes } from '../src/progress/exports';
+import { msToTick, parseProgress, progressFile, takeBars, takeCsv, takeJson, takeMidi, playedNotes, waitNotes } from '../src/progress/exports';
 import { bestPerTempo, progressLine, seriesOf, tempoShade } from '../src/progress/line';
 import { FULL_TAKES_KEPT, contentHash, gridKey, judgeData, pieceKey, reviveData, summarize, type FullTake, type TakeMeta, type TakeSummary } from '../src/progress/record';
 import { ProgressError, loadFullTakes, loadHistory, mergeAll, readAll, saveTake } from '../src/progress/store';
@@ -344,6 +344,46 @@ describe('exports', () => {
       [250, 'noteOff', 60],
       [480, 'noteOn', 62],
       [576, 'noteOff', 62],
+    ]);
+  });
+
+  test('a wait-mode drum take with a note arriving after a later-stamped one: CSV and replay rows pair each note with what it did', () => {
+    // Chords {kick 36, hat 42} at 0 and {snare 38, hat 42} at 480; arrival order kick 0 (120), snare 9 (20), hat 5 (40),
+    // judged in that order, 10 ms latency. Kick: partial. Snare: 9 ms after the kick (> 8), not in chord 1: wrong. Hat:
+    // completes chord 1: advance. Calibrated times 0 − 10, 9 − 10, 5 − 10.
+    const expected: ExpectedNote[] = [
+      { id: 0, t: 0, key: 36, bar: 1 },
+      { id: 1, t: 0, key: 42, bar: 1 },
+      { id: 2, t: 480, key: 38, bar: 1 },
+      { id: 3, t: 480, key: 42, bar: 1 },
+    ];
+    const take: FullTake = {
+      ...META,
+      wait: true,
+      partial: true,
+      drums: true,
+      meters: [[4, 4]],
+      data: {
+        input: { kind: 'wait', expected, chords: 1 },
+        bars: null,
+        played: [
+          { t: 0, key: 36, velocity: 120 },
+          { t: 9, key: 38, velocity: 20 },
+          { t: 5, key: 42, velocity: 40 },
+        ],
+        releases: [],
+        latencyMs: 10,
+        precisionFloorMs: 0,
+      },
+    };
+    const r = judgeData(take.data, 'normal', true);
+    if (!('advanced' in r)) throw new Error('not a wait result');
+    expect(takeCsv(r, take)).toBe('played_ms,key,event\n-10,36,partial\n-1,38,wrong\n-5,42,advance\n');
+    // The replay table's rows.
+    expect(waitNotes(r, 10)).toEqual([
+      { t: -10, key: 36, event: 'partial' },
+      { t: -1, key: 38, event: 'wrong' },
+      { t: -5, key: 42, event: 'advance' },
     ]);
   });
 
