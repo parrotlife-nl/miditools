@@ -4,7 +4,7 @@
  * triplet 160 ms, a 4/4 bar 1920 ms.
  */
 import { describe, expect, test } from 'vitest';
-import { calibrate, grooveSteps, judge, judgeGrid, stepGrid, type ExpectedNote, type PlayedNote } from '../src/judge';
+import { WHOLE_PART, calibrate, grooveSteps, judge, judgeGrid, stepGrid, type ExpectedNote, type PlayedNote } from '../src/judge';
 
 const BEAT = 480;
 const BAR = 1920;
@@ -152,6 +152,41 @@ describe('grooveSteps on a part', () => {
     expect(g.voices[1].key).toBe(42);
     expect(g.voices[1].offsets.map((x) => (x === null ? null : Math.round(x * 1000) / 1000))).toEqual(only(16, { 1: 2 }));
     expect(g.voices[0].offsets).toEqual(only(16, { 1: 0, 5: 0, 9: 0, 13: 0 }));
+  });
+});
+
+describe('grooveSteps for a whole part (a keys part in Timing mode): one row', () => {
+  // Keys: no crosstalk filter.
+  const keys = { drums: false, precisionFloorMs: 0, barStarts: [0, BAR, 2 * BAR] };
+
+  test('every pitch on a step counts in one mean and one hit count; a missed note leaves its step empty', () => {
+    // Bar 1: C triad 60/64/67 on beat 1 at +6, +12, +18; 72 on the "&" of 2 (1.5 quarters = 16th 6 → step 7) at −8;
+    // 71 on beat 4 (step 13), not played. Bar 2: 60 on beat 1 at +4; 62/65 on beat 3 (step 9) at −2, −6.
+    // Step 1: (6 + 12 + 18 + 4) / 4 = 10, 4 hits. Step 7: −8, 1 hit. Step 9: (−2 − 6) / 2 = −4, 2 hits. Step 13: empty.
+    const triad = [60, 64, 67].map((k) => at(k, 1, 1));
+    const and2 = at(72, 1, 2.5);
+    const missed = at(71, 1, 4);
+    const down2 = at(60, 2, 1);
+    const dyad = [62, 65].map((k) => at(k, 2, 3));
+    const part = [...triad, and2, missed, down2, ...dyad];
+    const played = [play(triad[0], 6), play(triad[1], 12), play(triad[2], 18), play(and2, -8), play(down2, 4), play(dyad[0], -2), play(dyad[1], -6)];
+    const r = judge(ids(part), calibrate(played, 0), keys);
+    expect(r.summary.grades.missed).toBe(1);
+    const g = grooveSteps(r, { rows: 'part' });
+    expect(g.grid).toBe('16th');
+    expect(g.steps).toHaveLength(16);
+    expect(g.voices).toHaveLength(1);
+    expect(g.voices[0].key).toBe(WHOLE_PART);
+    expect(g.voices[0].offsets).toEqual(only(16, { 1: 10, 7: -8, 9: -4 }));
+    expect(g.voices[0].hits).toEqual(counts(16, { 1: 4, 7: 1, 9: 2 }));
+  });
+
+  test('the same notes by voice give a row per pitch', () => {
+    // 60 on beat 1 at +2, 64 on beat 1 at +8: by voice two rows (step 1 = +2 and +8), as a whole part one (+5, 2 hits).
+    const part = [at(60, 1, 1), at(64, 1, 1)];
+    const r = judge(ids(part), calibrate([play(part[0], 2), play(part[1], 8)], 0), keys);
+    expect(grooveSteps(r).voices.map((v) => [v.key, v.offsets[0], v.hits[0]])).toEqual([[60, 2, 1], [64, 8, 1]]);
+    expect(grooveSteps(r, { rows: 'part' }).voices.map((v) => [v.key, v.offsets[0], v.hits[0]])).toEqual([[WHOLE_PART, 5, 2]]);
   });
 });
 
