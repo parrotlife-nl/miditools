@@ -1,0 +1,23 @@
+/* Groove strips; colours, spacing and fonts only from tokens.css. */
+.mt-groove { font: var(--fs-body) var(--font-ui); color: var(--text); }
+.mt-groove .strips { display: flex; flex-direction: column; gap: var(--s1); }
+.mt-groove .srow { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; column-gap: var(--s2); }
+.mt-groove .sname { font-size: var(--fs-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-groove .strip { grid-column: 2; width: 100%; height: 22px; display: block; }
+.mt-groove .strip .cell { fill: var(--frame-2); }
+.mt-groove .strip .cell.beat { fill: var(--line); }
+/* Beyond the tolerance: an outline and the accent, so it is not told by colour alone. */
+.mt-groove .strip .cell.out { stroke: var(--accent); stroke-width: 1; }
+.mt-groove .strip .vel { fill: var(--text); }
+.mt-groove .strip .off { fill: var(--text-dim); }
+.mt-groove .strip .off.out { fill: var(--accent); }
+.mt-groove .strip .zone { fill: transparent; }
+.mt-groove .strip .zone:hover { stroke: var(--text); stroke-width: 1.5; }
+/* The SVG outline would be clipped by the strip, so focus draws the stroke in the focus colour instead. */
+.mt-groove .strip .zone:focus-visible { stroke: var(--focus); stroke-width: 3; outline: none; }
+.mt-groove .nums { grid-column: 2; display: grid; font: var(--fs-label) var(--font-num); color: var(--text-dim); text-align: center; }
+.mt-groove .nums .num { overflow: visible; white-space: nowrap; }
+.mt-groove .nums .num.out { color: var(--accent); font-weight: 600; }
+.mt-groove-caption { margin: var(--s2) 0 0; font-size: var(--fs-label); color: var(--text-dim); }
+.mt-groove-empty { margin: 0; font-size: var(--fs-label); color: var(--text-dim); }
+.mt-groove .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
