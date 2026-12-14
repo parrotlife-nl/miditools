@@ -35,10 +35,10 @@ import {
   type Tapper,
   type TimerClock,
 } from '@miditools/core';
-import { GrooveStrip, exportReminderBanner, formatBytes, h, mountShelf, mountStorageView, noteName, putOnShelfButton, select, type ShelfView } from '@miditools/ui';
+import { GrooveStrip, type GrooveStripOptions, exportReminderBanner, formatBytes, h, mountShelf, mountStorageView, noteName, putOnShelfButton, select, type ShelfView } from '@miditools/ui';
 import { TAP_CLICKS, TapTest, type TapResult } from './calibration/taptest';
 import { takeEvents } from './files';
-import { TEMPO_MAX_PCT, TEMPO_MIN_PCT, clampTempoPct, grooveSteps, hitsLine, nextTempoPct, type Key, type Subdivision, type TakeResult, type WaitResult } from './judge';
+import { TEMPO_MAX_PCT, TEMPO_MIN_PCT, clampTempoPct, grooveSteps, nextTempoPct, type Key, type Subdivision, type TakeResult, type WaitResult } from './judge';
 import { playedNotes, progressFile, parseProgress, takeBars, takeCsv, takeJson, takeMidi } from './progress/exports';
 import { contentHash, gridKey, isWaitResult, judgeData, pieceKey, summarize, summarizeWait, type FullTake, type PieceHistory, type PieceSettings, type TakeMeta, type TakeSummary } from './progress/record';
 import { ProgressError, loadFullTakes, loadHistory, loadSettings, mergeAll, readAll, saveSettings, saveTake } from './progress/store';
@@ -107,7 +107,7 @@ export interface PracticeTestHook {
    * The take panel's groove strip: the rows and beats Practice gave it (offsets rounded to whole ms) and the shared
    * part's own test hook; null without a strip.
    */
-  groove(): { steps: number; beats: number[]; rows: { id: string; label: string; offsetMs: (number | null)[] }[]; hasZone(row: string, step: number): boolean } | null;
+  groove(): { steps: number; beats: number[]; stepLabels: string[] | null; rows: { id: string; label: string; offsetMs: (number | null)[]; hits: (number | null)[] | null }[]; hasZone(row: string, step: number): boolean } | null;
 }
 
 export class App {
@@ -139,7 +139,7 @@ export class App {
   private wait = false;
   private testTake: PlayerEvent[] | null = null;
   /** The take panel's groove strip, rebuilt with the panel. */
-  private groove: { part: GrooveStrip; opts: ConstructorParameters<typeof GrooveStrip>[1] } | null = null;
+  private groove: { part: GrooveStrip; opts: GrooveStripOptions } | null = null;
   private last:
     | { kind: 'take'; result: TakeResult; partial: boolean; tempoPct: number; /** The loop pass, 1-based; null for a plain take. */ pass: number | null }
     | { kind: 'wait'; result: WaitResult; partial: boolean; tempoPct: number }
@@ -245,7 +245,8 @@ export class App {
         return {
           steps: o.steps,
           beats: [...o.beats],
-          rows: o.rows.map((r) => ({ id: r.id, label: r.label, offsetMs: r.offsetMs.map((x) => (x === null ? null : Math.round(x))) })),
+          stepLabels: o.stepLabels && [...o.stepLabels],
+          rows: o.rows.map((r) => ({ id: r.id, label: r.label, offsetMs: r.offsetMs.map((x) => (x === null ? null : Math.round(x))), hits: r.hits && [...r.hits] })),
           hasZone: (row, step) => g.part.test.zone(row, step) !== null,
         };
       },
@@ -1863,10 +1864,7 @@ export class App {
     ));
   }
 
-  /**
-   * The groove strip (§6.1, §10) for a drum part or a take against the grid; null for any other part. The shared
-   * strip shows offsets; the hits per step, which it has no place for, are a line per voice under it.
-   */
+  /** The groove strip (§6.1, §10) for a drum part or a take against the grid; null for any other part. */
   private grooveStripOf(result: TakeResult, nameOf: (k: Key) => string): HTMLElement | null {
     const grid = this.transport.setup?.grid ?? null;
     if (!grid && !this.drums) return null;
@@ -1874,12 +1872,17 @@ export class App {
     const g = grooveSteps(result, { grid: grid?.subdivision, meterOf: (bar) => ({ count: meters[bar - 1]?.[0] ?? 4, unit: meters[bar - 1]?.[1] ?? 4 }) });
     if (!g.voices.length) return null;
     const strip = h('div', { id: 'take-groove-strip' });
-    const opts = {
+    const opts: GrooveStripOptions = {
       steps: g.steps.length,
       beats: g.steps.flatMap((s, i) => (s.beat ? [i] : [])),
-      rows: g.voices.map((v) => ({ id: String(v.key), label: nameOf(v.key), title: nameOf(v.key), velocity: null, offsetMs: v.offsets })),
-      show: 'timing' as const,
-      numbers: true,
+      rows: g.voices.map((v) => ({ id: String(v.key), label: nameOf(v.key), title: nameOf(v.key), velocity: null, offsetMs: v.offsets, hits: v.hits.map((n) => n || null) })),
+      show: 'timing',
+      // A 16-step strip in the 320 px take panel leaves cells of about 11 px, too narrow for "+14": two lines.
+      numbers: 'staggered',
+      stepLabels: g.steps.map((s) => s.label),
+      table: grid
+        ? { caption: 'Notes against the grid per step: mean timing offset (ms) and hits', rowHeader: 'Note' }
+        : { caption: 'Drum hits per step: mean timing offset (ms) and hits', rowHeader: 'Drum' },
       toleranceMs: GRADE_WINDOWS[0].upperMs * STRICTNESS[result.strictness],
       empty: 'No hits to show.',
     };
@@ -1890,7 +1893,6 @@ export class App {
       h('h3', { id: 'take-groove-title' }, 'Groove: timing per step'),
       h('p', { class: 'small dim' }, "Mean offset of each voice's hits on each step of the bar, over the whole take, in ms."),
       strip,
-      h('ul', { class: 'small dim groove-hits', id: 'take-groove-hits', 'aria-label': 'Hits per step' }, ...g.voices.map((v) => h('li', { 'data-voice': String(v.key) }, `${nameOf(v.key)}: ${hitsLine(v, g.steps)}`))),
     );
   }
 

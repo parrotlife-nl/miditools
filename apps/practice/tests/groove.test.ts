@@ -4,7 +4,7 @@
  * triplet 160 ms, a 4/4 bar 1920 ms.
  */
 import { describe, expect, test } from 'vitest';
-import { calibrate, grooveSteps, hitsLine, judge, judgeGrid, stepGrid, type ExpectedNote, type PlayedNote } from '../src/judge';
+import { calibrate, grooveSteps, judge, judgeGrid, stepGrid, type ExpectedNote, type PlayedNote } from '../src/judge';
 
 const BEAT = 480;
 const BAR = 1920;
@@ -12,7 +12,8 @@ const BAR = 1920;
 const at = (key: number, bar: number, beatPos: number, beatMs = BEAT, barMs = BAR): Omit<ExpectedNote, 'id'> => ({ t: (bar - 1) * barMs + (beatPos - 1) * beatMs, key, bar, beatPos });
 const ids = (xs: Omit<ExpectedNote, 'id'>[]): ExpectedNote[] => xs.map((x, id) => ({ id, ...x }));
 const play = (e: Omit<ExpectedNote, 'id'>, dt: number): PlayedNote => ({ t: e.t + dt, key: e.key, velocity: 100 });
-const opts = { precisionFloorMs: 0, barStarts: [0, BAR, 2 * BAR] };
+// Drum parts: the crosstalk filter is on, as in the app; no case has a hit on another voice near an expected one.
+const opts = { drums: true, precisionFloorMs: 0, barStarts: [0, BAR, 2 * BAR] };
 /** 16 steps, with `vals` at the given 1-based steps and null elsewhere. */
 const only = (n: number, vals: Record<number, number>) => Array.from({ length: n }, (_, i) => vals[i + 1] ?? null);
 const counts = (n: number, vals: Record<number, number>) => Array.from({ length: n }, (_, i) => vals[i + 1] ?? 0);
@@ -120,16 +121,5 @@ describe('grooveSteps against the grid', () => {
     const g = grooveSteps(grid([pl(245)], '8th'), { grid: '8th' });
     expect(g.steps.map((s) => s.label)).toEqual(['1', '1&', '2', '2&', '3', '3&', '4', '4&']);
     expect(g.voices[0].offsets).toEqual(only(8, { 2: 5 }));
-  });
-});
-
-describe('hitsLine', () => {
-  const steps = ['1', '1e', '1&', '1a', '2'].map((label) => ({ label }));
-  test('steps with the same count are grouped, in step order', () => {
-    expect(hitsLine({ hits: [112, 0, 112, 0, 111] }, steps)).toBe('112 hits on 1, 1&; 111 hits on 2');
-  });
-  test('one hit is singular; a voice never played has no hits', () => {
-    expect(hitsLine({ hits: [0, 1, 0, 0, 0] }, steps)).toBe('1 hit on 1e');
-    expect(hitsLine({ hits: [0, 0, 0, 0, 0] }, steps)).toBe('no hits');
   });
 });
