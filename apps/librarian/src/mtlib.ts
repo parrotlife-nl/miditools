@@ -18,6 +18,8 @@ export interface BackupDevice {
   model: string;
   /** As the device reported it in its Identity Reply. */
   firmware?: string;
+  /** The published profile data version the recipes came from; absent for a built-in profile. */
+  profileVersion?: string;
 }
 
 export interface ManifestItem {
@@ -49,8 +51,6 @@ export interface BackupManifest {
   /** ISO time the backup was made. */
   created: string;
   device: BackupDevice;
-  /** The published profile data version the recipes came from; absent for a built-in profile. */
-  profileVersion?: string;
   route: StorageRouteType;
   note: string;
   tags: string[];
@@ -82,7 +82,6 @@ export async function sha256Hex(data: Uint8Array): Promise<string> {
 export interface NewBackup {
   created: string;
   device: BackupDevice;
-  profileVersion?: string;
   route: StorageRouteType;
   done: readonly BackedUpSlot[];
   failed: readonly FailedSlot[];
@@ -107,7 +106,6 @@ export async function makeBackup(b: NewBackup): Promise<Backup> {
     schemaVersion: MTLIB_SCHEMA_VERSION,
     created: b.created,
     device: b.device,
-    ...(b.profileVersion ? { profileVersion: b.profileVersion } : {}),
     route: b.route,
     note: b.note ?? '',
     tags: b.tags ?? [],
@@ -143,6 +141,8 @@ export function checkManifest(v: unknown): BackupManifest {
   if (typeof v.created !== 'string' || Number.isNaN(Date.parse(v.created))) bad('no date');
   const d = v.device;
   if (!isObj(d) || typeof d.profile !== 'string' || typeof d.manufacturer !== 'string' || typeof d.model !== 'string') bad('no device');
+  const dev = d as Record<string, unknown>;
+  if ((dev.firmware !== undefined && typeof dev.firmware !== 'string') || (dev.profileVersion !== undefined && typeof dev.profileVersion !== 'string')) bad('the device is not described in text');
   if (!ROUTES.includes(v.route as string)) bad('no route');
   if (typeof v.note !== 'string') bad('no note');
   if (!Array.isArray(v.tags) || !v.tags.every((t) => typeof t === 'string')) bad('tags are not text');
@@ -152,6 +152,19 @@ export function checkManifest(v: unknown): BackupManifest {
     const x = it as Record<string, unknown>;
     if (typeof x.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(x.sha256) || typeof x.file !== 'string' || !Number.isInteger(x.size)) bad(`slot entry ${i + 1}`);
     if (x.name !== null && typeof x.name !== 'string') bad(`slot entry ${i + 1}`);
+  });
+  // One entry per slot and per file, each file in raw/: a ZIP path elsewhere could shadow the manifest or a later
+  // decoded/ file, and two entries for one slot leave no way to tell which one the device held.
+  const items = v.items as ManifestItem[];
+  const seenSlot = new Set<string>();
+  const seenFile = new Set<string>();
+  items.forEach((it, i) => {
+    const key = `${it.type}:${it.bank ?? '-'}:${it.slot}`;
+    if (seenSlot.has(key)) bad(`slot entry ${i + 1} repeats a slot listed before it`);
+    seenSlot.add(key);
+    if (!/^raw\/[^/]+\.syx$/.test(it.file)) bad(`slot entry ${i + 1} names a file outside raw/ (${it.file})`);
+    if (seenFile.has(it.file)) bad(`slot entry ${i + 1} names a file listed before it (${it.file})`);
+    seenFile.add(it.file);
   });
   if (v.failed !== undefined) {
     if (!Array.isArray(v.failed)) bad('the failed slots are not a list');

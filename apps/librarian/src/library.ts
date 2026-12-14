@@ -3,8 +3,8 @@
  * without the device connected. A backup is two records, so listing reads only the small one: `meta:<id>` (the
  * manifest) and `raw:<id>` (the raw files, base64). Records of another schema version are not loaded (Core spec §4.7).
  */
-import { storeGet, storeKeys, storePut } from '@miditools/core';
-import { checkManifest, type Backup, type BackupManifest } from './mtlib';
+import { storeDelete, storeGet, storeKeys, storePut } from '@miditools/core';
+import { checkManifest, MTLIB_SCHEMA_VERSION, type Backup, type BackupManifest } from './mtlib';
 
 const NS = 'librarian';
 export const RECORD_SCHEMA_VERSION = 1;
@@ -18,7 +18,9 @@ export interface LibraryList {
   /** Newest first. */
   entries: LibraryEntry[];
   /** Backups saved by another version of the Librarian, not shown. */
-  skipped: number;
+  otherVersion: number;
+  /** Records that can't be read as a backup, not shown. */
+  damaged: number;
 }
 
 const META = 'meta:';
@@ -50,49 +52,93 @@ export async function saveBackup(b: Backup, id = newBackupId(b.manifest.created)
   return id;
 }
 
-function parseMeta(text: string): BackupManifest | null {
+/** Why a record can't be loaded: saved by another version of the Librarian, or damaged (not readable as a backup). */
+export type RecordProblem = 'other-version' | 'damaged';
+
+type Parsed<T> = { ok: T } | { problem: RecordProblem };
+
+function parseMeta(text: string): Parsed<BackupManifest> {
+  let v: { schemaVersion?: unknown; manifest?: unknown };
   try {
-    const v = JSON.parse(text) as { schemaVersion?: unknown; manifest?: unknown };
-    if (v.schemaVersion !== RECORD_SCHEMA_VERSION) return null;
-    return checkManifest(v.manifest);
+    v = JSON.parse(text) as typeof v;
   } catch {
-    return null;
+    return { problem: 'damaged' };
+  }
+  if (typeof v !== 'object' || v === null) return { problem: 'damaged' };
+  if (v.schemaVersion !== RECORD_SCHEMA_VERSION) return { problem: 'other-version' };
+  const m = v.manifest as { schemaVersion?: unknown } | undefined;
+  if (m && typeof m === 'object' && m.schemaVersion !== undefined && m.schemaVersion !== MTLIB_SCHEMA_VERSION) return { problem: 'other-version' };
+  try {
+    return { ok: checkManifest(v.manifest) };
+  } catch {
+    return { problem: 'damaged' };
   }
 }
 
-/** All backups, newest first. */
+function parseRaw(text: string, manifest: BackupManifest): Parsed<Map<string, Uint8Array>> {
+  try {
+    const v = JSON.parse(text) as { schemaVersion?: unknown; files?: unknown };
+    if (v.schemaVersion !== RECORD_SCHEMA_VERSION) return { problem: 'other-version' };
+    const files = v.files as Record<string, unknown>;
+    if (typeof files !== 'object' || files === null) return { problem: 'damaged' };
+    const raw = new Map<string, Uint8Array>();
+    for (const it of manifest.items) {
+      const b64 = files[it.file];
+      if (typeof b64 !== 'string') return { problem: 'damaged' };
+      raw.set(it.file, fromBase64(b64));
+    }
+    return { ok: raw };
+  } catch {
+    return { problem: 'damaged' };
+  }
+}
+
+/** All backups, newest first, and how many records could not be shown, by why. */
 export async function listBackups(): Promise<LibraryList> {
   const keys = (await storeKeys(NS)).filter((k) => k.startsWith(META));
-  const entries: LibraryEntry[] = [];
-  let skipped = 0;
+  const out: LibraryList = { entries: [], otherVersion: 0, damaged: 0 };
   for (const k of keys) {
     const text = await storeGet(NS, k);
-    const manifest = text === undefined ? null : parseMeta(text);
-    if (manifest) entries.push({ id: k.slice(META.length), manifest });
-    else skipped++;
+    const r: Parsed<BackupManifest> = text === undefined ? { problem: 'damaged' } : parseMeta(text);
+    if ('ok' in r) out.entries.push({ id: k.slice(META.length), manifest: r.ok });
+    else if (r.problem === 'other-version') out.otherVersion++;
+    else out.damaged++;
   }
-  entries.sort((a, b) => b.manifest.created.localeCompare(a.manifest.created) || b.id.localeCompare(a.id));
-  return { entries, skipped };
+  out.entries.sort((a, b) => b.manifest.created.localeCompare(a.manifest.created) || b.id.localeCompare(a.id));
+  return out;
 }
 
-/** One backup with its raw files; null when it is gone or of another version. */
-export async function loadBackup(id: string): Promise<Backup | null> {
+export type Loaded = { backup: Backup } | { problem: RecordProblem | 'missing' };
+
+/** One backup with its raw files, or why it can't be opened. Never throws for a damaged record. */
+export async function loadBackup(id: string): Promise<Loaded> {
   const [meta, raw] = await Promise.all([storeGet(NS, META + id), storeGet(NS, RAW + id)]);
-  const manifest = meta === undefined ? null : parseMeta(meta);
-  if (!manifest || raw === undefined) return null;
-  const v = JSON.parse(raw) as { schemaVersion?: unknown; files?: Record<string, string> };
-  if (v.schemaVersion !== RECORD_SCHEMA_VERSION || !v.files) return null;
-  return { manifest, raw: new Map(Object.entries(v.files).map(([name, text]) => [name, fromBase64(text)])) };
+  if (meta === undefined) return { problem: 'missing' };
+  const m = parseMeta(meta);
+  if (!('ok' in m)) return m;
+  if (raw === undefined) return { problem: 'damaged' };
+  const r = parseRaw(raw, m.ok);
+  if (!('ok' in r)) return r;
+  return { backup: { manifest: m.ok, raw: r.ok } };
 }
 
-/** Changes a backup's note and tags (the only things a musician edits; the dump itself never changes). */
-export async function updateBackup(id: string, change: { note?: string; tags?: string[] }): Promise<BackupManifest | null> {
+/**
+ * Changes a backup's note and tags (the only things a musician edits; the dump itself never changes). Rejects when the
+ * backup is gone or can't be read, or the browser refuses to store.
+ */
+export async function updateBackup(id: string, change: { note?: string; tags?: string[] }): Promise<BackupManifest> {
   const meta = await storeGet(NS, META + id);
-  const manifest = meta === undefined ? null : parseMeta(meta);
-  if (!manifest) return null;
-  const next: BackupManifest = { ...manifest, ...(change.note !== undefined ? { note: change.note } : {}), ...(change.tags ? { tags: change.tags } : {}) };
+  const r: Parsed<BackupManifest> = meta === undefined ? { problem: 'damaged' } : parseMeta(meta);
+  if (!('ok' in r)) throw new Error(meta === undefined ? 'This backup is no longer in the library.' : 'This backup can’t be read, so its note and tags can’t be changed.');
+  const next: BackupManifest = { ...r.ok, ...(change.note !== undefined ? { note: change.note } : {}), ...(change.tags ? { tags: change.tags } : {}) };
   await storePut(NS, META + id, JSON.stringify({ schemaVersion: RECORD_SCHEMA_VERSION, manifest: next }));
   return next;
+}
+
+/** Deletes a backup for good; the caller asks the musician first. */
+export async function deleteBackup(id: string): Promise<void> {
+  await storeDelete(NS, META + id);
+  await storeDelete(NS, RAW + id);
 }
 
 /** Tags typed as one line: split at commas, trimmed, empty and repeated ones dropped. */

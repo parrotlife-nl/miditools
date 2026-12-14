@@ -29,14 +29,14 @@ describe('simulated device with memory', () => {
     const dev = storageDeviceFor(testProfile(4), {}, { clock, sysex: true, writable: true });
     await drive(clock, exchangeSysex({ input: dev.input, output: dev.output }, damaged, { count: 0, clock }));
     expect(dev.memory('program', 2)).toBeUndefined();
-    const fixed = storageDeviceFor(testProfile(4), {}, { clock, sysex: true });
+    const fixed = storageDeviceFor(testProfile(4), {}, { clock, sysex: true, writable: false });
     await drive(clock, exchangeSysex({ input: fixed.input, output: fixed.output }, WRITE_SLOT2, { count: 0, clock }));
     expect(fixed.memory('program', 2)).toBeUndefined();
   });
 
   test('a bad checksum changes only the checksum byte', async () => {
     const clock = new VirtualClock();
-    const dev = storageDeviceFor(testProfile(4), { program: programs(4) }, { clock, sysex: true, badChecksum: () => true });
+    const dev = storageDeviceFor(testProfile(4), { program: programs(4) }, { clock, sysex: true, writable: false, badChecksum: () => true });
     const read = await drive(clock, readStorageItem({ input: dev.input, output: dev.output }, RECIPE, 2, { deviceId: 0x10, clock }));
     // 74 with its lowest bit flipped.
     expect(Array.from(read.messages[0]!.data)).toEqual(SLOT2_DUMP.map((b, i) => (i === 21 ? 0x75 : b)));
@@ -44,7 +44,7 @@ describe('simulated device with memory', () => {
   });
 
   test('store() changes a slot, as editing on the device would', () => {
-    const dev = storageDeviceFor(testProfile(4), { program: programs(4) });
+    const dev = storageDeviceFor(testProfile(4), { program: programs(4) }, { writable: false });
     dev.store('program', 1, SLOT2_DATA);
     expect(Array.from(dev.memory('program', 1)!)).toEqual(SLOT2_DATA);
   });
@@ -55,7 +55,7 @@ describe('recognising the device', () => {
     const clock = new VirtualClock();
     const p = testProfile(4);
     const other = { ...testProfile(4), id: 'other', identity: { ...p.identity, id: 'other', identity_reply: 'F0 7E xx 06 02 7D 09 00 09 00 xx xx xx xx F7' } };
-    const dev = storageDeviceFor(p, {}, { clock, sysex: true, deviceId: 0x12 });
+    const dev = storageDeviceFor(p, {}, { clock, sysex: true, writable: false, deviceId: 0x12 });
     const reply = await drive(clock, askIdentity({ input: dev.input, output: dev.output }, { clock }));
     // The pattern with xx in byte 2 as the device id (12) and the other xx as 00.
     expect(Array.from(reply!)).toEqual([0xf0, 0x7e, 0x12, 0x06, 0x02, 0x7d, 0x02, 0x00, 0x03, 0x00, 0, 0, 0, 0, 0xf7]);
@@ -67,7 +67,7 @@ describe('recognising the device', () => {
   test('no answer in time is null', async () => {
     const clock = new VirtualClock();
     const p = { ...testProfile(4), identity: { id: 'testbox', manufacturer: 'Acme', model: 'Testbox' } };
-    const dev = storageDeviceFor(p, {}, { clock, sysex: true });
+    const dev = storageDeviceFor(p, {}, { clock, sysex: true, writable: false });
     expect(await drive(clock, askIdentity({ input: dev.input, output: dev.output }, { clock }), 10)).toBeNull();
   });
 });

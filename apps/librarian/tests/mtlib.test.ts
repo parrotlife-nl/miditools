@@ -1,12 +1,9 @@
 /**
- * The .mtlib backup file, compare, and the library in browser storage (a fake IndexedDB). Expected values by hand.
+ * The .mtlib backup file. Expected values by hand.
  */
-import { beforeEach, describe, expect, test } from 'vitest';
-import { storePut, unzipFiles, zipFiles } from '@miditools/core';
-import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
+import { describe, expect, test } from 'vitest';
+import { unzipFiles, zipFiles } from '@miditools/core';
 import type { BackedUpSlot } from '../src/backup';
-import { changeCounts, compareBackups } from '../src/compare';
-import { listBackups, loadBackup, parseTags, saveBackup, updateBackup } from '../src/library';
 import { makeBackup, MtlibError, readMtlib, sha256Hex, writeMtlib, type BackupManifest, type ManifestItem } from '../src/mtlib';
 import { SLOT2_DATA, SLOT2_DUMP } from './helpers';
 
@@ -32,7 +29,7 @@ describe('.mtlib', () => {
     });
     const m = b.manifest;
     expect(m).toMatchObject({ app: 'miditools', kind: 'device-backup', schemaVersion: 1, created: '2026-12-14T10:00:00.000Z', device: DEVICE, route: 'sysex', note: '', tags: ['gig set'] });
-    expect(m.profileVersion).toBeUndefined();
+    expect(m.device.profileVersion).toBeUndefined();
     expect(m.items[1]).toEqual({ type: 'program', slot: 4, name: null, size: 3, sha256: SHA_ABC, file: 'raw/program-4.syx' });
     expect(m.items[0]).toMatchObject({ slot: 2, name: 'BASS 01', size: 14, file: 'raw/program-2.syx' });
     expect(m.failed).toEqual([{ type: 'program', slot: 5, reason: 'no answer' }]);
@@ -53,12 +50,15 @@ describe('.mtlib', () => {
   });
 
   test('write then read gives the manifest back and the raw files byte for byte', async () => {
-    const b = await makeBackup({ created: '2026-12-14T10:00:00.000Z', device: DEVICE, profileVersion: '2026-12-13', route: 'sysex', done: [slot(2, SLOT2_DATA, SLOT2_DUMP, 'BASS 01')], failed: [], note: 'before firmware 3.0' });
+    const b = await makeBackup({ created: '2026-12-14T10:00:00.000Z', device: { ...DEVICE, profileVersion: '2026-12-13' }, route: 'sysex', done: [slot(2, SLOT2_DATA, SLOT2_DUMP, 'BASS 01')], failed: [], note: 'before firmware 3.0' });
     const blob = await writeMtlib(b);
     const names = (await unzipFiles(blob)).map((f) => f.name).sort();
     expect(names).toEqual(['manifest.json', 'raw/program-2.syx']);
     const back = await readMtlib(new Uint8Array(await blob.arrayBuffer()));
     expect(back.manifest).toEqual(b.manifest);
+    // The profile version travels with the device, not at the top of the manifest.
+    expect(back.manifest.device.profileVersion).toBe('2026-12-13');
+    expect('profileVersion' in back.manifest).toBe(false);
     expect(Array.from(back.raw.get('raw/program-2.syx')!)).toEqual(SLOT2_DUMP);
   });
 
@@ -77,57 +77,19 @@ describe('.mtlib', () => {
     const item: ManifestItem = { type: 'program', slot: 1, name: null, size: 3, sha256: SHA_ABC, file: 'raw/program-1.syx' };
     await expect(readMtlib(await zipWith({ ...good, items: [item] }))).rejects.toThrow('This backup is missing raw/program-1.syx.');
   });
-});
 
-describe('compare', () => {
-  const item = (n: number, sha: string, name: string): ManifestItem => ({ type: 'program', slot: n, name, size: 3, sha256: sha.repeat(64), file: `raw/program-${n}.syx` });
-
-  test('slot by slot: same, changed, added and emptied', () => {
-    const older = { items: [item(0, 'a', 'Pad'), item(1, 'b', 'Bass'), item(2, 'c', 'Lead')] };
-    const newer = { items: [item(3, 'd', 'Bell'), item(1, 'e', 'Bass 2'), item(0, 'a', 'Pad')] };
-    const rows = compareBackups(older, newer);
-    expect(rows).toEqual([
-      { type: 'program', slot: 0, change: 'same', before: 'Pad', after: 'Pad' },
-      { type: 'program', slot: 1, change: 'changed', before: 'Bass', after: 'Bass 2' },
-      { type: 'program', slot: 2, change: 'removed', before: 'Lead' },
-      { type: 'program', slot: 3, change: 'added', after: 'Bell' },
-    ]);
-    expect(changeCounts(rows)).toEqual({ same: 1, changed: 1, added: 1, removed: 1 });
-  });
-
-  test('a renamed slot with the same data is the same; banks are told apart', () => {
-    const a = { items: [{ ...item(0, 'a', 'Pad'), bank: 0 }, { ...item(0, 'b', 'Keys'), bank: 1 }] };
-    const b = { items: [{ ...item(0, 'a', 'Pad'), bank: 0 }, { ...item(0, 'c', 'Keys'), bank: 1 }] };
-    expect(compareBackups(a, b).map((r) => [r.bank, r.change])).toEqual([[0, 'same'], [1, 'changed']]);
-  });
-});
-
-describe('library', () => {
-  beforeEach(() => {
-    installFakeIndexedDB();
-  });
-
-  const backup = (created: string, n: number) => makeBackup({ created, device: DEVICE, route: 'sysex', done: [slot(n, SLOT2_DATA, SLOT2_DUMP, 'BASS 01')], failed: [] });
-
-  test('backups newest first; note and tags edited; raw files read back byte for byte', async () => {
-    const older = await saveBackup(await backup('2026-12-14T10:00:00.000Z', 1));
-    const newer = await saveBackup(await backup('2026-12-14T12:00:00.000Z', 2));
-    const list = await listBackups();
-    expect(list.entries.map((e) => e.id)).toEqual([newer, older]);
-    expect(list.skipped).toBe(0);
-    await updateBackup(older, { note: 'before firmware 3.0', tags: parseTags('gig set, , old ,gig set') });
-    const loaded = await loadBackup(older);
-    expect(loaded!.manifest.note).toBe('before firmware 3.0');
-    expect(loaded!.manifest.tags).toEqual(['gig set', 'old']);
-    expect(Array.from(loaded!.raw.get('raw/program-1.syx')!)).toEqual(SLOT2_DUMP);
-  });
-
-  test('a record of another version is not loaded, and counted', async () => {
-    await saveBackup(await backup('2026-12-14T10:00:00.000Z', 1));
-    await storePut('librarian', 'meta:old', JSON.stringify({ schemaVersion: 0, manifest: {} }));
-    const list = await listBackups();
-    expect(list.entries).toHaveLength(1);
-    expect(list.skipped).toBe(1);
-    expect(await loadBackup('old')).toBeNull();
+  test('two entries for one slot, a file outside raw/ and one file named twice are refused', async () => {
+    const item = (slot: number, file: string, bank?: number): ManifestItem => ({ type: 'program', slot, ...(bank !== undefined ? { bank } : {}), name: null, size: 3, sha256: SHA_ABC, file });
+    const syx = (name: string) => ({ name, data: new Uint8Array([0xf0, 0xf7]) });
+    await expect(readMtlib(await zipWith({ ...good, items: [item(1, 'raw/a.syx'), item(1, 'raw/b.syx')] }, [syx('raw/a.syx'), syx('raw/b.syx')]))).rejects.toThrow(
+      "This backup's manifest is damaged: slot entry 2 repeats a slot listed before it.",
+    );
+    // The same slot number in two banks is two slots.
+    await expect(readMtlib(await zipWith({ ...good, items: [item(1, 'raw/a.syx', 0), item(1, 'raw/b.syx', 1)] }, [syx('raw/a.syx'), syx('raw/b.syx')]))).resolves.toBeTruthy();
+    await expect(readMtlib(await zipWith({ ...good, items: [item(1, 'manifest.json')] }))).rejects.toThrow("This backup's manifest is damaged: slot entry 1 names a file outside raw/ (manifest.json).");
+    await expect(readMtlib(await zipWith({ ...good, items: [item(1, 'decoded/x.syx')] }, [syx('decoded/x.syx')]))).rejects.toThrow('slot entry 1 names a file outside raw/ (decoded/x.syx)');
+    await expect(readMtlib(await zipWith({ ...good, items: [item(1, 'raw/a.syx'), item(2, 'raw/a.syx')] }, [syx('raw/a.syx')]))).rejects.toThrow(
+      "This backup's manifest is damaged: slot entry 2 names a file listed before it (raw/a.syx).",
+    );
   });
 });

@@ -26,6 +26,10 @@ export interface Ctx {
   profileFor(id: string): Promise<DeviceProfile | null>;
   exportBackup(id: string): Promise<void>;
   exportAll(): Promise<void>;
+  /** Whether the device is still connected (its ports are still on the list). */
+  isConnected(d: Device): boolean;
+  /** Runs `fn` after every change to the port list; returns the function that stops it. */
+  onPortsChange(fn: () => void): () => void;
 }
 
 /** A designed state: a title, lines in musician language, an optional action. */

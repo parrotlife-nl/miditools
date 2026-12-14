@@ -6,6 +6,7 @@ import { PROFILES_VERSION } from '@miditools/core';
 import { exportReminderBanner, h } from '@miditools/ui';
 import { labelFor, state, type Ctx, type Device } from './common';
 import { missingSlots, runBackup, type BackupResult, type SlotState } from './backup';
+import { runSummary } from './summary';
 import { DEMO_PROFILE } from './demo';
 import { saveBackup } from './library';
 import { makeBackup } from './mtlib';
@@ -35,13 +36,16 @@ export class DeviceView {
   private cells = new Map<string, SlotCell>();
   private stop: AbortController | null = null;
   private disposed = false;
+  /** The device went away during this screen's life. */
+  private unplugged = false;
+  private unlisten: () => void = () => {};
   private readonly buttons = {
     all: h('button', { class: 'btn', type: 'button', onclick: () => void this.backUp(null) }, 'Back up everything'),
     selected: h('button', { class: 'btn', type: 'button', onclick: () => void this.backUp(this.ticked()) }, 'Back up selected'),
     stop: h('button', { class: 'btn', type: 'button', hidden: true, onclick: () => this.stop?.abort() }, 'Stop'),
   };
   private progress = h('div', { class: 'progress', role: 'status', 'aria-live': 'polite' });
-  private result = h('div', { class: 'result' });
+  private result = h('div', { class: 'result', tabindex: -1 });
   private reminder = h('div', { class: 'reminder' });
 
   constructor(readonly device: Device, private readonly ctx: Ctx) {
@@ -60,6 +64,7 @@ export class DeviceView {
       this.el.replaceChildren(...head, state('No input for this device', ['The Librarian found where to send to this device, but no input with the same name to hear its answers. Connect its MIDI out to your interface too.']));
       return;
     }
+    this.unlisten = this.ctx.onPortsChange(() => this.checkPlugged());
     // Names from the latest backup of this device, until this one reads them again.
     const latest = (await this.ctx.library().catch(() => [])).find((e) => e.manifest.device.profile === p.id);
     if (this.disposed) return;
@@ -80,7 +85,17 @@ export class DeviceView {
 
   dispose(): void {
     this.disposed = true;
+    this.unlisten();
     this.stop?.abort();
+  }
+
+  /** The device was unplugged: a running backup stops (and saves what it read); an idle screen says so at once. */
+  private checkPlugged(): void {
+    if (this.unplugged || this.ctx.isConnected(this.device)) return;
+    this.unplugged = true;
+    this.unlisten();
+    if (this.stop) this.stop.abort();
+    else this.el.replaceChildren(h('a', { class: 'back', href: '#/' }, '← Devices'), h('h1', {}, this.device.name), unpluggedState());
   }
 
   private typeSection(t: ReadableType, known: Map<string, string | null>): HTMLElement {
@@ -141,16 +156,17 @@ export class DeviceView {
       c.el.dataset.state = inRun ? 'waiting' : '';
     }
     this.setRunning(true);
+    this.buttons.stop.focus();
     const bar = h('progress', { max: slots.length, value: 0 });
     const line = h('span', {}, '');
     this.progress.replaceChildren(line, bar);
-    const word = (n: number) => typeWord(slots[0]!.type, n);
     let r: BackupResult;
     try {
       r = await runBackup(d.ports, this.types, slots, {
         deviceId: d.deviceId,
         clock: this.ctx.clock,
         signal: stop.signal,
+        askIdentity: !!d.profile.identity.identity_reply,
         onProgress: (p) => {
           const c = this.cells.get(slotKey(p.ref));
           if (c) {
@@ -168,60 +184,57 @@ export class DeviceView {
       this.setRunning(false);
       this.progress.replaceChildren();
       this.result.replaceChildren(state('The backup could not run', [e instanceof Error ? e.message : String(e)]));
+      this.focusResult();
       return;
     }
     this.stop = null;
     this.setRunning(false);
     this.progress.replaceChildren();
     // Leaving the screen stops the run; what was read is still saved.
-    await this.finish(r, slots.length, word);
+    await this.finish(r, slots);
   }
 
-  private async finish(r: BackupResult, total: number, word: (n: number) => string): Promise<void> {
+  private focusResult(): void {
+    if (this.disposed) return;
+    const heading = this.result.querySelector('h2');
+    // A heading takes focus only with a tabindex; -1 keeps it out of the Tab order.
+    heading?.setAttribute('tabindex', '-1');
+    (heading ?? this.result).focus();
+  }
+
+  private async finish(r: BackupResult, slots: SlotRef[]): Promise<void> {
     const d = this.device;
     const p = d.profile!;
-    const label = (s: SlotRef) => labelFor(p, s);
-    const failedLine = r.failed.length ? [`Could not be read: ${r.failed.map((f) => `${label(f)} (${f.reason})`).join(', ')}. Tick them and use Back up selected to try again.`] : [];
+    const sum = runSummary(r, slots, (s) => labelFor(p, s), { unplugged: this.unplugged });
     // Tick the failed slots, ready for another try.
     for (const c of this.cells.values()) c.box.checked = r.failed.some((f) => slotKey(f) === slotKey(c.ref));
     this.updateSelected();
     let saved: string | null = null;
-    if (r.done.length) {
+    if (sum.save) {
       const backup = await makeBackup({
         created: new Date().toISOString(),
-        device: { profile: p.id, manufacturer: p.manufacturer, model: p.model, ...(d.firmware ? { firmware: d.firmware } : {}) },
-        ...(p.id === DEMO_PROFILE.id ? {} : { profileVersion: PROFILES_VERSION }),
+        device: { profile: p.id, manufacturer: p.manufacturer, model: p.model, ...(d.firmware ? { firmware: d.firmware } : {}), ...(p.id === DEMO_PROFILE.id ? {} : { profileVersion: PROFILES_VERSION }) },
         route: 'sysex',
         done: r.done,
-        failed: missingSlots(r),
+        failed: missingSlots(r, this.unplugged ? 'not read: the device was unplugged' : undefined),
       });
       try {
         saved = await saveBackup(backup);
       } catch (e) {
         this.result.replaceChildren(state('The backup could not be saved', ['This browser refused to store it (private window, or storage full).', e instanceof Error ? e.message : String(e)]));
+        this.focusResult();
         return;
       }
     }
     if (this.disposed) return;
     const open = saved ? h('a', { class: 'btn', href: `#/backup/${encodeURIComponent(saved)}` }, 'Open in the library') : undefined;
-    const n = r.done.length;
-    if (r.end === 'stopped')
-      this.result.replaceChildren(
-        state('Backup stopped halfway', [
-          n ? `${n} of ${total} ${word(total)} were read and saved as a partial backup; the other ${total - n} were not read.` : 'It stopped before any slot was read, so nothing was saved.',
-          ...failedLine,
-        ], open),
-      );
-    else if (r.end === 'not-answering')
-      this.result.replaceChildren(
-        state('The device is not answering', [
-          'Check that MIDI goes both ways (your out to its in, its out to your in), that SysEx receive is on, and that its device id is the one the profile expects.',
-          n ? `${n} ${word(n)} read before it went quiet were saved as a partial backup.` : 'Nothing was read, so nothing was saved.',
-        ], open),
-      );
-    else if (r.failed.length)
-      this.result.replaceChildren(state(`${n} of ${total} ${word(total)} backed up`, [`Saved in the library as a partial backup.`, ...failedLine], open));
-    else this.result.replaceChildren(state(`${n} ${word(n)} backed up`, ['Saved in the library.'], open));
+    this.result.replaceChildren(state(sum.title, sum.lines, open));
+    this.focusResult();
     if (saved) exportReminderBanner(this.reminder, 'librarian', () => this.ctx.exportAll());
   }
+}
+
+/** The designed state for a device that is no longer connected. */
+function unpluggedState(): HTMLElement {
+  return state('Device unplugged', ['This device is no longer connected. Plug it back in, or pick another on the Devices screen.'], h('a', { class: 'btn', href: '#/' }, '← Devices'));
 }

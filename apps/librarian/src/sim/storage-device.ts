@@ -9,8 +9,8 @@ import type { DeviceProfile, StorageItemType, SysexDevice, SysexDeviceOptions, S
 import { readableTypes, slotKey, slotsOf, type SlotRef } from '../slots';
 
 export interface StorageDeviceOptions extends Omit<SysexDeviceOptions, 'identity' | 'storage'> {
-  /** A message matching a recipe's write (with {data}) stores the data in that slot. Default false. */
-  writable?: boolean;
+  /** Whether a message matching a recipe's write (with {data}) stores the data in that slot. Required: a test says which device it means. */
+  writable: boolean;
   /**
    * Answer nothing to this request. `index` counts every request the device received, from 0 (Identity Requests
    * too), so a test can drop the first try at a slot and let the retry through.
@@ -56,9 +56,9 @@ function checksumFromEnd(recipe: SysexStorageRecipe): number | null {
 export function storageDeviceFor(
   profile: Pick<DeviceProfile, 'id' | 'identity' | 'storage'>,
   items: Partial<Record<StorageItemType, { slot: number; bank?: number; data: ArrayLike<number> }[]>> = {},
-  options: StorageDeviceOptions = {},
+  options: StorageDeviceOptions,
 ): StorageDevice {
-  const { writable = false, drop, badChecksum, rules = [], ...rest } = options;
+  const { writable, drop, badChecksum, rules = [], ...rest } = options;
   const deviceId = rest.deviceId ?? SIMULATED_DEVICE_ID;
   const channel = rest.channel ?? 1;
   const types = readableTypes(profile);

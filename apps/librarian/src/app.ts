@@ -55,7 +55,13 @@ export class App {
     profileFor: (id) => (id === DEMO_PROFILE.id ? Promise.resolve(DEMO_PROFILE) : this.loader.profile(id).catch(() => null)),
     exportBackup: (id) => this.exportBackup(id),
     exportAll: () => this.exportAll(),
+    isConnected: (d) => this.devices.get(d.key) === d,
+    onPortsChange: (fn) => {
+      this.portListeners.add(fn);
+      return () => this.portListeners.delete(fn);
+    },
   };
+  private portListeners = new Set<() => void>();
 
   init(root: HTMLElement): void {
     this.hub.add(this.demo.output);
@@ -97,6 +103,14 @@ export class App {
     this.hub.remove(this.demo.input);
   }
 
+  /** Test hook (e2e): pulls the demo synth's cable, as unplugging a device would. */
+  demoUnplug(): void {
+    this.demo.output.state = 'disconnected';
+    this.demo.input.state = 'disconnected';
+    this.hub.remove(this.demo.output);
+    this.hub.remove(this.demo.input);
+  }
+
   /** Test hook (e2e): changes a program on the demo synth, as editing it on the device would. */
   demoEdit(bank: number, slot: number, name: string): void {
     this.demo.store('program', slot, demoProgram(name, 200 + slot), bank);
@@ -119,9 +133,10 @@ export class App {
   /** Brings the device list up to date with the ports, asking each new pair who it is. */
   private portsChanged(): void {
     const seen = new Set<string>();
-    const pairs: { key: string; name: string; ports: SysexPorts | null; simulated: boolean }[] = [
-      { key: 'demo', name: DEMO_NAME, ports: { input: this.demo.input, output: this.demo.output }, simulated: true },
-    ];
+    const pairs: { key: string; name: string; ports: SysexPorts | null; simulated: boolean }[] = [];
+    if (this.hub.outputs().includes(this.demo.output) && this.demo.output.state === 'connected') {
+      pairs.push({ key: 'demo', name: DEMO_NAME, ports: { input: this.demo.input, output: this.demo.output }, simulated: true });
+    }
     for (const out of this.hub.outputs()) {
       if (out.kind === 'simulated' || out.state !== 'connected') continue;
       const input = inputFor(out, this.hub.inputs());
@@ -135,6 +150,7 @@ export class App {
       if (d.ports) void this.identify(d);
     }
     for (const k of [...this.devices.keys()]) if (!seen.has(k)) this.devices.delete(k);
+    for (const fn of [...this.portListeners]) fn();
     if (this.page() === 'devices') this.renderDevices();
   }
 
@@ -243,9 +259,9 @@ export class App {
   }
 
   private async exportBackup(id: string): Promise<void> {
-    const b = await loadBackup(id);
-    if (!b) return;
-    download(await writeMtlib(b), fileName(b), 'application/zip');
+    const r = await loadBackup(id);
+    if (!('backup' in r)) throw new Error(r.problem === 'missing' ? 'This backup is no longer in the library.' : 'This backup can’t be read, so it can’t be exported.');
+    download(await writeMtlib(r.backup), fileName(r.backup), 'application/zip');
     await noteExport('librarian');
   }
 
@@ -253,7 +269,8 @@ export class App {
   private async exportAll(): Promise<void> {
     const files: { name: string; data: Uint8Array }[] = [];
     for (const e of await listBackups().then((l) => l.entries)) {
-      const b = await loadBackup(e.id);
+      const r = await loadBackup(e.id);
+      const b = 'backup' in r ? r.backup : null;
       if (b) files.push({ name: fileName(b), data: new Uint8Array(await (await writeMtlib(b)).arrayBuffer()) });
     }
     if (!files.length) return;

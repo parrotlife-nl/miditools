@@ -1,19 +1,20 @@
 /**
- * The Library (Librarian proposal §9): every backup per device, newest first, with note and tags; opened, exported
- * and imported as .mtlib without the device connected; and Compare, two backups slot by slot.
+ * The Library (Librarian proposal §9): every backup per device, newest first, with note and tags; opened, exported,
+ * imported as .mtlib and deleted without the device connected; and Compare, two backups slot by slot.
  */
+import type { DeviceProfile } from '@miditools/core';
 import { exportReminderBanner, h, mountStorageView } from '@miditools/ui';
 import { labelFor, state, type Ctx } from './common';
-import { changeCounts, compareBackups, type SlotChange } from './compare';
-import { listBackups, loadBackup, parseTags, saveBackup, updateBackup, type LibraryEntry } from './library';
-import { readMtlib, type BackupManifest } from './mtlib';
-import { typeWord } from './slots';
+import { changeCounts, compareBackups, type SlotComparison } from './compare';
+import { deleteBackup, listBackups, loadBackup, parseTags, saveBackup, updateBackup, type LibraryEntry, type Loaded } from './library';
+import { readMtlib, type Backup, type BackupManifest } from './mtlib';
+import { readableTypes, slotsOf, typeWord, type SlotRef } from './slots';
 
 const when = (iso: string) => new Date(iso).toLocaleString();
 const deviceName = (m: BackupManifest) => `${m.device.manufacturer} ${m.device.model}`;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** "64 programs", "63 programs, 1 failed". */
+/** "64 programs", "63 programs, 1 not read". */
 function contents(m: BackupManifest): string {
   const types = [...new Set(m.items.map((i) => i.type))];
   const parts = types.map((t) => {
@@ -25,8 +26,15 @@ function contents(m: BackupManifest): string {
   return parts.join(', ');
 }
 
+/** The designed state for a backup that can't be opened, by why. */
+function cannotOpen(r: Exclude<Loaded, { backup: Backup }>, what = 'This backup'): HTMLElement {
+  if (r.problem === 'missing') return state(`${what} is not in the library`, ['It may have been deleted.']);
+  if (r.problem === 'other-version') return state(`${what} was saved by another version of the Librarian`, ['This version can’t open it.']);
+  return state(`${what} is damaged`, ['Its record in this browser’s storage can’t be read as a backup, so it can’t be opened.']);
+}
+
 export async function libraryView(ctx: Ctx, rerender: () => void): Promise<HTMLElement> {
-  const { entries, skipped } = await listBackups();
+  const { entries, otherVersion, damaged } = await listBackups();
   const notice = h('div', { role: 'alert', class: 'notice' });
   const file = h('input', { type: 'file', accept: '.mtlib', id: 'import', class: 'sr' });
   file.addEventListener('change', async () => {
@@ -51,6 +59,7 @@ export async function libraryView(ctx: Ctx, rerender: () => void): Promise<HTMLE
     const k = e.manifest.device.profile;
     byDevice.set(k, [...(byDevice.get(k) ?? []), e]);
   }
+  const not = (n: number, why: string) => (n ? h('p', { class: 'dim' }, `${n} backup${n === 1 ? ' is' : 's are'} not shown: ${why}.`) : null);
   return h(
     'div',
     { class: 'page library' },
@@ -59,14 +68,15 @@ export async function libraryView(ctx: Ctx, rerender: () => void): Promise<HTMLE
     h('div', { class: 'actions' }, h('label', { class: 'btn', for: 'import' }, 'Import .mtlib…'), file),
     notice,
     reminder,
-    skipped ? h('p', { class: 'dim' }, `${skipped} backup${skipped === 1 ? ' was' : 's were'} saved by another version of the Librarian and ${skipped === 1 ? 'is' : 'are'} not shown.`) : null,
+    not(otherVersion, 'saved by another version of the Librarian'),
+    not(damaged, 'damaged, their records in this browser can’t be read'),
     entries.length ? null : state('No backups yet', ['Open a device and use Back up everything; the backup lands here.'], h('a', { class: 'btn', href: '#/' }, 'Devices')),
-    [...byDevice.values()].map((list) => deviceGroup(ctx, list)),
+    [...byDevice.values()].map((list) => deviceGroup(ctx, list, notice, rerender)),
     storage,
   );
 }
 
-function deviceGroup(ctx: Ctx, list: LibraryEntry[]): HTMLElement {
+function deviceGroup(ctx: Ctx, list: LibraryEntry[], notice: HTMLElement, rerender: () => void): HTMLElement {
   const name = deviceName(list[0]!.manifest);
   const ticked = new Set<string>();
   const compare = h('button', { class: 'btn', type: 'button', disabled: true }, 'Compare the two ticked backups');
@@ -79,6 +89,7 @@ function deviceGroup(ctx: Ctx, list: LibraryEntry[]): HTMLElement {
     const [a, b] = list.filter((e) => ticked.has(e.id)).reverse();
     ctx.go(`#/compare/${encodeURIComponent(a!.id)}/${encodeURIComponent(b!.id)}`);
   });
+  const failed = (what: string) => (e: unknown) => notice.replaceChildren(state(`The ${what} could not be saved`, [message(e)]));
   const rows = list.map((e) => {
     const m = e.manifest;
     const label = when(m.created);
@@ -89,28 +100,44 @@ function deviceGroup(ctx: Ctx, list: LibraryEntry[]): HTMLElement {
       sync();
     });
     const note = h('input', { type: 'text', value: m.note, 'aria-label': `Note for backup of ${label}`, placeholder: 'Note' });
-    note.addEventListener('change', () => void updateBackup(e.id, { note: note.value }));
+    note.addEventListener('change', () => void updateBackup(e.id, { note: note.value }).catch(failed('note')));
     const tags = h('input', { type: 'text', value: m.tags.join(', '), 'aria-label': `Tags for backup of ${label}`, placeholder: 'gig set, before firmware 3.0' });
     tags.addEventListener('change', () => {
       const t = parseTags(tags.value);
       tags.value = t.join(', ');
-      void updateBackup(e.id, { tags: t });
+      void updateBackup(e.id, { tags: t }).catch(failed('tags'));
     });
-    return h(
-      'tr',
-      {},
-      h('td', {}, pick),
-      h('td', { class: 'num' }, label),
-      h('td', {}, contents(m)),
-      h('td', {}, note),
-      h('td', {}, tags),
-      h(
-        'td',
-        { class: 'row-actions' },
+    const actions = h('td', { class: 'row-actions' });
+    const normal = () =>
+      actions.replaceChildren(
         h('a', { class: 'btn', href: `#/backup/${encodeURIComponent(e.id)}` }, 'Open'),
-        h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(e.id) }, 'Export .mtlib'),
-      ),
-    );
+        h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(e.id).catch((x: unknown) => notice.replaceChildren(state('This backup could not be exported', [message(x)]))) }, 'Export .mtlib'),
+        h('button', { class: 'btn', type: 'button', onclick: confirm }, 'Delete…'),
+      );
+    // Deleting is never one click: later restores make a safety backup first, and that one must go only on purpose.
+    function confirm() {
+      const keep = h('button', { class: 'btn', type: 'button', onclick: () => (normal(), void 0) }, 'Keep it');
+      actions.replaceChildren(
+        h('span', { class: 'confirm', role: 'group', 'aria-label': `Delete backup of ${label}?` }, `Delete this backup? It can’t be undone.`),
+        h(
+          'button',
+          {
+            class: 'btn',
+            type: 'button',
+            onclick: () =>
+              void deleteBackup(e.id).then(rerender, (x: unknown) => {
+                notice.replaceChildren(state('This backup could not be deleted', [message(x)]));
+                normal();
+              }),
+          },
+          'Delete for good',
+        ),
+        keep,
+      );
+      keep.focus();
+    }
+    normal();
+    return h('tr', {}, h('td', {}, pick), h('td', { class: 'num' }, label), h('td', {}, contents(m)), h('td', {}, note), h('td', {}, tags), actions);
   });
   return h(
     'section',
@@ -127,21 +154,21 @@ function deviceGroup(ctx: Ctx, list: LibraryEntry[]): HTMLElement {
 }
 
 export async function backupView(ctx: Ctx, id: string): Promise<HTMLElement> {
-  const b = await loadBackup(id);
+  const r = await loadBackup(id);
   const back = h('a', { class: 'back', href: '#/library' }, '← Library');
-  if (!b) return h('div', { class: 'page' }, back, state('This backup is not in the library', ['It may have been deleted, or saved by another version of the Librarian.']));
-  const m = b.manifest;
+  if (!('backup' in r)) return h('div', { class: 'page' }, back, cannotOpen(r));
+  const m = r.backup.manifest;
   const profile = await ctx.profileFor(m.device.profile);
+  const notice = h('div', { role: 'alert' });
   return h(
     'div',
     { class: 'page' },
     back,
     h('h1', {}, `${deviceName(m)} · ${when(m.created)}`),
     h('p', { class: 'dim' }, [contents(m), m.device.firmware ? `firmware ${m.device.firmware}` : '', m.note, m.tags.length ? `tags: ${m.tags.join(', ')}` : ''].filter(Boolean).join(' · ')),
-    h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(id) }, 'Export .mtlib')),
-    m.failed?.length
-      ? state('A partial backup', [`These slots are not in it: ${m.failed.map((f) => `${labelFor(profile, f)} (${f.reason})`).join(', ')}.`])
-      : null,
+    h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(id).catch((x: unknown) => notice.replaceChildren(state('This backup could not be exported', [message(x)]))) }, 'Export .mtlib')),
+    notice,
+    m.failed?.length ? state('A partial backup', [`These slots are not in it: ${m.failed.map((f) => `${labelFor(profile, f)} (${f.reason})`).join(', ')}.`]) : null,
     h(
       'table',
       { class: 'grid', 'aria-label': 'Slots in this backup' },
@@ -157,15 +184,35 @@ export async function backupView(ctx: Ctx, id: string): Promise<HTMLElement> {
   );
 }
 
-const CHANGE_TEXT: Record<SlotChange, string> = { same: 'the same', changed: 'changed', added: 'added', removed: 'empty now' };
+function changeText(r: SlotComparison): string {
+  switch (r.change) {
+    case 'same':
+      return 'the same';
+    case 'changed':
+      return 'changed';
+    case 'added':
+      return 'added';
+    case 'removed':
+      return 'empty now';
+    case 'not-read':
+      return r.missingIn === 'newer' ? 'not in the newer backup' : 'not in the older backup';
+  }
+}
+
+/** Every slot the profile says the device has; empty without a profile (then no backup counts as full). */
+const allSlotsOf = (p: DeviceProfile | null): SlotRef[] => (p ? readableTypes(p).flatMap(slotsOf) : []);
 
 export async function compareView(ctx: Ctx, olderId: string, newerId: string): Promise<HTMLElement> {
   const [a, b] = await Promise.all([loadBackup(olderId), loadBackup(newerId)]);
   const back = h('a', { class: 'back', href: '#/library' }, '← Library');
-  if (!a || !b) return h('div', { class: 'page' }, back, state('One of these backups is not in the library', ['It may have been deleted.']));
-  const [older, newer] = a.manifest.created <= b.manifest.created ? [a.manifest, b.manifest] : [b.manifest, a.manifest];
+  if (!('backup' in a)) return h('div', { class: 'page' }, back, cannotOpen(a, 'One of these backups'));
+  if (!('backup' in b)) return h('div', { class: 'page' }, back, cannotOpen(b, 'One of these backups'));
+  const [older, newer] = a.backup.manifest.created <= b.backup.manifest.created ? [a.backup.manifest, b.backup.manifest] : [b.backup.manifest, a.backup.manifest];
+  if (older.device.profile !== newer.device.profile) {
+    return h('div', { class: 'page' }, back, state('These backups are of different devices', [`One is of the ${deviceName(older)}, the other of the ${deviceName(newer)}. Compare two backups of the same device.`]));
+  }
   const profile = await ctx.profileFor(newer.device.profile);
-  const rows = compareBackups(older, newer);
+  const rows = compareBackups(older, newer, allSlotsOf(profile));
   const n = changeCounts(rows);
   const differ = rows.filter((r) => r.change !== 'same');
   return h(
@@ -174,8 +221,8 @@ export async function compareView(ctx: Ctx, olderId: string, newerId: string): P
     back,
     h('h1', {}, `Compare · ${deviceName(newer)}`),
     h('p', { class: 'dim' }, `${when(older.created)} → ${when(newer.created)}`),
-    h('p', { class: 'counts' }, `${n.changed} changed, ${n.added} added, ${n.removed} empty now, ${n.same} the same`),
-    h('p', { class: 'dim' }, 'Slots are compared by their data, so a renamed slot with the same sound counts as the same, and a slot that sounds different counts as changed even when its name did not.'),
+    h('p', { class: 'counts' }, `${n.changed} changed, ${n.added} added, ${n.removed} empty now, ${n['not-read']} not in both, ${n.same} the same`),
+    h('p', { class: 'dim' }, 'Slots are compared by their data, name included: a renamed slot counts as changed. A slot one backup did not read is shown as not in that backup, since nothing is known about it there.'),
     differ.length
       ? h(
           'table',
@@ -185,7 +232,7 @@ export async function compareView(ctx: Ctx, olderId: string, newerId: string): P
             'tbody',
             {},
             differ.map((r) =>
-              h('tr', {}, h('td', { class: 'num' }, `${typeWord(r.type)} ${labelFor(profile, r)}`), h('td', {}, CHANGE_TEXT[r.change]), h('td', {}, r.before === undefined ? '—' : (r.before ?? '(no name)')), h('td', {}, r.after === undefined ? '—' : (r.after ?? '(no name)'))),
+              h('tr', {}, h('td', { class: 'num' }, `${typeWord(r.type)} ${labelFor(profile, r)}`), h('td', {}, changeText(r)), h('td', {}, r.before === undefined ? '—' : (r.before ?? '(no name)')), h('td', {}, r.after === undefined ? '—' : (r.after ?? '(no name)'))),
             ),
           ),
         )

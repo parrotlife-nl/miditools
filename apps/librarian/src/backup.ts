@@ -4,6 +4,7 @@
  * and goes on. Stopping (AbortSignal) ends the run after the slot being read; what was read so far is kept.
  */
 import { readStorageItem, SysexTimeoutError } from '@miditools/core';
+import { askIdentity } from './detect';
 import type { SysexPorts, TimerClock } from '@miditools/core';
 import { slotKey, type ReadableType, type SlotRef } from './slots';
 
@@ -59,10 +60,16 @@ export interface BackupOptions {
   signal?: AbortSignal;
   onProgress?: (p: BackupProgress) => void;
   /**
-   * After this many slots in a row failed without any answer, the run ends as 'not-answering' instead of waiting out
-   * every slot. Default 3; 0 never gives up.
+   * After this many slots in a row failed without any answer, the device may be gone, or those slots may just be
+   * empty (a device can leave an empty slot unanswered). Default 3; 0 never checks.
    */
   giveUpAfterSilent?: number;
+  /**
+   * What decides it: true sends an Identity Request (for a profile with an Identity Reply); an answer means the device
+   * is there and the run goes on, those slots failed with "no answer"; none ends the run as 'not-answering'. False
+   * (no Identity Reply to ask for) ends the run at once.
+   */
+  askIdentity?: boolean;
 }
 
 /** Tries per slot: the first read and one retry (proposal §11). */
@@ -134,9 +141,23 @@ export async function runBackup(ports: SysexPorts, types: readonly ReadableType[
       onProgress?.({ ref, state: 'failed', index, total, detail: reason });
       silent = answered ? 0 : silent + 1;
       if (giveUp > 0 && silent >= giveUp) {
-        result.end = 'not-answering';
-        result.notRead = slots.slice(index + 1);
-        return result;
+        let there = false;
+        if (options.askIdentity) {
+          try {
+            there = (await askIdentity(ports, { clock: options.clock, signal })) !== null;
+          } catch (e) {
+            if (!isAbort(e, signal)) throw e;
+            result.end = 'stopped';
+            result.notRead = slots.slice(index + 1);
+            return result;
+          }
+        }
+        if (!there) {
+          result.end = 'not-answering';
+          result.notRead = slots.slice(index + 1);
+          return result;
+        }
+        silent = 0;
       }
     }
   }
@@ -147,7 +168,6 @@ export async function runBackup(ports: SysexPorts, types: readonly ReadableType[
  * Every slot a run did not back up, for the backup's manifest: the failed ones with why, then the ones never tried,
  * so a partial backup says what it lacks.
  */
-export function missingSlots(r: BackupResult): FailedSlot[] {
-  const why = r.end === 'stopped' ? 'not read: the backup was stopped' : 'not read: the device stopped answering';
+export function missingSlots(r: BackupResult, why = r.end === 'stopped' ? 'not read: the backup was stopped' : 'not read: the device stopped answering'): FailedSlot[] {
   return [...r.failed, ...r.notRead.map((s) => ({ ...s, reason: why }))];
 }

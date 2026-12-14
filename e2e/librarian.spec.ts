@@ -11,6 +11,14 @@ async function backUpEverything(page: Page) {
   await expect(page.getByRole('heading', { name: '64 programs backed up' })).toBeVisible();
 }
 
+type Hooks = { miditools: { demoEdit(b: number, s: number, n: string): void; demoUnplug(): void } };
+
+async function openDemo(page: Page, url = URL) {
+  await page.goto(url);
+  await page.getByRole('link', { name: 'Open Miditools Demo synth (simulated)' }).click();
+  await expect(page.getByRole('group', { name: 'Bank A' })).toBeVisible();
+}
+
 test('back up the demo synth twice, find both in the library and see the changed slot', async ({ page }) => {
   await page.goto(URL);
   await expect(page).toHaveTitle('Librarian · Miditools');
@@ -55,7 +63,7 @@ test('back up the demo synth twice, find both in the library and see the changed
   for (const box of await backups.getByRole('checkbox').all()) await box.check();
   await page.getByRole('button', { name: 'Compare the two ticked backups' }).click();
 
-  await expect(page.getByText('1 changed, 0 added, 0 empty now, 63 the same')).toBeVisible();
+  await expect(page.getByText('1 changed, 0 added, 0 empty now, 0 not in both, 63 the same')).toBeVisible();
   const changed = page.getByRole('table', { name: 'Changed slots' });
   await expect(changed.getByRole('row')).toHaveCount(2);
   await expect(changed.getByRole('row').nth(1).getByRole('cell')).toHaveText(['program A03', 'changed', 'Dark Pad', 'Night Pad']);
@@ -82,4 +90,57 @@ test('an .mtlib of another format version is refused on import', async ({ page }
   await page.locator('#import').setInputFiles({ name: 'old.mtlib', mimeType: 'application/zip', buffer: bytes });
   await expect(page.getByRole('heading', { name: 'This file can’t be imported' })).toBeVisible();
   await expect(page.getByText('This backup has format version 2; this Librarian reads version 1 only.')).toBeVisible();
+});
+
+// Slower than real time, so a 64-slot run lasts long enough to stop or unplug it halfway.
+const SLOW = '/librarian/?simspeed=0.1';
+
+test('Stop ends the run halfway, keeps what was read and moves focus to the result', async ({ page }) => {
+  await openDemo(page, SLOW);
+  await page.getByRole('button', { name: 'Back up everything' }).click();
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeFocused();
+  await expect(page.locator('label.slot[data-slot="A02"]')).toContainText('✓ read');
+  await page.getByRole('button', { name: 'Stop' }).click();
+  const heading = page.getByRole('heading', { name: 'Backup stopped halfway' });
+  await expect(heading).toBeFocused();
+  await expect(page.locator('.result')).toContainText(/\d+ of 64 programs read and saved in the library as a partial backup\./);
+  await nav(page, 'Library');
+  await expect(page.getByRole('table', { name: 'Backups of Miditools Demo synth' })).toContainText(/\d+ programs, \d+ not read/);
+});
+
+test('unplugging the device during a backup stops it and says so', async ({ page }) => {
+  await openDemo(page, SLOW);
+  await page.getByRole('button', { name: 'Back up everything' }).click();
+  await expect(page.locator('label.slot[data-slot="A02"]')).toContainText('✓ read');
+  await page.evaluate(() => (window as unknown as Hooks).miditools.demoUnplug());
+  await expect(page.getByRole('heading', { name: 'Device unplugged' })).toBeFocused();
+  await expect(page.locator('.result')).toContainText('The device was disconnected during the backup, so it stopped.');
+  await nav(page, 'Devices');
+  await expect(page.getByRole('table', { name: 'Devices' })).not.toContainText('Miditools Demo synth (simulated)');
+});
+
+test('export a backup as .mtlib, import it back, compare it with itself, then delete the copy', async ({ page }) => {
+  await openDemo(page);
+  await backUpEverything(page);
+  await nav(page, 'Library');
+  const backups = page.getByRole('table', { name: 'Backups of Miditools Demo synth' });
+  const [download] = await Promise.all([page.waitForEvent('download'), backups.getByRole('button', { name: 'Export .mtlib' }).click()]);
+  expect(download.suggestedFilename()).toMatch(/^Miditools Demo synth .+\.mtlib$/);
+  const path = await download.path();
+  await page.locator('#import').setInputFiles(path!);
+  await expect(backups.getByRole('row')).toHaveCount(3);
+  for (const box of await backups.getByRole('checkbox').all()) await box.check();
+  await page.getByRole('button', { name: 'Compare the two ticked backups' }).click();
+  // The same 64 slots, the same data.
+  await expect(page.getByText('0 changed, 0 added, 0 empty now, 0 not in both, 64 the same')).toBeVisible();
+
+  await nav(page, 'Library');
+  await backups.getByRole('row').nth(1).getByRole('button', { name: 'Delete…' }).click();
+  await expect(page.getByText('Delete this backup? It can’t be undone.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Keep it' })).toBeFocused();
+  await page.getByRole('button', { name: 'Keep it' }).click();
+  await expect(backups.getByRole('row')).toHaveCount(3);
+  await backups.getByRole('row').nth(1).getByRole('button', { name: 'Delete…' }).click();
+  await page.getByRole('button', { name: 'Delete for good' }).click();
+  await expect(backups.getByRole('row')).toHaveCount(2);
 });
