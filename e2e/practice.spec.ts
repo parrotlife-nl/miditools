@@ -123,6 +123,35 @@ test('drums on channel 10 get lanes and a per-voice table with General MIDI name
   await expect(panel.locator('#take-notes')).toHaveText('100%');
 });
 
+test('keyboard focus on a groove strip zone stays when the take is judged again', async ({ page }) => {
+  await page.goto(URL);
+  await open(page, 'drum-groove-flams-crosstalk.mid');
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  const strip = page.locator('#take-groove-strip');
+  await expect(strip).toBeVisible();
+  // The strip's one zone in the tab order, then one step on (the strip's roving keys), so focus is not just the tab stop.
+  await strip.locator('.zone[tabindex="0"]').focus();
+  await page.keyboard.press('ArrowRight');
+  const focusedKey = () => page.evaluate(() => (document.activeElement instanceof SVGElement && document.activeElement.closest('#take-groove-strip') ? (document.activeElement.dataset.key ?? null) : null));
+  const key = await focusedKey();
+  expect(key).not.toBeNull();
+  await strip.evaluate((el) => ((el as unknown as { mark: boolean }).mark = true));
+  // Strictness changes without moving focus (as a render from a hub status change would): the take is judged again.
+  for (const s of ['strict', 'relaxed']) {
+    await page.locator('#strictness').evaluate((el, v) => {
+      (el as HTMLSelectElement).value = v;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }, s);
+    await expect(page.locator('#strictness')).toHaveValue(s);
+    expect(await focusedKey()).toBe(key);
+    await expect(page.locator('.mt-groove')).toHaveCount(1);
+    await expect(page.locator('#take-groove')).toHaveCount(1);
+    // The same strip, updated, not a new one.
+    expect(await strip.evaluate((el) => (el as unknown as { mark?: boolean }).mark === true)).toBe(true);
+  }
+});
+
 test('unplugging the input mid-take stops it without judging', async ({ page }) => {
   await page.goto(URL);
   await open(page, 'scale-late.mid');

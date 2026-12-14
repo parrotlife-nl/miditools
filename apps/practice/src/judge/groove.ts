@@ -88,8 +88,12 @@ export function grooveSteps(result: TakeResult, options: { grid?: Subdivision; m
     let v = byKey.get(n.expected.key);
     if (!v) byKey.set(n.expected.key, (v = Array.from({ length: count }, () => [])));
     if (n.offsetMs === null) continue;
-    // A note just before the next bar's 1 rounds to that step: it anticipates the downbeat.
-    const step = Math.round(quartersIn(n.expected.beatPos, meterOf(n.expected.bar)) * perQuarter) % count;
+    // The nearest step, the next bar's 1 included: a note just before it anticipates the downbeat, step 1 of the
+    // strip. That 1 ends the note's own bar, which in a shorter bar comes before the strip's end.
+    const m = meterOf(n.expected.bar);
+    const x = quartersIn(n.expected.beatPos, m) * perQuarter;
+    const near = Math.round(x);
+    const step = ((m.count * 4) / m.unit) * perQuarter - x <= Math.abs(x - near) + EPS ? 0 : near;
     v[step].push(n.offsetMs);
   }
   const voices = [...byKey.entries()]
