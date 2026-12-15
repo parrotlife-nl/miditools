@@ -102,3 +102,34 @@ export const ORIGIN_LABEL: Record<FactOrigin, string> = {
   mine: 'My device',
   none: 'Nothing yet',
 };
+
+/** One line of the verification summary: a section, where it comes from, its statuses (strongest first) and its sources. */
+export interface SectionSummary {
+  section: ProfileSection;
+  origin: FactOrigin;
+  statuses: VerificationStatus[];
+  sources: ProfileSource[];
+}
+
+export interface VerificationSummary {
+  /** The weakest status of any section with data: the device is only as checked as its least checked part. */
+  overall: VerificationStatus;
+  sections: SectionSummary[];
+}
+
+/**
+ * The device page's verification summary over `sections`, in that order. A section with data but no source counts as
+ * untested (the page shows it as "No source given"); a section with nothing in it has nothing to verify and is left out
+ * of the overall status.
+ */
+export function verificationSummary(p: DeviceProfile, sections: readonly ProfileSection[], mine = false): VerificationSummary {
+  const lines = sections.map((section): SectionSummary => {
+    const pv = sectionProvenance(p, section, mine);
+    return { section, origin: pv.origin, statuses: pv.statuses, sources: pv.sources };
+  });
+  const weakest = lines
+    .filter((l) => l.origin !== 'none')
+    .map((l) => (l.statuses.length ? STATUS_ORDER.indexOf(l.statuses[l.statuses.length - 1]) : STATUS_ORDER.indexOf('untested')));
+  // Identity always has data, so a profile always has at least one line to judge; none at all would be untested too.
+  return { overall: STATUS_ORDER[weakest.length ? Math.max(...weakest) : STATUS_ORDER.indexOf('untested')], sections: lines };
+}

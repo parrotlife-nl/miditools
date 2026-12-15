@@ -26,6 +26,13 @@ test('browse, search, open a device and read where its facts come from', async (
   const bd = controls.getByRole('group', { name: 'Bass drum' });
   await expect(bd.getByRole('row').filter({ hasText: 'BD Tune' }).getByRole('cell').nth(1)).toHaveText('CC 20');
 
+  // The summary under the title: the weakest section sets the overall status (Storage is untested, Identity has no source).
+  const summary = page.getByRole('region', { name: 'Verification summary' });
+  await expect(summary.locator('.vsum-overall .status')).toHaveText('Untested');
+  await expect(summary.locator('li[data-section="identity"]')).toContainText('No source given');
+  await expect(summary.locator('li[data-section="triggers"] .status')).toHaveText('Community data, not checked');
+  await expect(summary.locator('li[data-section="storage"] .status')).toHaveText('Untested');
+
   // Sources, each with its verification status.
   const sources = page.getByRole('table', { name: 'Sources' });
   await expect(sources.getByRole('row').filter({ hasText: 'MIDAS, checked on the unit' })).toContainText('Checked on hardware');
@@ -36,6 +43,42 @@ test('browse, search, open a device and read where its facts come from', async (
   // Back to the list keeps the search.
   await page.getByRole('link', { name: '← All devices' }).click();
   await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveValue('tr8s');
+});
+
+test('the device page opens with its verification summary; Test on the device and the SysEx sandbox come before Contribute', async ({ page }) => {
+  const ext = JSON.parse(readFileSync(new URL('../profiles/extensions/Roland/TB-3.mtdevice', import.meta.url), 'utf8')) as { sources: { source: string }[] };
+  const src = (i: number) => ext.sources[i].source;
+  await page.goto('/profiles/#/device/tb3');
+  await expect(page.getByRole('heading', { level: 1, name: 'Roland TB-3' })).toBeVisible();
+
+  const summary = page.getByRole('region', { name: 'Verification summary' });
+  await expect(summary.locator('.vsum-overall')).toHaveText('Overall, as its least checked section: Untested How this is checked');
+  const lines = await summary.locator('li').evaluateAll((lis) => lis.map((li) => [...li.children].map((c) => c.textContent).join(' | ')));
+  expect(lines).toEqual([
+    `Identity | From documentation | ${src(4)}`,
+    `Voices | From documentation | ${src(1)}`,
+    'CCs and NRPNs | Community data, not checked | MIDI Guide (profiles/midi-guide/source.json)',
+    'Note map | Nothing yet',
+    'Programs | Nothing yet',
+    'Engine | Checked on hardware | From documentation | MIDAS device profile tb3.json, from the Roland TB-3 MIDI Implementation v1.10; MIDAS, checked on the unit',
+    `Sequencer | From documentation | ${src(5)}`,
+    `Storage | From documentation | Untested | Librarian proposal §7.2; ${src(4)}`,
+    'Timing | Checked on hardware | MIDAS, checked on the unit',
+  ]);
+
+  // The summary comes before every table; the test panel and the sandbox after Notes, before Contribute.
+  const order = await page.locator('article.device > *').evaluateAll((els) => els.map((e) => e.id || e.getAttribute('aria-label') || e.tagName.toLowerCase()));
+  expect(order).toEqual(['header', 'Verification summary', 'sec-identity', 'sec-voices', 'sec-controls', 'sec-triggers', 'sec-programs', 'sec-engine', 'sec-sequencer', 'sec-storage', 'sec-timing', 'sec-sources', 'sec-notes', 'sec-test', 'sec-sandbox', 'sec-contribute']);
+  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button')).toHaveText(['Identity', 'Voices', 'CCs and NRPNs', 'Note map', 'Programs', 'Engine', 'Sequencer', 'Storage', 'Timing', 'Sources', 'Notes', 'Test on the device', 'SysEx sandbox', 'Contribute']);
+
+  // How this is checked goes to Sources; a section's name goes to that section; the device link stays as it is.
+  await summary.getByRole('button', { name: 'How this is checked' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Sources', exact: true })).toBeFocused();
+  await summary.getByRole('button', { name: 'Storage', exact: true }).click();
+  await expect(page.locator('#sec-storage-h')).toBeFocused();
+  await expect(page).toHaveURL(/\/profiles\/#\/device\/tb3$/);
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'SysEx sandbox' }).click();
+  await expect(page.locator('#sec-sandbox-h')).toBeFocused();
 });
 
 test('CCs are grouped under their MIDI Guide section', async ({ page }) => {

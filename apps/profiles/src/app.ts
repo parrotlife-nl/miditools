@@ -6,7 +6,7 @@ import { createScheduler, download, extensionFromProfile, formatBytes, GENERAL_M
 import type { DeviceExtension, DeviceProfile, DeviceType, ProfileIndex, ProfileLoader, Scheduler, VerificationStatus } from '@miditools/core';
 import { exportReminderBanner, h, mountStorageView } from '@miditools/ui';
 import { contributePanel } from './contribute-panel';
-import { devicePage, SECTION_NAV, sectionId, statusBadge, type MinePage } from './device';
+import { devicePage, focusSection, SECTION_NAV, statusBadge, type MinePage } from './device';
 import { DeviceEditor } from './editor';
 import { deleteMyDevice, fromBuiltIn, listMyDevices, loadMyDevice, MyDeviceVersionError, newKey, renameMyDevice, resolveMyDevice, rowsOrigin, saveEdit, saveMyDevice, type MyDevice, type MyDeviceList } from './mine';
 import { allDevicesZip, minePage, type MineFocus, type MinePage as MinePageHandle } from './mine-page';
@@ -17,13 +17,6 @@ import { TestPanel } from './test-panel';
 
 const TITLE = 'Profiles · Miditools';
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-/** Brings a section into view and moves focus to its heading (tabindex -1), so keyboard reading continues there. */
-function focusSection(s: Parameters<typeof sectionId>[0]): void {
-  const heading = document.getElementById(`${sectionId(s)}-h`);
-  heading?.scrollIntoView();
-  heading?.focus({ preventScroll: true });
-}
 
 export class App {
   private index: ProfileIndex | null = null;
