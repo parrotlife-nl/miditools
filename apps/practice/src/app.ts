@@ -778,6 +778,7 @@ export class App {
     if (!this.song || this.mode !== 'notes') return;
     this.wait = on;
     if (on) this.loopOn = false;
+    this.homeAt = null;
     this.render();
   }
 
@@ -795,14 +796,26 @@ export class App {
   }
 
   /**
-   * Home: the views go back to where the next take starts (bar 1, or the loop's first bar). The marks of the last
-   * take are of another stretch when the loop changed since, so they are cleared from the main view then; the take
-   * panel keeps its result. The strip's playhead shows only during a take, so it has nothing to move.
+   * The views leave out the last take's marks: Home put them where another take starts, and the take's marks (a
+   * loop's passes shifted along) belong to the stretch it played. Only the drawing: the take stays judged as it was.
+   */
+  private get restPlain(): boolean {
+    return this.homeAt !== null && this.homeAt !== this.transport.restPosition;
+  }
+
+  /** The frame the views draw while no take runs, at piece time `now`. */
+  private restFrame(now: number, from: number, to: number) {
+    return this.restPlain ? this.transport.partFrame(now, from, to) : this.transport.frame(now, from, to);
+  }
+
+  /**
+   * Home: the views go back to where the next take starts (bar 1, or the loop's first bar). The strip's playhead
+   * shows only during a take, so it has nothing to move. The judged take, its panel and a later re-judge stay as
+   * they are.
    */
   private home() {
     if (this.transport.running || !this.song) return;
     const at = this.loopsNext() ? this.loopSpan(this.loopRange()).start : 0;
-    if (at !== this.transport.restPosition) this.transport.showPart(this.viewNotes);
     this.homeAt = at;
     this.homeScroll = true;
     this.paint();
@@ -1385,10 +1398,12 @@ export class App {
     if (score) {
       const now = this.transport.running ? this.transport.position(this.clock.now()) : this.restAt;
       this.paintHead(now);
-      const loop = this.transport.setup?.loop ?? null;
-      const follow = this.transport.running || this.homeScroll;
+      const running = this.transport.running;
+      const loop = running || !this.restPlain ? (this.transport.setup?.loop ?? null) : null;
+      const follow = running || this.homeScroll;
       this.homeScroll = false;
-      this.notation.paint(this.transport.frame(now, -Infinity, Infinity), loop ? { start: loop.start, end: loop.end } : null, follow);
+      const frame = running ? this.transport.frame(now, -Infinity, Infinity) : this.restFrame(now, -Infinity, Infinity);
+      this.notation.paint(frame, loop ? { start: loop.start, end: loop.end } : null, follow);
       return;
     }
     const w = this.els.main.clientWidth;
@@ -1408,7 +1423,7 @@ export class App {
     const look = this.lookAheadS * 1000;
     const now = this.transport.running ? this.transport.position(this.clock.now()) : this.restAt - look * 0.1;
     this.paintHead(now);
-    const frame = this.transport.frame(now, now - 2000, now + look);
+    const frame = this.transport.running ? this.transport.frame(now, now - 2000, now + look) : this.restFrame(now, now - 2000, now + look);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     draw(ctx, w, hgt, frame, { columns: this.columns, lookAheadMs: look, drums: !!this.song && this.drums, laneNames: this.laneNames, palette: this.palette });
   }

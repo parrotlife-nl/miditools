@@ -302,6 +302,7 @@ type Hook = {
   running(): boolean;
   started(): number;
   restAt(): number;
+  summary(): { score: number | null } | null;
 };
 const hook = <T>(page: Page, f: (h: Hook) => T) => page.evaluate(`(${f.toString()})(window.__practice)`) as Promise<T>;
 
@@ -601,4 +602,74 @@ test('Home takes the falling notes back to where the next take starts; on the st
   expect(await restAt()).toBe(1920);
   await page.keyboard.press('Home');
   expect(await restAt()).toBe(1920);
+});
+
+test('Home leaves a judged take alone: a strictness change after it re-judges the take as before', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(URL);
+  await open(page, 'scale-late.mid');
+  await useTake(page, 'scale-late.take.mid');
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  const panel = page.getByRole('complementary', { name: 'Take' });
+  await expect(panel.locator('#take-score')).toHaveText('70');
+  // Bar 2 chosen: the next take starts elsewhere than this one did, so Home moves the views.
+  await page.locator('#overview').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#loop-range')).toHaveText('bar 2');
+  await page.locator('#main').click();
+  await page.keyboard.press('Home');
+  expect(await hook(page, (h) => h.restAt())).toBe(1920);
+  // Strict and back to Normal: the same take judged again, so the same score as before Home.
+  await page.locator('#strictness').selectOption('strict');
+  await page.locator('#strictness').selectOption('normal');
+  await expect(panel.locator('#take-score')).toHaveText('70');
+  expect(await hook(page, (h) => h.summary()?.score)).toBe(70);
+  expect(errors).toEqual([]);
+});
+
+test('Home after a loop keeps its passes through a strictness change', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(URL);
+  await open(page, 'scale-late.mid');
+  await page.locator('#overview').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#loop-range')).toHaveText('bar 2');
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  await expect.poll(() => hook(page, (h) => h.passes().length), { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  const passes = (await hook(page, (h) => h.passes())).length;
+  await expect(page.locator('#take-passes')).toBeVisible();
+  // Loop off: the next take starts at bar 1, the loop started at bar 2.
+  await page.keyboard.press('l');
+  await page.keyboard.press('Home');
+  expect(await hook(page, (h) => h.restAt())).toBe(0);
+  await page.locator('#strictness').selectOption('strict');
+  expect((await hook(page, (h) => h.passes())).length).toBe(passes);
+  await expect(page.locator('#take-passes')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('W after Home: Wait turns the loop off, so the views go back to where the last take started', async ({ page }) => {
+  await page.goto(URL);
+  // scale-late: bar 2 starts at 1920 ms (125 BPM, 4/4).
+  await open(page, 'scale-late.mid');
+  await page.locator('#overview').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#loop-range')).toHaveText('bar 2');
+  await page.locator('#main').click();
+  await page.keyboard.press('Home');
+  expect(await hook(page, (h) => h.restAt())).toBe(1920);
+  await page.keyboard.press('w');
+  await expect(page.locator('#wait')).toBeChecked();
+  await expect(page.locator('#loop')).not.toBeChecked();
+  // No take yet: the next one, in wait mode, starts at bar 1.
+  expect(await hook(page, (h) => h.restAt())).toBe(0);
 });
