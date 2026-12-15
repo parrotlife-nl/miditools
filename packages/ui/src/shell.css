@@ -76,8 +76,8 @@
   flex: none; box-sizing: content-box; height: var(--notice-h); overflow: hidden;
   background: var(--frame-1); border-bottom: 1px solid var(--line);
 }
-/* Nothing shown in it (no children, or only hidden or empty ones): no bar. A notice is an element; one line, stacking
-   is showNotice's. */
+/* Nothing shown in it (no children, or only hidden or empty ones): no bar. A notice is an element; showNotice keeps one
+   at a time. */
 .mt-shell-notice:not(:has(> :not([hidden]):not(:empty))) { display: none; }
 
 /* Tabs above the main area below 1100px. */
