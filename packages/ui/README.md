@@ -80,6 +80,7 @@ shell.dispose();                                   // removes the shell and its 
 - Playwright: the status bar is `#status`, its message `#status-message` (`role="status"`, `data-error` on errors);
   each panel is its `id` (default `mt-shell-left` / `mt-shell-right`) with `data-collapsed` when collapsed, and its
   buttons are found by role and name (`Hide Voices`, `Show Voices`). `e2e/ui-shell.spec.ts` checks the geometry.
+- The shell has two `role="status"` regions, the notice (`#notice`) and the message (`#status-message`), so `getByRole('status')` without a name is ambiguous: use those ids.
 
 ## Storage view and export reminders (`src/storage.ts`)
 
