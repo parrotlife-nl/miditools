@@ -87,7 +87,7 @@ export const HIDDEN_STATE: StateMessage = {
 
 /** The generic hint per test; a device profile adds lines for that device (hints.ts). */
 export const DEVICE_HINTS: Readonly<Record<TestId, string>> = {
-  'self-test': 'Needs a loopback: a MIDI cable from your interface’s MIDI out to its own MIDI in. Without one, choose “Simulated loopback” to see how it works.',
+  'self-test': 'Needs a loopback: a MIDI cable from your interface’s MIDI out to its own MIDI in. Without one, try the demo loopback to see how it works.',
   'clock-stability': 'Set the device to send MIDI clock and start its transport. Enter the tempo set on the device to also measure tempo accuracy.',
   'clock-follow': 'Set the device to follow external clock (sync in: MIDI or USB) and play a pattern with a note on every 16th (or every beat) sent to its MIDI out.',
   'round-trip': 'Use a loopback cable on your interface, or a device with MIDI thru or soft thru switched on in the chain.',

@@ -155,7 +155,7 @@ describe('grooveSteps on a part', () => {
   });
 });
 
-describe('grooveSteps for a whole part (a keys part in Timing mode): one row', () => {
+describe('grooveSteps for a whole part (a keys part in Groove mode): one row', () => {
   // Keys: no crosstalk filter.
   const keys = { drums: false, precisionFloorMs: 0, barStarts: [0, BAR, 2 * BAR] };
 

@@ -4,6 +4,7 @@
  * - apps import packages, never another app; nothing imports from an app or the start page;
  * - across areas, code imports a package by its bare name (`@miditools/core`), never a file inside it
  *   (`@miditools/core/...` or a relative path into another package, app or the start page); only tests use tests/.
+ *   The one exception is a stylesheet a package exports on its own (PACKAGE_STYLES).
  * And Core spec §4.1: nothing outside packages/core/src/midi/ touches Web MIDI.
  */
 import { describe, expect, test } from 'vitest';
@@ -19,6 +20,11 @@ const PACKAGES = subdirs('packages');
 const APPS = subdirs('apps');
 /** Which packages each package may import (Core spec §3); a package missing here may import none. */
 const PACKAGE_DEPS: Record<string, string[]> = { core: [], notation: ['core'], ui: ['core'] };
+/**
+ * Stylesheets a tool imports by path. ui's base rules can't load with the tokens while tools still carry their own
+ * copies of those classes, so each tool imports them when it switches.
+ */
+const PACKAGE_STYLES: Record<string, string[]> = { ui: ['base.css'] };
 
 /** Area of a repository path: 'core' | 'notation' | 'ui' | 'app:<name>' | top-level folder name. */
 function areaOf(path: string): string {
@@ -46,7 +52,7 @@ function violations(from: string, spec: string): string[] {
   let target: string | null = null;
   if (spec.startsWith('@miditools/')) {
     const [, name, ...rest] = spec.split('/');
-    if (rest.length) out.push(`deep import ${spec}: import from @miditools/${name} instead`);
+    if (rest.length && !(rest.length === 1 && PACKAGE_STYLES[name]?.includes(rest[0]))) out.push(`deep import ${spec}: import from @miditools/${name} instead`);
     if (!PACKAGES.includes(name)) out.push(`unknown package ${spec}`);
     target = name;
   } else if (spec.startsWith('.')) {
@@ -112,6 +118,9 @@ describe('dependency rules (Core spec §3)', () => {
     expect(violations('apps/score/src/a.ts', '../../practice/src/b')).not.toHaveLength(0);
     expect(violations('packages/core/src/a.ts', '../../../../apps/score/src/app')).not.toHaveLength(0);
     expect(violations('apps/score/src/a.ts', '@miditools/notation')).toEqual([]);
+    expect(violations('apps/score/src/a.ts', '@miditools/ui/base.css')).toEqual([]);
+    expect(violations('apps/score/src/a.ts', '@miditools/ui/tokens.css')).toHaveLength(1);
+    expect(violations('apps/score/src/a.ts', '@miditools/core/base.css')).toHaveLength(1);
     expect(violations('packages/notation/src/a/b.ts', '../model/score')).toEqual([]);
     expect(violations('packages/notation/tests/a.test.ts', '../../../tests/helpers')).toEqual([]);
     expect(violations('packages/notation/src/a.ts', '../../../tests/helpers')).not.toHaveLength(0);

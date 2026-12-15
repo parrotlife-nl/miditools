@@ -33,16 +33,16 @@ export interface SimulatedRig {
   configure(settings: TestSettings): void;
 }
 
-/** Port names, as shown in the port pickers. */
+/** Port names, as shown in the port pickers (UI conventions §3.6). */
 export const SIMULATED_PORT_NAMES = {
-  clock: 'Simulated clock (master)',
-  loopback: 'Simulated loopback',
-  follower: 'Simulated follower',
-  driftA: 'Simulated drift pair A',
-  driftB: 'Simulated drift pair B',
-  driftMerged: 'Simulated drift pair A+B (merged)',
-  driftClockIn: 'Simulated drift pair (clock in)',
-  coarse: 'Simulated coarse loopback (1 ms)',
+  clock: 'Clock master (simulated)',
+  loopback: 'Loopback (simulated)',
+  follower: 'Follower (simulated)',
+  driftA: 'Drift pair A (simulated)',
+  driftB: 'Drift pair B (simulated)',
+  driftMerged: 'Drift pair A+B merged (simulated)',
+  driftClockIn: 'Drift pair clock in (simulated)',
+  coarse: 'Coarse loopback, 1 ms (simulated)',
 } as const;
 
 export function createSimulatedRig(clock: TimerClock, options: SimulatedRigOptions = {}): SimulatedRig {
@@ -86,7 +86,7 @@ export function createSimulatedRig(clock: TimerClock, options: SimulatedRigOptio
   const drift = createDriftPair({
     clock,
     id: 'sim-drift',
-    name: 'Simulated drift pair',
+    name: 'Drift pair',
     bpm,
     a: { offset: { kind: 'normal', mean: 1, sd: 0.2 } },
     b: { offset: { kind: 'normal', mean: 2.5, sd: 0.3 }, tempoErrorPpm: 50 },

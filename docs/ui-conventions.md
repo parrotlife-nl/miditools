@@ -302,7 +302,7 @@ The components (buttons, pressed state, segmented control, chip, badge, verdict,
 
 - Pressed means `aria-pressed="true"`; there is no `.on` class.
 - A segmented control is a `role="group"` with an `aria-label`; a removable chip's `×` has `aria-label="Remove <name>"`.
-- The focus ring is defined once, in `tokens.css`.
+- The focus ring is defined once, in `packages/ui/src/base.css`.
 
 Popovers (Open, Export, ⚙, MIDI, tool switcher): one open at a time, close on Esc and outside click, return focus to their button; their look is in `DESIGN.md`.
 
@@ -427,7 +427,7 @@ Effort: **S** under a day, **M** one to three days, **L** more. Priority: **P1**
 | --- | --- | --- | --- |
 | 1 | App shell: app bar with tool switcher, status bar, panel headers with collapse, `[`/`]` keys (`mountAppShell`) | M | P1 |
 | 2 | MIDI chip and popover (§3.2) over `MidiHub`, with `Use MIDI devices`, optgroups, refused / no-Web-MIDI / no-devices states; never asks when a simulated port is picked | M | P1 |
-| 3 | Base CSS in `tokens.css`: focus ring, `.btn` family, `.seg`, `.chip`, `.badge`, `.verdict`, `kbd`, the tokens `DESIGN.md` adds (§6) | S | P1 |
+| 3 | The tokens `DESIGN.md` adds (§6) in `tokens.css`; base CSS in `base.css` inside `@layer mt-base`: focus ring, `.btn` family, `.seg`, `.chip`, `.badge`, `.verdict`, `kbd`. A tool imports `base.css` in its switch PR, so nothing changes in a tool before it switches; after the last switch `packages/ui` imports it for all | S | P1 |
 | 4 | State card and notice bar (`stateCard`, `showNotice`) | S | P1 |
 | 5 | Shortcut overlay and a key registry each tool fills (`registerKeys`), which also feeds titles, `aria-keyshortcuts` and the status-bar hints | M | P2 |
 | 6 | Open popover (file, shelf, reopen) and Export menu (`openMenu`, `exportMenu`), page-wide drop target (`acceptDrop`) | M | P2 |

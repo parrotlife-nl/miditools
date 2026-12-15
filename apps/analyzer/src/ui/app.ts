@@ -49,7 +49,7 @@ const PROJECT_MAX_BYTES = 100e6;
 function deniedHelp(error: string): string {
   if (/site permission add-on/i.test(error))
     return 'Firefox found no MIDI device, so it did not offer access. Connect and switch on your device, quit Firefox completely, start it again and try again. Or use Chrome or Edge.';
-  return `MIDI access was refused${error ? ` (${error})` : ''}. Chrome/Edge: click the icon left of the address and allow MIDI. Firefox: Add-ons and themes → Site permissions, remove this site, reload and try again.`;
+  return 'Allow MIDI devices for this site: click the icon left of the address bar, then press Use MIDI devices again. In Firefox, the add-on asks first.';
 }
 
 export class App {
@@ -262,9 +262,6 @@ export class App {
     });
     b.clockPick.addEventListener('change', () => this.setOptions({ clockPort: b.clockPick.value || null }));
     b.inputs.append(b.inputsSummary, b.inputsList);
-    b.inputs.addEventListener('toggle', () => {
-      if (b.inputs.open && this.inputs.status === 'idle') void this.inputs.request().then(() => this.renderBar());
-    });
     b.windows = WINDOWS.map(([w, label, title]) => {
       const btn = h('button', { class: 'seg', title, 'aria-pressed': String(this.options.window === w) }, label);
       btn.addEventListener('click', () => this.setWindow(w));
@@ -337,14 +334,22 @@ export class App {
         cb.addEventListener('change', () => void this.inputs.setSelected(p.id, cb.checked).then(() => this.renderBar()));
         list.append(h('div', { class: 'inrow' }, cb, h('label', { for: id }, p.name), p.connected ? '' : h('span', { class: 'warnword' }, 'unplugged')));
       }
+      // Only this button asks for MIDI permission: opening the list or ticking the demo never does (ui-conventions §3.2).
+      const ask = (label: string) => {
+        const btn = h('button', { class: 'btn small', type: 'button', disabled: st === 'requesting' }, st === 'requesting' ? 'Asking…' : label);
+        btn.addEventListener('click', () => void this.inputs.request().then(() => this.renderBar()));
+        return btn;
+      };
       if (st === 'idle' || st === 'requesting')
-        list.append(h('p', { class: 'lbl' }, st === 'requesting' ? 'Waiting for MIDI permission…' : 'Opening this list asks for MIDI access to show your devices.'));
+        list.append(
+          h('p', { class: 'lbl' }, h('strong', {}, 'Connect your devices')),
+          h('p', { class: 'lbl' }, 'The browser asks once before this page may use MIDI devices.'),
+          h('p', { class: 'lbl' }, 'Firefox asks you to add a site-permission add-on for MIDI.'),
+          ask('Use MIDI devices'),
+        );
       else if (st === 'unsupported') list.append(h('p', { class: 'lbl' }, 'This browser has no Web MIDI; only the demo sequencer is offered.'));
-      else if (st === 'denied') {
-        const retry = h('button', { class: 'btn small' }, 'Try again');
-        retry.addEventListener('click', () => void this.inputs.request().then(() => this.renderBar()));
-        list.append(h('p', { class: 'lbl warnword' }, 'MIDI access was refused.'), retry);
-      }
+      else if (st === 'denied')
+        list.append(h('p', { class: 'lbl' }, h('strong', { class: 'warnword' }, 'MIDI access was refused')), h('p', { class: 'lbl' }, deniedHelp(this.inputs.error)), ask('Ask again'));
     }
     const selected = ports.filter((p) => p.selected);
     b.inputsSummary.textContent = selected.length ? `Inputs (${selected.length})` : 'Inputs';
@@ -430,7 +435,7 @@ export class App {
         node: () => h('p', {}, h('strong', {}, 'This browser has no Web MIDI. '), 'Live analysis of your gear needs Chrome, Edge or Firefox on a computer (Safari, iPhone and iPad do not offer it). The demo sequencer and MIDI files work here.'),
       });
     else if (st === 'denied')
-      parts.push({ key: 'denied', node: () => h('p', {}, h('strong', { class: 'warnword' }, 'MIDI access refused. '), deniedHelp(this.inputs.error), ' ', action('Try again', () => void this.inputs.request().then(() => this.renderBar()))) });
+      parts.push({ key: 'denied', node: () => h('p', {}, h('strong', { class: 'warnword' }, 'MIDI access was refused. '), deniedHelp(this.inputs.error), ' ', action('Ask again', () => void this.inputs.request().then(() => this.renderBar()))) });
     for (const p of unplugged)
       parts.push({ key: `gone:${p.id}`, node: () => h('p', {}, h('strong', { class: 'warnword' }, `${p.name} is unplugged. `), 'The other inputs keep running; it rejoins when you plug it back in.') });
     if (this.clockLost(source))
