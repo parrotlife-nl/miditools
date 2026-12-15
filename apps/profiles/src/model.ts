@@ -36,6 +36,13 @@ export const STATUS_LABEL: Record<VerificationStatus, string> = {
   community: 'Community data, not checked',
   untested: 'Untested',
 };
+/** The Verification filter keeps a device with any fact of a status, so its choices say "has", unlike the one overall chip. */
+export const FILTER_LABEL: Record<VerificationStatus, string> = {
+  hardware: 'Has facts checked on hardware',
+  documentation: 'Has facts from documentation',
+  community: 'Has community data, not checked',
+  untested: 'Has untested facts',
+};
 export const KNOWN_LABEL: Record<KnownKey, string> = {
   notes: 'Notes',
   controls: 'CCs',
