@@ -140,6 +140,12 @@ test('round trips on two setups: compare and export the comparison', async ({ pa
   const exported = JSON.parse(readFileSync(await file.path(), 'utf8'));
   expect(exported).toMatchObject({ kind: 'timing-comparison' });
   expect(exported.runs.map((r: { setupName: string }) => r.setupName).sort()).toEqual(['My setup', 'Through the hub']);
+
+  // The exported file reads back in: the same two runs, both already here, and the comparison opens again.
+  await page.locator('#import-file').setInputFiles(await file.path());
+  await expect(page.locator('#flash')).toContainText('Imported 2 runs (all already here)');
+  await expect(compare.locator('table.compare-table thead')).toContainText('A · My setup');
+  await expect(compare.locator('table.compare-table thead')).toContainText('B · Through the hub');
   expect(errors).toEqual([]);
 });
 

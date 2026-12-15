@@ -855,8 +855,9 @@ export class App {
     this.setupEdits++;
     this.runIndex = [];
     this.shown = null;
-    if (this.view === 'runs') await this.loadEntries();
+    // Saved first: until it lands, a reload must wait (savesPending), or it would switch away from the new setup.
     await this.persistSetup(s, true);
+    if (this.view === 'runs') await this.loadEntries();
     this.render();
     // A new setup wants a name.
     const name = document.getElementById('setup-name') as HTMLInputElement | null;

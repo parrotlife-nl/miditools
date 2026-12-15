@@ -18,13 +18,29 @@ async function settle() {
   for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 0));
 }
 
-test('New stays on the new setup when another setup is written while its save is queued', async () => {
+async function newSetupRace(fromRuns: boolean) {
   const app = new App();
   const root = document.createElement('div');
   document.body.append(root);
   await app.init(root);
   await settle();
-  const page = app as unknown as { setup: { id: string; name: string }; createSetup(): Promise<void> };
+  const page = app as unknown as {
+    setup: { id: string; name: string };
+    createSetup(): Promise<void>;
+    openRuns(): Promise<void>;
+    loadEntries(): Promise<void>;
+  };
+  // From the run list, New also loads the list; held open here so the other write and its reload land meanwhile.
+  let release = () => {};
+  if (fromRuns) {
+    await page.openRuns();
+    const load = page.loadEntries.bind(app);
+    const held = new Promise<void>((r) => (release = r));
+    page.loadEntries = async () => {
+      await held;
+      await load();
+    };
+  }
   const first = page.setup.id;
 
   // As after a round trip: the run's measurement is written to the first setup while New is being saved.
@@ -34,6 +50,8 @@ test('New stays on the new setup when another setup is written while its save is
   await updateSetup(first, (s) => {
     s.roundTripMs = 2.95;
   });
+  await settle();
+  release();
   await made;
   await settle();
 
@@ -42,4 +60,8 @@ test('New stays on the new setup when another setup is written while its save is
   const list = await listSetups();
   expect(list.current).toBe(newId);
   expect(list.setups.find((s) => s.id === first)?.roundTripMs).toBe(2.95);
-});
+}
+
+test('New stays on the new setup when another setup is written while its save is queued', () => newSetupRace(false));
+
+test('… also from the run list, where New loads the list too', () => newSetupRace(true));
