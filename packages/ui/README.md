@@ -48,6 +48,7 @@ shell.setFacts([['Floor ', { num: '0.005' }, ' ms'], aboutLink]); // { num } is 
 shell.setKeys([['Space', 'play'], ['R', 'record']]);
 shell.setPanelTitle('right', 'Shelf');             // a panel whose content switches says which
 shell.setCollapsed('left', true);                  // shell.collapsed('left')
+shell.reveal('right');                             // after filling a panel: opens it, or selects its tab below 1100px
 shell.setNavigationLocked(true);                   // during a restore: switcher, home and view links disabled
 shell.dispose();                                   // removes the shell and its document and matchMedia listeners
 ```

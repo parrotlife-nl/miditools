@@ -104,6 +104,11 @@ export interface AppShell {
   setPanelTitle(side: ShellSide, title: string): void;
   collapsed(side: ShellSide): boolean;
   setCollapsed(side: ShellSide, collapsed: boolean): void;
+  /**
+   * Brings a panel into view after the tool put something in it (Export, Shelf, About): it opens a collapsed panel,
+   * and below 1100px it selects the panel's tab. Focus moves as `[`/`]` move it.
+   */
+  reveal(side: ShellSide): void;
   /** During a restore the links away from the page are disabled (ui-conventions §2.2). */
   setNavigationLocked(locked: boolean): void;
   readonly test: ShellTestHook;
@@ -419,12 +424,13 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
     }
     if (!side || !panels[side]) return;
     e.preventDefault();
-    if (narrow()) {
-      // The column that holds focus is about to be hidden: the new tab takes it.
-      const shown = cols[tab]!;
-      selectTab(tab === side ? 'main' : side, shown.contains(document.activeElement));
-    }
+    if (narrow()) showTab(tab === side ? 'main' : side);
     else setCollapsed(side, !state[side]);
+  }
+  /** Below 1100px: the column that holds focus is about to be hidden, so the new tab takes it. */
+  function showTab(t: ShellTab) {
+    if (t === tab) return;
+    selectTab(t, cols[tab]!.contains(document.activeElement));
   }
   document.addEventListener('keydown', onKey);
 
@@ -475,6 +481,11 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
     },
     collapsed: (side) => (panel(side), state[side]),
     setCollapsed: (side, c) => setCollapsed(side, c),
+    reveal(side) {
+      panel(side);
+      if (narrow()) showTab(side);
+      else setCollapsed(side, false);
+    },
     setNavigationLocked(locked) {
       switcher.disabled = locked;
       if (locked) closeMenu(false);
