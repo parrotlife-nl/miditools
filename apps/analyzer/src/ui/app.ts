@@ -327,8 +327,9 @@ export class App {
     if (sig !== this.lastInputsSig) {
       this.lastInputsSig = sig;
       const list = b.inputsList;
-      // The rebuild replaces the focused button (Use MIDI devices → Ask again); keyboard users keep their place.
-      const hadFocus = document.activeElement instanceof HTMLButtonElement && list.contains(document.activeElement);
+      // The rebuild replaces the focused control (a ticked checkbox, Use MIDI devices → Ask again); keyboard users keep
+      // their place: the same checkbox by id, or the list's new button.
+      const focused = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement : null;
       list.replaceChildren();
       for (const p of ports) {
         const id = `in-${p.id.replace(/[^\w-]/g, '_')}`;
@@ -353,7 +354,7 @@ export class App {
       else if (st === 'unsupported') list.append(h('p', { class: 'lbl' }, 'This browser has no Web MIDI; only the demo sequencer is offered.'));
       else if (st === 'denied')
         list.append(h('p', { class: 'lbl' }, h('strong', { class: 'warnword' }, 'MIDI access was refused')), h('p', { class: 'lbl' }, deniedHelp(this.inputs.error)), ask('Ask again'));
-      if (hadFocus) (list.querySelector<HTMLElement>('button') ?? list.querySelector<HTMLElement>('input') ?? b.inputsSummary).focus();
+      if (focused) ((focused.id && list.querySelector<HTMLElement>(`#${CSS.escape(focused.id)}`)) || list.querySelector<HTMLElement>('button') || list.querySelector<HTMLElement>('input') || b.inputsSummary).focus();
     }
     const selected = ports.filter((p) => p.selected);
     b.inputsSummary.textContent = selected.length ? `Inputs (${selected.length})` : 'Inputs';
