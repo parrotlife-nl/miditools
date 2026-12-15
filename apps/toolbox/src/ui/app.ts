@@ -418,14 +418,14 @@ export class App {
   private onKey(e: KeyboardEvent) {
     const t = e.target as HTMLElement;
     // Text fields keep their own undo.
-    if (t.matches('input[type=text], input[type=number], textarea')) return;
+    if (t.matches('input[type=text], input[type=number], input[type=search], textarea')) return;
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     const inField = t.matches('select, input');
     if (e.defaultPrevented) return; // the roll used the key
 
     if (!mod && !e.altKey && !inField && this.centre === 'file') {
-      const act = e.key === ' ' ? () => this.togglePlay() : e.key === 'Home' ? () => this.toStart() : k === 'b' ? () => this.toggleAB() : k === 'l' ? () => this.toggleLoop() : null;
+      const act = e.key === ' ' ? () => this.togglePlay() : e.key === 'Home' ? () => this.toStart() : k === 'b' ? () => this.toggleAB() : k === 'l' ? () => this.toggleLoop() : e.key === '/' ? () => this.focusOpFilter() : null;
       if (act) {
         e.preventDefault();
         act();
@@ -636,6 +636,49 @@ export class App {
       ...notes.map((p) => h('p', { class: 'lbl devnote' }, h('strong', {}, `${p.title}. `), p.detail)));
   }
 
+  /** Kept across renders of the side panel, so typing isn't interrupted and the text survives an Apply. */
+  private opFilter = h('input', {
+    type: 'search', class: 'opfilter', placeholder: 'Find an operation', 'aria-label': 'Find an operation', 'aria-keyshortcuts': '/', title: 'Find an operation (/)',
+    oninput: () => this.filterOps(),
+    onkeydown: (e: Event) => {
+      if ((e as KeyboardEvent).key !== 'Escape') return;
+      e.preventDefault();
+      // The first Esc clears the field, a second one leaves it (ui-conventions §5.4).
+      if (this.opFilter.value) {
+        this.opFilter.value = '';
+        this.filterOps();
+      } else this.opFilter.blur();
+    },
+  }) as HTMLInputElement;
+  private opNone = h('p', { class: 'lbl', role: 'status' });
+
+  /** Shows the operations whose name or description holds every word typed, and hides groups left empty. */
+  private filterOps() {
+    const words = this.opFilter.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const g of this.el.side.querySelectorAll<HTMLElement>('.opgroup')) {
+      let inGroup = 0;
+      for (const b of g.querySelectorAll<HTMLElement>('button.op')) {
+        const text = `${b.textContent} ${b.title}`.toLowerCase();
+        b.hidden = !words.every((w) => text.includes(w));
+        if (!b.hidden) inGroup++;
+      }
+      g.hidden = !inGroup;
+      shown += inGroup;
+    }
+    this.opNone.hidden = shown > 0;
+    this.opNone.textContent = shown ? '' : `No operation matches “${this.opFilter.value.trim()}”.`;
+  }
+
+  /** `/` from anywhere outside a text field. */
+  focusOpFilter() {
+    if (this.centre !== 'file') return;
+    this.pane = 'side';
+    this.el.app.className = `pane-${this.pane}`;
+    this.opFilter.focus();
+    this.opFilter.select();
+  }
+
   private renderSide() {
     const s = this.el.side;
     const has = !!this.view?.shown;
@@ -663,7 +706,8 @@ export class App {
           this.el.preview,
           h('button', { class: 'btn primary', disabled: !has, onclick: () => this.apply() }, 'Apply'))
       : h('p', { class: 'lbl' }, 'Pick an operation to see its options and what it would change.');
-    s.replaceChildren(h('h2', {}, 'Operations'), lib, detail, this.historyEl());
+    s.replaceChildren(h('h2', {}, 'Operations'), this.opFilter, this.opNone, lib, detail, this.historyEl());
+    this.filterOps();
     this.renderPreview();
   }
 
