@@ -102,3 +102,46 @@ export const ORIGIN_LABEL: Record<FactOrigin, string> = {
   mine: 'My device',
   none: 'Nothing yet',
 };
+
+/** One line of the verification summary: a section, where it comes from, its statuses (strongest first) and its sources. */
+export interface SectionSummary {
+  section: ProfileSection;
+  origin: FactOrigin;
+  statuses: VerificationStatus[];
+  sources: ProfileSource[];
+}
+
+export interface VerificationSummary {
+  /** `overallStatus` of the profile's statuses; null when no source checks anything. */
+  overall: CheckedStatus | null;
+  sections: SectionSummary[];
+}
+
+/** A status that says someone checked the fact somewhere: everything but untested. */
+export type CheckedStatus = Exclude<VerificationStatus, 'untested'>;
+
+/**
+ * The device's overall status: the least checked of its statuses, leaving out untested (an untested fact is marked
+ * where it stands and does not pull the whole device down). Fed by the page from the profile and by the list from the
+ * index's `verification`, so both say the same; null when nothing is checked at all.
+ */
+export function overallStatus(statuses: readonly VerificationStatus[]): CheckedStatus | null {
+  const checked = statuses.filter((s): s is CheckedStatus => s !== 'untested');
+  return checked.length ? (STATUS_ORDER[Math.max(...checked.map((s) => STATUS_ORDER.indexOf(s)))] as CheckedStatus) : null;
+}
+
+/** Statuses a profile's facts carry, strongest first, counted as the index counts them: MIDI Guide rows are community data. */
+export function profileStatuses(p: DeviceProfile): VerificationStatus[] {
+  const has = new Set(p.sources.map((s) => s.status));
+  if (p.base.midi_guide) has.add('community');
+  return STATUS_ORDER.filter((s) => has.has(s));
+}
+
+/** The device page's verification summary: the overall status, then one line per section of `sections`, in that order. */
+export function verificationSummary(p: DeviceProfile, sections: readonly ProfileSection[], mine = false): VerificationSummary {
+  const lines = sections.map((section): SectionSummary => {
+    const pv = sectionProvenance(p, section, mine);
+    return { section, origin: pv.origin, statuses: pv.statuses, sources: pv.sources };
+  });
+  return { overall: overallStatus(profileStatuses(p)), sections: lines };
+}

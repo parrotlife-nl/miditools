@@ -500,14 +500,18 @@ test('a wait-mode take of wait-mode scores notes only, as expected.json', async 
   expect(errors).toEqual([]);
 });
 
-test('tempo % with the + and − keys: 5 % steps from 25 to 120, shown in the take panel', async ({ page }) => {
+test('speed % with the + and − keys: 5 % steps from 25 to 120, with its BPM, shown in the take panel', async ({ page }) => {
   await page.goto(URL);
   await open(page, 'scale-late.mid');
   await page.locator('#main').click();
   for (let i = 0; i < 3; i++) await page.keyboard.press('-');
   await expect(page.locator('#tempo')).toHaveValue('85');
+  // scale-late.mid is at 125 BPM: 85 % is 106.25 → 106 BPM, 90 % is 112.5 → 113 BPM.
+  await expect(page.locator('#speed-bpm')).toHaveText('85% · 106 BPM');
+  await expect(page.getByLabel('Speed (% of the file’s tempo)')).toHaveValue('85');
   await page.keyboard.press('+');
   await expect(page.locator('#tempo')).toHaveValue('90');
+  await expect(page.locator('#speed-bpm')).toHaveText('90% · 113 BPM');
   for (let i = 0; i < 10; i++) await page.keyboard.press('+');
   await expect(page.locator('#tempo')).toHaveValue('120');
   for (let i = 0; i < 25; i++) await page.keyboard.press('-');

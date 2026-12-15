@@ -27,6 +27,8 @@ const readout = (page: Page, card: string) => page.locator(`#card-${card} .big`)
 test('the demo input shows tempo from clock, a key and chords', async ({ page }) => {
   await page.goto('/analyzer/');
   await expect(page).toHaveTitle('Analyzer · Miditools');
+  // One recording is a take (ui-conventions §7.3), on screen as in the Window segment.
+  await expect(page.getByRole('group', { name: 'Analysis window' }).getByRole('button', { name: 'Take' })).toHaveAttribute('title', 'Analyse the whole take');
   // The demo input is always offered, with or without Web MIDI, so no hardware or permission is involved.
   await page.locator('summary', { hasText: 'Inputs' }).click();
   await page.getByLabel('Demo sequencer (simulated)').check();
@@ -197,8 +199,11 @@ test('only Use MIDI devices asks for MIDI permission; opening Inputs and the dem
   await expect(list).not.toContainText('refused');
   await expect(page.locator('#notice')).not.toContainText('refused');
 
-  await list.getByRole('button', { name: 'Use MIDI devices' }).click();
+  // From the keyboard: focus stays on the list's button while it changes to Asking… and Ask again.
+  await list.getByRole('button', { name: 'Use MIDI devices' }).focus();
+  await page.keyboard.press('Enter');
   await expect(list).toContainText('MIDI access was refused');
+  await expect(list.getByRole('button', { name: 'Ask again' })).toBeFocused();
   // The notice says what to do, not the browser's own error text.
   await expect(page.locator('#notice')).toContainText('click the icon left of the address bar');
   await expect(page.locator('#notice')).not.toContainText('NotAllowedError');
@@ -287,7 +292,7 @@ test('export the demo session as a MIDI file, its event log and the analysis bar
   const exportBtn = page.getByRole('button', { name: 'Export', exact: true });
   await exportBtn.click();
   const panel = page.getByRole('region', { name: 'Export' });
-  await expect(panel.getByRole('button', { name: 'Session as MIDI file' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Take as MIDI file' })).toBeDisabled();
   await expect(panel).toContainText('Nothing recorded yet');
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
@@ -299,7 +304,7 @@ test('export the demo session as a MIDI file, its event log and the analysis bar
   await exportBtn.click();
   const name = /^analyzer-\d{4}-\d\d-\d\d-\d{4}\./;
 
-  const [mid] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Session as MIDI file' }).click()]);
+  const [mid] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Take as MIDI file' }).click()]);
   expect(mid.suggestedFilename()).toMatch(new RegExp(`${name.source}mid$`));
   const file = parseMidi(readFileSync((await mid.path())!));
   expect(file.header.ticksPerBeat).toBe(1920);
@@ -335,7 +340,7 @@ test('put the demo session on the shelf, open it from there, and save the dashbo
   expect([...readFileSync((await png.path())!).subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   await expect(page.locator('#status')).toContainText(`Saved ${png.suggestedFilename()}`);
 
-  await panel.getByRole('button', { name: 'Put session on shelf' }).click();
+  await panel.getByRole('button', { name: 'Put take on shelf' }).click();
   await expect(page.locator('#status')).toContainText(/"analyzer-\d{4}-\d\d-\d\d-\d{4}\.mid" is on the shelf\./);
 
   // Opening the Open panel closes Export: one drop-down at a time.
@@ -365,7 +370,7 @@ test('save the session as a project, reload, open it: the markers and the layout
 
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Export' });
-  const [dl] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Session as project (.mtproj)' }).click()]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Take as project (.mtproj)' }).click()]);
   expect(dl.suggestedFilename()).toMatch(/^analyzer-\d{4}-\d\d-\d\d-\d{4}\.mtproj$/);
   const text = readFileSync((await dl.path())!, 'utf8');
   expect(JSON.parse(text)).toMatchObject({ app: 'miditools', kind: 'analyzer-session', schemaVersion: 1, markers: [{ id: 1, note: 'here' }] });
@@ -374,7 +379,7 @@ test('save the session as a project, reload, open it: the markers and the layout
   await page.reload();
   // The kept session is offered; the Markers card is removed so the file has to bring the layout back.
   await page.getByRole('button', { name: 'Open…', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Reopen last session' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reopen last take' })).toBeVisible();
   await page.keyboard.press('Escape');
   await card(page, 'markers').getByRole('button', { name: 'Remove Markers' }).click();
   await expect(card(page, 'markers')).toHaveCount(0);

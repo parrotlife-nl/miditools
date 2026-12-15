@@ -19,7 +19,7 @@ export interface ExportSource {
   /** The session's analysis (live, or the whole-session result once stopped). */
   snapshot(): Snapshot;
   markers(): Marker[];
-  /** "Live session" or the opened file's name. */
+  /** "Live take" or the opened file's name. */
   name(): string;
   portName(port: string): string;
   options(): EngineOptions;
@@ -48,7 +48,7 @@ interface Item {
 type ItemId = 'project' | 'midi' | 'csv' | 'barsCsv' | 'barsJson' | 'markers' | 'png' | 'shelf' | 'range';
 
 export class ExportMenu {
-  pop = new Popover('export-panel', 'Export', 'Save the session, its event log, the analysis bar by bar, the markers or a picture of the dashboard; or put the session on the shelf', () => this.refresh());
+  pop = new Popover('export-panel', 'Export', 'Save the take, its event log, the analysis bar by bar, the markers or a picture of the dashboard; or put the take on the shelf', () => this.refresh());
   private items = {} as Record<ItemId, Item>;
   private sig = '';
   private rangeRow: HTMLElement;
@@ -83,14 +83,14 @@ export class ExportMenu {
       button.className = 'btn small';
       return button;
     };
-    item('project', 'Session as project (.mtproj)', () => this.save(this.src.project(), 'mtproj', 'application/json'));
-    item('midi', 'Session as MIDI file', () => this.save(writeMidiFile(this.model()), 'mid', 'audio/midi'));
+    item('project', 'Take as project (.mtproj)', () => this.save(this.src.project(), 'mtproj', 'application/json'));
+    item('midi', 'Take as MIDI file', () => this.save(writeMidiFile(this.model()), 'mid', 'audio/midi'));
     item('csv', 'Event log as CSV (midicsv)', () => this.save(writeMidiCsv(this.model()), 'csv', 'text/csv'));
     item('barsCsv', 'Bar by bar as CSV', () => this.bars('csv'));
     item('barsJson', 'Bar by bar as JSON', () => this.bars('json'));
     item('markers', 'Markers as JSON', () => this.save(markersJson(markersExport(this.src.markers(), this.start(), this.src.name())), 'json', 'application/json'));
     item('png', 'Dashboard as PNG', () => this.png());
-    add('shelf', shelf('Put session on shelf', () => this.sessionPut()));
+    add('shelf', shelf('Put take on shelf', () => this.sessionPut()));
     this.rangeRow = add(
       'range',
       shelf('Put marker range on shelf', () => this.rangePut(Number(this.rangeFrom.value), Number(this.rangeTo.value))),
@@ -211,7 +211,7 @@ export class ExportMenu {
       const events = this.src.events();
       const figures = barFigures(events, this.src.options());
       if (!figures.length) {
-        this.src.say('No bars to export: the analysis found no beat in this session.', true);
+        this.src.say('No bars to export: the analysis found no beat in this take.', true);
         return;
       }
       const x = barsExport(figures, timeline(events, this.timing()).t0, this.src.name());

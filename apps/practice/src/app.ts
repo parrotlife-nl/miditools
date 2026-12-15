@@ -44,7 +44,7 @@ import { contentHash, gridKey, isWaitResult, judgeData, pieceKey, summarize, sum
 import { ProgressError, loadFullTakes, loadHistory, loadSettings, mergeAll, readAll, saveSettings, saveTake } from './progress/store';
 import { progressSection, takeName } from './progress/view';
 import { drawReplay } from './view/replay';
-import { STRIP_KEYS, barAt, rangeMs, rangeOf, rangeText, stripKey, stripPosition, type BarRange, type StripKey, type StripSelection } from './loop';
+import { STRIP_KEYS, barAt, rangeMs, rangeOf, rangeText, speedBpm, speedText, stripKey, stripPosition, type BarRange, type StripKey, type StripSelection } from './loop';
 import { demoTake } from './sim/demotake';
 import { bundledPacks } from './packs/bundled';
 import { exerciseSettings, loadPacks, type Exercise, type LoadedPacks } from './packs/pack';
@@ -1592,14 +1592,25 @@ export class App {
       value: this.tempoPct,
       disabled: this.tempoLocked,
       'aria-keyshortcuts': '+ -',
-      title: this.transport.running ? 'Applies from the next pass' : 'Tempo of the whole take: backing, click and the notes you play. Grading windows stay in ms.',
+      'aria-label': 'Speed (% of the file’s tempo)',
+      title: this.transport.running ? 'Applies from the next pass' : 'Speed of the whole take, as a share of the file’s tempo: backing, click and the notes you play. Grading windows stay in ms.',
     });
     input.addEventListener('change', () => {
       const v = Number(input.value);
       if (Number.isFinite(v)) this.setTempo(v);
       else this.render();
     });
-    return h('div', { class: 'field' }, h('label', { for: 'tempo' }, 'Tempo'), input, h('span', { class: 'small dim' }, '%'));
+    return h('div', { class: 'field' }, h('label', { for: 'tempo' }, 'Speed'), input, h('span', { class: 'small dim num', id: 'speed-bpm' }, speedText(this.tempoPct, this.speedBpm())));
+  }
+
+  /** BPM at the take's start (the loop's first bar, else bar 1) at the Speed %; null with nothing to play. */
+  private speedBpm(): number | null {
+    if (this.song) {
+      const map = this.meterMap();
+      return speedBpm(this.tempoPct, this.loopOn ? this.loopRange().from : 0, this.song.tempo, map, map[0].meter);
+    }
+    if (this.grid) return speedBpm(this.tempoPct, 0, [{ at: 0, bpm: GRID_BPM }], [], FOUR_FOUR);
+    return null;
   }
 
   /** Loop, speed trainer and wait mode (§8). */
@@ -1623,7 +1634,7 @@ export class App {
       check('trainer', 'Speed trainer', this.trainer, running || !this.loopOn, (v) => {
         this.trainer = v;
         this.render();
-      }, { title: `After a pass scoring 90 or more the tempo goes up ${TEMPO_STEP_PCT}% until 100%` }),
+      }, { title: `After a pass scoring 90 or more the speed goes up ${TEMPO_STEP_PCT}% until 100%` }),
       check('wait', 'Wait', this.wait && !timing, running || !song || timing, (v) => this.setWait(v), { 'aria-keyshortcuts': 'W', title: 'Playback stops at each chord until you play it; scores notes only' }),
       timing && song ? h('span', { class: 'small dim', id: 'wait-why' }, 'Wait needs Notes and timing: Groove mode judges only when you play.') : null,
     );
@@ -1872,7 +1883,7 @@ export class App {
       h(
         'dl',
         { class: 'kv' },
-        h('dt', {}, 'Tempo'),
+        h('dt', {}, 'Speed'),
         h('dd', {}, h('span', { class: 'num', id: 'take-tempo' }, `${last.tempoPct}%`)),
         h('dt', {}, 'Notes'),
         h('dd', {}, h('span', { class: 'num', id: 'take-notes' }, rep.notes), h('div', { class: 'small dim', id: 'take-notes-why' }, EXPLAIN.notes)),
@@ -1887,7 +1898,7 @@ export class App {
             'table',
             { class: 'data', id: 'take-passes' },
             h('caption', {}, 'Passes'),
-            h('thead', {}, h('tr', {}, ...['Pass', 'Tempo', 'Score'].map((c) => h('th', { scope: 'col' }, c)))),
+            h('thead', {}, h('tr', {}, ...['Pass', 'Speed', 'Score'].map((c) => h('th', { scope: 'col' }, c)))),
             h(
               'tbody',
               {},
@@ -1979,7 +1990,7 @@ export class App {
       h(
         'dl',
         { class: 'kv' },
-        h('dt', {}, 'Tempo'),
+        h('dt', {}, 'Speed'),
         h('dd', {}, h('span', { class: 'num', id: 'take-tempo' }, `${tempoPct}%`)),
         h('dt', {}, 'Notes'),
         h('dd', {}, h('span', { class: 'num', id: 'take-notes' }, r.notesPct === null ? '–' : `${Math.round(r.notesPct)}%`), h('div', { class: 'small dim', id: 'take-notes-why' }, EXPLAIN.notes)),
