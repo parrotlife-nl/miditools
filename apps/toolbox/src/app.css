@@ -138,6 +138,8 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
 .empty { margin: auto; max-width: 440px; text-align: center; padding: var(--s6) var(--s4); }
 .empty p { color: var(--text); margin: 0 0 var(--s3); }
 .empty p.dim { color: var(--text-dim); }
+.empty ol { text-align: left; margin: 0 0 var(--s3); padding-left: var(--s4); }
+.empty ol li { margin: 0 0 var(--s1); }
 
 /* status line */
 #status { grid-column: 1 / -1; display: flex; gap: var(--s4); align-items: center; padding: var(--s1) var(--s3); background: var(--frame-1); border-top: 1px solid var(--line); font-size: var(--fs-label); color: var(--text-dim); min-height: 26px; }

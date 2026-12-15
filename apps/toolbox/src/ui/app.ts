@@ -65,6 +65,9 @@ const targetKey = (t: Target) => `${t.track}:${t.ch}:${t.pitch}:${t.start}:${t.e
 const noteId = (n: Note) => `${n.on[0]}:${n.on[1]}`;
 const rollNote = (n: Note, prefix = ''): RollNote => ({ id: prefix + noteId(n), track: n.track, ch: n.ch, pitch: n.pitch, vel: n.vel, start: n.start, end: n.end });
 
+/** A history step's name, as the Steps list and the undo messages show it. */
+const stepName = (st: Step): string => (isEditStep(st) ? String(st.label ?? 'Hand edit') : getOp(st.op)?.name ?? st.op);
+
 export class App {
   files: Opened[] = [];
   cur: Opened | null = null;
@@ -364,8 +367,9 @@ export class App {
 
   undo() {
     if (!this.cur?.history.canUndo) return;
+    const step = this.cur.history.last!;
     this.cur.history.undo();
-    this.flash('Undone');
+    this.flash(`Undone: ${stepName(step)}`);
     this.changed();
   }
 
@@ -381,7 +385,7 @@ export class App {
   redo() {
     if (!this.cur?.history.canRedo) return;
     this.cur.history.redo();
-    this.flash('Redone');
+    this.flash(`Redone: ${stepName(this.cur.history.last!)}`);
     this.changed();
   }
 
@@ -526,10 +530,13 @@ export class App {
     if (this.centre !== 'file') return void m.replaceChildren(this.recipes.mainEl());
     if (!this.cur || !v) {
       m.replaceChildren(h('div', { class: 'empty' },
-        h('h2', {}, 'Open a MIDI file to inspect it'),
-        h('p', {}, 'Drop .mid or .midi files anywhere on this page, or use Open files in the Files panel.'),
-        h('p', { class: 'dim' }, 'Toolbox shows what is in the file and what is wrong with it, fixes problems in one click, and runs operations like transpose or quantize. Every step can be undone; the original stays untouched.'),
-        h('button', { class: 'btn primary', onclick: () => this.el.input.click() }, 'Open files…')));
+        h('h2', {}, 'Open a MIDI file to inspect it.'),
+        h('ol', {},
+          h('li', {}, 'Press Open files… to load one or more MIDI files.'),
+          h('li', {}, 'Read the Summary and Problems; press Fix to repair a problem.'),
+          h('li', {}, 'Pick an operation under Operations, such as Transpose, and press Apply. Every step can be undone.')),
+        h('button', { class: 'btn primary', onclick: () => this.el.input.click() }, 'Open files…'),
+        h('p', { class: 'dim' }, 'You can also drop a .mid file anywhere on this page.')));
       return;
     }
     const notices: HTMLElement[] = [];
@@ -694,7 +701,7 @@ export class App {
         h('button', { class: 'btn small', disabled: !c?.history.canRedo, 'aria-label': 'Redo step', onclick: () => this.redo() }, 'Redo')),
       steps.length
         ? h('ol', { 'aria-label': 'Steps' }, ...steps.map((st, i) => {
-            const name = isEditStep(st) ? String(st.label ?? 'Hand edit') : getOp(st.op)?.name ?? st.op;
+            const name = stepName(st);
             return h('li', { class: st.off ? 'off' : '' },
               h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !st.off, 'aria-label': `Step ${i + 1} ${name} on`, onchange: () => { c!.history.toggle(i); this.changed(); } }), h('span', {}, name)),
               h('span', { class: 'lbl hsum' }, st.off ? 'off' : per[i]?.summary ?? ''),
