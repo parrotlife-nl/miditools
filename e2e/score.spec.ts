@@ -207,6 +207,19 @@ test('L toggles the loop and Home goes back to bar 1', async ({ page }) => {
   await expect(status).toContainText('Play from bar 1, the start of the loop.');
   await page.keyboard.press('L');
   await expect(loop).toHaveAttribute('aria-pressed', 'false');
+  // Home while playing changes nothing; Esc stops.
+  await page.locator('#score g.measure').nth(1).dispatchEvent('click');
+  await page.keyboard.press(' ');
+  await expect(page.getByRole('button', { name: 'Play' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Home');
+  expect(await startBar()).toBe(1);
+  await page.keyboard.press('Escape');
+  // On a focused select, Home picks its first option and leaves the start bar alone.
+  const countIn = page.getByLabel('Count-in');
+  await countIn.focus();
+  await page.keyboard.press('Home');
+  await expect(countIn).toHaveValue('0');
+  expect(await startBar()).toBe(1);
 });
 
 test('the Count-in select offers None, 1 bar and 2 bars, and keeps the choice', async ({ page }) => {

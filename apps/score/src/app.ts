@@ -984,7 +984,8 @@ export class App {
     const typing = !!tgt && (tgt.isContentEditable || tgt.tagName === 'TEXTAREA' || (tgt.tagName === 'INPUT' && !NON_TEXT_INPUTS.has((tgt as HTMLInputElement).type)));
     const control = !!tgt && !typing && !!tgt.closest('button, select, summary, input');
     if (control && (e.key === 'Enter' || (e.key === ' ' && !tgt.closest('.tbtn')))) return;
-    if (e.key.startsWith('Arrow') && (tgt?.tagName === 'SELECT' || ['radio', 'range'].includes((tgt as HTMLInputElement)?.type))) return;
+    // A select, radio group or slider moves through its own values with the arrows, Home and End.
+    if ((e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') && (tgt?.tagName === 'SELECT' || ['radio', 'range'].includes((tgt as HTMLInputElement)?.type))) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && (e.key === 'z' || e.key === 'Z') && !typing) {
       e.preventDefault();
