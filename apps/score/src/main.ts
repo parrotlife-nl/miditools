@@ -1,5 +1,6 @@
 // Tokens first, then Score's own styles on top of them.
 import '@miditools/ui';
+import '@miditools/ui/base.css';
 import './app.css';
 import { App } from './app';
 

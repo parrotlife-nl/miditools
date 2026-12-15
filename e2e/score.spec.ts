@@ -122,7 +122,18 @@ test('grace notes are selected and deleted, and a trill is toggled, with undo', 
   await expect(inspector).toContainText('G4, whole');
   await inspector.getByRole('button', { name: 'Trill' }).click();
   await expect(page.locator('#score g.trill')).toHaveCount(1);
-  await expect(inspector.getByRole('button', { name: 'Trill' })).toHaveClass(/\bon\b/);
+  const trill = inspector.getByRole('button', { name: 'Trill' });
+  await expect(trill).toHaveAttribute('aria-pressed', 'true');
+  // The pressed look comes from the shared base CSS (@miditools/ui/base.css): the --line fill.
+  const fill = await trill.evaluate((b) => {
+    const probe = document.createElement('div');
+    probe.style.background = 'var(--line)';
+    document.body.append(probe);
+    const want = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return [getComputedStyle(b).backgroundColor, want];
+  });
+  expect(fill[0]).toBe(fill[1]);
   await page.keyboard.press('Control+z');
   await expect(page.locator('#score g.trill')).toHaveCount(0);
   await page.keyboard.press('w');
@@ -159,7 +170,7 @@ test('keys follow the shared map: K metronome, Esc closes then deselects, Space 
   await countIn.focus();
   await page.keyboard.press(' ');
   await expect(countIn).toBeChecked({ checked: !ticked });
-  await expect(page.getByRole('button', { name: 'Play' })).not.toHaveClass(/\bon\b/);
+  await expect(page.getByRole('button', { name: 'Play' })).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('two voices on a staff: the lower voice is selected and edited, and notes move between voices', async ({ page }) => {
