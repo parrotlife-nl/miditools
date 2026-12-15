@@ -501,7 +501,7 @@ Effort: **S** under a day, **M** one to three days, **L** more. Priority: **P1**
 | 5 | State boxes: dashed `.midi-state` → shared solid state card; `.drop-zone` radius 4px → `--r`; `.sr` → shared class | S | P2 |
 | 6 | Status bar: context `2 devices · 3 backups`, key hint `? keys`; Ctrl+A per bank | S | P3 |
 | 7 | `Keep it` → `Keep` in delete confirmations | S | P3 |
-| 8 | Tool bars: the Devices list has none; a device's page has `Back up everything` and `Stop` in group 4; the Library page has group 7 alone, with `Import .mtlib…` in `Open…`; a backup's page gets an `Export` menu with `Backup (.mtlib)` and `Backup as ZIP` in place of its `Export .mtlib` and `Download as ZIP` buttons | S | P2 |
+| 8 | Tool bars: the Devices list has none; a device's page has `Back up everything`, `Back up selected`, `Restore…` and `Stop` in group 4; the Library page has group 7 alone, with `Import .mtlib…` in `Open…`; a backup's page gets an `Export` menu with `Backup (.mtlib)` and `Backup as ZIP` in place of its `Export .mtlib` and `Download as ZIP` buttons | S | P2 |
 
 ### 8.6 Toolbox
 
