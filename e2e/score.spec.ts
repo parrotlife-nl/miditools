@@ -130,6 +130,38 @@ test('grace notes are selected and deleted, and a trill is toggled, with undo', 
   await expectNotation(page);
 });
 
+test('keys follow the shared map: K metronome, Esc closes then deselects, Space keeps its meaning on a focused control', async ({ page }) => {
+  await page.goto('/score/');
+  await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
+  await expectNotation(page);
+  const metronome = page.getByRole('button', { name: 'Metronome' });
+  const before = await metronome.getAttribute('aria-pressed');
+  // M is the marker key (UI conventions §5.1); K is the metronome.
+  await page.keyboard.press('m');
+  await expect(metronome).toHaveAttribute('aria-pressed', before!);
+  await page.keyboard.press('k');
+  await expect(metronome).toHaveAttribute('aria-pressed', before === 'true' ? 'false' : 'true');
+  // Esc closes the open panel view first, then clears the selection.
+  const nothing = page.locator('#inspector').getByText('Click a note or rest.');
+  await page.locator('#score g.note').first().dispatchEvent('click');
+  await expect(nothing).toHaveCount(0);
+  const shelf = page.getByRole('button', { name: 'Shelf', exact: true });
+  await shelf.click();
+  await expect(shelf).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(shelf).toHaveAttribute('aria-pressed', 'false');
+  await expect(nothing).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(nothing).toHaveCount(1);
+  // Space on a focused checkbox ticks it and doesn't play.
+  const countIn = page.getByRole('checkbox', { name: 'Count-in' });
+  const ticked = await countIn.isChecked();
+  await countIn.focus();
+  await page.keyboard.press(' ');
+  await expect(countIn).toBeChecked({ checked: !ticked });
+  await expect(page.getByRole('button', { name: 'Play' })).not.toHaveClass(/\bon\b/);
+});
+
 test('two voices on a staff: the lower voice is selected and edited, and notes move between voices', async ({ page }) => {
   await page.goto('/score/');
   // Bar 1: a held whole-note C4 under moving quarters; bar 2: one line of quarters.
