@@ -961,13 +961,14 @@ export class App {
 
   // ------------------------------------------------------------------ keyboard
   private onKey(e: KeyboardEvent) {
-    const tgt = e.target as HTMLElement;
+    // A key dispatched on the document itself (a script, a test) has no element to look at.
+    const tgt = e.target instanceof HTMLElement ? e.target : null;
     // UI conventions §5.4: single keys are off while typing; on a focused control, Space and Enter (and a select's
     // arrows) keep their own meaning, except Space on the transport buttons, which plays.
     const typing = !!tgt && (tgt.isContentEditable || tgt.tagName === 'TEXTAREA' || (tgt.tagName === 'INPUT' && !NON_TEXT_INPUTS.has((tgt as HTMLInputElement).type)));
     const control = !!tgt && !typing && !!tgt.closest('button, select, summary, input');
     if (control && (e.key === 'Enter' || (e.key === ' ' && !tgt.closest('.tbtn')))) return;
-    if (tgt?.tagName === 'SELECT' && e.key.startsWith('Arrow')) return;
+    if (e.key.startsWith('Arrow') && (tgt?.tagName === 'SELECT' || ['radio', 'range'].includes((tgt as HTMLInputElement)?.type))) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && (e.key === 'z' || e.key === 'Z') && !typing) {
       e.preventDefault();

@@ -69,7 +69,7 @@ function takesTable(takes: readonly TakeSummary[]): HTMLElement {
     'table',
     { class: 'data', id: 'progress-table' },
     h('caption', {}, 'Every take'),
-    h('thead', {}, h('tr', {}, ...['Take', 'Date', 'Tempo', 'Score', 'Notes', 'Timing', 'Push/pull', 'Spread'].map((c) => h('th', { scope: 'col' }, c)))),
+    h('thead', {}, h('tr', {}, ...['Take', 'Date', 'Speed', 'Score', 'Notes', 'Timing', 'Push/pull', 'Spread'].map((c) => h('th', { scope: 'col' }, c)))),
     h(
       'tbody',
       {},
@@ -96,13 +96,13 @@ function bestTable(takes: readonly TakeSummary[]): HTMLElement {
   return h(
     'table',
     { class: 'data', id: 'progress-best' },
-    h('caption', {}, 'Best take per tempo'),
-    h('thead', {}, h('tr', {}, ...['Tempo', 'Best', 'Take', 'Takes'].map((c) => h('th', { scope: 'col' }, c)))),
+    h('caption', {}, 'Best take per speed'),
+    h('thead', {}, h('tr', {}, ...['Speed', 'Best', 'Take', 'Takes'].map((c) => h('th', { scope: 'col' }, c)))),
     h(
       'tbody',
       {},
       ...bestPerTempo(takes).map((b) =>
-        h('tr', {}, h('th', { scope: 'row', class: 'num' }, `${b.tempoPct}%${b.mode === 'timing' ? ' timing' : ''}${b.wait ? ' wait' : ''}`), h('td', { class: 'num' }, score(b.best.score)), h('td', {}, `${takeName(index.get(b.best)!, b.best)}, ${when(b.best.date)}`), h('td', { class: 'num' }, String(b.takes))),
+        h('tr', {}, h('th', { scope: 'row', class: 'num' }, `${b.tempoPct}%${b.mode === 'timing' ? ' groove' : ''}${b.wait ? ' wait' : ''}`), h('td', { class: 'num' }, score(b.best.score)), h('td', {}, `${takeName(index.get(b.best)!, b.best)}, ${when(b.best.date)}`), h('td', { class: 'num' }, String(b.takes))),
       ),
     ),
   );

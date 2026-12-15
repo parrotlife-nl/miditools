@@ -24,7 +24,7 @@ function faulty(): Buffer {
 test('opens a file, fixes a problem, transposes, undoes, redoes and exports', async ({ page }) => {
   await page.goto('/toolbox/');
   await expect(page).toHaveTitle('Toolbox · Miditools');
-  await expect(page.getByRole('heading', { name: 'Open a MIDI file to inspect it' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Open a MIDI file to inspect it.' })).toBeVisible();
 
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
   await expect(page.locator('#status')).toContainText('Opened faulty.mid');
@@ -210,7 +210,11 @@ test('edits notes by hand in the piano roll, undoes, plays and switches A/B', as
   await page.getByRole('button', { name: 'Select and move notes' }).click();
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Control+z');
+  await expect(page.locator('#status')).toContainText('Undone: Move note');
   await expect(notes).toHaveText('6');
+  await page.keyboard.press('Control+Shift+z');
+  await expect(page.locator('#status')).toContainText('Redone: Move note');
+  await page.keyboard.press('Control+z');
   await expect(steps.getByRole('listitem')).toHaveCount(2);
 
   // A hand edit can be switched off like any step.
@@ -220,6 +224,8 @@ test('edits notes by hand in the piano roll, undoes, plays and switches A/B', as
 
   const state = page.getByRole('status', { name: 'Playback state' });
   await page.locator('.mt-roll-scroll').focus();
+  // Looping, so playback can't reach the end of this short file before the A/B checks on a busy machine.
+  await page.keyboard.press('l');
   await page.keyboard.press('Space');
   await expect(state).toHaveText('Playing edited');
   await page.keyboard.press('b');
@@ -396,10 +402,10 @@ test('target device: a TR-8S problem is fixed, drums are mapped with the table, 
   await expect(steps.getByRole('listitem')).toHaveCount(2);
   await expect(steps).toContainText('Map to device');
 
-  await page.getByLabel('Play to').selectOption({ label: 'Simulated device (no sound)' });
+  await page.getByLabel('Play to').selectOption({ label: 'Silent device (simulated)' });
   await expect(page.getByLabel('Channel for Drums')).toHaveValue('10');
   await page.getByRole('button', { name: 'Play', exact: true }).click();
-  await expect(page.getByRole('status', { name: 'Playback state' })).toHaveText('Playing edited to Simulated device (no sound)');
+  await expect(page.getByRole('status', { name: 'Playback state' })).toHaveText('Playing edited to Silent device (simulated)');
   await expect(page.getByRole('status', { name: 'MIDI out' })).toHaveText(/^[1-9]\d* MIDI messages received$/);
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Playback state' })).toHaveText('Stopped');
@@ -564,4 +570,47 @@ test('a cancelled drag on the ruler leaves no loop behind', async ({ page }) => 
     return [r, g, b];
   });
   expect(tinted).toEqual(plain);
+});
+
+test('the operation filter finds operations by name or description, and / and Esc work as the conventions say', async ({ page }) => {
+  await page.goto('/toolbox/');
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
+  await expect(page.getByRole('region', { name: 'Summary' })).toBeVisible();
+  const ops = page.locator('#side');
+  const filter = page.getByRole('searchbox', { name: 'Find an operation' });
+
+  await page.locator('body').click({ position: { x: 1, y: 1 } });
+  await page.keyboard.press('/');
+  await expect(filter).toBeFocused();
+
+  // Only Transpose's description mentions semitones.
+  await filter.fill('semitones');
+  await expect(ops.locator('button.op:visible')).toHaveText(['Transpose']);
+  await expect(ops.getByRole('group', { name: 'Timing' })).toBeHidden();
+
+  await filter.fill('qUANT');
+  await expect(ops.getByRole('button', { name: 'Quantize', exact: true })).toBeVisible();
+  await expect(ops.getByRole('button', { name: 'Transpose', exact: true })).toBeHidden();
+
+  await filter.fill('zzz');
+  await expect(ops.locator('button.op:visible')).toHaveCount(0);
+  await expect(ops.getByText('No operation matches “zzz”.')).toBeVisible();
+
+  // The first Esc clears the field and shows everything again; the second leaves the field.
+  await filter.press('Escape');
+  await expect(filter).toHaveValue('');
+  await expect(filter).toBeFocused();
+  await expect(ops.getByRole('button', { name: 'Transpose', exact: true })).toBeVisible();
+  await expect(ops.getByText('No operation matches')).toBeHidden();
+  await filter.press('Escape');
+  await expect(filter).not.toBeFocused();
+
+  // Typing in the field never triggers single-key shortcuts, and the text survives picking an operation.
+  await page.keyboard.press('/');
+  await filter.pressSequentially('trans l b');
+  await expect(page.getByRole('status', { name: 'Playback state' })).toHaveText('Stopped');
+  await filter.fill('trans');
+  await ops.getByRole('button', { name: 'Transpose', exact: true }).click();
+  await expect(filter).toHaveValue('trans');
+  await expect(ops.getByRole('region', { name: 'Transpose options' })).toBeVisible();
 });

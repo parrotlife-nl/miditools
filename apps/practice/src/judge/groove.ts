@@ -6,7 +6,7 @@
  * note on neither counts at its nearest step. Against the grid, the subdivision chosen for the take.
  *
  * Rows: one per voice (a drum part, or notes against the grid), or one for the whole part (a keys, bass or lead part
- * in Timing mode), where every pitch on a step counts in that step's mean and hits.
+ * in Groove mode), where every pitch on a step counts in that step's mean and hits.
  */
 import { mean } from '@miditools/core';
 import type { Subdivision } from './grid';

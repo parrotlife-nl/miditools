@@ -4,6 +4,24 @@ Shared UI pieces (Core spec §3): design tokens (`tokens.css`, loaded by importi
 `select`, `ICON`), the live piano roll (`drawRoll`) and the editable roll (`EditableRoll`). Import only from
 `@miditools/ui`; styles use the tokens only (see DESIGN.md).
 
+## Base CSS (`src/base.css`)
+
+The shared controls' look from DESIGN.md, Components:
+- focus ring;
+- `.btn`, with `.primary`, `.write`, `.small` and `[aria-pressed="true"]`;
+- `.btn.tbtn` (a transport button; `.btn.tbtn.rec[aria-pressed="true"]` is filled with the accent);
+- `.seg`, a `role="group"` holding buttons with `aria-pressed`;
+- `.chip`, with an optional `×` button inside;
+- `.badge` and `.badge.warn`;
+- `.verdict`, holding the word and a `.stat` under it, with `data-verdict="loose"` in the accent;
+- `kbd`, `.num`, `.sr-only`, `.sep` and `.spacer`.
+
+The tokens load with the package. The base rules don't, because they would restyle tools that still carry their own copies of these classes. A tool switches in its own PR:
+- it adds `import '@miditools/ui/base.css';` next to its `@miditools/ui` import;
+- it deletes its own copies of these rules.
+
+The rules sit in `@layer mt-base`, so any rule of a tool's own wins over them, whatever its order or specificity. Inside a scroll area, give the scroll container `mt-scroll` so the focus ring draws inside, where it isn't clipped. `e2e/ui-base.spec.ts` checks the computed look against DESIGN.md.
+
 ## Storage view and export reminders (`src/storage.ts`)
 
 Browser storage can be cleared, so each tool shows what it keeps and reminds the user to export (Core spec §4.7).

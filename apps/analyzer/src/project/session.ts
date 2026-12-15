@@ -18,7 +18,7 @@ export type SessionOptions = Pick<EngineOptions, 'window' | 'clockPort' | 'harmo
 /** What the app keeps of a session, and gets back on reopening it. */
 export interface SessionState {
   source: 'live' | 'midifile';
-  /** "Live session", or the opened file's name. */
+  /** "Live take", or the opened file's name. */
   name: string;
   events: EngineInput[];
   ports: { id: string; name: string }[];
@@ -59,23 +59,23 @@ export function parseSession(text: string): SessionState {
     throw new Error('This is not a Miditools file: it is not JSON.');
   }
   if (!d || typeof d !== 'object' || Array.isArray(d) || d.app !== 'miditools' || typeof d.kind !== 'string') throw new Error('This is not a Miditools file.');
-  if (d.kind !== SESSION_KIND) throw new Error(`This is ${/^[aeiou]/i.test(d.kind) ? 'an' : 'a'} ${d.kind} file, not an Analyzer session.`);
+  if (d.kind !== SESSION_KIND) throw new Error(`This is ${/^[aeiou]/i.test(d.kind) ? 'an' : 'a'} ${d.kind} file, not an Analyzer project.`);
   if (d.schemaVersion !== SESSION_SCHEMA_VERSION) {
     const v = JSON.stringify(d.schemaVersion);
     throw new Error(
       typeof d.schemaVersion === 'number' && d.schemaVersion > SESSION_SCHEMA_VERSION
-        ? `This session was made by a newer Analyzer (schema version ${v}); this one reads version ${SESSION_SCHEMA_VERSION} only.`
-        : `This session has schema version ${v}; this Analyzer reads version ${SESSION_SCHEMA_VERSION} only.`,
+        ? `This project was made by a newer Analyzer (schema version ${v}); this one reads version ${SESSION_SCHEMA_VERSION} only.`
+        : `This project has schema version ${v}; this Analyzer reads version ${SESSION_SCHEMA_VERSION} only.`,
     );
   }
   const problems = schemaProblems(d, 'analyzer-session.schema.json');
-  if (problems.length) throw new Error(`This Analyzer session is damaged: ${problems.slice(0, 3).join('; ')}${problems.length > 3 ? ` (and ${problems.length - 3} more)` : ''}.`);
+  if (problems.length) throw new Error(`This Analyzer project is damaged: ${problems.slice(0, 3).join('; ')}${problems.length > 3 ? ` (and ${problems.length - 3} more)` : ''}.`);
   const f = d as unknown as AnalyzerSession;
   let layout: Layout;
   try {
     layout = parseLayout(f.dashboard.layout);
   } catch (e) {
-    throw new Error(`The session's dashboard layout was refused: ${e instanceof LayoutError ? e.message : 'it could not be read.'}`);
+    throw new Error(`The project's dashboard layout was refused: ${e instanceof LayoutError ? e.message : 'it could not be read.'}`);
   }
   return {
     source: f.raw.source,
