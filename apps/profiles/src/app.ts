@@ -6,7 +6,7 @@ import { createScheduler, download, extensionFromProfile, formatBytes, GENERAL_M
 import type { DeviceExtension, DeviceProfile, DeviceType, ProfileIndex, ProfileLoader, Scheduler, VerificationStatus } from '@miditools/core';
 import { exportReminderBanner, h, mountStorageView } from '@miditools/ui';
 import { contributePanel } from './contribute-panel';
-import { devicePage, focusSection, noSourceBadge, SECTION_NAV, statusBadge, type MinePage } from './device';
+import { devicePage, focusSection, listStatusChip, SECTION_NAV, STATUS_LEGEND, type MinePage } from './device';
 import { DeviceEditor } from './editor';
 import { deleteMyDevice, fromBuiltIn, listMyDevices, loadMyDevice, MyDeviceVersionError, newKey, renameMyDevice, resolveMyDevice, rowsOrigin, saveEdit, saveMyDevice, type MyDevice, type MyDeviceList } from './mine';
 import { allDevicesZip, minePage, type MineFocus, type MinePage as MinePageHandle } from './mine-page';
@@ -278,9 +278,10 @@ export class App {
       return;
     }
     this.list.replaceChildren(
+      h('p', { class: 'legend', id: 'status-legend' }, STATUS_LEGEND),
       h(
         'table',
-        { class: 'grid devices', 'aria-label': 'Devices' },
+        { class: 'grid devices', 'aria-label': 'Devices', 'aria-describedby': 'status-legend' },
         h('thead', {}, h('tr', {}, ...['Device', 'Type', 'Known', 'Verification', 'To do'].map((c) => h('th', { scope: 'col' }, c)))),
         h(
           'tbody',
@@ -292,7 +293,7 @@ export class App {
               h('td', {}, h('a', { href: deviceHref(e.id) }, deviceName(e.manufacturer, e.model))),
               h('td', {}, e.device_type ? TYPE_LABEL[e.device_type] : h('span', { class: 'dim' }, 'Unknown')),
               h('td', { class: 'known' }, ...KNOWN_ORDER.filter((k) => e.known[k]).map((k) => h('span', { class: 'chip' }, KNOWN_LABEL[k]))),
-              h('td', { class: 'stat' }, ...(e.verification?.length ? e.verification.map(statusBadge) : [noSourceBadge()])),
+              h('td', { class: 'stat' }, listStatusChip(e)),
               h('td', { class: 'num' }, e.todo ? String(e.todo) : h('span', { class: 'dim' }, '0')),
             ),
           ),
