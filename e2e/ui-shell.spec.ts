@@ -23,7 +23,7 @@ async function bundle(): Promise<string> {
 }
 
 // Importing shell.ts types would pull its CSS import into this Node-only project; the options are checked at runtime.
-type Shell = { notice: HTMLElement; main: HTMLElement; setKeys(k: [string, string][]): void; setCollapsed(s: string, c: boolean): void };
+type Shell = { notice: HTMLElement; main: HTMLElement; setKeys(k: [string, string][]): void; setCollapsed(s: string, c: boolean): void; setContext(p: unknown[]): void };
 type Bundled = { MtShell: { mountAppShell: (host: HTMLElement, opts: object) => Shell } };
 
 async function mount(page: Page, size: { width: number; height: number }, opts: { notice?: boolean } = {}) {
@@ -117,6 +117,17 @@ test.describe('ui app shell', () => {
     await page.setViewportSize({ width: 999, height: 680 });
     await expect(page.locator('.mt-shell-keys')).toBeHidden();
     await expect(page.locator('#status-message')).toBeAttached();
+  });
+
+  test('numbers in the status context are in --font-num, the words in --font-ui', async ({ page }) => {
+    await mount(page, { width: 1280, height: 680 });
+    await page.evaluate(() => (window as unknown as { shell: Shell }).shell.setContext(['Input: Demo sequencer', [{ num: '3' }, ' bars']]));
+    const fonts = await page.evaluate(() => [
+      getComputedStyle(document.querySelector('.mt-shell-context .mt-shell-num')!).fontFamily,
+      getComputedStyle(document.querySelector('.mt-shell-context')!).fontFamily,
+    ]);
+    expect(fonts[0]).toMatch(/^ui-monospace,/);
+    expect(fonts[1]).toMatch(/^system-ui,/);
   });
 
   test('bars use the frame colour and the tokens', async ({ page }) => {

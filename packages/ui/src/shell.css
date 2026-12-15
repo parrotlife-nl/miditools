@@ -133,7 +133,8 @@
   font-size: var(--fs-label); background: var(--frame-1); border-top: 1px solid var(--line);
   white-space: nowrap; overflow: hidden;
 }
-.mt-shell-context, .mt-shell-facts { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.mt-shell-context, .mt-shell-facts { color: var(--text-dim); }
+.mt-shell-num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 .mt-shell-message { overflow: hidden; text-overflow: ellipsis; }
 .mt-shell-message[data-error] { color: var(--accent); }
 .mt-shell-keys { display: flex; gap: var(--s3); color: var(--text-dim); }

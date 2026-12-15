@@ -43,8 +43,8 @@ const shell = mountAppShell(document.getElementById('app')!, {
 shell.toolbar!.append(transport, sep, position);   // shell.left, shell.right, shell.main, shell.midi likewise
 shell.notice.append(noticeEl);                     // takes no space while empty
 shell.say('Recorded 5 s. Transcribed 3 bars.');    // shell.say(text, true) shows "Error: text" in the accent
-shell.setContext(['Input: Demo sequencer', '3 bars', '4 staves']); // joined with " · "
-shell.setFacts(['Floor 0.005 ms']);
+shell.setContext(['Input: Demo sequencer', [{ num: '3' }, ' bars'], [{ num: '4' }, ' staves']]); // joined with " · "
+shell.setFacts([['Floor ', { num: '0.005' }, ' ms'], aboutLink]); // { num } is shown in --font-num
 shell.setKeys([['Space', 'play'], ['R', 'record']]);
 shell.setPanelTitle('right', 'Shelf');             // a panel whose content switches says which
 shell.setCollapsed('left', true);                  // shell.collapsed('left')
@@ -64,6 +64,13 @@ shell.dispose();                                   // removes the shell and its 
   is kept in `localStorage` as `miditools.<tool>.panels`.
 - Below 1100px the columns are tabs (`Voices | Score | Selection`, ←/→ move) and the tagline is hidden; `[` and `]`
   then switch to that panel's tab and back. Below 1000px the key hints are hidden.
+- Below 1100px the panel tabs carry the panel's key in their title and `aria-keyshortcuts`. Focus never falls to
+  the page: collapsing a panel that holds it moves it to the strip, and `[`/`]` in tabs move it to the new tab.
+- Status bar parts are text, nodes or `{ num }` (a number in `--font-num`, ui-conventions §2.6), or a row of these.
+  The status bar has no link to `/` (that is in the app bar). A tool's About and licences link (Score's
+  `About & licences`) goes in the facts, or in its `⚙` settings popover.
+- The notice slot is `#notice`, itself the polite live region (`role="status"`), so a notice put in it is announced.
+- The switcher menu closes on Esc, on a press outside it, and when focus moves to another element by keyboard.
 - `TOOLS` is the list of tools: id, name, path, one-liner.
 
 ### Tests

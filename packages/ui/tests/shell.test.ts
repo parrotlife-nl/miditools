@@ -318,3 +318,128 @@ describe('dispose', () => {
     remove.mockRestore();
   });
 });
+
+describe('review fixes', () => {
+  it('locking twice keeps the links, so unlocking brings them back', () => {
+    const s = mount({ views: [{ label: 'Devices', href: '/librarian/' }, { label: 'Library', href: '/librarian/library.html' }] });
+    s.setNavigationLocked(true);
+    s.setNavigationLocked(true);
+    s.setNavigationLocked(false);
+    expect(host.querySelector('.mt-shell-home')!.getAttribute('href')).toBe('/');
+    expect([...host.querySelectorAll('.mt-shell-view')].map((a) => a.getAttribute('href'))).toEqual(['/librarian/', '/librarian/library.html']);
+    expect(host.querySelector('.mt-shell-home[aria-disabled], .mt-shell-view[aria-disabled]')).toBeNull();
+  });
+
+  it('collapsing a panel that holds focus moves it to the strip', () => {
+    const s = full();
+    const field = Object.assign(document.createElement('button'), { textContent: 'Grand' });
+    s.right!.append(field);
+    field.focus();
+    key(']');
+    expect(s.collapsed('right')).toBe(true);
+    expect(document.activeElement).toBe(byLabel('Show Selection'));
+    // Through the handle too.
+    const other = Object.assign(document.createElement('button'), { textContent: 'Voice 1' });
+    s.left!.append(other);
+    other.focus();
+    s.setCollapsed('left', true);
+    expect(document.activeElement).toBe(byLabel('Show Voices'));
+  });
+
+  it('below 1100px [ and ] move focus to the new tab when its column held it', () => {
+    fakeMedia(true);
+    const s = full();
+    const inMain = Object.assign(document.createElement('button'), { textContent: 'Bar 1' });
+    s.main.append(inMain);
+    inMain.focus();
+    key('[');
+    expect(s.test.tab()).toBe('left');
+    expect(document.activeElement).toBe(document.getElementById('mt-shell-tab-left'));
+    const inLeft = Object.assign(document.createElement('button'), { textContent: 'Voice 1' });
+    s.left!.append(inLeft);
+    inLeft.focus();
+    key('[');
+    expect(s.test.tab()).toBe('main');
+    expect(document.activeElement).toBe(document.getElementById('mt-shell-tab-main'));
+  });
+
+  it('numbers in the context and facts are their own spans, for --font-num', () => {
+    const s = full();
+    s.setContext(['Input: Demo sequencer', [{ num: '3' }, ' bars'], [{ num: '4' }, ' staves']]);
+    s.setFacts([['Floor ', { num: '0.005' }, ' ms']]);
+    const bar = document.getElementById('status')!;
+    expect(bar.querySelector('.mt-shell-context')!.textContent).toBe('Input: Demo sequencer · 3 bars · 4 staves');
+    expect([...bar.querySelectorAll('.mt-shell-context .mt-shell-num')].map((n) => n.textContent)).toEqual(['3', '4']);
+    expect(bar.querySelector('.mt-shell-facts')!.textContent).toBe('Floor 0.005 ms');
+    expect([...bar.querySelectorAll('.mt-shell-facts .mt-shell-num')].map((n) => n.textContent)).toEqual(['0.005']);
+  });
+
+  it('the notice slot is #notice and a polite live region', () => {
+    const s = mount();
+    expect(s.notice.id).toBe('notice');
+    expect(s.notice.getAttribute('role')).toBe('status');
+    expect(s.notice.getAttribute('aria-live')).toBe('polite');
+  });
+
+  it('panel tabs say their key in title and aria-keyshortcuts', () => {
+    fakeMedia(true);
+    full();
+    const t = (id: string) => document.getElementById(id)!;
+    expect([t('mt-shell-tab-left').title, t('mt-shell-tab-left').getAttribute('aria-keyshortcuts')]).toEqual(['Voices ([)', '[']);
+    expect([t('mt-shell-tab-right').title, t('mt-shell-tab-right').getAttribute('aria-keyshortcuts')]).toEqual(['Selection (])', ']']);
+    expect(t('mt-shell-tab-main').hasAttribute('aria-keyshortcuts')).toBe(false);
+  });
+
+  it('the switcher closes on a press outside it, stays open for a press on its own padding', () => {
+    const s = mount();
+    host.querySelector<HTMLButtonElement>('.mt-shell-switch')!.click();
+    const menu = host.querySelector('[role="menu"]')!;
+    // A press on the padding blurs the item without focusing anything else.
+    menu.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    menu.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    expect(s.test.menuOpen()).toBe(true);
+    s.main.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(s.test.menuOpen()).toBe(false);
+  });
+
+  it('the switcher closes when focus moves elsewhere by keyboard, and its document listener goes with it', () => {
+    const add = vi.spyOn(document, 'addEventListener');
+    const remove = vi.spyOn(document, 'removeEventListener');
+    const s = mount();
+    host.querySelector<HTMLButtonElement>('.mt-shell-switch')!.click();
+    expect(add.mock.calls.filter((c) => c[0] === 'pointerdown')).toHaveLength(1);
+    host.querySelector('[role="menu"]')!.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: s.main }));
+    expect(s.test.menuOpen()).toBe(false);
+    expect(remove.mock.calls.filter((c) => c[0] === 'pointerdown')).toHaveLength(1);
+    // Open at dispose: dispose removes it.
+    host.querySelector<HTMLButtonElement>('.mt-shell-switch')!.click();
+    s.dispose();
+    shells.splice(0);
+    expect(remove.mock.calls.filter((c) => c[0] === 'pointerdown')).toHaveLength(2);
+    add.mockRestore();
+    remove.mockRestore();
+  });
+
+  it('Enter and Space open the switcher', () => {
+    const s = mount();
+    const btn = host.querySelector<HTMLButtonElement>('.mt-shell-switch')!;
+    expect(key('Enter', {}, btn).defaultPrevented).toBe(true);
+    expect(s.test.menuOpen()).toBe(true);
+    key('Escape', {}, document.activeElement!);
+    expect(s.test.menuOpen()).toBe(false);
+    key(' ', {}, btn);
+    expect(s.test.menuOpen()).toBe(true);
+  });
+
+  it('? is ignored with Ctrl; AltGr (Ctrl+Alt) still types [ and ]', () => {
+    const help = vi.fn();
+    const s = full({ help });
+    key('?', { shiftKey: true, ctrlKey: true });
+    expect(help).not.toHaveBeenCalled();
+    key('[', { ctrlKey: true, altKey: true, modifierAltGraph: true } as KeyboardEventInit);
+    expect(s.collapsed('left')).toBe(true);
+    // Ctrl+Alt without AltGr is a shortcut chord, not a typed bracket.
+    key(']', { ctrlKey: true, altKey: true });
+    expect(s.collapsed('right')).toBe(false);
+  });
+});

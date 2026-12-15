@@ -8,7 +8,7 @@ export * from './pianoroll';
 export * from './shelf';
 export {
   TOOLS, mountAppShell,
-  type AppShell, type AppShellOptions, type ShellKey, type ShellPanelOptions, type ShellSide, type ShellTab, type ShellTestHook,
+  type AppShell, type AppShellOptions, type ShellKey, type ShellPanelOptions, type ShellPart, type ShellPiece, type ShellSide, type ShellTab, type ShellTestHook,
   type ShellView, type ToolId, type ToolInfo,
 } from './shell';
 export * from './storage';

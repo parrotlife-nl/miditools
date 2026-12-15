@@ -63,6 +63,11 @@ export interface AppShellOptions {
   help?: () => void;
 }
 
+/** A piece of status-bar text: plain text, a node, or a number shown in `--font-num`. */
+export type ShellPiece = string | Node | { num: string };
+/** One status-bar part, between ` · ` separators: a piece, or pieces in a row (`[{ num: '3' }, ' bars']`). */
+export type ShellPart = ShellPiece | readonly ShellPiece[];
+
 /** One key hint in the status bar: `['Space', 'play']`. */
 export type ShellKey = readonly [key: string, action: string];
 
@@ -90,9 +95,9 @@ export interface AppShell {
   /** The status bar message: the last thing that happened. Errors get `Error:` first and the accent colour. */
   say(text: string, error?: boolean): void;
   /** Status bar context: what is connected or open (`Input: Demo sequencer`, `3 bars · 4 staves`). */
-  setContext(parts: readonly (string | Node)[]): void;
+  setContext(parts: readonly ShellPart[]): void;
   /** Status bar facts at the right (`Floor 0.005 ms`). */
-  setFacts(parts: readonly (string | Node)[]): void;
+  setFacts(parts: readonly ShellPart[]): void;
   /** The 2–4 keys of the current state; `? keys` follows when the shell has help. */
   setKeys(keys: readonly ShellKey[]): void;
   /** A panel whose content switches (Selection, Shelf, About) says which in its title. */
@@ -190,7 +195,8 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
 
   // Tool bar and notice slot.
   const toolbar = opts.toolbar ? h('div', { class: 'mt-shell-toolbar' }) : null;
-  const notice = h('div', { class: 'mt-shell-notice' });
+  // The slot itself is the live region, so whatever notice is put in it is announced.
+  const notice = h('div', { class: 'mt-shell-notice', id: 'notice', role: 'status', 'aria-live': 'polite' });
 
   // Columns.
   const main = h('main', { class: 'mt-shell-main mt-scroll', id: mainId, tabindex: -1, 'aria-label': opts.main.name });
@@ -263,14 +269,17 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
     p.strip.setAttribute('aria-label', `Show ${p.title.textContent}`);
     p.strip.title = `Show ${p.title.textContent} (${side === 'left' ? '[' : ']'})`;
     p.strip.setAttribute('aria-keyshortcuts', side === 'left' ? '[' : ']');
+    // Below 1100px the same key switches to this panel's tab.
+    p.tab.title = `${p.title.textContent} (${side === 'left' ? '[' : ']'})`;
+    p.tab.setAttribute('aria-keyshortcuts', side === 'left' ? '[' : ']');
   }
 
   function setCollapsed(side: ShellSide, collapsed: boolean, moveFocus = false) {
     const p = panels[side];
     if (!p) throw new Error(`mountAppShell: no ${side} panel`);
     if (state[side] === collapsed) return;
-    const from = collapsed ? p.toggle : p.strip;
-    const hadFocus = moveFocus || document.activeElement === from;
+    // Focus on the pressed button, or on anything in a panel being collapsed, would fall to body once hidden.
+    const hadFocus = moveFocus || p.el.contains(document.activeElement);
     state[side] = collapsed;
     render(side);
     // The button that was pressed is hidden now; keep the keyboard user on the one that replaced it.
@@ -334,12 +343,14 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
   const isOpen = () => !menu.hidden;
   function openMenu(focusIndex: number) {
     menu.hidden = false;
+    document.addEventListener('pointerdown', onOutside, true);
     switcher.setAttribute('aria-expanded', 'true');
     items[focusIndex]?.focus();
   }
   function closeMenu(refocus: boolean) {
     if (!isOpen()) return;
     menu.hidden = true;
+    document.removeEventListener('pointerdown', onOutside, true);
     switcher.setAttribute('aria-expanded', 'false');
     if (refocus) switcher.focus();
   }
@@ -375,10 +386,15 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
   menu.addEventListener('click', (e) => {
     if ((e.target as Element).closest('[aria-current="page"]')) closeMenu(true);
   });
-  // Clicking or tabbing anywhere else closes it; focus leaving the switcher says so without a document listener.
+  // A press anywhere else closes it. Focus alone can't tell: Safari doesn't focus a clicked button, and a click on
+  // the menu's own padding blurs the item. So focusout only counts when focus moved to another element (keyboard).
   const switcherBox = switcher.closest('.mt-shell-switcher')!;
+  function onOutside(e: Event) {
+    if (!switcherBox.contains(e.target as Node | null)) closeMenu(false);
+  }
   switcherBox.addEventListener('focusout', (e) => {
-    if (!switcherBox.contains((e as FocusEvent).relatedTarget as Node | null)) closeMenu(false);
+    const to = (e as FocusEvent).relatedTarget as Node | null;
+    if (to && !switcherBox.contains(to)) closeMenu(false);
   });
 
   // Shell keys: [ and ] for the panels, ? for help (ui-conventions §5.1, §5.4).
@@ -396,7 +412,11 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
     }
     if (!side || !panels[side]) return;
     e.preventDefault();
-    if (narrow()) selectTab(tab === side ? 'main' : side);
+    if (narrow()) {
+      // The column that holds focus is about to be hidden: the new tab takes it.
+      const shown = tab === 'main' ? main : panels[tab]!.el;
+      selectTab(tab === side ? 'main' : side, shown.contains(document.activeElement));
+    }
     else setCollapsed(side, !state[side]);
   }
   document.addEventListener('keydown', onKey);
@@ -408,8 +428,9 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
     keys.replaceChildren(...all.flatMap(([k, action]) => [h('span', { class: 'mt-shell-key' }, h('kbd', { class: 'mt-shell-kbd' }, k), ` ${action}`)]));
   }
   renderKeys();
-  const parts = (el: HTMLElement, list: readonly (string | Node)[]) =>
-    el.replaceChildren(...list.flatMap((p, i) => (i ? [' · ', p] : [p])));
+  const piece = (p: ShellPiece): string | Node => (typeof p === 'object' && !(p instanceof Node) ? h('span', { class: 'mt-shell-num' }, p.num) : p);
+  const parts = (el: HTMLElement, list: readonly ShellPart[]) =>
+    el.replaceChildren(...list.flatMap((p, i) => [...(i ? [' · '] : []), ...(Array.isArray(p) ? p : [p as ShellPiece]).map(piece)]));
 
   function say(text: string, error = false) {
     message.textContent = error ? `Error: ${text}` : text;
@@ -452,6 +473,8 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
       if (locked) closeMenu(false);
       for (const a of [home, ...(viewNav ? [...viewNav.querySelectorAll('a')] : [])]) {
         if (locked) {
+          // Already locked: its href is gone and the stored one must survive.
+          if (a.dataset.href !== undefined) continue;
           a.dataset.href = a.getAttribute('href') ?? '';
           a.removeAttribute('href');
           a.setAttribute('aria-disabled', 'true');
@@ -472,6 +495,7 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
     dispose() {
       if (disposed) return;
       disposed = true;
+      closeMenu(false);
       document.removeEventListener('keydown', onKey);
       mq?.removeEventListener('change', applyWidth);
       root.remove();
