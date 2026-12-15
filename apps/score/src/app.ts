@@ -29,6 +29,7 @@ import {
   type RawRecording,
 } from '@miditools/core';
 import { InputSelection } from './input';
+import { COUNT_IN_OPTIONS, countInMs } from './countin';
 import {
   FALLBACK_DRUM,
   abbreviate,
@@ -148,7 +149,8 @@ export class App {
   playSource: 'score' | 'raw' = 'score';
   transport: Transport = 'idle';
   rec: Recording | null = null;
-  countIn = true;
+  /** Bars of count-in before a take without clock (the Count-in select). */
+  countInBars = 1;
   /** Metronome: clicks along while recording and playing (the count-in always clicks). */
   metronome = localStorage.getItem('miditools.score.metronome') === '1';
   scheduler = new Scheduler();
@@ -404,14 +406,13 @@ export class App {
     // no clock: count-in, then bar 1
     this.ensureAudio();
     const now = performance.now();
-    const { beats } = beatsOf(this.settings.meter);
-    const countMs = this.countIn ? beats * beatMs(this.settings.bpm, this.settings.meter) : 0;
+    const countMs = countInMs(this.countInBars, this.settings.bpm, this.settings.meter);
     this.rec = this.newRec(now, false);
     this.rec.origin = now + countMs + 50;
-    this.metro.start({ segments: [{ at: this.rec.origin, from: 0, to: Infinity, rate: 1 }], tempo: [{ at: 0, bpm: this.settings.bpm }], meterMap: [{ at: 0, meter: this.settings.meter }], countInBars: this.countIn ? 1 : 0 });
-    this.transport = this.countIn ? 'countin' : 'recording';
+    this.metro.start({ segments: [{ at: this.rec.origin, from: 0, to: Infinity, rate: 1 }], tempo: [{ at: 0, bpm: this.settings.bpm }], meterMap: [{ at: 0, meter: this.settings.meter }], countInBars: this.countInBars });
+    this.transport = this.countInBars ? 'countin' : 'recording';
     this.resetForTake();
-    if (this.countIn) setTimeout(() => {
+    if (this.countInBars) setTimeout(() => {
       if (this.transport === 'countin') {
         this.transport = 'recording';
         this.renderAll();
@@ -1317,7 +1318,7 @@ export class App {
       h('div', { class: 'sep' }),
       h('div', { class: 'tgroup' }, h('span', { class: 'clock' }, 'No clock'), h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'BPM'), bpm), tap, meter),
       h('button', { class: 'btn', 'aria-pressed': String(this.metronome), title: 'Metronome (K): clicks while recording and playing', onclick: () => this.toggleMetronome() }, 'Metronome'),
-      h('label', { class: 'chk', title: 'One bar of clicks before recording without clock' }, h('input', { type: 'checkbox', checked: this.countIn, onchange: (e: Event) => (this.countIn = (e.target as HTMLInputElement).checked) }), 'Count-in'),
+      h('label', { class: 'field', title: 'Bars of clicks before recording without clock' }, h('span', { class: 'lbl' }, 'Count-in'), select(COUNT_IN_OPTIONS, String(this.countInBars), (v) => (this.countInBars = Number(v)))),
       h('div', { class: 'sep' }),
       h('div', { class: 'tgroup' }, inputSel, outSel),
       h('div', { class: 'spacer' }),
@@ -1953,7 +1954,7 @@ export class App {
         ? h('p', {}, `Pick your device in the input list at the top (${inputs.length} found).`)
         : h('p', {}, 'No MIDI devices found. Plug one in (it appears in the input list automatically), or try the demo sequencer.'));
     }
-    step('2', h('p', {}, 'Timing: if your device sends MIDI clock, tempo and bar 1 come from it (the clock indicator at the top shows it). Without clock, set BPM and time signature; a one-bar count-in plays before recording.'));
+    step('2', h('p', {}, 'Timing: if your device sends MIDI clock, tempo and bar 1 come from it (the clock indicator at the top shows it). Without clock, set BPM and time signature; the count-in (one bar unless you pick another) plays before recording.'));
     step('3', h('p', {}, 'Press ', h('kbd', {}, 'R'), ' or the record button, or just start your sequencer. Press ', h('kbd', {}, 'Esc'), ' or stop your sequencer to finish.'));
     sheet(
       h('p', { class: 'big' }, 'Record MIDI, get sheet music.'),

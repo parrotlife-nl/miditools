@@ -187,6 +187,17 @@ test('keys follow the shared map: K metronome, Esc closes then deselects, Space 
   await expect(play).toHaveAttribute('aria-pressed', 'false');
 });
 
+test('the Count-in select offers None, 1 bar and 2 bars, and keeps the choice', async ({ page }) => {
+  await page.goto('/score/');
+  const countIn = page.getByLabel('Count-in');
+  await expect(countIn.locator('option')).toHaveText(['None', '1 bar', '2 bars']);
+  await expect(countIn).toHaveValue('1');
+  await countIn.selectOption({ label: '2 bars' });
+  // The tool bar is drawn again on every transport change; the choice stays.
+  await page.getByRole('button', { name: 'Metronome' }).click();
+  await expect(page.getByLabel('Count-in')).toHaveValue('2');
+});
+
 test('two voices on a staff: the lower voice is selected and edited, and notes move between voices', async ({ page }) => {
   await page.goto('/score/');
   // Bar 1: a held whole-note C4 under moving quarters; bar 2: one line of quarters.
