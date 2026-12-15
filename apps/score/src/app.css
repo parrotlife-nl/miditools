@@ -1,6 +1,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--frame-0); color: var(--text); font: 400 var(--fs-body)/1.4 var(--font-ui); }
-button, input, select { font: inherit; color: inherit; }
+/* Not .btn: the shared base CSS sets its type, weight included, and an unlayered rule here would undo it. */
+input, select, button:not(.btn) { font: inherit; color: inherit; }
 .dim { color: var(--text-dim); }
 h2 { font-size: var(--fs-title); font-weight: 600; margin: 0 0 var(--s3); }
 h3 { font-size: var(--fs-label); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); margin: var(--s4) 0 var(--s2); }

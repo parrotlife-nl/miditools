@@ -63,6 +63,9 @@ test('opens a MIDI file and engraves it', async ({ page }) => {
   await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
   await expect(page.locator('#status')).toContainText('Opened bassline.mid');
   await expectNotation(page);
+  // The shared base CSS draws the primary button bold (DESIGN.md, Buttons); Score's own rules don't reset it.
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Save PDF' })).toHaveCSS('font-weight', '600');
 });
 
 test('a detected key change is proposed and applied with one click', async ({ page }) => {
