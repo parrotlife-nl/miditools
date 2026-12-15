@@ -2,7 +2,7 @@
 import { PPQ, SegmentFeed, beatsFrom, clockOf, listStream, pieceAt, type ScheduledEvent, type Segment } from '@miditools/core';
 import { describe, expect, test } from 'vitest';
 import { barOf } from '../src/judge';
-import { barAt, loopPart, passBarStarts, rangeMs, rangeOf, rangeText, stripKey, stripPosition, type StripSelection } from '../src/loop';
+import { barAt, loopPart, passBarStarts, rangeMs, rangeOf, rangeText, speedBpm, speedText, stripKey, stripPosition, type StripSelection } from '../src/loop';
 
 const FOUR = { count: 4, unit: 4 };
 
@@ -133,5 +133,38 @@ describe('the timeline in segments', () => {
       { s: 1920, accent: true },
       { s: 2400, accent: false },
     ]);
+  });
+});
+
+describe('the Speed readout: BPM at the take\'s start', () => {
+  const BAR = 4 * PPQ; // one 4/4 bar, 1920 ticks
+  test('a 120 BPM file at 80 % plays at 96 BPM', () => {
+    expect(speedBpm(80, 0, [{ at: 0, bpm: 120 }], [], FOUR)).toBe(96);
+  });
+
+  test('the loop\'s first bar decides: 90 BPM from bar 5, looped from bar 5 at 50 % → 45; from bar 4 → 60', () => {
+    const tempo = [{ at: 0, bpm: 120 }, { at: 4 * BAR, bpm: 90 }];
+    expect(speedBpm(50, 4, tempo, [], FOUR)).toBe(45);
+    expect(speedBpm(50, 3, tempo, [], FOUR)).toBe(60);
+  });
+
+  test('a half BPM rounds up: 125 BPM at 90 % is 112.5 → 113', () => {
+    expect(speedBpm(90, 0, [{ at: 0, bpm: 125 }], [], FOUR)).toBe(113);
+  });
+
+  test('bars follow the meter map: 3/4 from bar 2 puts bar 3 at tick 1920 + 1440 = 3360', () => {
+    const tempo = [{ at: 0, bpm: 120 }, { at: 3360, bpm: 100 }];
+    const meters = [{ at: 0, meter: FOUR }, { at: BAR, meter: { count: 3, unit: 4 } }];
+    expect(speedBpm(100, 2, tempo, meters, FOUR)).toBe(100);
+    expect(speedBpm(100, 1, tempo, meters, FOUR)).toBe(120);
+  });
+
+  test('a change inside the bar does not count: the tempo at the bar\'s start', () => {
+    expect(speedBpm(100, 0, [{ at: 0, bpm: 120 }, { at: 960, bpm: 150 }], [], FOUR)).toBe(120);
+  });
+
+  test('the text: "80% · 100 BPM", or just the % with nothing to play', () => {
+    expect(speedText(80, 100)).toBe('80% · 100 BPM');
+    expect(speedText(80, null)).toBe('80%');
   });
 });

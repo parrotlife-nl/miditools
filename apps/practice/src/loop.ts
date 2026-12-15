@@ -60,6 +60,26 @@ export function rangeMs(r: BarRange, tempo: TempoMap, meterMap: { at: number; me
 }
 
 /**
+ * The BPM a take starts at, for the Speed readout: the file's tempo at the start of bar `firstBar` (0-based) times
+ * `pct` / 100, rounded to a whole number.
+ */
+export function speedBpm(pct: number, firstBar: number, tempo: TempoMap, meterMap: { at: number; meter: Meter }[], meter0: Meter): number {
+  let tick = 0;
+  for (const bar of barSeries(meter0, meterMap)) {
+    if (bar.index === firstBar) {
+      tick = bar.start;
+      break;
+    }
+  }
+  let bpm = tempo[0].bpm;
+  for (const x of tempo) if (x.at <= tick) bpm = x.bpm;
+  return Math.round((bpm * pct) / 100);
+}
+
+/** The Speed readout: "80% · 100 BPM", or just "80%" when there is nothing to play at a tempo. */
+export const speedText = (pct: number, bpm: number | null) => (bpm === null ? `${pct}%` : `${pct}% · ${bpm} BPM`);
+
+/**
  * What a loop pass plays, with times from the loop's start (ms at 100 %): the expected notes from `start` up to
  * `end`, keeping their ids and bar numbers, and the start of each bar of the range.
  */

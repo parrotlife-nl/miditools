@@ -69,7 +69,7 @@ function takesTable(takes: readonly TakeSummary[]): HTMLElement {
     'table',
     { class: 'data', id: 'progress-table' },
     h('caption', {}, 'Every take'),
-    h('thead', {}, h('tr', {}, ...['Take', 'Date', 'Tempo', 'Score', 'Notes', 'Timing', 'Push/pull', 'Spread'].map((c) => h('th', { scope: 'col' }, c)))),
+    h('thead', {}, h('tr', {}, ...['Take', 'Date', 'Speed', 'Score', 'Notes', 'Timing', 'Push/pull', 'Spread'].map((c) => h('th', { scope: 'col' }, c)))),
     h(
       'tbody',
       {},
@@ -96,8 +96,8 @@ function bestTable(takes: readonly TakeSummary[]): HTMLElement {
   return h(
     'table',
     { class: 'data', id: 'progress-best' },
-    h('caption', {}, 'Best take per tempo'),
-    h('thead', {}, h('tr', {}, ...['Tempo', 'Best', 'Take', 'Takes'].map((c) => h('th', { scope: 'col' }, c)))),
+    h('caption', {}, 'Best take per speed'),
+    h('thead', {}, h('tr', {}, ...['Speed', 'Best', 'Take', 'Takes'].map((c) => h('th', { scope: 'col' }, c)))),
     h(
       'tbody',
       {},
