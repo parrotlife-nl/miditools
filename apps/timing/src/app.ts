@@ -72,10 +72,10 @@ const thisBrowser = () => browserName(navigator.userAgent);
 
 const DEFAULTS: TestSettings = { length: 'default', bpm: 120, noteEvery: '16th', tempoStep: false, loadPerSecond: 0, driftClock: 'timing', driftSplit: 'ports' };
 
-/** Which ports a test needs; optional ports improve the result when given. */
 /** Tests measured through a loopback cable, which the demo loopback stands in for. */
 const LOOPBACK_TESTS: ReadonlySet<TestId> = new Set(['self-test', 'round-trip', 'own-clock']);
 
+/** Which ports a test needs; optional ports improve the result when given. */
 function needs(test: TestId, s: TestSettings): { input: boolean; output: boolean | 'optional'; inputB: boolean } {
   switch (test) {
     case 'self-test':
@@ -154,6 +154,10 @@ export class App {
   private storageInfo: StorageInfo = {};
   /** Counts local changes to the current setup, so a reload that read the list before one can tell it is stale. */
   private setupEdits = 0;
+  /** Setup saves of this page still on their way to storage. */
+  private savesPending = 0;
+  /** A setup change was announced during one of our saves; reload once they have landed. */
+  private reloadWanted = false;
   /** Result of the last import, shown above the centre view until the next action. */
   private flash: { text: string; warn: boolean } | null = null;
 
@@ -276,6 +280,7 @@ export class App {
   private async persistSetup(setup: Setup = this.setup, current = false): Promise<boolean> {
     this.setupEdits++;
     if (this.storageOff) return false;
+    this.savesPending++;
     try {
       const saved = await updateSetup(setup.id, timingEdits(setup));
       if (!saved) await saveSetup(setup, { makeCurrent: current });
@@ -284,6 +289,12 @@ export class App {
     } catch (e) {
       this.savingFailed(e);
       return false;
+    } finally {
+      this.savesPending--;
+      if (this.savesPending === 0 && this.reloadWanted) {
+        this.reloadWanted = false;
+        void this.reloadSetups();
+      }
     }
   }
 
@@ -307,6 +318,12 @@ export class App {
 
   /** The saved setups as they are now; the page keeps its own setup unless it was deleted elsewhere. */
   private async reloadSetups(): Promise<void> {
+    // While a save of ours is on its way, the list may not hold the current setup yet (a new one): reloading now would
+    // switch away from it. The reload runs once that save has landed.
+    if (this.savesPending > 0) {
+      this.reloadWanted = true;
+      return;
+    }
     if (this.storageOff || this.running) return;
     const edits = this.setupEdits;
     let list: Awaited<ReturnType<typeof listSetups>>;
@@ -318,6 +335,10 @@ export class App {
     // A local change since the read makes this list stale (it would undo a new setup or a field just typed); that
     // change's own save announces again, and the reload it brings sees everything.
     if (edits !== this.setupEdits || this.running) return;
+    if (this.savesPending > 0) {
+      this.reloadWanted = true;
+      return;
+    }
     if (list.setups.length === 0) return;
     this.setups = list.setups;
     const mine = list.setups.find((s) => s.id === this.setup.id);
@@ -834,8 +855,9 @@ export class App {
     this.setupEdits++;
     this.runIndex = [];
     this.shown = null;
-    if (this.view === 'runs') await this.loadEntries();
+    // Saved first: until it lands, a reload must wait (savesPending), or it would switch away from the new setup.
     await this.persistSetup(s, true);
+    if (this.view === 'runs') await this.loadEntries();
     this.render();
     // A new setup wants a name.
     const name = document.getElementById('setup-name') as HTMLInputElement | null;
@@ -984,6 +1006,7 @@ export class App {
 
     const planned = plannedDuration(this.test, s);
     const need = needs(this.test, s);
+    const demo = this.demoLoopbackButton();
     const ports = { input: this.portName(this.sel.input, this.inputs), output: this.portName(this.sel.output, this.outputs), inputB: this.portName(this.sel.inputB, this.inputs) };
 
     this.els.panel.replaceChildren(
@@ -994,7 +1017,7 @@ export class App {
       wiringDiagram(this.test, s, ports),
       h('h3', {}, 'Device hints'),
       h('p', {}, DEVICE_HINTS[this.test]),
-      ...[this.demoLoopbackButton()].filter((b): b is HTMLElement => !!b),
+      ...(demo ? [demo] : []),
       ...this.hintsFor(need).map((d) =>
         h(
           'div',
@@ -1313,7 +1336,9 @@ export class App {
     (document.getElementById('start') as HTMLButtonElement | null)?.focus();
     if (this.storageOff) return;
     try {
-      this.runIndex = await store.saveRun(run);
+      const index = await store.saveRun(run);
+      // A setup chosen or made while the run was being saved keeps its own run list.
+      if (this.setup.id === run.setupId) this.runIndex = index;
     } catch {
       this.storageOff = true;
       this.notice = 'Saving the run failed (storage full or not allowed). It stays until you close the tab.';

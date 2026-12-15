@@ -97,7 +97,7 @@ test('a run with the tab hidden is marked invalid', async ({ page }) => {
   await expect(page.getByRole('button', { name: /Clock stability/ })).toContainText('(invalid)');
 });
 
-test('round trips on two setups: compare, export .mtrun and import it back', async ({ page }) => {
+test('round trips on two setups: compare and export the comparison', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/timing/?simspeed=20');
@@ -137,33 +137,114 @@ test('round trips on two setups: compare, export .mtrun and import it back', asy
   await page.locator('#export-menu summary').click();
   const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#export-mtrun').click()]);
   expect(file.suggestedFilename()).toMatch(/^Timing Round-trip latency compare 2 runs .*\.mtrun$/);
-  const path = await file.path();
+  const exported = JSON.parse(readFileSync(await file.path(), 'utf8'));
+  expect(exported).toMatchObject({ kind: 'timing-comparison' });
+  expect(exported.runs.map((r: { setupName: string }) => r.setupName).sort()).toEqual(['My setup', 'Through the hub']);
 
-  // Delete one of the two runs, then import the file: it comes back and the comparison opens again.
+  // The exported file reads back in: the same two runs, both already here, and the comparison opens again.
+  await page.locator('#import-file').setInputFiles(await file.path());
+  await expect(page.locator('#flash')).toContainText('Imported 2 runs (all already here)');
+  await expect(compare.locator('table.compare-table thead')).toContainText('A · My setup');
+  await expect(compare.locator('table.compare-table thead')).toContainText('B · Through the hub');
+  expect(errors).toEqual([]);
+});
+
+/**
+ * A round-trip run as an .mtrun holds it: `n` pings every 50 ms, each back after 2 to 3 ms, every 100th lost. Its
+ * result is re-analysed on import, so the file's own result is a placeholder.
+ */
+function pingRun(id: string, setupId: string, setupName: string, n: number) {
+  const pings = Array.from({ length: n }, (_, i) => ({
+    sent: 1000 + i * 50,
+    note: 60 + (i % 12),
+    velocity: 1 + (i % 127),
+    returned: i % 100 === 99 ? null : 1000 + i * 50 + 2 + ((i * 7) % 10) / 10,
+  }));
+  return {
+    id,
+    test: 'round-trip',
+    settings: { length: 'quick', loadPerSecond: 0 },
+    setupId,
+    setupName,
+    ports: { input: { id: 'in-1', name: 'Loopback (simulated)' }, output: { id: 'out-1', name: 'Loopback (simulated)' } },
+    browser: 'Chrome 160',
+    floor: { inputMs: 0.1 },
+    date: '2026-12-15T10:00:00.000Z',
+    durationMs: n * 50,
+    stoppedEarly: false,
+    hiddenDuringRun: false,
+    raw: { kind: 'pings', pings, loadPerSecond: 0, unmatched: 0 },
+    result: { test: 'round-trip' },
+    judgement: null,
+  };
+}
+const CREATED = '2026-12-15T10:00:00.000Z';
+
+// Import on a file built here, so it does not wait for live runs (each a few seconds on a loaded machine).
+test('a comparison imports, opens, and imports again after a delete without duplicates', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/timing/?simspeed=20');
+  // The page finishes starting (stored setups loaded, top bar drawn again) before the file input is used: a file set
+  // on the first top bar's input would be lost when it is replaced.
+  await expect(page.locator('#precision')).toContainText('±');
+  const rows = page.locator('.runs-table tbody tr');
+  const compare = page.getByRole('region', { name: 'Compare' });
+  const file = {
+    app: 'miditools',
+    kind: 'timing-comparison',
+    schemaVersion: 1,
+    created: CREATED,
+    runs: [pingRun('run-direct', 'setup-direct', 'Direct', 200), pingRun('run-hub', 'setup-hub', 'Through the hub', 200)],
+  };
+  const upload = { name: 'compare.mtrun', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) };
+
+  await page.locator('#import-file').setInputFiles(upload);
+  await expect(page.locator('#flash')).toContainText('Imported 2 runs');
+  await expect(compare.locator('table.compare-table thead')).toContainText('A · Direct');
+  await expect(compare.locator('table.compare-table thead')).toContainText('B · Through the hub');
+
+  // Delete one of the two runs, then import the file again: it comes back and the comparison opens again.
   await compare.getByRole('button', { name: 'Back to runs' }).click();
+  await page.locator('#runs-scope').selectOption('all');
+  await expect(rows).toHaveCount(2);
   await rows.first().getByRole('button', { name: /^Delete/ }).click();
   await page.getByRole('button', { name: 'Delete for good' }).click();
   await expect(rows).toHaveCount(1);
-  await page.locator('#import-file').setInputFiles(path);
+  await page.locator('#import-file').setInputFiles(upload);
   await expect(page.locator('#flash')).toContainText('Imported 2 runs (1 already here)');
   await expect(compare.locator('.compare-line')).toBeVisible();
   await page.locator('#nav-runs').click();
+  await page.locator('#runs-scope').selectOption('all');
   await expect(rows).toHaveCount(2);
   await expect(page.getByRole('region', { name: 'Storage' })).toContainText('in 2 runs');
+  expect(errors).toEqual([]);
+});
 
-  // A long run (25,000 pings) is analysed in the analysis worker, not on the page.
-  const doc = JSON.parse(readFileSync(path, 'utf8'));
-  const one = doc.runs[0];
-  const pings = Array.from({ length: 25_000 }, (_, i) => ({ ...one.raw.pings[i % one.raw.pings.length], sent: 1000 + i * 50 }));
-  pings.forEach((p) => (p.returned = p.returned === null ? null : p.sent + 2 + (p.returned % 1)));
-  const big = { app: 'miditools', kind: 'timing-run', schemaVersion: 1, created: doc.created, run: { ...one, id: 'long-run', raw: { ...one.raw, pings } } };
+test('a long imported run is analysed in the worker; another format version is refused', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/timing/?simspeed=20');
+  // The page finishes starting (stored setups loaded, top bar drawn again) before the file input is used: a file set
+  // on the first top bar's input would be lost when it is replaced.
+  await expect(page.locator('#precision')).toContainText('±');
+  const rows = page.locator('.runs-table tbody tr');
+
+  const run = { ...pingRun('long-run', 'imported-setup', 'Imported setup', 25_000), settings: { length: 'long', loadPerSecond: 0 } };
+  const file = { app: 'miditools', kind: 'timing-run', schemaVersion: 1, created: CREATED, run };
   const workers: string[] = [];
   page.on('worker', (w) => workers.push(w.url()));
-  await page.locator('#import-file').setInputFiles({ name: 'long.mtrun', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(big)) });
+  await page.locator('#import-file').setInputFiles({ name: 'long.mtrun', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
   await expect(page.locator('#flash')).toContainText('Imported 1 run');
-  expect(workers.length).toBe(1);
+  // Playwright reports the worker asynchronously, so wait for the count rather than reading it once.
+  await expect.poll(() => workers.length).toBe(1);
+  const card = page.getByRole('region', { name: 'Report card' });
+  await expect(card).toContainText('250 of 25000');
+  // The run keeps its own setup, so it is listed under all setups.
   await page.locator('#nav-runs').click();
-  await expect(rows).toHaveCount(3);
+  await page.locator('#runs-scope').selectOption('all');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Imported setup');
 
   // A file that is not an .mtrun is refused with a clear message.
   await page.locator('#import-file').setInputFiles({ name: 'other.mtrun', mimeType: 'application/json', buffer: Buffer.from('{"app":"miditools","kind":"timing-run","schemaVersion":9}') });
