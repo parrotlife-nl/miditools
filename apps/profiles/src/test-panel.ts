@@ -287,11 +287,13 @@ export class TestPanel implements TestHooks {
     if (r.state === 'cancelled' || t !== this.tester) return;
     // The simulated device answers only with what the profile gives; without identity bytes it has nothing to say.
     const nothingToSay = t.output.kind === 'simulated' && !this.p.identity.identity_reply && !this.p.identity.sysex_manufacturer_id?.length;
-    this.result.replaceChildren(identityView(r, this.p.identity.identity_reply, nothingToSay));
+    // §3.6: a simulated answer says so once, where the identity is shown.
+    const simulated = t.output.kind === 'simulated' ? `${this.p.manufacturer} ${this.p.model} · simulated in this page` : null;
+    this.result.replaceChildren(identityView(r, this.p.identity.identity_reply, nothingToSay, simulated));
   }
 }
 
-function identityView(r: Exclude<IdentityResult, { state: 'cancelled' }>, pattern: string | undefined, nothingToSay: boolean): HTMLElement {
+function identityView(r: Exclude<IdentityResult, { state: 'cancelled' }>, pattern: string | undefined, nothingToSay: boolean, simulated: string | null): HTMLElement {
   if (r.state === 'none' && nothingToSay)
     return h(
       'div',
@@ -311,6 +313,7 @@ function identityView(r: Exclude<IdentityResult, { state: 'cancelled' }>, patter
     'div',
     { class: 'id-reply' },
     h('h3', {}, 'Identity Reply'),
+    simulated ? h('p', { class: 'dim' }, simulated) : null,
     h(
       'dl',
       { class: 'facts' },

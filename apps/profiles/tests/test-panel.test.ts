@@ -51,7 +51,7 @@ describe('Test on the device', () => {
     const { panel, page } = setup();
     const sec = page.querySelector('#sec-test')!;
     expect(sec.querySelector('.midi-state h3')!.textContent).toBe('Testing on a device needs Chrome, Edge or Firefox');
-    expect([...sec.querySelectorAll('#test-out option')].map((o) => o.textContent)).toEqual(['Choose…', 'Simulated Box (no sound)']);
+    expect([...sec.querySelectorAll('#test-out option')].map((o) => o.textContent)).toEqual(['Choose…', 'Box, silent (simulated)']);
     // The rest of the page is there as before.
     expect(page.querySelector('#sec-voices h2')!.textContent).toBe('Voices');
     panel.dispose();
@@ -91,6 +91,8 @@ describe('Test on the device', () => {
     const result = page.querySelector('[aria-label="Identity Reply"]')!;
     expect(result.querySelector('dd.num')!.textContent).toBe('F0 7E 10 06 02 7D 00 F7');
     expect(result.querySelector('[data-match]')!.textContent).toBe('Matches this profile');
+    // A simulated answer says so once, where the identity is shown (ui-conventions §3.6).
+    expect(result.querySelector('h3 + p.dim')!.textContent).toBe('Acme Box · simulated in this page');
     panel.dispose();
   });
 
@@ -135,8 +137,8 @@ describe('Test on the device', () => {
     hub.remove(panel.sim.output);
     expect(page.hasAttribute('data-testing')).toBe(false);
     const states = [...page.querySelectorAll('.midi-state')].map((s) => s.textContent);
-    expect(states.some((s) => s!.startsWith('Device unplugged') && s!.includes('Simulated Box (no sound) is no longer connected.'))).toBe(true);
-    expect(page.querySelector<HTMLSelectElement>('#test-out')!.selectedOptions[0].textContent).toBe('Simulated Box (no sound) (unplugged)');
+    expect(states.some((s) => s!.startsWith('Device unplugged') && s!.includes('Box, silent (simulated) is no longer connected.'))).toBe(true);
+    expect(page.querySelector<HTMLSelectElement>('#test-out')!.selectedOptions[0].textContent).toBe('Box, silent (simulated) (unplugged)');
     // Back again: the same choice works again.
     hub.add(panel.sim.output);
     expect(page.hasAttribute('data-testing')).toBe(true);
