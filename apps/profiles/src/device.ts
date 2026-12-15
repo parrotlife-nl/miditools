@@ -14,6 +14,9 @@ export function statusBadge(s: VerificationStatus): HTMLElement {
   return h('span', { class: `status${isWeakStatus(s) ? ' weak' : ''}`, 'data-status': s }, STATUS_LABEL[s]);
 }
 
+/** The chip for facts, or a device, that no source speaks about. */
+export const noSourceBadge = (): HTMLElement => h('span', { class: 'status weak', 'data-status': 'none' }, 'No source given');
+
 /**
  * Under a section title: where the facts come from and how far they are checked, then each source that speaks about
  * the section with its own scope, so a status that covers one fact ("engine.cc_types VCO 1 wave positions") is read
@@ -21,7 +24,7 @@ export function statusBadge(s: VerificationStatus): HTMLElement {
  */
 export function provenanceLine(p: DeviceProfile, section: ProfileSection, mine = false): HTMLElement {
   const pv = sectionProvenance(p, section, mine);
-  const statuses = pv.origin === 'none' ? [] : pv.statuses.length ? pv.statuses.map(statusBadge) : [h('span', { class: 'status weak', 'data-status': 'none' }, 'No source given')];
+  const statuses = pv.origin === 'none' ? [] : pv.statuses.length ? pv.statuses.map(statusBadge) : [noSourceBadge()];
   return h(
     'div',
     { class: 'provenance' },
@@ -79,7 +82,7 @@ export function focusSection(s: Parameters<typeof sectionId>[0]): void {
 
 /**
  * Under the title, before any table: how far the device is checked overall, then one line per section with its
- * statuses and sources. A line stays one line; its full sources are in its title and in the section itself.
+ * statuses and sources. A source too long for its line is cut short; the section itself lists it in full.
  */
 export function verificationSummaryPanel(p: DeviceProfile, mine = false): HTMLElement {
   const s = verificationSummary(p, DEVICE_SECTIONS, mine);
@@ -89,10 +92,10 @@ export function verificationSummaryPanel(p: DeviceProfile, mine = false): HTMLEl
     h(
       'p',
       { class: 'vsum-overall' },
-      h('span', { class: 'dim' }, 'Overall, as its least checked section:'),
+      h('span', { class: 'dim' }, 'Overall:'),
       ' ',
-      statusBadge(s.overall),
-      ' ',
+      s.overall ? statusBadge(s.overall) : noSourceBadge(),
+      h('span', { class: 'dim', 'aria-hidden': 'true' }, ' · '),
       h('button', { class: 'link', type: 'button', onclick: () => focusSection('sources') }, 'How this is checked'),
     ),
     h(
@@ -100,13 +103,13 @@ export function verificationSummaryPanel(p: DeviceProfile, mine = false): HTMLEl
       { class: 'vsum-list', 'aria-label': 'Sections and their sources' },
       ...s.sections.map((l) => {
         const text = l.sources.length ? [...new Set(l.sources.map((x) => x.source))].join('; ') : ORIGIN_LABEL[l.origin];
-        const chips = l.origin === 'none' ? [] : l.statuses.length ? l.statuses.map(statusBadge) : [h('span', { class: 'status weak', 'data-status': 'none' }, 'No source given')];
+        const chips = l.origin === 'none' ? [] : l.statuses.length ? l.statuses.map(statusBadge) : [noSourceBadge()];
         return h(
           'li',
           { 'data-section': l.section },
           h('button', { class: 'link', type: 'button', onclick: () => focusSection(l.section) }, SECTION_TITLE[l.section]),
           ...chips,
-          h('span', { class: `vsum-src${l.origin === 'none' ? ' dim' : ''}`, title: text }, text),
+          h('span', { class: `vsum-src${l.origin === 'none' ? ' dim' : ''}` }, text),
         );
       }),
     ),
@@ -428,6 +431,12 @@ function sources(p: DeviceProfile, mine?: MinePage): HTMLElement {
     'section',
     { class: 'sec', id: sectionId('sources'), 'aria-labelledby': `${sectionId('sources')}-h` },
     h('h2', { id: `${sectionId('sources')}-h`, tabindex: -1 }, 'Sources'),
+    h(
+      'div',
+      { class: 'legend' },
+      h('p', {}, 'Checked on hardware: someone played it on the device. From documentation: taken from the maker’s manual. Community data: from MIDI Guide, not checked yet.'),
+      h('p', {}, 'Untested: nobody has checked it against a manual or the device yet. The overall status at the top is the least checked of the first three among this device’s sources; untested facts are marked where they stand and don’t set it.'),
+    ),
     p.sources.length
       ? table(['About', 'Source', 'Status'], p.sources.map((s) => [sourceAbout(s), s.source, statusBadge(s.status)]), 'Sources')
       : h('p', { class: 'empty-sec' }, 'No sources listed: treat every fact on this page as untested.'),

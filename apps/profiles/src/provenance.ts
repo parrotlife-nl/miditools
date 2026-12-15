@@ -112,24 +112,36 @@ export interface SectionSummary {
 }
 
 export interface VerificationSummary {
-  /** The weakest status of any section with data: the device is only as checked as its least checked part. */
-  overall: VerificationStatus;
+  /** `overallStatus` of the profile's statuses; null when no source checks anything. */
+  overall: CheckedStatus | null;
   sections: SectionSummary[];
 }
 
+/** A status that says someone checked the fact somewhere: everything but untested. */
+export type CheckedStatus = Exclude<VerificationStatus, 'untested'>;
+
 /**
- * The device page's verification summary over `sections`, in that order. A section with data but no source counts as
- * untested (the page shows it as "No source given"); a section with nothing in it has nothing to verify and is left out
- * of the overall status.
+ * The device's overall status: the least checked of its statuses, leaving out untested (an untested fact is marked
+ * where it stands and does not pull the whole device down). Fed by the page from the profile and by the list from the
+ * index's `verification`, so both say the same; null when nothing is checked at all.
  */
+export function overallStatus(statuses: readonly VerificationStatus[]): CheckedStatus | null {
+  const checked = statuses.filter((s): s is CheckedStatus => s !== 'untested');
+  return checked.length ? (STATUS_ORDER[Math.max(...checked.map((s) => STATUS_ORDER.indexOf(s)))] as CheckedStatus) : null;
+}
+
+/** Statuses a profile's facts carry, strongest first, counted as the index counts them: MIDI Guide rows are community data. */
+export function profileStatuses(p: DeviceProfile): VerificationStatus[] {
+  const has = new Set(p.sources.map((s) => s.status));
+  if (p.base.midi_guide) has.add('community');
+  return STATUS_ORDER.filter((s) => has.has(s));
+}
+
+/** The device page's verification summary: the overall status, then one line per section of `sections`, in that order. */
 export function verificationSummary(p: DeviceProfile, sections: readonly ProfileSection[], mine = false): VerificationSummary {
   const lines = sections.map((section): SectionSummary => {
     const pv = sectionProvenance(p, section, mine);
     return { section, origin: pv.origin, statuses: pv.statuses, sources: pv.sources };
   });
-  const weakest = lines
-    .filter((l) => l.origin !== 'none')
-    .map((l) => (l.statuses.length ? STATUS_ORDER.indexOf(l.statuses[l.statuses.length - 1]) : STATUS_ORDER.indexOf('untested')));
-  // Identity always has data, so a profile always has at least one line to judge; none at all would be untested too.
-  return { overall: STATUS_ORDER[weakest.length ? Math.max(...weakest) : STATUS_ORDER.indexOf('untested')], sections: lines };
+  return { overall: overallStatus(profileStatuses(p)), sections: lines };
 }
