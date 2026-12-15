@@ -185,3 +185,31 @@ test('during a take the cursor moves on and is kept a third from the left as the
   // Once scrolled, the cursor is a third of the view's width from its left edge.
   expect(Math.abs(mid.x - mid.left - mid.width / 3)).toBeLessThanOrEqual(1);
 });
+
+test('after a take the score stays scrolled where it ended; Home scrolls it back to the start', async ({ page }) => {
+  // 12 bars of eighths at 120 BPM: wider than the view, so the take scrolls the score.
+  const notes: N[] = Array.from({ length: 96 }, (_, i) => ({ ch: 0, p: 60 + (i % 8), on: i * 240, len: 200 }));
+  await page.goto(URL);
+  await page.locator('#file').setInputFiles({ name: 'twelve.mid', mimeType: 'audio/midi', buffer: Buffer.from(smf(notes)) });
+  await page.locator('#main').click();
+  await page.keyboard.press('v');
+  await expect(page.locator('#notation .nt-mark')).toHaveCount(96);
+  const at = () =>
+    page.evaluate(() => {
+      const s = document.querySelector('#notation .nt-scroll') as HTMLElement;
+      return { x: Number(document.getElementById('nt-cursor')!.getAttribute('x1')), left: s.scrollLeft };
+    });
+  const start = await at();
+  expect(start.left).toBe(0);
+  await page.keyboard.press('Space');
+  await expect(page.locator('#play')).toHaveText('Stop');
+  // The take plays to its end on its own.
+  await expect(page.locator('#play')).toHaveText('Play', { timeout: 15_000 });
+  const after = await at();
+  expect(after.left).toBeGreaterThan(0);
+  // The cursor is back at the start, but the score is still scrolled to the end until Home.
+  expect(after.x).toBe(start.x);
+  await page.keyboard.press('Home');
+  await expect.poll(async () => (await at()).left).toBe(0);
+  expect((await at()).x).toBe(start.x);
+});

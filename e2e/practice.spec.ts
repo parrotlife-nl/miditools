@@ -300,6 +300,8 @@ type Hook = {
   wait(): { advanced: number; done: boolean; wrong: number; score: number | null; notesPct: number | null } | null;
   tempo(): number;
   running(): boolean;
+  started(): number;
+  restAt(): number;
 };
 const hook = <T>(page: Page, f: (h: Hook) => T) => page.evaluate(`(${f.toString()})(window.__practice)`) as Promise<T>;
 
@@ -521,4 +523,82 @@ test('tempo % with the + and − keys: 5 % steps from 25 to 120, shown in the ta
   // The demo take at 90 %: the panel names the tempo.
   await page.keyboard.press('Space');
   await expect(page.getByRole('complementary', { name: 'Take' }).locator('#take-tempo')).toHaveText('90%');
+});
+
+test('K turns the metronome on and off when no take runs; the keys say so in their tooltips', async ({ page }) => {
+  await page.goto(URL);
+  await open(page, 'scale-late.mid');
+  const metronome = page.locator('#metronome');
+  await expect(page.getByTitle('Metronome (K)')).toHaveAttribute('aria-keyshortcuts', 'K');
+  await expect(page.locator('label.check').filter({ has: page.locator('#loop') })).toHaveAttribute('title', /^Loop \(L\)/);
+  await expect(page.locator('label.check').filter({ has: page.locator('#wait') })).toHaveAttribute('title', /^Wait \(W\)/);
+  await expect(metronome).toBeChecked();
+  await page.locator('#main').click();
+  await page.keyboard.press('k');
+  await expect(metronome).not.toBeChecked();
+  await page.keyboard.press('K');
+  await expect(metronome).toBeChecked();
+  // In the tempo field single keys are typing, not shortcuts.
+  await page.locator('#tempo').focus();
+  for (const key of ['k', 'l', 'Home']) await page.keyboard.press(key);
+  await expect(metronome).toBeChecked();
+  await expect(page.locator('#loop')).not.toBeChecked();
+  // With Ctrl held K is not the metronome.
+  await page.locator('#main').click();
+  await page.keyboard.press('Control+k');
+  await expect(metronome).toBeChecked();
+  // During a take (a loop, so it runs until stopped) the metronome is locked, and K leaves it.
+  await page.keyboard.press('l');
+  await page.keyboard.press('Space');
+  await expect.poll(() => hook(page, (h) => h.running())).toBe(true);
+  await expect(metronome).toBeDisabled();
+  await page.keyboard.press('k');
+  await expect(metronome).toBeChecked();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  await page.keyboard.press('k');
+  await expect(metronome).not.toBeChecked();
+});
+
+test('Home takes the falling notes back to where the next take starts; on the strip it is the strip’s own', async ({ page }) => {
+  await page.goto(URL);
+  // scale-late: 125 BPM in 4/4, so a bar is 4 × 480 = 1920 ms and bar 2 starts at 1920 ms.
+  await open(page, 'scale-late.mid');
+  const restAt = () => hook(page, (h) => h.restAt());
+  await page.locator('#overview').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#loop-range')).toHaveText('bar 2');
+  // On the strip Home chooses bar 1, as before.
+  await page.keyboard.press('Home');
+  await expect(page.locator('#loop-range')).toHaveText('bar 1');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#loop-range')).toHaveText('bar 2');
+  // No take yet: the views rest at bar 1; Home moves them to the loop's first bar, where the next take starts.
+  await page.locator('#main').click();
+  expect(await restAt()).toBe(0);
+  await page.keyboard.press('Home');
+  expect(await restAt()).toBe(1920);
+  // A take of the bar 2 loop: afterwards the views rest where it started.
+  await page.keyboard.press('Space');
+  await expect.poll(() => hook(page, (h) => h.running())).toBe(true);
+  const started = await hook(page, (h) => h.started());
+  // While a take runs Home does nothing: the take goes on, not restarted.
+  await page.keyboard.press('Home');
+  expect(await hook(page, (h) => h.running())).toBe(true);
+  expect(await hook(page, (h) => h.started())).toBe(started);
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  expect(await restAt()).toBe(1920);
+  // Loop off: the next take starts at bar 1, but the views still show where the last one started until Home.
+  await page.keyboard.press('l');
+  await expect(page.locator('#loop')).not.toBeChecked();
+  expect(await restAt()).toBe(1920);
+  await page.keyboard.press('Home');
+  expect(await restAt()).toBe(0);
+  // Loop on again: the next take starts at bar 2 again, where the views already are after the take.
+  await page.keyboard.press('l');
+  expect(await restAt()).toBe(1920);
+  await page.keyboard.press('Home');
+  expect(await restAt()).toBe(1920);
 });

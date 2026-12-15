@@ -112,6 +112,8 @@ export interface PracticeTestHook {
    * part's own test hook; null without a strip.
    */
   groove(): { steps: number; beats: number[]; stepLabels: string[] | null; rows: { id: string; label: string; offsetMs: (number | null)[]; hits: (number | null)[] | null }[]; hasZone(row: string, step: number): boolean } | null;
+  /** Piece time (ms at 100 %) the views rest at while no take runs. */
+  restAt(): number;
 }
 
 export class App {
@@ -136,6 +138,13 @@ export class App {
   private floorMs = 0;
   private tempoPct = 100;
   private loopOn = false;
+  /**
+   * Where Home put the views (piece ms): where the next take starts. Null until Home, and again once a take starts or
+   * the loop changes; the views then rest where the last take started.
+   */
+  private homeAt: number | null = null;
+  /** Home asked for the score to scroll to its cursor once, as a take does; otherwise a stopped score stays put. */
+  private homeScroll = false;
   /** The bars chosen on the strip; the whole piece is looped when none are. */
   private loopSel: StripSelection | null = null;
   private dragging = false;
@@ -277,6 +286,7 @@ export class App {
         this.player.state = 'disconnected';
         this.hub.remove(this.player);
       },
+      restAt: () => this.restAt,
     };
   }
 
@@ -386,6 +396,8 @@ export class App {
   async openBytes(bytes: Uint8Array, name: string, part?: Exercise['part']): Promise<Song | null> {
     this.opens++;
     if (this.transport.running) this.transport.abort('restart');
+    this.homeAt = null;
+    this.homeScroll = false;
     this.fileHash = null;
     this.settingsProblem = null;
     try {
@@ -556,9 +568,9 @@ export class App {
     const song = this.song;
     const expected = song ? partNotes(song, this.roles) : [];
     const grid = this.grid ? { subdivision: this.subdivision, bpm: (GRID_BPM * this.tempoPct) / 100 } : null;
-    const wait = !!song && this.wait && this.mode === 'notes';
+    const wait = this.waitsNext();
     let loop: LoopSetup | null = null;
-    if (song && this.loopOn && !wait) {
+    if (this.loopsNext(wait)) {
       const range = this.loopRange();
       loop = {
         range,
@@ -583,6 +595,8 @@ export class App {
     this.last = null;
     this.passes = [];
     this.silentPass = null;
+    this.homeAt = null;
+    this.homeScroll = false;
     this.transport.start(
       {
         song,
@@ -755,6 +769,7 @@ export class App {
   private setLoop(on: boolean) {
     if (!this.song) return;
     this.loopOn = on;
+    this.homeAt = null;
     if (on) this.wait = false;
     this.render();
   }
@@ -764,6 +779,33 @@ export class App {
     this.wait = on;
     if (on) this.loopOn = false;
     this.render();
+  }
+
+  private waitsNext(): boolean {
+    return !!this.song && this.wait && this.mode === 'notes';
+  }
+
+  private loopsNext(wait = this.waitsNext()): boolean {
+    return !!this.song && this.loopOn && !wait;
+  }
+
+  /** Where the views rest while no take runs: where Home put them, else where the last take started. */
+  private get restAt(): number {
+    return this.homeAt ?? this.transport.restPosition;
+  }
+
+  /**
+   * Home: the views go back to where the next take starts (bar 1, or the loop's first bar). The marks of the last
+   * take are of another stretch when the loop changed since, so they are cleared from the main view then; the take
+   * panel keeps its result. The strip's playhead shows only during a take, so it has nothing to move.
+   */
+  private home() {
+    if (this.transport.running || !this.song) return;
+    const at = this.loopsNext() ? this.loopSpan(this.loopRange()).start : 0;
+    if (at !== this.transport.restPosition) this.transport.showPart(this.viewNotes);
+    this.homeAt = at;
+    this.homeScroll = true;
+    this.paint();
   }
 
   /** Tempo can change between loop passes (from the next pass); everything else waits for the take to end. */
@@ -776,6 +818,8 @@ export class App {
     const t = e.target as HTMLElement | null;
     // Space and Enter keep their own meaning on controls (they press the focused button, tick the box), as in Timing.
     if (t?.closest?.('input, select, textarea, button, summary, a, label, [contenteditable]')) return;
+    // The overview strip has its own Home (bar 1) and arrow keys.
+    if (t instanceof Node && this.els.strip.contains(t) && (e.key === 'Home' || e.key === 'End' || e.key.startsWith('Arrow'))) return;
     if (e.code === 'Space') {
       e.preventDefault();
       if (this.transport.running) this.stop();
@@ -797,6 +841,16 @@ export class App {
       if (this.transport.running) return;
       e.preventDefault();
       this.setWait(!this.wait);
+    } else if (e.key === 'k' || e.key === 'K') {
+      if (this.transport.running) return;
+      e.preventDefault();
+      this.metronome = !this.metronome;
+      this.render();
+    } else if (e.key === 'Home') {
+      // While a take runs, Enter restarts it.
+      if (this.transport.running) return;
+      e.preventDefault();
+      this.home();
     } else if (e.key === 'v' || e.key === 'V') {
       e.preventDefault();
       this.setMainView(this.mainView === 'notation' ? 'falling' : 'notation');
@@ -1329,10 +1383,12 @@ export class App {
     c.hidden = score;
     this.notation.el.hidden = !score;
     if (score) {
-      const now = this.transport.running ? this.transport.position(this.clock.now()) : this.transport.restPosition;
+      const now = this.transport.running ? this.transport.position(this.clock.now()) : this.restAt;
       this.paintHead(now);
       const loop = this.transport.setup?.loop ?? null;
-      this.notation.paint(this.transport.frame(now, -Infinity, Infinity), loop ? { start: loop.start, end: loop.end } : null, this.transport.running);
+      const follow = this.transport.running || this.homeScroll;
+      this.homeScroll = false;
+      this.notation.paint(this.transport.frame(now, -Infinity, Infinity), loop ? { start: loop.start, end: loop.end } : null, follow);
       return;
     }
     const w = this.els.main.clientWidth;
@@ -1350,7 +1406,7 @@ export class App {
     if (!ctx) return;
     this.palette ??= readPalette(this.els.app);
     const look = this.lookAheadS * 1000;
-    const now = this.transport.running ? this.transport.position(this.clock.now()) : this.transport.restPosition - look * 0.1;
+    const now = this.transport.running ? this.transport.position(this.clock.now()) : this.restAt - look * 0.1;
     this.paintHead(now);
     const frame = this.transport.frame(now, now - 2000, now + look);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1499,7 +1555,7 @@ export class App {
       ),
       h(
         'label',
-        { class: 'check' },
+        { class: 'check', 'aria-keyshortcuts': 'K', title: 'Metronome (K)' },
         h('input', { type: 'checkbox', id: 'metronome', checked: this.metronome, disabled: running, onchange: (ev: Event) => (this.metronome = (ev.target as HTMLInputElement).checked) }),
         'Metronome',
       ),
@@ -1618,13 +1674,13 @@ export class App {
     return h(
       'div',
       { class: 'aids' },
-      check('loop', 'Loop', this.loopOn, running || !song, (v) => this.setLoop(v), { 'aria-keyshortcuts': 'L', title: 'Loop the bars chosen on the overview strip (all bars when none are chosen)' }),
+      check('loop', 'Loop', this.loopOn, running || !song, (v) => this.setLoop(v), { 'aria-keyshortcuts': 'L', title: 'Loop (L): the bars chosen on the overview strip, all bars when none are chosen' }),
       range,
       check('trainer', 'Speed trainer', this.trainer, running || !this.loopOn, (v) => {
         this.trainer = v;
         this.render();
       }, { title: `After a pass scoring 90 or more the tempo goes up ${TEMPO_STEP_PCT}% until 100%` }),
-      check('wait', 'Wait', this.wait && !timing, running || !song || timing, (v) => this.setWait(v), { 'aria-keyshortcuts': 'W', title: 'Playback stops at each chord until you play it; scores notes only' }),
+      check('wait', 'Wait', this.wait && !timing, running || !song || timing, (v) => this.setWait(v), { 'aria-keyshortcuts': 'W', title: 'Wait (W): playback stops at each chord until you play it; scores notes only' }),
       timing && song ? h('span', { class: 'small dim', id: 'wait-why' }, 'Wait needs Notes + timing: Timing mode judges only when you play.') : null,
     );
   }
