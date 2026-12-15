@@ -179,7 +179,7 @@ test('goal 1: open a song, pick the bassline, play it at 70 % and see which bars
   await expect(rows).toHaveCount(1);
   await expect(rows.locator('th')).toHaveText('Bass');
   await expect(rows.locator('td').first()).toHaveText('862');
-  // No groove strip for a bass part in Notes + timing: in Notes + timing it is for drum parts only.
+  // No groove strip for a bass part in Notes and timing: in Notes and timing it is for drum parts only.
   await expect(panel.locator('#take-groove')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -194,7 +194,7 @@ test('goal 2: a groove on the pads against the click: tight or not, push or pull
   await page.goto(URL);
   await openSong(page, 'goal2-drums');
   await setRoles(page, c.settings.roles);
-  // Timing mode with the file's groove; just the click to play against.
+  // Groove mode with the file's groove; just the click to play against.
   await page.getByLabel('Mode').selectOption('timing');
   await expect(page.locator('#metronome')).toBeChecked();
   await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });

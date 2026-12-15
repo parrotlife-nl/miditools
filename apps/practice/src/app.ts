@@ -1042,7 +1042,7 @@ export class App {
     const message = h('p', { id: 'progress-message', role: 'status', class: this.say?.error ? 'note warn' : 'small' }, this.say?.text ?? '');
     const body: HTMLElement[] =
       this.historyKey() === null
-        ? [h('p', { class: 'dim', id: 'progress-line' }, this.song ? 'Reading this piece’s history…' : 'Open a piece, or choose the Timing mode, to see its progress.')]
+        ? [h('p', { class: 'dim', id: 'progress-line' }, this.song ? 'Reading this piece’s history…' : 'Open a piece, or choose the Groove mode, to see its progress.')]
         : progressSection(this.history, this.fullTakes, { replay: (t) => this.showReplay(t), exports: (t, name, cell) => this.takeExports(t, name, cell) });
     el.replaceChildren(
       ...nodes(
@@ -1452,8 +1452,8 @@ export class App {
         'mode',
         select(
           [
-            ['notes', 'Notes + timing'],
-            ['timing', 'Timing'],
+            ['notes', 'Notes and timing'],
+            ['timing', 'Groove'],
           ],
           this.mode,
           (v) => {
@@ -1625,7 +1625,7 @@ export class App {
         this.render();
       }, { title: `After a pass scoring 90 or more the tempo goes up ${TEMPO_STEP_PCT}% until 100%` }),
       check('wait', 'Wait', this.wait && !timing, running || !song || timing, (v) => this.setWait(v), { 'aria-keyshortcuts': 'W', title: 'Playback stops at each chord until you play it; scores notes only' }),
-      timing && song ? h('span', { class: 'small dim', id: 'wait-why' }, 'Wait needs Notes + timing: Timing mode judges only when you play.') : null,
+      timing && song ? h('span', { class: 'small dim', id: 'wait-why' }, 'Wait needs Notes and timing: Groove mode judges only when you play.') : null,
     );
   }
 
@@ -1761,7 +1761,7 @@ export class App {
     let msg: [string, string] | null = null;
     if (this.song && !this.viewNotes.length)
       msg = ['No notes to play on the chosen track', 'Set a track with notes to Play in the part bar. Tracks set to Backing play along; muted ones stay silent.'];
-    else if (!this.song && !this.grid) msg = ['Open a part to practise', 'Open a MIDI file, or drop one here. Or choose the Timing mode to play against the grid.'];
+    else if (!this.song && !this.grid) msg = ['Open a part to practise', 'Open a MIDI file, or drop one here. Or choose the Groove mode to play against the grid.'];
     this.els.state.replaceChildren(...(msg ? [h('h2', {}, msg[0]), h('p', { class: 'dim' }, msg[1])] : []));
     this.els.state.hidden = !msg;
     const look = h('input', { type: 'range', id: 'look-ahead', min: 1, max: 8, step: 0.5, value: this.lookAheadS });
@@ -1915,8 +1915,8 @@ export class App {
   }
 
   /**
-   * The groove strip (§6.1, §10): every Timing-mode take, and a drum part in Notes + timing; null for a keys part in
-   * Notes + timing. A drum part and a take against the grid get a row per voice; any other part one row, named after
+   * The groove strip (§6.1, §10): every Groove-mode take, and a drum part in Notes and timing; null for a keys part in
+   * Notes and timing. A drum part and a take against the grid get a row per voice; any other part one row, named after
    * its tracks. Changing the mode drops the take, so the mode now is the take's.
    */
   private grooveStripOf(result: TakeResult, nameOf: (k: Key) => string, trackName: (t: number) => string): HTMLElement | null {
