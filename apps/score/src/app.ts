@@ -63,6 +63,9 @@ import { Autosaver, PROJECT_EXTENSION, loadAutosave, makeProject, parseProject }
 type Transport = 'idle' | 'countin' | 'armed' | 'recording' | 'playing';
 type Side = 'inspect' | 'export' | 'shelf' | 'about';
 
+/** Inputs that take no typing: single-key shortcuts still work while one of these has focus. */
+const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file']);
+
 const MAX_RECORDING_MS = 30 * 60 * 1000;
 const METERS: [string, string][] = ['4/4', '3/4', '2/4', '6/8', '9/8', '12/8', '5/4', '7/8', '2/2'].map((m) => [m, m]);
 const GRIDS: [GridName, string][] = [
@@ -958,8 +961,14 @@ export class App {
 
   // ------------------------------------------------------------------ keyboard
   private onKey(e: KeyboardEvent) {
-    const tgt = e.target as HTMLElement;
-    const typing = tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'SELECT' || tgt.tagName === 'TEXTAREA');
+    // A key dispatched on the document itself (a script, a test) has no element to look at.
+    const tgt = e.target instanceof HTMLElement ? e.target : null;
+    // UI conventions §5.4: single keys are off while typing; on a focused control, Space and Enter (and a select's
+    // arrows) keep their own meaning, except Space on the transport buttons, which plays.
+    const typing = !!tgt && (tgt.isContentEditable || tgt.tagName === 'TEXTAREA' || (tgt.tagName === 'INPUT' && !NON_TEXT_INPUTS.has((tgt as HTMLInputElement).type)));
+    const control = !!tgt && !typing && !!tgt.closest('button, select, summary, input');
+    if (control && (e.key === 'Enter' || (e.key === ' ' && !tgt.closest('.tbtn')))) return;
+    if (e.key.startsWith('Arrow') && (tgt?.tagName === 'SELECT' || ['radio', 'range'].includes((tgt as HTMLInputElement)?.type))) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && (e.key === 'z' || e.key === 'Z') && !typing) {
       e.preventDefault();
@@ -979,10 +988,12 @@ export class App {
     let handled = true;
     if (k === ' ') this.play();
     else if (k === 'r' || k === 'R') this.record();
-    else if (k === 'm' || k === 'M') this.toggleMetronome();
+    else if (k === 'k' || k === 'K') this.toggleMetronome();
     else if (k === 'Escape') {
-      if (this.transport !== 'idle') this.stop();
-      else this.setSelection(null);
+      // §5.1: the open panel view first, then the selection, then the transport.
+      if (this.side !== 'inspect') this.toggleSide(this.side);
+      else if (sel) this.setSelection(null);
+      else if (this.transport !== 'idle') this.stop();
     } else if (!s) handled = false;
     else if (k === 'ArrowRight' || k === 'ArrowLeft') {
       const dir = k === 'ArrowRight' ? 1 : -1;
@@ -1305,7 +1316,7 @@ export class App {
       h('div', { class: 'pos num', 'aria-label': 'Position (bar:beat)' }, '1:1'),
       h('div', { class: 'sep' }),
       h('div', { class: 'tgroup' }, h('span', { class: 'clock' }, 'No clock'), h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'BPM'), bpm), tap, meter),
-      h('button', { class: `btn ${this.metronome ? 'on' : ''}`, 'aria-pressed': String(this.metronome), title: 'Metronome (M): clicks while recording and playing', onclick: () => this.toggleMetronome() }, 'Metronome'),
+      h('button', { class: `btn ${this.metronome ? 'on' : ''}`, 'aria-pressed': String(this.metronome), title: 'Metronome (K): clicks while recording and playing', onclick: () => this.toggleMetronome() }, 'Metronome'),
       h('label', { class: 'chk', title: 'One bar of clicks before recording without clock' }, h('input', { type: 'checkbox', checked: this.countIn, onchange: (e: Event) => (this.countIn = (e.target as HTMLInputElement).checked) }), 'Count-in'),
       h('div', { class: 'sep' }),
       h('div', { class: 'tgroup' }, inputSel, outSel),
@@ -1722,7 +1733,7 @@ export class App {
 
   private keysHelp() {
     return h('div', { class: 'keys', html: [
-      '<kbd>Space</kbd> play/stop · <kbd>R</kbd> record · <kbd>Esc</kbd> stop · <kbd>M</kbd> metronome',
+      '<kbd>Space</kbd> play/stop · <kbd>R</kbd> record · <kbd>Esc</kbd> close, deselect, stop · <kbd>K</kbd> metronome',
       '<kbd>←</kbd><kbd>→</kbd> select · <kbd>Alt</kbd>+<kbd>↑</kbd><kbd>↓</kbd> staff',
       '<kbd>↑</kbd><kbd>↓</kbd> semitone · <kbd>Ctrl</kbd>+<kbd>↑</kbd><kbd>↓</kbd> octave',
       '<kbd>1</kbd>–<kbd>6</kbd> 16th…whole · <kbd>.</kbd> dot · <kbd>T</kbd> tie',

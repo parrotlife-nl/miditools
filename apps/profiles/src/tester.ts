@@ -275,7 +275,7 @@ export function simulatedDevice(p: DeviceProfile, clock?: TimerClock): SysexDevi
   const pattern = p.identity.identity_reply;
   const deviceId = profileDeviceId(p);
   const options = {
-    name: `Simulated ${p.model} (no sound)`,
+    name: `${p.model}, silent (simulated)`,
     writable: false,
     ...(deviceId !== null ? { deviceId } : {}),
     channel: defaultChannel(p),

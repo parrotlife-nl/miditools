@@ -26,6 +26,14 @@ test('browse, search, open a device and read where its facts come from', async (
   const bd = controls.getByRole('group', { name: 'Bass drum' });
   await expect(bd.getByRole('row').filter({ hasText: 'BD Tune' }).getByRole('cell').nth(1)).toHaveText('CC 20');
 
+  // The summary under the title: MIDI Guide rows make the TR-8S community data overall; untested Storage and an Identity
+  // without a source keep their own chips but don't set it.
+  const summary = page.getByRole('region', { name: 'Verification summary' });
+  await expect(summary.locator('.vsum-overall .status')).toHaveText('Community data, not checked');
+  await expect(summary.locator('li[data-section="identity"]')).toContainText('No source given');
+  await expect(summary.locator('li[data-section="triggers"] .status')).toHaveText('Community data, not checked');
+  await expect(summary.locator('li[data-section="storage"] .status')).toHaveText('Untested');
+
   // Sources, each with its verification status.
   const sources = page.getByRole('table', { name: 'Sources' });
   await expect(sources.getByRole('row').filter({ hasText: 'MIDAS, checked on the unit' })).toContainText('Checked on hardware');
@@ -36,6 +44,55 @@ test('browse, search, open a device and read where its facts come from', async (
   // Back to the list keeps the search.
   await page.getByRole('link', { name: '← All devices' }).click();
   await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveValue('tr8s');
+});
+
+test('the device page opens with its verification summary; Test on the device and the SysEx sandbox come before Contribute', async ({ page }) => {
+  await page.goto('/profiles/#/device/tb3');
+  await expect(page.getByRole('heading', { level: 1, name: 'Roland TB-3' })).toBeVisible();
+
+  // TB-3: MIDI Guide CCs are community data, the least checked of its sources; its untested storage route doesn't count.
+  const summary = page.getByRole('region', { name: 'Verification summary' });
+  await expect(summary.locator('.vsum-overall')).toHaveText('Overall: Community data, not checked · How this is checked');
+  const lines = await summary.locator('li').evaluateAll((lis) => lis.map((li) => [li.querySelector('.link')!.textContent, ...[...li.querySelectorAll('.status')].map((c) => c.textContent)]));
+  expect(lines).toEqual([
+    ['Identity', 'From documentation'],
+    ['Voices', 'From documentation'],
+    ['CCs and NRPNs', 'Community data, not checked'],
+    ['Note map'],
+    ['Programs'],
+    ['Engine', 'Checked on hardware', 'From documentation'],
+    ['Sequencer', 'From documentation'],
+    ['Storage', 'From documentation', 'Untested'],
+    ['Timing', 'Checked on hardware'],
+  ]);
+
+  // The summary comes before every table; the test panel and the sandbox after Notes, before Contribute.
+  const order = await page.locator('article.device > *').evaluateAll((els) => els.map((e) => e.id || e.getAttribute('aria-label') || e.tagName.toLowerCase()));
+  expect(order).toEqual(['header', 'Verification summary', 'sec-identity', 'sec-voices', 'sec-controls', 'sec-triggers', 'sec-programs', 'sec-engine', 'sec-sequencer', 'sec-storage', 'sec-timing', 'sec-sources', 'sec-notes', 'sec-test', 'sec-sandbox', 'sec-contribute']);
+  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button')).toHaveText(['Identity', 'Voices', 'CCs and NRPNs', 'Note map', 'Programs', 'Engine', 'Sequencer', 'Storage', 'Timing', 'Sources', 'Notes', 'Test on the device', 'SysEx sandbox', 'Contribute']);
+
+  // How this is checked goes to Sources, which starts with what each status means; a section's name goes to that
+  // section; the device link stays as it is.
+  await summary.getByRole('button', { name: 'How this is checked' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Sources', exact: true })).toBeFocused();
+  await expect(page.locator('#sec-sources .legend')).toContainText('Checked on hardware: someone played it on the device. From documentation: taken from the maker’s manual. Community data: from MIDI Guide, not checked yet.');
+  await summary.getByRole('button', { name: 'Storage', exact: true }).click();
+  await expect(page.locator('#sec-storage-h')).toBeFocused();
+  await expect(page).toHaveURL(/\/profiles\/#\/device\/tb3$/);
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'SysEx sandbox' }).click();
+  await expect(page.locator('#sec-sandbox-h')).toBeFocused();
+});
+
+test('on a narrow window a summary line wraps and its source keeps room on its own line', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/profiles/#/device/tb3');
+  const engine = page.getByRole('region', { name: 'Verification summary' }).locator('li[data-section="engine"]');
+  const line = await engine.boundingBox();
+  const name = await engine.getByRole('button', { name: 'Engine' }).boundingBox();
+  const src = await engine.locator('.vsum-src').boundingBox();
+  // Below the name and the chips, as wide as the line itself.
+  expect(src!.y).toBeGreaterThan(name!.y + name!.height - 1);
+  expect(src!.width).toBeGreaterThan(line!.width - 1);
 });
 
 test('CCs are grouped under their MIDI Guide section', async ({ page }) => {
@@ -106,7 +163,7 @@ test('test on the device: play a note, move a CC, send an Identity Request to th
   // No Play buttons or sliders until an output is chosen.
   await expect(page.getByRole('button', { name: 'Play Bass (C4)' })).toBeHidden();
 
-  await sec.getByLabel('Output', { exact: true }).selectOption({ label: 'Simulated TB-3 (no sound)' });
+  await sec.getByLabel('Output', { exact: true }).selectOption({ label: 'TB-3, silent (simulated)' });
   await expect(sec.getByLabel('Input for replies')).toHaveValue(/sim-/);
   await sec.getByLabel('Channel').selectOption('3');
 
@@ -140,7 +197,7 @@ test('test on the device: a drum machine starts on its MIDI Guide channel', asyn
   await page.goto('/profiles/#/device/tr8s');
   const sec = page.locator('#sec-test');
   await expect(sec.getByLabel('Channel')).toHaveValue('10');
-  await sec.getByLabel('Output', { exact: true }).selectOption({ label: 'Simulated TR-8S (no sound)' });
+  await sec.getByLabel('Output', { exact: true }).selectOption({ label: 'TR-8S, silent (simulated)' });
   await page.getByRole('table', { name: 'Voices' }).getByRole('button', { name: 'Play Bass drum', exact: true }).click();
   await expect.poll(() => received(page)).toContain('99 24 64');
   // The TR-8S profile has no Identity Reply yet: the reply is shown, without a verdict.
@@ -152,10 +209,10 @@ test('SysEx sandbox: read the TB-3 Patch block with its recipe, then send a raw 
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/profiles/#/device/tb3');
-  await page.locator('#sec-test').getByLabel('Output', { exact: true }).selectOption({ label: 'Simulated TB-3 (no sound)' });
+  await page.locator('#sec-test').getByLabel('Output', { exact: true }).selectOption({ label: 'TB-3, silent (simulated)' });
   const sbx = page.locator('#sec-sandbox');
   await expect(sbx.getByRole('heading', { name: 'SysEx sandbox' })).toBeVisible();
-  await expect(sbx).toContainText('Simulated data');
+  await expect(sbx).toContainText('Demo data');
 
   // RQ1 for address 00 20 00 00, size 00 00 00 21; Roland checksum over 00 20 00 00 00 00 00 21: 128 - 41H = 3FH.
   await expect(sbx.locator('#sbx-request')).toHaveText('F0 41 10 00 00 7B 11 00 20 00 00 00 00 00 21 3F F7');

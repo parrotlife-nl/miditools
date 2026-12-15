@@ -134,7 +134,7 @@ export class OutputPicker {
   channels = new Map<number, string>();
 
   constructor(private changed: () => void) {
-    this.sim = new SimulatedOutput({ id: 'sim-out', name: 'Simulated device (no sound)' }, () => {
+    this.sim = new SimulatedOutput({ id: 'sim-out', name: 'Silent device (simulated)' }, () => {
       this.received++;
       this.counted();
     });

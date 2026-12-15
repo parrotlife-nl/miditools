@@ -3,7 +3,7 @@ import { drumVoices, GENERAL_MIDI_ID } from '@miditools/core';
 import type { DeviceProfile, FileStorageRecipe, MidiGuideControl, MidiGuidePin, ProfileEngine, StorageRoute, SysexStorageRecipe, VerificationStatus } from '@miditools/core';
 import { h, noteName as pitchName } from '@miditools/ui';
 import { controlAddress, deviceName, controlGroups, controlRange, hexBytes, isWeakStatus, STATUS_LABEL, triggerGroups, triggerNotes, TYPE_LABEL } from './model';
-import { ORIGIN_LABEL, sectionHasData, sectionProvenance, sourceAbout, type ProfileSection } from './provenance';
+import { ORIGIN_LABEL, sectionHasData, sectionProvenance, sourceAbout, verificationSummary, type ProfileSection } from './provenance';
 import type { RowsOrigin } from './mine';
 import type { TestHooks } from './test-panel';
 import { controlSpec, melodicTestNote, triggerNote } from './tester';
@@ -14,6 +14,9 @@ export function statusBadge(s: VerificationStatus): HTMLElement {
   return h('span', { class: `status${isWeakStatus(s) ? ' weak' : ''}`, 'data-status': s }, STATUS_LABEL[s]);
 }
 
+/** The chip for facts, or a device, that no source speaks about. */
+export const noSourceBadge = (): HTMLElement => h('span', { class: 'status weak', 'data-status': 'none' }, 'No source given');
+
 /**
  * Under a section title: where the facts come from and how far they are checked, then each source that speaks about
  * the section with its own scope, so a status that covers one fact ("engine.cc_types VCO 1 wave positions") is read
@@ -21,7 +24,7 @@ export function statusBadge(s: VerificationStatus): HTMLElement {
  */
 export function provenanceLine(p: DeviceProfile, section: ProfileSection, mine = false): HTMLElement {
   const pv = sectionProvenance(p, section, mine);
-  const statuses = pv.origin === 'none' ? [] : pv.statuses.length ? pv.statuses.map(statusBadge) : [h('span', { class: 'status weak', 'data-status': 'none' }, 'No source given')];
+  const statuses = pv.origin === 'none' ? [] : pv.statuses.length ? pv.statuses.map(statusBadge) : [noSourceBadge()];
   return h(
     'div',
     { class: 'provenance' },
@@ -69,6 +72,49 @@ const MISSING: Record<ProfileSection, string> = {
 
 export const DEVICE_SECTIONS: ProfileSection[] = ['identity', 'voices', 'controls', 'triggers', 'programs', 'engine', 'sequencer', 'storage', 'timing'];
 export const sectionId = (s: ProfileSection | 'sources' | 'notes' | 'test' | 'sandbox' | 'contribute') => `sec-${s}`;
+
+/** Brings a section into view and moves focus to its heading (tabindex -1), so keyboard reading continues there. */
+export function focusSection(s: Parameters<typeof sectionId>[0]): void {
+  const heading = document.getElementById(`${sectionId(s)}-h`);
+  heading?.scrollIntoView();
+  heading?.focus({ preventScroll: true });
+}
+
+/**
+ * Under the title, before any table: how far the device is checked overall, then one line per section with its
+ * statuses and sources. A source too long for its line is cut short; the section itself lists it in full.
+ */
+export function verificationSummaryPanel(p: DeviceProfile, mine = false): HTMLElement {
+  const s = verificationSummary(p, DEVICE_SECTIONS, mine);
+  return h(
+    'section',
+    { class: 'vsum', 'aria-label': 'Verification summary' },
+    h(
+      'p',
+      { class: 'vsum-overall' },
+      h('span', { class: 'dim' }, 'Overall:'),
+      ' ',
+      s.overall ? statusBadge(s.overall) : noSourceBadge(),
+      h('span', { class: 'dim', 'aria-hidden': 'true' }, ' · '),
+      h('button', { class: 'link', type: 'button', onclick: () => focusSection('sources') }, 'How this is checked'),
+    ),
+    h(
+      'ul',
+      { class: 'vsum-list', 'aria-label': 'Sections and their sources' },
+      ...s.sections.map((l) => {
+        const text = l.sources.length ? [...new Set(l.sources.map((x) => x.source))].join('; ') : ORIGIN_LABEL[l.origin];
+        const chips = l.origin === 'none' ? [] : l.statuses.length ? l.statuses.map(statusBadge) : [noSourceBadge()];
+        return h(
+          'li',
+          { 'data-section': l.section },
+          h('button', { class: 'link', type: 'button', onclick: () => focusSection(l.section) }, SECTION_TITLE[l.section]),
+          ...chips,
+          h('span', { class: `vsum-src${l.origin === 'none' ? ' dim' : ''}` }, text),
+        );
+      }),
+    ),
+  );
+}
 
 function section(p: DeviceProfile, s: ProfileSection, body: () => Child | Child[], mine: boolean): HTMLElement {
   const has = sectionHasData(p, s);
@@ -385,6 +431,12 @@ function sources(p: DeviceProfile, mine?: MinePage): HTMLElement {
     'section',
     { class: 'sec', id: sectionId('sources'), 'aria-labelledby': `${sectionId('sources')}-h` },
     h('h2', { id: `${sectionId('sources')}-h`, tabindex: -1 }, 'Sources'),
+    h(
+      'div',
+      { class: 'legend' },
+      h('p', {}, 'Checked on hardware: someone played it on the device. From documentation: taken from the maker’s manual. Community data: from MIDI Guide, not checked yet.'),
+      h('p', {}, 'Untested: nobody has checked it against a manual or the device yet. The overall status at the top is the least checked of these three; untested facts are marked where they stand and don’t set it.'),
+    ),
     p.sources.length
       ? table(['About', 'Source', 'Status'], p.sources.map((s) => [sourceAbout(s), s.source, statusBadge(s.status)]), 'Sources')
       : h('p', { class: 'empty-sec' }, 'No sources listed: treat every fact on this page as untested.'),
@@ -455,11 +507,11 @@ export function mineRowsFact(rows: RowsOrigin): Child {
 }
 
 export interface DevicePageParts {
-  /** Test on the device; its Play buttons and sliders in the tables. */
+  /** Test on the device, after Notes; its Play buttons and sliders in the tables above it. */
   test?: TestHooks;
   /** The SysEx sandbox section, after Test on the device. */
   sandbox?: { section: HTMLElement };
-  /** The Contribute section, after Notes. */
+  /** The Contribute section, after the SysEx sandbox. */
   contribute?: HTMLElement;
   /** Set for a My device. */
   mine?: MinePage;
@@ -480,22 +532,24 @@ export function devicePage(p: DeviceProfile, parts: DevicePageParts = {}): HTMLE
       mine ? h('a', { class: 'btn', href: mine.editHref }, 'Edit') : null,
     ),
     mine && mine.label !== deviceName(p.manufacturer, p.model) ? h('p', { class: 'dim mine-label' }, `In My devices as “${mine.label}”`) : null,
-    test ? test.section : null,
-    sandbox ? sandbox.section : null,
+    verificationSummaryPanel(p, !!mine),
     ...DEVICE_SECTIONS.map((s) => section(p, s, () => BODY[s](p, test), !!mine)),
     sources(p, mine),
     notes(p),
+    test ? test.section : null,
+    sandbox ? sandbox.section : null,
     contribute ?? null,
   );
   test?.bind(page);
   return page;
 }
 
+/** The left column's section links, in page order. */
 export const SECTION_NAV: [ProfileSection | 'sources' | 'notes' | 'test' | 'sandbox' | 'contribute', string][] = [
-  ['test', 'Test on the device'],
-  ['sandbox', 'SysEx sandbox'],
   ...DEVICE_SECTIONS.map((s) => [s, SECTION_TITLE[s]] as [ProfileSection, string]),
   ['sources', 'Sources'],
   ['notes', 'Notes'],
+  ['test', 'Test on the device'],
+  ['sandbox', 'SysEx sandbox'],
   ['contribute', 'Contribute'],
 ];

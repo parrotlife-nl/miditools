@@ -20,7 +20,7 @@ async function caseRun(name: string, setupName = 'Direct'): Promise<Run> {
     settings: { length: 'default', bpm: 120 },
     setupId: setupName,
     setupName,
-    ports: { input: { id: 'in-1', name: 'Simulated loopback' }, output: { id: 'out-1', name: 'Simulated loopback' } },
+    ports: { input: { id: 'in-1', name: 'Loopback (simulated)' }, output: { id: 'out-1', name: 'Loopback (simulated)' } },
     browser: 'Chrome 140',
     floor: { inputMs: 0.1, outputMs: 0.6 },
     date: '2026-12-01T10:00:00.000Z',

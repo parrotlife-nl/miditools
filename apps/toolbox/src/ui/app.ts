@@ -65,6 +65,9 @@ const targetKey = (t: Target) => `${t.track}:${t.ch}:${t.pitch}:${t.start}:${t.e
 const noteId = (n: Note) => `${n.on[0]}:${n.on[1]}`;
 const rollNote = (n: Note, prefix = ''): RollNote => ({ id: prefix + noteId(n), track: n.track, ch: n.ch, pitch: n.pitch, vel: n.vel, start: n.start, end: n.end });
 
+/** A history step's name, as the Steps list and the undo messages show it. */
+const stepName = (st: Step): string => (isEditStep(st) ? String(st.label ?? 'Hand edit') : getOp(st.op)?.name ?? st.op);
+
 export class App {
   files: Opened[] = [];
   cur: Opened | null = null;
@@ -364,8 +367,9 @@ export class App {
 
   undo() {
     if (!this.cur?.history.canUndo) return;
+    const step = this.cur.history.last!;
     this.cur.history.undo();
-    this.flash('Undone');
+    this.flash(`Undone: ${stepName(step)}`);
     this.changed();
   }
 
@@ -381,7 +385,7 @@ export class App {
   redo() {
     if (!this.cur?.history.canRedo) return;
     this.cur.history.redo();
-    this.flash('Redone');
+    this.flash(`Redone: ${stepName(this.cur.history.last!)}`);
     this.changed();
   }
 
@@ -418,14 +422,14 @@ export class App {
   private onKey(e: KeyboardEvent) {
     const t = e.target as HTMLElement;
     // Text fields keep their own undo.
-    if (t.matches('input[type=text], input[type=number], textarea')) return;
+    if (t.matches('input[type=text], input[type=number], input[type=search], textarea')) return;
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     const inField = t.matches('select, input');
     if (e.defaultPrevented) return; // the roll used the key
 
     if (!mod && !e.altKey && !inField && this.centre === 'file') {
-      const act = e.key === ' ' ? () => this.togglePlay() : e.key === 'Home' ? () => this.toStart() : k === 'b' ? () => this.toggleAB() : k === 'l' ? () => this.toggleLoop() : null;
+      const act = e.key === ' ' ? () => this.togglePlay() : e.key === 'Home' ? () => this.toStart() : k === 'b' ? () => this.toggleAB() : k === 'l' ? () => this.toggleLoop() : e.key === '/' ? () => this.focusOpFilter() : null;
       if (act) {
         e.preventDefault();
         act();
@@ -526,10 +530,13 @@ export class App {
     if (this.centre !== 'file') return void m.replaceChildren(this.recipes.mainEl());
     if (!this.cur || !v) {
       m.replaceChildren(h('div', { class: 'empty' },
-        h('h2', {}, 'Open a MIDI file to inspect it'),
-        h('p', {}, 'Drop .mid or .midi files anywhere on this page, or use Open files in the Files panel.'),
-        h('p', { class: 'dim' }, 'Toolbox shows what is in the file and what is wrong with it, fixes problems in one click, and runs operations like transpose or quantize. Every step can be undone; the original stays untouched.'),
-        h('button', { class: 'btn primary', onclick: () => this.el.input.click() }, 'Open files…')));
+        h('h2', {}, 'Open a MIDI file to inspect it.'),
+        h('ol', {},
+          h('li', {}, 'Press Open files… to load one or more MIDI files.'),
+          h('li', {}, 'Read the Summary and Problems; press Fix to repair a problem.'),
+          h('li', {}, 'Pick an operation under Operations, such as Transpose, and press Apply. Every step can be undone.')),
+        h('button', { class: 'btn primary', onclick: () => this.el.input.click() }, 'Open files…'),
+        h('p', { class: 'dim' }, 'You can also drop a .mid file anywhere on this page.')));
       return;
     }
     const notices: HTMLElement[] = [];
@@ -636,6 +643,49 @@ export class App {
       ...notes.map((p) => h('p', { class: 'lbl devnote' }, h('strong', {}, `${p.title}. `), p.detail)));
   }
 
+  /** Kept across renders of the side panel, so typing isn't interrupted and the text survives an Apply. */
+  private opFilter = h('input', {
+    type: 'search', class: 'opfilter', placeholder: 'Find an operation', 'aria-label': 'Find an operation', 'aria-keyshortcuts': '/', title: 'Find an operation (/)',
+    oninput: () => this.filterOps(),
+    onkeydown: (e: Event) => {
+      if ((e as KeyboardEvent).key !== 'Escape') return;
+      e.preventDefault();
+      // The first Esc clears the field, a second one leaves it (ui-conventions §5.4).
+      if (this.opFilter.value) {
+        this.opFilter.value = '';
+        this.filterOps();
+      } else this.opFilter.blur();
+    },
+  }) as HTMLInputElement;
+  private opNone = h('p', { class: 'lbl', role: 'status' });
+
+  /** Shows the operations whose name or description holds every word typed, and hides groups left empty. */
+  private filterOps() {
+    const words = this.opFilter.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const g of this.el.side.querySelectorAll<HTMLElement>('.opgroup')) {
+      let inGroup = 0;
+      for (const b of g.querySelectorAll<HTMLElement>('button.op')) {
+        const text = `${b.textContent} ${b.title}`.toLowerCase();
+        b.hidden = !words.every((w) => text.includes(w));
+        if (!b.hidden) inGroup++;
+      }
+      g.hidden = !inGroup;
+      shown += inGroup;
+    }
+    this.opNone.hidden = shown > 0;
+    this.opNone.textContent = shown ? '' : `No operation matches “${this.opFilter.value.trim()}”.`;
+  }
+
+  /** `/` from anywhere outside a text field. */
+  focusOpFilter() {
+    if (this.centre !== 'file') return;
+    this.pane = 'side';
+    this.el.app.className = `pane-${this.pane}`;
+    this.opFilter.focus();
+    this.opFilter.select();
+  }
+
   private renderSide() {
     const s = this.el.side;
     const has = !!this.view?.shown;
@@ -663,7 +713,8 @@ export class App {
           this.el.preview,
           h('button', { class: 'btn primary', disabled: !has, onclick: () => this.apply() }, 'Apply'))
       : h('p', { class: 'lbl' }, 'Pick an operation to see its options and what it would change.');
-    s.replaceChildren(h('h2', {}, 'Operations'), lib, detail, this.historyEl());
+    s.replaceChildren(h('h2', {}, 'Operations'), this.opFilter, this.opNone, lib, detail, this.historyEl());
+    this.filterOps();
     this.renderPreview();
   }
 
@@ -694,7 +745,7 @@ export class App {
         h('button', { class: 'btn small', disabled: !c?.history.canRedo, 'aria-label': 'Redo step', onclick: () => this.redo() }, 'Redo')),
       steps.length
         ? h('ol', { 'aria-label': 'Steps' }, ...steps.map((st, i) => {
-            const name = isEditStep(st) ? String(st.label ?? 'Hand edit') : getOp(st.op)?.name ?? st.op;
+            const name = stepName(st);
             return h('li', { class: st.off ? 'off' : '' },
               h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !st.off, 'aria-label': `Step ${i + 1} ${name} on`, onchange: () => { c!.history.toggle(i); this.changed(); } }), h('span', {}, name)),
               h('span', { class: 'lbl hsum' }, st.off ? 'off' : per[i]?.summary ?? ''),

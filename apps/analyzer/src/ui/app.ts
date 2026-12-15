@@ -34,7 +34,7 @@ interface OpenFile {
 const WINDOWS: [WindowSize, string, string][] = [
   ['4', '4 bars', 'Analyse the last 4 bars'],
   ['16', '16 bars', 'Analyse the last 16 bars'],
-  ['all', 'Session', 'Analyse the whole session'],
+  ['all', 'Take', 'Analyse the whole take'],
 ];
 
 /** No message for this long while recording: "nothing coming in". */
@@ -49,7 +49,7 @@ const PROJECT_MAX_BYTES = 100e6;
 function deniedHelp(error: string): string {
   if (/site permission add-on/i.test(error))
     return 'Firefox found no MIDI device, so it did not offer access. Connect and switch on your device, quit Firefox completely, start it again and try again. Or use Chrome or Edge.';
-  return `MIDI access was refused${error ? ` (${error})` : ''}. Chrome/Edge: click the icon left of the address and allow MIDI. Firefox: Add-ons and themes → Site permissions, remove this site, reload and try again.`;
+  return 'Allow MIDI devices for this site: click the icon left of the address bar, then press Use MIDI devices again. In Firefox, the add-on asks first.';
 }
 
 export class App {
@@ -70,7 +70,7 @@ export class App {
     events: () => this.session,
     snapshot: () => this.snap,
     markers: () => this.markers.list,
-    name: () => (this.source === 'file' && this.file ? this.file.name : 'Live session'),
+    name: () => (this.source === 'file' && this.file ? this.file.name : 'Live take'),
     portName: (p) => this.portName(p),
     options: () => this.options,
     dashboard: () => this.dashboard.el,
@@ -78,10 +78,10 @@ export class App {
     project: () => sessionText(this.sessionState()),
   });
   /** The last session, kept in browser storage so it can be reopened after a reload. */
-  autosave = new SessionAutosave(undefined, () => this.flash('The session could not be kept in this browser; download it as a project to keep it.', true));
+  autosave = new SessionAutosave(undefined, () => this.flash('The take could not be kept in this browser; download it as a project to keep it.', true));
   /** Port names a reopened session brought along, for ports not plugged in now. */
   private savedPorts = new Map<string, string>();
-  private reopen = h('button', { class: 'btn small', type: 'button', hidden: true }, 'Reopen last session') as HTMLButtonElement;
+  private reopen = h('button', { class: 'btn small', type: 'button', hidden: true }, 'Reopen last take') as HTMLButtonElement;
   /** Open: a file from disk, or a MIDI file from the shared shelf (Core spec §4.7), through the same path. */
   openMenu = new Popover('open-panel', 'Open…', 'Open a Standard MIDI File (.mid) or an Analyzer project (.mtproj) from disk or from the shelf to analyse it', () => this.openShelf());
   private shelf: ShelfView | null = null;
@@ -125,7 +125,7 @@ export class App {
   };
 
   private bar = {
-    rec: h('button', { class: 'btn tbtn rec', title: 'Record: listen live and keep the session (R)', 'aria-label': 'Record', html: ICON.rec }),
+    rec: h('button', { class: 'btn tbtn rec', title: 'Record: listen live and keep the take (R)', 'aria-label': 'Record', html: ICON.rec }),
     play: h('button', { class: 'btn tbtn', title: 'Play the opened MIDI file through the analysis (Space)', 'aria-label': 'Play', html: ICON.play }),
     stop: h('button', { class: 'btn tbtn', title: 'Stop (Space)', 'aria-label': 'Stop', html: ICON.stop }),
     pos: h('span', { class: 'pos num', 'aria-label': 'Position (bar:beat)', title: 'Position (bar:beat)' }, '–:–'),
@@ -262,9 +262,6 @@ export class App {
     });
     b.clockPick.addEventListener('change', () => this.setOptions({ clockPort: b.clockPick.value || null }));
     b.inputs.append(b.inputsSummary, b.inputsList);
-    b.inputs.addEventListener('toggle', () => {
-      if (b.inputs.open && this.inputs.status === 'idle') void this.inputs.request().then(() => this.renderBar());
-    });
     b.windows = WINDOWS.map(([w, label, title]) => {
       const btn = h('button', { class: 'seg', title, 'aria-pressed': String(this.options.window === w) }, label);
       btn.addEventListener('click', () => this.setWindow(w));
@@ -330,6 +327,9 @@ export class App {
     if (sig !== this.lastInputsSig) {
       this.lastInputsSig = sig;
       const list = b.inputsList;
+      // The rebuild replaces the focused control (a ticked checkbox, Use MIDI devices → Ask again); keyboard users keep
+      // their place: the same checkbox by id, or the list's new button.
+      const focused = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement : null;
       list.replaceChildren();
       for (const p of ports) {
         const id = `in-${p.id.replace(/[^\w-]/g, '_')}`;
@@ -337,14 +337,24 @@ export class App {
         cb.addEventListener('change', () => void this.inputs.setSelected(p.id, cb.checked).then(() => this.renderBar()));
         list.append(h('div', { class: 'inrow' }, cb, h('label', { for: id }, p.name), p.connected ? '' : h('span', { class: 'warnword' }, 'unplugged')));
       }
+      // Only this button asks for MIDI permission: opening the list or ticking the demo never does (ui-conventions §3.2).
+      const ask = (label: string) => {
+        // aria-disabled, not disabled, so the button can keep focus while asking; a second request then does nothing.
+        const btn = h('button', { class: 'btn small', type: 'button', 'aria-disabled': st === 'requesting' ? 'true' : null }, st === 'requesting' ? 'Asking…' : label);
+        btn.addEventListener('click', () => void this.inputs.request().then(() => this.renderBar()));
+        return btn;
+      };
       if (st === 'idle' || st === 'requesting')
-        list.append(h('p', { class: 'lbl' }, st === 'requesting' ? 'Waiting for MIDI permission…' : 'Opening this list asks for MIDI access to show your devices.'));
+        list.append(
+          h('p', { class: 'lbl' }, h('strong', {}, 'Connect your devices')),
+          h('p', { class: 'lbl' }, 'The browser asks once before this page may use MIDI devices.'),
+          h('p', { class: 'lbl' }, 'Firefox asks you to add a site-permission add-on for MIDI.'),
+          ask('Use MIDI devices'),
+        );
       else if (st === 'unsupported') list.append(h('p', { class: 'lbl' }, 'This browser has no Web MIDI; only the demo sequencer is offered.'));
-      else if (st === 'denied') {
-        const retry = h('button', { class: 'btn small' }, 'Try again');
-        retry.addEventListener('click', () => void this.inputs.request().then(() => this.renderBar()));
-        list.append(h('p', { class: 'lbl warnword' }, 'MIDI access was refused.'), retry);
-      }
+      else if (st === 'denied')
+        list.append(h('p', { class: 'lbl' }, h('strong', { class: 'warnword' }, 'MIDI access was refused')), h('p', { class: 'lbl' }, deniedHelp(this.inputs.error)), ask('Ask again'));
+      if (focused) ((focused.id && list.querySelector<HTMLElement>(`#${CSS.escape(focused.id)}`)) || list.querySelector<HTMLElement>('button') || list.querySelector<HTMLElement>('input') || b.inputsSummary).focus();
     }
     const selected = ports.filter((p) => p.selected);
     b.inputsSummary.textContent = selected.length ? `Inputs (${selected.length})` : 'Inputs';
@@ -430,7 +440,7 @@ export class App {
         node: () => h('p', {}, h('strong', {}, 'This browser has no Web MIDI. '), 'Live analysis of your gear needs Chrome, Edge or Firefox on a computer (Safari, iPhone and iPad do not offer it). The demo sequencer and MIDI files work here.'),
       });
     else if (st === 'denied')
-      parts.push({ key: 'denied', node: () => h('p', {}, h('strong', { class: 'warnword' }, 'MIDI access refused. '), deniedHelp(this.inputs.error), ' ', action('Try again', () => void this.inputs.request().then(() => this.renderBar()))) });
+      parts.push({ key: 'denied', node: () => h('p', {}, h('strong', { class: 'warnword' }, 'MIDI access was refused. '), deniedHelp(this.inputs.error), ' ', action('Ask again', () => void this.inputs.request().then(() => this.renderBar()))) });
     for (const p of unplugged)
       parts.push({ key: `gone:${p.id}`, node: () => h('p', {}, h('strong', { class: 'warnword' }, `${p.name} is unplugged. `), 'The other inputs keep running; it rejoins when you plug it back in.') });
     if (this.clockLost(source))
@@ -700,7 +710,7 @@ export class App {
   private finish() {
     this.playback = null;
     this.transport = 'idle';
-    this.flash(`Played ${this.file?.name ?? 'the file'} to the end. Showing the whole-session result.`);
+    this.flash(`Played ${this.file?.name ?? 'the file'} to the end. Showing the whole-take result.`);
     this.afterStop();
     this.keepSession();
   }
@@ -713,7 +723,7 @@ export class App {
     this.pump();
     for (const n of this.open.values()) n.end = performance.now();
     this.open.clear();
-    this.flash(was === 'recording' ? `Stopped. ${this.session.length} messages kept; showing the whole-session result.` : 'Stopped.');
+    this.flash(was === 'recording' ? `Stopped. ${this.session.length} messages kept; showing the whole-take result.` : 'Stopped.');
     this.afterStop();
     this.keepSession();
   }
@@ -790,7 +800,7 @@ export class App {
     const ports = [...new Set(this.session.map((e) => e.port))];
     return {
       source: this.source === 'file' ? 'midifile' : 'live',
-      name: this.source === 'file' && this.file ? this.file.name : 'Live session',
+      name: this.source === 'file' && this.file ? this.file.name : 'Live take',
       events: this.session,
       ports: ports.map((id) => ({ id, name: this.portName(id) })),
       // The Analyzer has no user-set channel names yet; names come from the ports.
@@ -814,7 +824,7 @@ export class App {
   /** A project far beyond an hour's take is refused before it is decoded, so a wrong file cannot exhaust memory. */
   private tooLarge(name: string, bytes: number): boolean {
     if (!/\.mtproj$/i.test(name) || bytes <= PROJECT_MAX_BYTES) return false;
-    this.flash(`Could not open ${name}: at ${Math.round(bytes / 1e6)} MB it is larger than any Analyzer session (at most ${PROJECT_MAX_BYTES / 1e6} MB).`, true);
+    this.flash(`Could not open ${name}: at ${Math.round(bytes / 1e6)} MB it is larger than any Analyzer project (at most ${PROJECT_MAX_BYTES / 1e6} MB).`, true);
     return true;
   }
 
@@ -827,10 +837,10 @@ export class App {
     }
     if (text === undefined) {
       this.reopen.hidden = true;
-      this.flash('No session is kept in this browser.', true);
+      this.flash('No take is kept in this browser.', true);
       return;
     }
-    this.openProject('the last session', text, false);
+    this.openProject('the last take', text, false);
   }
 
   /** A project file: restore its layout, options, names and markers, then analyse the recording again like an opened file. */
@@ -862,7 +872,7 @@ export class App {
     for (const n of this.open.values()) n.end = s.events[s.events.length - 1].t;
     this.open.clear();
     this.markers.restore(s.markers);
-    this.flash(`Opened ${name}${s.markers.length ? ` with ${s.markers.length} marker${s.markers.length > 1 ? 's' : ''}` : ''}. Showing the whole-session result.`);
+    this.flash(`Opened ${name}${s.markers.length ? ` with ${s.markers.length} marker${s.markers.length > 1 ? 's' : ''}` : ''}. Showing the whole-take result.`);
     this.afterStop();
     if (keep) this.keepSession();
   }
@@ -920,7 +930,7 @@ export class App {
     this.renderSnapshot();
     this.renderNotice();
     this.rollDirty = true;
-    this.flash(this.transport === 'idle' ? 'Back to the session result.' : 'Back to live.');
+    this.flash(this.transport === 'idle' ? 'Back to the take result.' : 'Back to live.');
   }
 
   private onKey(e: KeyboardEvent) {

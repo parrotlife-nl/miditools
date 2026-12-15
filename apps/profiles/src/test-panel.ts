@@ -55,7 +55,7 @@ export class TestPanel implements TestHooks {
   private drawn = '';
   private state = h('div', { class: 'test-state' });
   private fields = h('div', { class: 'fields' });
-  private hint = h('p', { class: 'dim' }, 'Choose an output to play notes and move CCs. The Play buttons and sliders then appear in the tables below.');
+  private hint = h('p', { class: 'dim' }, 'Choose an output to play notes and move CCs. The Play buttons and sliders then appear in the tables above.');
   private playBtn: HTMLButtonElement;
   private identifyBtn: HTMLButtonElement;
   private panicBtn: HTMLButtonElement;
@@ -88,7 +88,7 @@ export class TestPanel implements TestHooks {
       'section',
       { class: 'sec test', id: 'sec-test', 'aria-labelledby': 'sec-test-h' },
       h('h2', { id: 'sec-test-h', tabindex: -1 }, 'Test on the device'),
-      h('p', { class: 'dim' }, 'Play notes and move CCs on the device itself, to check this profile by ear. Choose an output, then use the Play buttons and sliders in the tables below.'),
+      h('p', { class: 'dim' }, 'Play notes and move CCs on the device itself, to check this profile by ear. Choose an output, then use the Play buttons and sliders in the tables above.'),
       this.state,
       this.fields,
       this.hint,
@@ -185,7 +185,7 @@ export class TestPanel implements TestHooks {
       out.push(
         box('Testing on a device needs Chrome, Edge or Firefox', [
           'This browser has no Web MIDI, so it can’t reach your devices. Everything else on this page works here.',
-          'The simulated device below still shows what each Play button and slider would send.',
+          'The demo device below still shows what each Play button and slider would send.',
         ]),
       );
     else if (s === 'denied')
@@ -287,17 +287,19 @@ export class TestPanel implements TestHooks {
     if (r.state === 'cancelled' || t !== this.tester) return;
     // The simulated device answers only with what the profile gives; without identity bytes it has nothing to say.
     const nothingToSay = t.output.kind === 'simulated' && !this.p.identity.identity_reply && !this.p.identity.sysex_manufacturer_id?.length;
-    this.result.replaceChildren(identityView(r, this.p.identity.identity_reply, nothingToSay));
+    // §3.6: a simulated answer says so once, where the identity is shown.
+    const simulated = t.output.kind === 'simulated' ? `${this.p.manufacturer} ${this.p.model} · simulated in this page` : null;
+    this.result.replaceChildren(identityView(r, this.p.identity.identity_reply, nothingToSay, simulated));
   }
 }
 
-function identityView(r: Exclude<IdentityResult, { state: 'cancelled' }>, pattern: string | undefined, nothingToSay: boolean): HTMLElement {
+function identityView(r: Exclude<IdentityResult, { state: 'cancelled' }>, pattern: string | undefined, nothingToSay: boolean, simulated: string | null): HTMLElement {
   if (r.state === 'none' && nothingToSay)
     return h(
       'div',
       { class: 'id-reply' },
       h('h3', {}, 'No reply'),
-      h('p', { class: 'dim' }, 'This profile gives no Identity Reply pattern or SysEx manufacturer id, so the simulated device has nothing to answer with. A real device may still answer.'),
+      h('p', { class: 'dim' }, 'This profile gives no Identity Reply pattern or SysEx manufacturer id, so the demo device has nothing to answer with. A real device may still answer.'),
     );
   if (r.state === 'none')
     return h('div', { class: 'id-reply' }, h('h3', {}, 'No reply'), h('p', { class: 'dim' }, 'Nothing answered within a second. Check the input port, the cable back from the device, and that the device answers SysEx.'));
@@ -311,6 +313,7 @@ function identityView(r: Exclude<IdentityResult, { state: 'cancelled' }>, patter
     'div',
     { class: 'id-reply' },
     h('h3', {}, 'Identity Reply'),
+    simulated ? h('p', { class: 'dim' }, simulated) : null,
     h(
       'dl',
       { class: 'facts' },

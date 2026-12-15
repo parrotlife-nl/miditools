@@ -40,13 +40,14 @@ h3 { font-size: var(--fs-label); font-weight: 600; text-transform: uppercase; le
 .file .lbl { margin: 0; }
 
 .opgroup h3 { margin-top: var(--s3); }
+.opfilter { width: 100%; margin: 0 0 var(--s2); }
 .opbtns { display: flex; flex-wrap: wrap; gap: var(--s1); }
 .opdetail { border-top: 1px solid var(--line); margin-top: var(--s3); padding-top: var(--s1); }
 .opform { margin: var(--s2) 0; }
 .kv { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--s2); align-items: center; margin-bottom: var(--s2); }
 .kv label { font-size: var(--fs-label); color: var(--text-dim); }
 .field { display: flex; align-items: center; gap: var(--s1); }
-input[type='text'], input[type='number'], select { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; min-width: 0; }
+input[type='text'], input[type='search'], input[type='number'], select { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; min-width: 0; }
 input[type='number'] { width: 80px; font-family: var(--font-num); }
 input[type='text'], select { width: 100%; }
 input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14px; margin: 0; }
@@ -138,6 +139,8 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
 .empty { margin: auto; max-width: 440px; text-align: center; padding: var(--s6) var(--s4); }
 .empty p { color: var(--text); margin: 0 0 var(--s3); }
 .empty p.dim { color: var(--text-dim); }
+.empty ol { text-align: left; margin: 0 0 var(--s3); padding-left: var(--s4); }
+.empty ol li { margin: 0 0 var(--s1); }
 
 /* status line */
 #status { grid-column: 1 / -1; display: flex; gap: var(--s4); align-items: center; padding: var(--s1) var(--s3); background: var(--frame-1); border-top: 1px solid var(--line); font-size: var(--fs-label); color: var(--text-dim); min-height: 26px; }

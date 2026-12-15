@@ -61,7 +61,7 @@ test('a take of scale-late through the simulated player gives the fixture’s sc
   await expect(panel.locator('#take-worst .worst-line')).toHaveText(['bar 1: late', 'bar 2: late']);
   await expect(panel.locator('table.data tbody tr')).toHaveCount(1);
   await expect(panel.locator('table.data tbody tr')).toContainText('Keys');
-  // A keys part in Notes + timing: no groove strip (in Notes + timing it is for drum parts only, §6.1, §10).
+  // A keys part in Notes and timing: no groove strip (in Notes and timing it is for drum parts only, §6.1, §10).
   await expect(panel.locator('#take-groove')).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { __practice: { groove(): unknown } }).__practice.groove())).toBeNull();
   // The overview strip has one bar per bar of the piece, coloured after the take.
@@ -153,7 +153,7 @@ test('keyboard focus on a groove strip zone stays when the take is judged again'
   }
 });
 
-test('a keys part in Timing mode gets one groove strip row for the whole part; Notes + timing gets none', async ({ page }) => {
+test('a keys part in Groove mode gets one groove strip row for the whole part; Notes and timing gets none', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   type Groove = { steps: number; beats: number[]; rows: { id: string; label: string; offsetMs: (number | null)[]; hits: (number | null)[] | null }[]; hasZone(row: string, step: number): boolean } | null;
@@ -186,7 +186,7 @@ test('a keys part in Timing mode gets one groove strip row for the whole part; N
   expect(g!.rows[0].hits).toEqual(want.map((x) => (x === null ? null : 8)));
   expect(g!.zones[0]).toEqual(want.map((x) => x !== null));
 
-  // Notes + timing: changing the mode drops the take, and a new take of the keys part has no strip.
+  // Notes and timing: changing the mode drops the take, and a new take of the keys part has no strip.
   await page.locator('#mode').selectOption('notes');
   await expect(panel.locator('#take-groove')).toHaveCount(0);
   await useTake(page, 'chords-spread.take.mid');
@@ -198,7 +198,7 @@ test('a keys part in Timing mode gets one groove strip row for the whole part; N
   expect(errors).toEqual([]);
 });
 
-test('a part of two keys tracks in Timing mode: one groove strip row named after both', async ({ page }) => {
+test('a part of two keys tracks in Groove mode: one groove strip row named after both', async ({ page }) => {
   test.slow();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -464,11 +464,13 @@ test('a wait-mode take of wait-mode scores notes only, as expected.json', async 
   const want = JSON.parse(readFileSync(`${FIX}/wait-mode.expected.json`, 'utf8')).expect;
   await page.goto(URL);
   await open(page, 'wait-mode.mid');
-  // Wait mode is for Notes + timing only: in Timing mode it is off, with the reason.
+  // Wait mode is for Notes and timing only: in Groove mode it is off, with the reason.
   await page.getByLabel('Mode').selectOption('timing');
+  await expect(page.locator('#mode option:checked')).toHaveText('Groove');
   await expect(page.locator('#wait')).toBeDisabled();
-  await expect(page.locator('#wait-why')).toBeVisible();
+  await expect(page.locator('#wait-why')).toHaveText('Wait needs Notes and timing: Groove mode judges only when you play.');
   await page.getByLabel('Mode').selectOption('notes');
+  await expect(page.locator('#mode option:checked')).toHaveText('Notes and timing');
   await expect(page.locator('#wait-why')).toBeHidden();
   // With backing on a MIDI output, the Clock box says as text why it is off in wait mode.
   await page.evaluate(() => (window as unknown as { __practice: { addOutput(): void } }).__practice.addOutput());
@@ -501,14 +503,18 @@ test('a wait-mode take of wait-mode scores notes only, as expected.json', async 
   expect(errors).toEqual([]);
 });
 
-test('tempo % with the + and − keys: 5 % steps from 25 to 120, shown in the take panel', async ({ page }) => {
+test('speed % with the + and − keys: 5 % steps from 25 to 120, with its BPM, shown in the take panel', async ({ page }) => {
   await page.goto(URL);
   await open(page, 'scale-late.mid');
   await page.locator('#main').click();
   for (let i = 0; i < 3; i++) await page.keyboard.press('-');
   await expect(page.locator('#tempo')).toHaveValue('85');
+  // scale-late.mid is at 125 BPM: 85 % is 106.25 → 106 BPM, 90 % is 112.5 → 113 BPM.
+  await expect(page.locator('#speed-bpm')).toHaveText('85% · 106 BPM');
+  await expect(page.getByLabel('Speed (% of the file’s tempo)')).toHaveValue('85');
   await page.keyboard.press('+');
   await expect(page.locator('#tempo')).toHaveValue('90');
+  await expect(page.locator('#speed-bpm')).toHaveText('90% · 113 BPM');
   for (let i = 0; i < 10; i++) await page.keyboard.press('+');
   await expect(page.locator('#tempo')).toHaveValue('120');
   for (let i = 0; i < 25; i++) await page.keyboard.press('-');

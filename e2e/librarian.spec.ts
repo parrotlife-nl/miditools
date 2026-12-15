@@ -15,7 +15,7 @@ type Hooks = { miditools: { demoEdit(b: number, s: number, n: string): void; dem
 
 async function openDemo(page: Page, url = URL) {
   await page.goto(url);
-  await page.getByRole('link', { name: 'Open Miditools Demo synth (simulated)' }).click();
+  await page.getByRole('link', { name: 'Open Demo synth (simulated)' }).click();
   await expect(page.getByRole('group', { name: 'Bank A' })).toBeVisible();
 }
 
@@ -23,14 +23,14 @@ test('back up the demo synth twice, find both in the library and see the changed
   await page.goto(URL);
   await expect(page).toHaveTitle('Librarian · Miditools');
   const devices = page.getByRole('table', { name: 'Devices' });
-  const demo = devices.getByRole('row').filter({ hasText: 'Miditools Demo synth (simulated)' });
+  const demo = devices.getByRole('row').filter({ hasText: 'Demo synth (simulated)' });
   // Recognised by its Identity Reply: the pattern's open bytes come back as 00.
   await expect(demo).toContainText('Miditools Demo synth, firmware 0.0.0.0');
   await expect(demo).toContainText('Programs (64 slots)');
   await expect(demo).toContainText('Never');
-  await demo.getByRole('link', { name: 'Open Miditools Demo synth (simulated)' }).click();
+  await demo.getByRole('link', { name: 'Open Demo synth (simulated)' }).click();
 
-  await expect(page.getByRole('heading', { level: 1, name: 'Miditools Demo synth (simulated)' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Demo synth (simulated)' })).toBeVisible();
   await expect(page.getByText('Nothing to set up: the demo synth lives in this page.')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Bank A' })).toBeVisible();
   await backUpEverything(page);
@@ -50,7 +50,7 @@ test('back up the demo synth twice, find both in the library and see the changed
   // Change A03 on the device, then back up again.
   await page.evaluate(() => (window as unknown as { miditools: { demoEdit(b: number, s: number, n: string): void } }).miditools.demoEdit(0, 2, 'Night Pad'));
   await nav(page, 'Devices');
-  await page.getByRole('link', { name: 'Open Miditools Demo synth (simulated)' }).click();
+  await page.getByRole('link', { name: 'Open Demo synth (simulated)' }).click();
   // Before reading again, the grid shows the names of the last backup.
   await expect(page.locator('label.slot[data-slot="A03"]')).toContainText('Dark Pad');
   await backUpEverything(page);
@@ -72,6 +72,8 @@ test('back up the demo synth twice, find both in the library and see the changed
 test('the SysEx permission is explained first, and refusing it is its own state', async ({ page }) => {
   // Headless Chromium answers the permission prompt with a refusal, as a musician clicking Block would.
   await page.goto(URL);
+  // The app bar's tagline is the Core §2 one-liner.
+  await expect(page.getByRole('banner')).toContainText('Back up and restore what is stored in devices');
   await expect(page.getByRole('heading', { name: 'Connect your devices' })).toBeVisible();
   await expect(page.getByText(/reads what is stored in your instruments with SysEx/)).toBeVisible();
   await page.getByRole('button', { name: 'Use MIDI devices' }).click();
@@ -120,7 +122,7 @@ test('unplugging the device during a backup stops it, says so and turns the back
   await expect(page.getByRole('button', { name: 'Back up everything' })).toBeDisabled();
   await expect(page.getByRole('button', { name: /^Back up selected/ })).toBeDisabled();
   await nav(page, 'Devices');
-  await expect(page.getByRole('table', { name: 'Devices' })).not.toContainText('Miditools Demo synth (simulated)');
+  await expect(page.getByRole('table', { name: 'Devices' })).not.toContainText('Demo synth (simulated)');
 });
 
 test('held answers arrive when released, and the run finishes', async ({ page }) => {

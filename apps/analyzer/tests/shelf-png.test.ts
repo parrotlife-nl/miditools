@@ -35,7 +35,7 @@ function source(markers: Marker[] = [marker(1, 2), marker(2, 3), marker(3, 4)]):
     events: () => events,
     snapshot,
     markers: () => markers,
-    name: () => 'Live session',
+    name: () => 'Live take',
     portName: (p) => p,
     options: () => ({ window: '16', clockPort: null, precisionFloorMs: 0.1, harmonyOff: [], nominalBpm: null }),
     dashboard: () => document.createElement('div'),
