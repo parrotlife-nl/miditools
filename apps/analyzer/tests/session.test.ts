@@ -69,10 +69,10 @@ describe('analyzer-session project file', () => {
   test('refusals say what the file is', () => {
     expect(() => parseSession('not json')).toThrow('This is not a Miditools file: it is not JSON.');
     expect(() => parseSession('{"app":"other","kind":"x"}')).toThrow('This is not a Miditools file.');
-    expect(() => parseSession(withField({ kind: 'score-project' }))).toThrow('This is a score-project file, not an Analyzer session.');
-    expect(() => parseSession(withField({ kind: 'analyzer-bars' }))).toThrow('This is an analyzer-bars file, not an Analyzer session.');
-    expect(() => parseSession(withField({ schemaVersion: 2 }))).toThrow('This session was made by a newer Analyzer (schema version 2); this one reads version 1 only.');
-    expect(() => parseSession(withField({ schemaVersion: 0 }))).toThrow('This session has schema version 0; this Analyzer reads version 1 only.');
+    expect(() => parseSession(withField({ kind: 'score-project' }))).toThrow('This is a score-project file, not an Analyzer project.');
+    expect(() => parseSession(withField({ kind: 'analyzer-bars' }))).toThrow('This is an analyzer-bars file, not an Analyzer project.');
+    expect(() => parseSession(withField({ schemaVersion: 2 }))).toThrow('This project was made by a newer Analyzer (schema version 2); this one reads version 1 only.');
+    expect(() => parseSession(withField({ schemaVersion: 0 }))).toThrow('This project has schema version 0; this Analyzer reads version 1 only.');
     expect(() => parseSession(withField({ dashboard: { layout: { version: 99, cards: [] } } }))).toThrow(/dashboard layout was refused/);
   });
 });

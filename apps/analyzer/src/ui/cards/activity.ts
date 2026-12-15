@@ -53,10 +53,10 @@ export const activityCard: CardModule = {
         { class: 'act-counts' },
         ...(
           [
-            ['Notes', t.notes, 'Note-on messages received this session.'],
-            ['CC', t.cc, 'Controller messages (knobs, pedals, mod wheel) received this session.'],
-            ['Clock', t.clock, 'MIDI clock pulses received this session (24 per beat).'],
-            ['SysEx', t.sysex, 'System exclusive messages (device dumps and settings) received this session.'],
+            ['Notes', t.notes, 'Note-on messages received this take.'],
+            ['CC', t.cc, 'Controller messages (knobs, pedals, mod wheel) received this take.'],
+            ['Clock', t.clock, 'MIDI clock pulses received this take (24 per beat).'],
+            ['SysEx', t.sysex, 'System exclusive messages (device dumps and settings) received this take.'],
           ] as [string, number, string][]
         ).map(([k, v, why]) => h('div', { title: why }, h('dt', { class: 'dim' }, k), h('dd', { class: 'num' }, String(v)))),
       );

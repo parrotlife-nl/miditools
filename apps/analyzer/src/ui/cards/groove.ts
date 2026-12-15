@@ -50,7 +50,7 @@ export const grooveCard: CardModule = {
         const rows: GrooveRow[] = voices.map((v) => ({ id: rowId(v.voice, v.note), label: v.name, title: `${e.voiceName(v.voice)}, note ${v.note}`, velocity: v.velocity, offsetMs: v.offsetMs, hits: v.hits }));
         host.hidden = !voices.length;
         empty.hidden = !!voices.length;
-        empty.textContent = e.live ? 'Listening… drum voices (channel 10) appear here.' : 'No drums in this session.';
+        empty.textContent = e.live ? 'Listening… drum voices (channel 10) appear here.' : 'No drums in this take.';
         strip.update({
           steps: s,
           // Beat starts from the meter: 6/8 marks steps 1 and 7, 7/8 2+2+3 steps 1, 5 and 9.

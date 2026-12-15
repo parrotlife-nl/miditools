@@ -158,7 +158,7 @@ describe('tempo set on the device', () => {
     const app = new App() as unknown as { openProject(name: string, text: string, keep?: boolean): void; cardEnv(): CardEnv };
     const text = sessionText({
       source: 'live',
-      name: 'Live session',
+      name: 'Live take',
       events: [{ t: 0, port: 'demo', bytes: [0xf8] }],
       ports: [],
       voices: [],
