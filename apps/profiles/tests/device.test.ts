@@ -243,6 +243,24 @@ describe('the list: one status chip per device and its legend', () => {
     expect(chip(['hardware', 'documentation', 'untested'])).toEqual(['From documentation', 'documentation', false]);
   });
 
+  test('the list chip and the device page summary say the same for the same profile', () => {
+    const NO_GUIDE = { midi_guide: null, overrides: [] };
+    const HW = { about: ['engine'], source: 'Checked on the unit', status: 'hardware' as const };
+    const DOC = { about: ['identity'], source: 'Acme Box Two manual, p. 4', status: 'documentation' as const };
+    const UNTESTED = { about: ['storage'], source: 'A forum post', status: 'untested' as const };
+    const cases: [string, DeviceProfile, string][] = [
+      ['MIDI Guide rows and a hardware source', profile({ sources: [HW] }), 'Community data, not checked'],
+      ['untested sources only', profile({ base: NO_GUIDE, controls: [], sources: [UNTESTED] }), 'No source given'],
+      ['hardware and documentation, no MIDI Guide', profile({ base: NO_GUIDE, controls: [], sources: [HW, DOC, UNTESTED] }), 'From documentation'],
+      ['hardware only, no MIDI Guide', profile({ base: NO_GUIDE, controls: [], sources: [HW] }), 'Checked on hardware'],
+    ];
+    for (const [name, p, expected] of cases) {
+      const page = verificationSummaryPanel(p).querySelector('.vsum-overall .status')!.textContent;
+      const list = listStatusChip({ verification: profileStatuses(p) }).textContent;
+      expect([name, page, list]).toEqual([name, expected, expected]);
+    }
+  });
+
   test('the legend says what the checked statuses mean', () => {
     expect(STATUS_LEGEND).toBe('Checked on hardware: someone played it on the device. From documentation: taken from the maker’s manual. Community data: from MIDI Guide, not checked yet.');
   });

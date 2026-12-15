@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 
 test('browse, search, open a device and read where its facts come from', async ({ page }) => {
   await page.goto('/profiles/');
@@ -7,21 +7,15 @@ test('browse, search, open a device and read where its facts come from', async (
   const devices = page.getByRole('table', { name: 'Devices' });
   await expect(devices.getByRole('link', { name: 'General MIDI Level 1' })).toBeVisible();
 
-  // One chip per device: the least checked of its statuses, untested left out (ui-conventions §8.7 #1, #3). Worked out
-  // here from the pinned files: a source's own status, and community data for a device with a MIDI Guide CSV.
-  await expect(page.locator('.list > .legend')).toHaveText(
-    'Checked on hardware: someone played it on the device. From documentation: taken from the maker’s manual. Community data: from MIDI Guide, not checked yet.',
-  );
-  const label: Record<string, string> = { hardware: 'Checked on hardware', documentation: 'From documentation', community: 'Community data, not checked' };
-  const overall = (statuses: string[]) => ['community', 'documentation', 'hardware'].find((s) => statuses.includes(s));
-  const gm = JSON.parse(readFileSync('profiles/general-midi/general-midi.json', 'utf8')) as { sources: { status: string }[] };
-  const tr8s = JSON.parse(readFileSync('profiles/extensions/Roland/TR-8S.mtdevice', 'utf8')) as { sources: { status: string }[] };
-  const gmChip = label[overall(gm.sources.map((s) => s.status))!];
-  const tr8sChip = label[overall([...tr8s.sources.map((s) => s.status), ...(existsSync('profiles/midi-guide/Roland/TR-8S.csv') ? ['community'] : [])])!];
-  expect([gmChip, tr8sChip]).toEqual(['From documentation', 'Community data, not checked']);
+  // The legend above the list, and the table's description, so a screen reader hears it with the table.
+  const legend = 'Checked on hardware: someone played it on the device. From documentation: taken from the maker’s manual. Community data: from MIDI Guide, not checked yet.';
+  await expect(page.getByText(legend, { exact: true })).toBeVisible();
+  await expect(devices).toHaveAccessibleDescription(legend);
+  // One chip per device, its overall status. By hand from the pinned files: General MIDI's sources are all documentation;
+  // the TR-8S has a MIDI Guide CSV, so community data is its least checked status.
   const chips = (name: string) => devices.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) }).locator('td.stat .status');
-  await expect(chips('General MIDI Level 1')).toHaveText([gmChip]);
-  await expect(chips('Roland TR-8S')).toHaveText([tr8sChip]);
+  await expect(chips('General MIDI Level 1')).toHaveText(['From documentation']);
+  await expect(chips('Roland TR-8S')).toHaveText(['Community data, not checked']);
 
   await page.getByRole('searchbox', { name: 'Search' }).fill('tr8s');
   await expect(devices.getByRole('row')).toHaveCount(2); // header + TR-8S

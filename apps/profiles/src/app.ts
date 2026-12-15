@@ -278,10 +278,10 @@ export class App {
       return;
     }
     this.list.replaceChildren(
-      h('p', { class: 'legend' }, STATUS_LEGEND),
+      h('p', { class: 'legend', id: 'status-legend' }, STATUS_LEGEND),
       h(
         'table',
-        { class: 'grid devices', 'aria-label': 'Devices' },
+        { class: 'grid devices', 'aria-label': 'Devices', 'aria-describedby': 'status-legend' },
         h('thead', {}, h('tr', {}, ...['Device', 'Type', 'Known', 'Verification', 'To do'].map((c) => h('th', { scope: 'col' }, c)))),
         h(
           'tbody',
