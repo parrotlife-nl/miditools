@@ -197,8 +197,11 @@ test('only Use MIDI devices asks for MIDI permission; opening Inputs and the dem
   await expect(list).not.toContainText('refused');
   await expect(page.locator('#notice')).not.toContainText('refused');
 
-  await list.getByRole('button', { name: 'Use MIDI devices' }).click();
+  // From the keyboard: focus stays on the list's button while it changes to Asking… and Ask again.
+  await list.getByRole('button', { name: 'Use MIDI devices' }).focus();
+  await page.keyboard.press('Enter');
   await expect(list).toContainText('MIDI access was refused');
+  await expect(list.getByRole('button', { name: 'Ask again' })).toBeFocused();
   // The notice says what to do, not the browser's own error text.
   await expect(page.locator('#notice')).toContainText('click the icon left of the address bar');
   await expect(page.locator('#notice')).not.toContainText('NotAllowedError');
