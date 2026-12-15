@@ -20,10 +20,10 @@ import './storage.css';
  */
 export const STORAGE_LABELS: Record<StorageNamespace, { tool: string; data: string; object: string }> = {
   score: { tool: 'Score', data: 'Your Score projects', object: 'your Score projects' },
-  analyzer: { tool: 'Analyzer', data: 'Your Analyzer sessions', object: 'your Analyzer sessions' },
+  analyzer: { tool: 'Analyzer', data: 'Your Analyzer takes', object: 'your Analyzer takes' },
   practice: { tool: 'Practice', data: 'Your practice history', object: 'your practice history' },
   timing: { tool: 'Timing', data: 'Your Timing runs', object: 'your Timing runs' },
-  librarian: { tool: 'Librarian', data: 'Your Librarian patches and banks', object: 'your Librarian patches and banks' },
+  librarian: { tool: 'Librarian', data: 'Your Librarian backups', object: 'your Librarian backups' },
   toolbox: { tool: 'Toolbox', data: 'Your Toolbox recipes', object: 'your Toolbox recipes' },
   profiles: { tool: 'Profiles', data: 'Your device profiles', object: 'your device profiles' },
   shelf: { tool: 'Shared shelf', data: 'The files on the shared shelf', object: 'the files on the shared shelf' },
