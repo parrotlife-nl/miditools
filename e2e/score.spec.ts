@@ -63,6 +63,9 @@ test('opens a MIDI file and engraves it', async ({ page }) => {
   await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
   await expect(page.locator('#status')).toContainText('Opened bassline.mid');
   await expectNotation(page);
+  // The shared base CSS draws the primary button bold (DESIGN.md, Buttons); Score's own rules don't reset it.
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Save PDF' })).toHaveCSS('font-weight', '600');
 });
 
 test('a detected key change is proposed and applied with one click', async ({ page }) => {
@@ -122,7 +125,18 @@ test('grace notes are selected and deleted, and a trill is toggled, with undo', 
   await expect(inspector).toContainText('G4, whole');
   await inspector.getByRole('button', { name: 'Trill' }).click();
   await expect(page.locator('#score g.trill')).toHaveCount(1);
-  await expect(inspector.getByRole('button', { name: 'Trill' })).toHaveClass(/\bon\b/);
+  const trill = inspector.getByRole('button', { name: 'Trill' });
+  await expect(trill).toHaveAttribute('aria-pressed', 'true');
+  // The pressed look comes from the shared base CSS (@miditools/ui/base.css): the --line fill.
+  const fill = await trill.evaluate((b) => {
+    const probe = document.createElement('div');
+    probe.style.background = 'var(--line)';
+    document.body.append(probe);
+    const want = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return [getComputedStyle(b).backgroundColor, want];
+  });
+  expect(fill[0]).toBe(fill[1]);
   await page.keyboard.press('Control+z');
   await expect(page.locator('#score g.trill')).toHaveCount(0);
   await page.keyboard.press('w');
@@ -164,13 +178,13 @@ test('keys follow the shared map: K metronome, Esc closes then deselects, Space 
   await shelf.focus();
   await page.keyboard.press(' ');
   await expect(shelf).toHaveAttribute('aria-pressed', 'true');
-  await expect(play).not.toHaveClass(/\bon\b/);
+  await expect(play).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Stop' }).focus();
   await page.keyboard.press(' ');
-  await expect(play).toHaveClass(/\bon\b/);
+  await expect(play).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
-  await expect(play).not.toHaveClass(/\bon\b/);
+  await expect(play).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('two voices on a staff: the lower voice is selected and edited, and notes move between voices', async ({ page }) => {
