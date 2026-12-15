@@ -113,13 +113,15 @@ const profiles: Plugin = {
 };
 
 const alias = (name: string) => ({ find: new RegExp(`^@miditools/${name}$`), replacement: here(`./packages/${name}/src/index.ts`) });
+/** A stylesheet a package exports on its own (tests/architecture.test.ts lists which), such as `@miditools/ui/base.css`. */
+const styleAlias = (name: string) => ({ find: new RegExp(`^@miditools/${name}/([\\w-]+\\.css)$`), replacement: `${here(`./packages/${name}/src`)}/$1` });
 
 export default defineConfig({
   // Absolute base: pages sit at different depths (/ and /score/) and share one assets folder.
   base: '/',
   appType: 'mpa',
   plugins: [pages, isolation, profiles],
-  resolve: { alias: dirs('./packages').map(alias) },
+  resolve: { alias: dirs('./packages').flatMap((p) => [alias(p), styleAlias(p)]) },
   server: { watch: { ignored: [WORKTREES] } },
   // Vite crawls every .html under the root for dependencies by default; the pages are the only entries.
   optimizeDeps: { entries: Object.keys(PAGES) },
