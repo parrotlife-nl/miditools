@@ -61,7 +61,7 @@ Left to right:
   6. Undo, Redo (editing tools only)
   7. `Open…`, `Export` (§3.5), then `⚙` tool settings popover
 - **At most 12 visible controls.** The transport counts as one, a segmented control as one, and readouts (position, clock pill) don't count. Whatever doesn't fit goes into the `⚙` popover (`aria-label="<Tool> settings"`), which lists every setting with its label and key. MIDI ports are not in the tool bar: they are in the MIDI chip's popover (§3.2), except Timing, whose ports are what is being tested (§8.4).
-- **A page with nothing for the tool bar leaves it out** (Librarian's Devices page, Profiles' All devices and device pages). A page that only opens or exports files gets a tool bar with group 7 alone.
+- **A page with nothing for the tool bar leaves it out** (Librarian's Devices list, Profiles' All devices and device pages). A page that only opens or exports files gets a tool bar with group 7 alone.
 
 ### 2.4 Side panels
 
@@ -294,7 +294,7 @@ Start cards, exact headings:
 
 ### 3.9 Tool-bar density
 
-Rule in §2.3: one row, ≤ 12 visible controls counted as §2.3 says, fixed group order, the rest in `⚙`. With the cuts in §8, Score has 11, Practice 10, Toolbox 8, Analyzer 6 and Timing 5; at a 1280px window each fits one row, and Score wraps to two at 1024px. Today, counting every button and readout, Score has 19 controls on two rows, Analyzer 17 (Settings wraps to a second row), Practice up to 20 on two rows, Timing 9 (wraps at 1280px), Toolbox 7. §8 lists each tool's cut.
+Rule in §2.3: one row, ≤ 12 visible controls counted as §2.3 says, fixed group order, the rest in `⚙`. With the cuts in §8, Score has 11, Practice 10, Toolbox 8, Analyzer 6 and Timing 5 (6 on tests with Input B); at a 1280px window each fits one row, and Score wraps to two at 1024px. Today, counting every button and readout, Score has 19 controls on two rows, Analyzer 17 (Settings wraps to a second row), Practice up to 20 on two rows, Timing 9 (wraps at 1280px), Toolbox 7. §8 lists each tool's cut.
 
 ### 3.10 Visual components
 
@@ -501,14 +501,14 @@ Effort: **S** under a day, **M** one to three days, **L** more. Priority: **P1**
 | 5 | State boxes: dashed `.midi-state` → shared solid state card; `.drop-zone` radius 4px → `--r`; `.sr` → shared class | S | P2 |
 | 6 | Status bar: context `2 devices · 3 backups`, key hint `? keys`; Ctrl+A per bank | S | P3 |
 | 7 | `Keep it` → `Keep` in delete confirmations | S | P3 |
-| 8 | Library page gets a tool bar with group 7 alone: `Import .mtlib…` moves into `Open…`, `Download as ZIP` into `Export`; the Devices page has no tool bar | S | P2 |
+| 8 | Tool bars: the Devices list has none; a device's page has `Back up everything` and `Stop` in group 4; the Library page has group 7 alone, with `Import .mtlib…` in `Open…`; a backup's page gets an `Export` menu with `Backup (.mtlib)` and `Backup as ZIP` in place of its `Export .mtlib` and `Download as ZIP` buttons | S | P2 |
 
 ### 8.6 Toolbox
 
 | # | Change | Effort | Priority |
 | --- | --- | --- | --- |
 | 1 | App bar with `Toolbox ▾` and tagline; file name moves to the status bar context (`drum-groove.mid · 26 notes · 2 tracks`) | S | P1 |
-| 2 | Transport (`⏮` Play Stop Loop, A/B segment, position) moves from the editor row into the tool bar's first groups; the editor row keeps the `Piano roll` / `Event list` tabs | M | P2 |
+| 2 | Transport (`⏮` Play Stop Loop, A/B segment, position) moves from the editor row into the tool bar's first groups; the editor row keeps the `Piano roll` / `Event list` tabs; `Target device` stays in the tool bar, in group 4 | M | P2 |
 | 3 | `Put on shelf` moves into the Export menu; Export becomes a menu (`File as MIDI (.mid)`, `All results as ZIP`, `Recipe (.mtrecipe)`, `Put on shelf`) | S | P2 |
 | 4 | `Play to` select moves from the top bar to the MIDI popover, and the chip shows from the start (§2.2); `Simulated device (no sound)` → `Silent device (simulated)` | S | P2 |
 | 5 | Operations panel (45 buttons in six groups) gets a filter field at the top (`Find an operation`, key `/`) | S | P2 |
@@ -526,7 +526,7 @@ Effort: **S** under a day, **M** one to three days, **L** more. Priority: **P1**
 | 5 | Simulated device names per §3.6 | S | P2 |
 | 6 | `/` focuses Search; Esc clears it | S | P2 |
 | 7 | `.btn.primary` follows the shared style (today `--text-dim` border); `.status.weak` dashed chip → `.chip` with text | S | P3 |
-| 8 | My devices page gets a tool bar with group 7 alone: its `My devices.zip`, CSV and `.mtdevice` exports move into `Export`; All devices and device pages have no tool bar | S | P2 |
+| 8 | My devices page gets a tool bar with group 7 alone: its `Export all (.zip)` button becomes the `Export` menu item `All my devices (.zip)`. All devices and device pages have no tool bar; a device's CSV and `.mtdevice` exports stay in its Contribute section | S | P2 |
 
 ## 9. Shared components
 

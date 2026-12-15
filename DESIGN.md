@@ -85,7 +85,7 @@ Every tool page is one grid of seven regions, the same in all seven tools. What 
 
 - App bar, tool bar and status bar: `--frame-1`, separated from the rest by 1px `--line`. Main area: `--frame-0`; paper sits centred on it with `--paper-shadow`.
 - Regions a tool doesn't need are left out, never left empty. A page with nothing for the tool bar leaves it out.
-- The frame above and below the main area is at most the app bar, one tool-bar row, the notice bar and the status bar: 145px with their borders. A tool adds no bars of its own. At a 1280 × 680 window that leaves the main area 532px with a notice and 564px without.
+- At 1280px and wider, the frame above and below the main area is at most the app bar, one tool-bar row, the notice bar and the status bar: 148px with their four 1px borders. A tool adds no bars of its own. At a 1280 × 680 window that leaves the main area 532px with a notice and 565px without.
 - Only the main area and the panels scroll.
 - A collapsed panel is a strip `--status-h` wide with its title written vertically.
 - Below 1100px the three columns become tabs above the main area and the tagline is hidden; below 1000px the status bar's key hints are hidden.
