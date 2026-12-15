@@ -192,7 +192,7 @@ describe('export menu', () => {
     events: () => events,
     snapshot: () => snap,
     markers: () => [],
-    name: () => 'Live session',
+    name: () => 'Live take',
     portName: (p) => p,
     options: () => ({ window: '16', clockPort: null, precisionFloorMs: 0.1, harmonyOff: [], nominalBpm: null }),
     dashboard: () => document.createElement('div'),
@@ -204,7 +204,7 @@ describe('export menu', () => {
   test('items with nothing to export are disabled and say why', () => {
     const menu = new ExportMenu(source([], analyzeEvents([])));
     menu.pop.setOpen(true);
-    expect(buttons(menu).map((b) => b.textContent)).toEqual(['Session as project (.mtproj)', 'Session as MIDI file', 'Event log as CSV (midicsv)', 'Bar by bar as CSV', 'Bar by bar as JSON', 'Markers as JSON', 'Dashboard as PNG', 'Put session on shelf', 'Put marker range on shelf']);
+    expect(buttons(menu).map((b) => b.textContent)).toEqual(['Take as project (.mtproj)', 'Take as MIDI file', 'Event log as CSV (midicsv)', 'Bar by bar as CSV', 'Bar by bar as JSON', 'Markers as JSON', 'Dashboard as PNG', 'Put take on shelf', 'Put marker range on shelf']);
     // Only the dashboard picture has something to show before anything is recorded.
     expect(buttons(menu).map((b) => b.disabled)).toEqual([true, true, true, true, true, true, false, true, true]);
     expect(menu.pop.panel.querySelector('.export-range')!.closest('li')!.hidden).toBe(true);

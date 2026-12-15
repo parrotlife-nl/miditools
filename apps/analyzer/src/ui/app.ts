@@ -34,7 +34,7 @@ interface OpenFile {
 const WINDOWS: [WindowSize, string, string][] = [
   ['4', '4 bars', 'Analyse the last 4 bars'],
   ['16', '16 bars', 'Analyse the last 16 bars'],
-  ['all', 'Session', 'Analyse the whole session'],
+  ['all', 'Take', 'Analyse the whole take'],
 ];
 
 /** No message for this long while recording: "nothing coming in". */
@@ -70,7 +70,7 @@ export class App {
     events: () => this.session,
     snapshot: () => this.snap,
     markers: () => this.markers.list,
-    name: () => (this.source === 'file' && this.file ? this.file.name : 'Live session'),
+    name: () => (this.source === 'file' && this.file ? this.file.name : 'Live take'),
     portName: (p) => this.portName(p),
     options: () => this.options,
     dashboard: () => this.dashboard.el,
@@ -78,10 +78,10 @@ export class App {
     project: () => sessionText(this.sessionState()),
   });
   /** The last session, kept in browser storage so it can be reopened after a reload. */
-  autosave = new SessionAutosave(undefined, () => this.flash('The session could not be kept in this browser; download it as a project to keep it.', true));
+  autosave = new SessionAutosave(undefined, () => this.flash('The take could not be kept in this browser; download it as a project to keep it.', true));
   /** Port names a reopened session brought along, for ports not plugged in now. */
   private savedPorts = new Map<string, string>();
-  private reopen = h('button', { class: 'btn small', type: 'button', hidden: true }, 'Reopen last session') as HTMLButtonElement;
+  private reopen = h('button', { class: 'btn small', type: 'button', hidden: true }, 'Reopen last take') as HTMLButtonElement;
   /** Open: a file from disk, or a MIDI file from the shared shelf (Core spec §4.7), through the same path. */
   openMenu = new Popover('open-panel', 'Open…', 'Open a Standard MIDI File (.mid) or an Analyzer project (.mtproj) from disk or from the shelf to analyse it', () => this.openShelf());
   private shelf: ShelfView | null = null;
@@ -125,7 +125,7 @@ export class App {
   };
 
   private bar = {
-    rec: h('button', { class: 'btn tbtn rec', title: 'Record: listen live and keep the session (R)', 'aria-label': 'Record', html: ICON.rec }),
+    rec: h('button', { class: 'btn tbtn rec', title: 'Record: listen live and keep the take (R)', 'aria-label': 'Record', html: ICON.rec }),
     play: h('button', { class: 'btn tbtn', title: 'Play the opened MIDI file through the analysis (Space)', 'aria-label': 'Play', html: ICON.play }),
     stop: h('button', { class: 'btn tbtn', title: 'Stop (Space)', 'aria-label': 'Stop', html: ICON.stop }),
     pos: h('span', { class: 'pos num', 'aria-label': 'Position (bar:beat)', title: 'Position (bar:beat)' }, '–:–'),
@@ -709,7 +709,7 @@ export class App {
   private finish() {
     this.playback = null;
     this.transport = 'idle';
-    this.flash(`Played ${this.file?.name ?? 'the file'} to the end. Showing the whole-session result.`);
+    this.flash(`Played ${this.file?.name ?? 'the file'} to the end. Showing the whole-take result.`);
     this.afterStop();
     this.keepSession();
   }
@@ -722,7 +722,7 @@ export class App {
     this.pump();
     for (const n of this.open.values()) n.end = performance.now();
     this.open.clear();
-    this.flash(was === 'recording' ? `Stopped. ${this.session.length} messages kept; showing the whole-session result.` : 'Stopped.');
+    this.flash(was === 'recording' ? `Stopped. ${this.session.length} messages kept; showing the whole-take result.` : 'Stopped.');
     this.afterStop();
     this.keepSession();
   }
@@ -799,7 +799,7 @@ export class App {
     const ports = [...new Set(this.session.map((e) => e.port))];
     return {
       source: this.source === 'file' ? 'midifile' : 'live',
-      name: this.source === 'file' && this.file ? this.file.name : 'Live session',
+      name: this.source === 'file' && this.file ? this.file.name : 'Live take',
       events: this.session,
       ports: ports.map((id) => ({ id, name: this.portName(id) })),
       // The Analyzer has no user-set channel names yet; names come from the ports.
@@ -823,7 +823,7 @@ export class App {
   /** A project far beyond an hour's take is refused before it is decoded, so a wrong file cannot exhaust memory. */
   private tooLarge(name: string, bytes: number): boolean {
     if (!/\.mtproj$/i.test(name) || bytes <= PROJECT_MAX_BYTES) return false;
-    this.flash(`Could not open ${name}: at ${Math.round(bytes / 1e6)} MB it is larger than any Analyzer session (at most ${PROJECT_MAX_BYTES / 1e6} MB).`, true);
+    this.flash(`Could not open ${name}: at ${Math.round(bytes / 1e6)} MB it is larger than any Analyzer project (at most ${PROJECT_MAX_BYTES / 1e6} MB).`, true);
     return true;
   }
 
@@ -836,10 +836,10 @@ export class App {
     }
     if (text === undefined) {
       this.reopen.hidden = true;
-      this.flash('No session is kept in this browser.', true);
+      this.flash('No take is kept in this browser.', true);
       return;
     }
-    this.openProject('the last session', text, false);
+    this.openProject('the last take', text, false);
   }
 
   /** A project file: restore its layout, options, names and markers, then analyse the recording again like an opened file. */
@@ -871,7 +871,7 @@ export class App {
     for (const n of this.open.values()) n.end = s.events[s.events.length - 1].t;
     this.open.clear();
     this.markers.restore(s.markers);
-    this.flash(`Opened ${name}${s.markers.length ? ` with ${s.markers.length} marker${s.markers.length > 1 ? 's' : ''}` : ''}. Showing the whole-session result.`);
+    this.flash(`Opened ${name}${s.markers.length ? ` with ${s.markers.length} marker${s.markers.length > 1 ? 's' : ''}` : ''}. Showing the whole-take result.`);
     this.afterStop();
     if (keep) this.keepSession();
   }
@@ -929,7 +929,7 @@ export class App {
     this.renderSnapshot();
     this.renderNotice();
     this.rollDirty = true;
-    this.flash(this.transport === 'idle' ? 'Back to the session result.' : 'Back to live.');
+    this.flash(this.transport === 'idle' ? 'Back to the take result.' : 'Back to live.');
   }
 
   private onKey(e: KeyboardEvent) {
