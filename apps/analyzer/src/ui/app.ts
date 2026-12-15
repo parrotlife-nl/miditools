@@ -327,6 +327,8 @@ export class App {
     if (sig !== this.lastInputsSig) {
       this.lastInputsSig = sig;
       const list = b.inputsList;
+      // The rebuild replaces the focused button (Use MIDI devices → Ask again); keyboard users keep their place.
+      const hadFocus = document.activeElement instanceof HTMLButtonElement && list.contains(document.activeElement);
       list.replaceChildren();
       for (const p of ports) {
         const id = `in-${p.id.replace(/[^\w-]/g, '_')}`;
@@ -336,7 +338,8 @@ export class App {
       }
       // Only this button asks for MIDI permission: opening the list or ticking the demo never does (ui-conventions §3.2).
       const ask = (label: string) => {
-        const btn = h('button', { class: 'btn small', type: 'button', disabled: st === 'requesting' }, st === 'requesting' ? 'Asking…' : label);
+        // aria-disabled, not disabled, so the button can keep focus while asking; a second request then does nothing.
+        const btn = h('button', { class: 'btn small', type: 'button', 'aria-disabled': st === 'requesting' ? 'true' : null }, st === 'requesting' ? 'Asking…' : label);
         btn.addEventListener('click', () => void this.inputs.request().then(() => this.renderBar()));
         return btn;
       };
@@ -350,6 +353,7 @@ export class App {
       else if (st === 'unsupported') list.append(h('p', { class: 'lbl' }, 'This browser has no Web MIDI; only the demo sequencer is offered.'));
       else if (st === 'denied')
         list.append(h('p', { class: 'lbl' }, h('strong', { class: 'warnword' }, 'MIDI access was refused')), h('p', { class: 'lbl' }, deniedHelp(this.inputs.error)), ask('Ask again'));
+      if (hadFocus) (list.querySelector<HTMLElement>('button') ?? list.querySelector<HTMLElement>('input') ?? b.inputsSummary).focus();
     }
     const selected = ports.filter((p) => p.selected);
     b.inputsSummary.textContent = selected.length ? `Inputs (${selected.length})` : 'Inputs';

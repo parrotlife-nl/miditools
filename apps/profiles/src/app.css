@@ -57,6 +57,20 @@ table.grid { border-collapse: collapse; width: 100%; }
 .dhead { display: flex; align-items: baseline; gap: var(--s3); margin-bottom: var(--s4); }
 .dhead h1 { font-size: var(--fs-big); }
 .sec { border-top: 1px solid var(--line); padding: var(--s4) 0; }
+.vsum { margin: 0 0 var(--s4); font-size: var(--fs-label); }
+.vsum-overall { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); margin: 0 0 var(--s2); }
+.vsum-overall .status { margin: 0; }
+.vsum .link { text-decoration: underline; }
+.vsum-list { list-style: none; margin: 0; padding: 0; }
+.vsum-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s2); }
+.vsum-list li .link { flex: none; }
+.vsum-list li .status { flex: 0 1 auto; margin: 0; }
+/* In a column narrower than a chip, the chip's words wrap rather than run out of the page. */
+.vsum .status { white-space: normal; }
+/* At least 16em wide, so on a narrow window the source moves to its own line rather than shrinking away. */
+.vsum-src { flex: 1 1 16em; min-width: min(16em, 100%); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-dim); }
+.legend { font-size: var(--fs-label); color: var(--text-dim); margin: 0 0 var(--s3); }
+.legend p { margin: 0 0 var(--s1); }
 .prov { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); margin: 0 0 var(--s3); font-size: var(--fs-label); }
 .origin { font-weight: 600; }
 .srcs { list-style: none; margin: 0 0 var(--s3); padding: 0; font-size: var(--fs-label); color: var(--text-dim); }
