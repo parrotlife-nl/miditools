@@ -435,7 +435,7 @@ function sources(p: DeviceProfile, mine?: MinePage): HTMLElement {
       'div',
       { class: 'legend' },
       h('p', {}, 'Checked on hardware: someone played it on the device. From documentation: taken from the maker’s manual. Community data: from MIDI Guide, not checked yet.'),
-      h('p', {}, 'Untested: nobody has checked it against a manual or the device yet. The overall status at the top is the least checked of the first three among this device’s sources; untested facts are marked where they stand and don’t set it.'),
+      h('p', {}, 'Untested: nobody has checked it against a manual or the device yet. The overall status at the top is the least checked of these three; untested facts are marked where they stand and don’t set it.'),
     ),
     p.sources.length
       ? table(['About', 'Source', 'Status'], p.sources.map((s) => [sourceAbout(s), s.source, statusBadge(s.status)]), 'Sources')
