@@ -141,6 +141,12 @@ test('keys follow the shared map: K metronome, Esc closes then deselects, Space 
   await expect(metronome).toHaveAttribute('aria-pressed', before!);
   await page.keyboard.press('k');
   await expect(metronome).toHaveAttribute('aria-pressed', before === 'true' ? 'false' : 'true');
+  // A key dispatched on the document itself (no element target) is handled too, without a page error.
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k' })));
+  await expect(metronome).toHaveAttribute('aria-pressed', before!);
+  expect(errors).toEqual([]);
   // Esc closes the open panel view first, then clears the selection.
   const nothing = page.locator('#inspector').getByText('Click a note or rest.');
   await page.locator('#score g.note').first().dispatchEvent('click');
@@ -153,13 +159,18 @@ test('keys follow the shared map: K metronome, Esc closes then deselects, Space 
   await expect(nothing).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(nothing).toHaveCount(1);
-  // Space on a focused checkbox ticks it and doesn't play.
-  const countIn = page.getByRole('checkbox', { name: 'Count-in' });
-  const ticked = await countIn.isChecked();
-  await countIn.focus();
+  // Space on a focused button presses it instead of playing; on a transport button it plays.
+  const play = page.getByRole('button', { name: 'Play' });
+  await shelf.focus();
   await page.keyboard.press(' ');
-  await expect(countIn).toBeChecked({ checked: !ticked });
-  await expect(page.getByRole('button', { name: 'Play' })).not.toHaveClass(/\bon\b/);
+  await expect(shelf).toHaveAttribute('aria-pressed', 'true');
+  await expect(play).not.toHaveClass(/\bon\b/);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Stop' }).focus();
+  await page.keyboard.press(' ');
+  await expect(play).toHaveClass(/\bon\b/);
+  await page.keyboard.press('Escape');
+  await expect(play).not.toHaveClass(/\bon\b/);
 });
 
 test('two voices on a staff: the lower voice is selected and edited, and notes move between voices', async ({ page }) => {
