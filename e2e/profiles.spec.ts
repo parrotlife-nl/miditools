@@ -163,7 +163,7 @@ test('test on the device: play a note, move a CC, send an Identity Request to th
   // No Play buttons or sliders until an output is chosen.
   await expect(page.getByRole('button', { name: 'Play Bass (C4)' })).toBeHidden();
 
-  await sec.getByLabel('Output', { exact: true }).selectOption({ label: 'Simulated TB-3 (no sound)' });
+  await sec.getByLabel('Output', { exact: true }).selectOption({ label: 'TB-3, silent (simulated)' });
   await expect(sec.getByLabel('Input for replies')).toHaveValue(/sim-/);
   await sec.getByLabel('Channel').selectOption('3');
 
@@ -197,7 +197,7 @@ test('test on the device: a drum machine starts on its MIDI Guide channel', asyn
   await page.goto('/profiles/#/device/tr8s');
   const sec = page.locator('#sec-test');
   await expect(sec.getByLabel('Channel')).toHaveValue('10');
-  await sec.getByLabel('Output', { exact: true }).selectOption({ label: 'Simulated TR-8S (no sound)' });
+  await sec.getByLabel('Output', { exact: true }).selectOption({ label: 'TR-8S, silent (simulated)' });
   await page.getByRole('table', { name: 'Voices' }).getByRole('button', { name: 'Play Bass drum', exact: true }).click();
   await expect.poll(() => received(page)).toContain('99 24 64');
   // The TR-8S profile has no Identity Reply yet: the reply is shown, without a verdict.
@@ -209,10 +209,10 @@ test('SysEx sandbox: read the TB-3 Patch block with its recipe, then send a raw 
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/profiles/#/device/tb3');
-  await page.locator('#sec-test').getByLabel('Output', { exact: true }).selectOption({ label: 'Simulated TB-3 (no sound)' });
+  await page.locator('#sec-test').getByLabel('Output', { exact: true }).selectOption({ label: 'TB-3, silent (simulated)' });
   const sbx = page.locator('#sec-sandbox');
   await expect(sbx.getByRole('heading', { name: 'SysEx sandbox' })).toBeVisible();
-  await expect(sbx).toContainText('Simulated data');
+  await expect(sbx).toContainText('Demo data');
 
   // RQ1 for address 00 20 00 00, size 00 00 00 21; Roland checksum over 00 20 00 00 00 00 00 21: 128 - 41H = 3FH.
   await expect(sbx.locator('#sbx-request')).toHaveText('F0 41 10 00 00 7B 11 00 20 00 00 00 00 00 21 3F F7');
