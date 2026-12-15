@@ -72,8 +72,8 @@ describe('mountAppShell regions', () => {
     expect(order).toEqual(['mt-shell-appbar', 'mt-shell-toolbar', 'mt-shell-notice', 'mt-shell-tabs', 'mt-shell-body', 'mt-shell-status']);
     expect(document.getElementById('channels')!.contains(s.left)).toBe(true);
     expect(document.getElementById('inspector')!.contains(s.right)).toBe(true);
-    const cols = [...host.querySelector('.mt-shell-body')!.children].map((c) => c.id);
-    expect(cols).toEqual(['channels', 'main', 'inspector']);
+    const cols = [...host.querySelector('.mt-shell-body')!.children].map((c) => [c.id, c.firstElementChild!.id]);
+    expect(cols).toEqual([['mt-shell-col-left', 'channels'], ['mt-shell-col-main', 'main'], ['mt-shell-col-right', 'inspector']]);
   });
 
   it('builds the app bar: home link, tool switcher as h1, tagline, views, MIDI slot, help', () => {
@@ -236,7 +236,7 @@ describe('narrow windows', () => {
     const tabs = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
     expect(tabs.map((t) => [t.textContent, t.getAttribute('aria-selected')])).toEqual([['Voices', 'false'], ['Score', 'true'], ['Selection', 'false']]);
     expect(host.querySelector<HTMLElement>('.mt-shell-tabs')!.hidden).toBe(false);
-    expect(s.main.getAttribute('role')).toBe('tabpanel');
+    expect(document.getElementById('mt-shell-col-main')!.getAttribute('role')).toBe('tabpanel');
     expect(s.test.tab()).toBe('main');
     tabs[0]!.click();
     expect(s.test.tab()).toBe('left');
@@ -254,7 +254,7 @@ describe('narrow windows', () => {
     media.set(false);
     expect(s.test.tab()).toBeNull();
     expect(host.querySelector<HTMLElement>('.mt-shell-tabs')!.hidden).toBe(true);
-    expect(s.main.hasAttribute('role')).toBe(false);
+    expect(document.getElementById('mt-shell-col-main')!.hasAttribute('role')).toBe(false);
     expect(document.getElementById('channels')!.getAttribute('aria-labelledby')).toBe('channels-title');
   });
 });
@@ -441,5 +441,44 @@ describe('review fixes', () => {
     // Ctrl+Alt without AltGr is a shortcut chord, not a typed bracket.
     key(']', { ctrlKey: true, altKey: true });
     expect(s.collapsed('right')).toBe(false);
+  });
+});
+
+describe('PM review', () => {
+  it('below 1100px the tab panels are wrappers, so main and the asides keep their landmark roles', () => {
+    fakeMedia(true);
+    const s = full();
+    for (const t of ['left', 'main', 'right']) {
+      const tab = document.getElementById(`mt-shell-tab-${t}`)!;
+      const panel = document.getElementById(tab.getAttribute('aria-controls')!)!;
+      expect(panel.id).toBe(`mt-shell-col-${t}`);
+      expect(panel.getAttribute('role')).toBe('tabpanel');
+      expect(panel.getAttribute('aria-labelledby')).toBe(`mt-shell-tab-${t}`);
+    }
+    expect(s.main.tagName).toBe('MAIN');
+    expect(s.main.hasAttribute('role')).toBe(false);
+    expect(s.main.parentElement!.id).toBe('mt-shell-col-main');
+    for (const id of ['channels', 'inspector']) {
+      const aside = document.getElementById(id)!;
+      expect(aside.tagName).toBe('ASIDE');
+      expect(aside.hasAttribute('role')).toBe(false);
+      expect(aside.getAttribute('aria-labelledby')).toBe(`${id}-title`);
+    }
+  });
+
+  it('[ and ] work on a focused select and other non-text inputs (§5.4 lists only text fields)', () => {
+    const s = full();
+    const sel = document.createElement('select');
+    sel.append(new Option('Treble'), new Option('Bass'));
+    const range = Object.assign(document.createElement('input'), { type: 'range' });
+    const num = Object.assign(document.createElement('input'), { type: 'number' });
+    document.body.append(sel, range, num);
+    expect(key('[', {}, sel).defaultPrevented).toBe(true);
+    expect(s.collapsed('left')).toBe(true);
+    key(']', {}, range);
+    expect(s.collapsed('right')).toBe(true);
+    // A number field is typing.
+    key('[', {}, num);
+    expect(s.collapsed('left')).toBe(true);
   });
 });

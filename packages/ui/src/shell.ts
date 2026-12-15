@@ -125,13 +125,17 @@ interface Panel {
   tab: HTMLButtonElement;
 }
 
-/** Text fields take single keys as typing (ui-conventions §5.4); these input types don't. */
+/** Each column sits in a wrapper that is the tab panel below 1100px, so main and the asides stay landmarks. */
+const colId = (t: ShellTab) => `mt-shell-col-${t}`;
+
+/** Text and number fields take single keys as typing (ui-conventions §5.4); these input types don't. */
 const NOT_TYPING = new Set(['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit']);
 function typing(t: EventTarget | null): boolean {
   if (!(t instanceof HTMLElement)) return false;
   if (t.isContentEditable) return true;
   if (t instanceof HTMLInputElement) return !NOT_TYPING.has(t.type);
-  return t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement;
+  // A select is not typing: it keeps its own arrow keys, and [ and ] still work on it.
+  return t instanceof HTMLTextAreaElement;
 }
 
 export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShell {
@@ -202,10 +206,10 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
   const main = h('main', { class: 'mt-shell-main mt-scroll', id: mainId, tabindex: -1, 'aria-label': opts.main.name });
   const panels: Partial<Record<ShellSide, Panel>> = {};
   const tabs = h('div', { class: 'mt-shell-tabs', role: 'tablist', 'aria-label': 'Panels' });
-  const mainTab = tabButton('main', opts.main.name, mainId);
+  const mainTab = tabButton('main', opts.main.name);
 
-  function tabButton(tab: ShellTab, label: string, controls: string): HTMLButtonElement {
-    return h('button', { class: 'mt-shell-btn mt-shell-tab', type: 'button', role: 'tab', id: `mt-shell-tab-${tab}`, 'aria-controls': controls, 'aria-selected': 'false', tabindex: -1, onclick: () => selectTab(tab) }, label);
+  function tabButton(tab: ShellTab, label: string): HTMLButtonElement {
+    return h('button', { class: 'mt-shell-btn mt-shell-tab', type: 'button', role: 'tab', id: `mt-shell-tab-${tab}`, 'aria-controls': colId(tab), 'aria-selected': 'false', tabindex: -1, onclick: () => selectTab(tab) }, label);
   }
 
   function makePanel(side: ShellSide, p: ShellPanelOptions): Panel {
@@ -221,19 +225,22 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
     const head = h('div', { class: 'mt-shell-panel-head' }, ...(side === 'left' ? [toggle, title] : [title, toggle]));
     const el = h(
       'aside',
-      { class: `mt-shell-panel mt-shell-${side}${p.wide ? ' mt-shell-wide' : ''}`, id, 'data-side': side, 'aria-labelledby': titleId },
+      // mt-scroll: the strip and header buttons reach the window's edge, where an outer ring would be cut off.
+      { class: `mt-shell-panel mt-shell-${side} mt-scroll${p.wide ? ' mt-shell-wide' : ''}`, id, 'data-side': side, 'aria-labelledby': titleId },
       head,
       body,
       strip,
     );
-    return { side, el, body, title, strip, stripText, toggle, tab: tabButton(side, p.title, id) };
+    return { side, el, body, title, strip, stripText, toggle, tab: tabButton(side, p.title) };
   }
 
   if (opts.left) panels.left = makePanel('left', opts.left);
   if (opts.right) panels.right = makePanel('right', opts.right);
   const hasPanels = !!(panels.left || panels.right);
   if (hasPanels) tabs.append(...[panels.left?.tab, mainTab, panels.right?.tab].filter((t): t is HTMLButtonElement => !!t));
-  const body = h('div', { class: 'mt-shell-body' }, panels.left?.el, main, panels.right?.el);
+  const cols: Partial<Record<ShellTab, HTMLElement>> = {};
+  const col = (t: ShellTab, el: HTMLElement | undefined) => (el ? (cols[t] = h('div', { class: 'mt-shell-col', id: colId(t), 'data-col': t }, el)) : null);
+  const body = h('div', { class: 'mt-shell-body' }, col('left', panels.left?.el), col('main', main), col('right', panels.right?.el));
 
   // Status bar.
   const context = h('span', { class: 'mt-shell-context' });
@@ -313,16 +320,16 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
     const n = narrow();
     root.toggleAttribute('data-narrow', n);
     tabs.hidden = !n;
-    // Below 1100px each column is a tab panel; above it the panels are asides again.
-    for (const [el, t] of [[panels.left?.el, 'left'], [main, 'main'], [panels.right?.el, 'right']] as const) {
-      if (!el) continue;
+    // Below 1100px each column's wrapper is a tab panel; above it the wrappers are plain boxes.
+    for (const t of ['left', 'main', 'right'] as const) {
+      const c = cols[t];
+      if (!c) continue;
       if (n) {
-        el.setAttribute('role', 'tabpanel');
-        el.setAttribute('aria-labelledby', `mt-shell-tab-${t}`);
+        c.setAttribute('role', 'tabpanel');
+        c.setAttribute('aria-labelledby', `mt-shell-tab-${t}`);
       } else {
-        el.removeAttribute('role');
-        if (t === 'main') el.removeAttribute('aria-labelledby');
-        else el.setAttribute('aria-labelledby', panels[t]!.title.id);
+        c.removeAttribute('role');
+        c.removeAttribute('aria-labelledby');
       }
     }
   }
@@ -414,7 +421,7 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
     e.preventDefault();
     if (narrow()) {
       // The column that holds focus is about to be hidden: the new tab takes it.
-      const shown = tab === 'main' ? main : panels[tab]!.el;
+      const shown = cols[tab]!;
       selectTab(tab === side ? 'main' : side, shown.contains(document.activeElement));
     }
     else setCollapsed(side, !state[side]);

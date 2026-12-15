@@ -1,6 +1,7 @@
 /*
  * App shell (DESIGN.md, App shell). Sizes come from the bar, panel and control tokens; every class is mt-shell-…,
- * so loading this restyles nothing a tool already has. It needs neither base.css nor any rule on body.
+ * so loading this restyles nothing a tool already has. It needs no rule on body. The focus ring is base.css's
+ * (ui-conventions §3.10), which every page with the shell loads; scroll areas carry mt-scroll for the inset ring.
  */
 .mt-shell {
   position: fixed; inset: 0;
@@ -11,14 +12,13 @@
 .mt-shell-btn[hidden], .mt-shell-menu[hidden], .mt-shell-tabs[hidden] { display: none; }
 .mt-shell-spacer { flex: 1; }
 
-/* Shell's own buttons: plain, so the shell looks the same with or without base.css. */
+/* Shell's own buttons: plain, not .btn, so the bars stay quiet around the tool's controls. */
 .mt-shell-btn {
   font: inherit; color: var(--text); background: none; border: 1px solid transparent; border-radius: var(--r);
   cursor: pointer; padding: 0 var(--s2); height: var(--control-h);
 }
 .mt-shell-btn:hover:not(:disabled) { border-color: var(--line); }
 .mt-shell-btn:disabled { cursor: default; color: var(--text-dim); }
-.mt-shell-btn:focus-visible, .mt-shell-home:focus-visible, .mt-shell-view:focus-visible, .mt-shell-skip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 
 /* App bar */
 .mt-shell-appbar {
@@ -58,8 +58,7 @@
 .mt-shell-menu-item {
   display: flex; flex-direction: column; padding: var(--s1) var(--s3); color: var(--text); text-decoration: none;
 }
-.mt-shell-menu-item:hover[href], .mt-shell-menu-item:focus { background: var(--frame-2); outline: none; }
-.mt-shell-menu-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.mt-shell-menu-item:hover[href], .mt-shell-menu-item:focus { background: var(--frame-2); }
 .mt-shell-menu-item[aria-current='page'] { cursor: default; }
 .mt-shell-menu-name { font-weight: 600; }
 .mt-shell-menu-line { color: var(--text-dim); font-size: var(--fs-label); }
@@ -77,7 +76,9 @@
   flex: none; box-sizing: content-box; height: var(--notice-h); overflow: hidden;
   background: var(--frame-1); border-bottom: 1px solid var(--line);
 }
-.mt-shell-notice:empty { display: none; }
+/* Nothing shown in it (no children, or only hidden or empty ones): no bar. A notice is an element; one line, stacking
+   is showNotice's. */
+.mt-shell-notice:not(:has(> :not([hidden]):not(:empty))) { display: none; }
 
 /* Tabs above the main area below 1100px. */
 .mt-shell-tabs {
@@ -87,8 +88,9 @@
 .mt-shell-tab { color: var(--text-dim); }
 .mt-shell-tab[aria-selected='true'] { color: var(--text); background: var(--frame-2); border-color: var(--line); }
 
-/* Columns. Only the main area and the panel bodies scroll. */
+/* Columns. Only the main area and the panel bodies scroll. The wrappers only matter below 1100px. */
 .mt-shell-body { flex: 1; min-height: 0; display: flex; }
+.mt-shell-col { display: contents; }
 .mt-shell-main { flex: 1; min-width: 0; overflow: auto; background: var(--frame-0); }
 .mt-shell-main:focus { outline: none; }
 .mt-shell-panel {
@@ -114,7 +116,6 @@
   flex: 1; width: 100%; height: auto; padding: var(--s2) 0; border-radius: 0; color: var(--text-dim);
   display: flex; align-items: flex-start; justify-content: center;
 }
-.mt-shell-strip:focus-visible { outline-offset: -2px; }
 .mt-shell-strip-text { writing-mode: vertical-rl; white-space: nowrap; font-size: var(--fs-label); }
 
 /* Below 1100px one column shows at a time, full width, under its tab. */
@@ -122,9 +123,10 @@
 .mt-shell[data-narrow] .mt-shell-panel > .mt-shell-panel-head,
 .mt-shell[data-narrow] .mt-shell-strip { display: none; }
 .mt-shell[data-narrow] .mt-shell-panel > .mt-shell-panel-body { display: block; }
-.mt-shell[data-narrow]:not([data-tab='left']) .mt-shell-left,
-.mt-shell[data-narrow]:not([data-tab='right']) .mt-shell-right,
-.mt-shell[data-narrow]:not([data-tab='main']) .mt-shell-main { display: none; }
+.mt-shell[data-narrow] .mt-shell-col { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.mt-shell[data-narrow]:not([data-tab='left']) [data-col='left'],
+.mt-shell[data-narrow]:not([data-tab='right']) [data-col='right'],
+.mt-shell[data-narrow]:not([data-tab='main']) [data-col='main'] { display: none; }
 
 /* Status bar */
 .mt-shell-status {

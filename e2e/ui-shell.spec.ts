@@ -26,9 +26,10 @@ async function bundle(): Promise<string> {
 type Shell = { notice: HTMLElement; main: HTMLElement; setKeys(k: [string, string][]): void; setCollapsed(s: string, c: boolean): void; setContext(p: unknown[]): void };
 type Bundled = { MtShell: { mountAppShell: (host: HTMLElement, opts: object) => Shell } };
 
-async function mount(page: Page, size: { width: number; height: number }, opts: { notice?: boolean } = {}) {
+async function mount(page: Page, size: { width: number; height: number }, opts: { notice?: boolean | 'empty' | 'hidden' } = {}) {
   await page.setViewportSize(size);
-  const css = ['tokens.css', 'shell.css'].map((f) => readFileSync(src(f), 'utf8')).join('\n');
+  // Pages with the shell load base.css too (its focus ring is the shell's).
+  const css = ['tokens.css', 'base.css', 'shell.css'].map((f) => readFileSync(src(f), 'utf8')).join('\n');
   // The body keeps the browser's default 8px margin: the shell must hold the window without any rule on body.
   await page.setContent(`<!doctype html><html><head><style>${css}</style></head><body><div id="host"></div></body></html>`);
   await page.addScriptTag({ content: await bundle() });
@@ -43,11 +44,13 @@ async function mount(page: Page, size: { width: number; height: number }, opts: 
       left: { title: 'Voices', id: 'channels' },
       right: { title: 'Selection', id: 'inspector' },
     });
-    if (notice) s.notice.append(Object.assign(document.createElement('div'), { textContent: 'Clock lost.' }));
+    if (notice === true) s.notice.append(Object.assign(document.createElement('div'), { textContent: 'Clock lost.' }));
+    if (notice === 'empty') s.notice.append(document.createElement('div'));
+    if (notice === 'hidden') s.notice.append(Object.assign(document.createElement('div'), { textContent: 'Clock lost.', hidden: true }));
     s.main.append(Object.assign(document.createElement('div'), { style: 'height: 3000px', textContent: 'paper' }));
     s.setKeys([['Space', 'play'], ['R', 'record']]);
     (window as unknown as { shell: Shell }).shell = s;
-  }, !!opts.notice);
+  }, opts.notice ?? false);
 }
 
 const box = async (page: Page, sel: string) => (await page.locator(sel).first().boundingBox())!;
@@ -128,6 +131,40 @@ test.describe('ui app shell', () => {
     ]);
     expect(fonts[0]).toMatch(/^ui-monospace,/);
     expect(fonts[1]).toMatch(/^system-ui,/);
+  });
+
+  for (const kind of ['empty', 'hidden'] as const) {
+    test(`a notice slot holding only an ${kind} element takes no space`, async ({ page }) => {
+      await mount(page, { width: 1280, height: 680 }, { notice: kind });
+      expect((await box(page, '#notice')) ?? null).toBeNull();
+      expect((await box(page, '#main')).height).toBe(565);
+    });
+  }
+
+  test('below 1100px main and the panels stay landmarks inside the tab panels', async ({ page }) => {
+    await mount(page, { width: 1024, height: 768 });
+    await expect(page.getByRole('main', { name: 'Score' })).toBeVisible();
+    await expect(page.getByRole('tabpanel', { name: 'Score' })).toBeVisible();
+    await page.getByRole('tab', { name: 'Voices' }).click();
+    await expect(page.getByRole('complementary', { name: 'Voices' })).toBeVisible();
+    await expect(page.getByRole('main')).toBeHidden();
+    await page.getByRole('tab', { name: 'Selection' }).click();
+    await expect(page.getByRole('complementary', { name: 'Selection' })).toBeVisible();
+  });
+
+  test('the focus ring is base.css\'s: shell.css defines none, and the strip draws it inside the panel', async ({ page }) => {
+    expect(readFileSync(src('shell.css'), 'utf8')).not.toMatch(/focus-visible|outline:\s*2px/);
+    await mount(page, { width: 1280, height: 680 });
+    await page.keyboard.press('[');
+    await page.getByRole('button', { name: 'Show Voices' }).focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    const ring = await page.getByRole('button', { name: 'Show Voices' }).evaluate((b) => {
+      const cs = getComputedStyle(b);
+      return [document.activeElement === b, cs.outlineStyle, cs.outlineWidth, cs.outlineColor, cs.outlineOffset];
+    });
+    // --focus #7aa7ff; inside a scroll area (.mt-scroll) the offset is -2px.
+    expect(ring).toEqual([true, 'solid', '2px', 'rgb(122, 167, 255)', '-2px']);
   });
 
   test('bars use the frame colour and the tokens', async ({ page }) => {

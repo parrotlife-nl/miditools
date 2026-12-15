@@ -53,23 +53,30 @@ shell.dispose();                                   // removes the shell and its 
 ```
 
 - Regions not asked for are left out, not left empty. App bar, notice slot, main area and status bar are always there.
-- The shell is fixed to the window; only the main area and the panel bodies scroll. It needs no rule on `body` and
-  not `base.css`; its classes are all `mt-shell-…`.
+- The shell is fixed to the window; only the main area and the panel bodies scroll. It needs no rule on `body`; its
+  classes are all `mt-shell-…`.
+- It assumes `base.css` is loaded: the focus ring is defined there once (ui-conventions §3.10), so a tool mounts the
+  shell in the same PR that imports `@miditools/ui/base.css`. The main area, the panels and their bodies carry
+  `mt-scroll`, so the ring draws inside them.
 - App bar: skip link (first focusable), `Miditools` → `/`, `/`, the tool switcher (the page's `h1`; a menu of the
   seven tools in Core §2 order and `All tools`; opens on click, Enter, Space or ↓, ↑/↓ move, Esc closes, the current
   tool is `aria-current` and not a link), tagline, view nav, MIDI slot, `?`.
 - Panels: header with title and a collapse button at the outer edge (`‹` left, `›` right, `Hide <title>`); collapsed,
   a `--status-h` strip with the vertical title (`Show <title>`). `[` and `]` toggle them, ignored while typing in a
-  text field, textarea, select or contenteditable, with Ctrl, Alt or Meta (AltGr allowed), and on repeat. The state
-  is kept in `localStorage` as `miditools.<tool>.panels`.
+  text or number field, textarea or contenteditable (not in a select, checkbox, button or range), with Ctrl, Alt or
+  Meta (AltGr allowed), and on repeat. The state is kept in `localStorage` as `miditools.<tool>.panels`.
 - Below 1100px the columns are tabs (`Voices | Score | Selection`, ←/→ move) and the tagline is hidden; `[` and `]`
-  then switch to that panel's tab and back. Below 1000px the key hints are hidden.
+  then switch to that panel's tab and back. Each column's wrapper (`#mt-shell-col-left`, `-main`, `-right`) is the
+  tab panel, so `main` and the panels' `aside`s stay landmarks. Below 1000px the key hints are hidden.
 - Below 1100px the panel tabs carry the panel's key in their title and `aria-keyshortcuts`. Focus never falls to
   the page: collapsing a panel that holds it moves it to the strip, and `[`/`]` in tabs move it to the new tab.
 - Status bar parts are text, nodes or `{ num }` (a number in `--font-num`, ui-conventions §2.6), or a row of these.
   The status bar has no link to `/` (that is in the app bar). A tool's About and licences link (Score's
   `About & licences`) goes in the facts, or in its `⚙` settings popover.
 - The notice slot is `#notice`, itself the polite live region (`role="status"`), so a notice put in it is announced.
+  It holds one notice line (`--notice-h`, overflow hidden); stacking or replacing notices is `showNotice`'s job
+  (ui-conventions §8.0 #4). Put the notice in as an element: with no children, or only `hidden` or empty
+  ones, the slot takes no space.
 - The switcher menu closes on Esc, on a press outside it, and when focus moves to another element by keyboard.
 - `TOOLS` is the list of tools: id, name, path, one-liner.
 
