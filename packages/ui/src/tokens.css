@@ -26,4 +26,25 @@
   --fs-big: 22px;
   --fs-readout: 44px;
   --paper-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+  --appbar-h: 40px;
+  --toolbar-h: 44px;
+  --notice-h: 32px;
+  --status-h: 28px;
+  --control-h: 28px;
+  --control-h-sm: 22px;
+  --panel-left: 240px;
+  --panel-right: 280px;
+  --panel-right-wide: 320px;
+  /* Practice's per-note grades; each also has its own mark, so it never rests on colour alone. The paper ones keep
+     at least 4.5:1 on --paper. */
+  --grade-on: var(--data);
+  --grade-close: color-mix(in srgb, var(--data), var(--text) 40%);
+  --grade-off: color-mix(in srgb, var(--data), var(--text) 70%);
+  --grade-missed: var(--accent);
+  --grade-extra: var(--text-dim);
+  --grade-on-paper: color-mix(in srgb, var(--data), var(--ink) 45%);
+  --grade-close-paper: color-mix(in srgb, var(--grade-close), var(--ink) 40%);
+  --grade-off-paper: color-mix(in srgb, var(--grade-off), var(--ink) 45%);
+  --grade-missed-paper: color-mix(in srgb, var(--accent), var(--ink) 20%);
+  --grade-extra-paper: color-mix(in srgb, var(--text-dim), var(--ink) 50%);
 }
