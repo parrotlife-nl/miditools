@@ -180,7 +180,7 @@ All Miditools tools run on one origin (`miditools.parrotlife.nl`), so they can s
 
 ## 13. UI and design principles
 
-Per *Core and conventions* §7 (dark studio variant), plus:
+Per *Core and conventions* §7, plus:
 
 - **Show the change:** every operation shows its effect before it's applied, highlighted in the piano roll, with numbers ("42 notes moved, 3 stuck notes fixed").
 - **Raw MIDI words** ("events", "deltas") appear only in the event list.

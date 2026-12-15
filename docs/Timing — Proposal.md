@@ -167,7 +167,7 @@ For scale: one 16th at 120 BPM is 125 ms; a clock pulse is 20.8 ms; a 3-byte DIN
 
 ## 12. UI and design principles
 
-Per *Core and conventions* §7 (dark studio variant), plus:
+Per *Core and conventions* §7, plus:
 
 - **One glance:** the verdict first, then the few numbers behind it, then the chart; everything else behind a "details" toggle.
 - **Musician language with engineer numbers:** "late", "steady", "drifts apart", next to ms, P99 and ppm.

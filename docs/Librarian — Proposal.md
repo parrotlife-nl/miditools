@@ -198,7 +198,7 @@ Restoring overwrites memory in someone's instrument, so this tool must be the mo
 
 ## 12. UI and design principles
 
-Per *Core and conventions* §7 (dark studio variant), plus: musician language ("sounds", "patterns", "slots", not "items" or "payloads"); the accent (`--accent`) for anything that writes to a device; Librarian states for every failure: no SysEx permission, device not answering, wrong boot mode, card not formatted by the device, dump stopped halfway.
+Per *Core and conventions* §7, plus: musician language ("sounds", "patterns", "slots", not "items" or "payloads"); the accent (`--accent`) for anything that writes to a device; Librarian states for every failure: no SysEx permission, device not answering, wrong boot mode, card not formatted by the device, dump stopped halfway.
 
 ## 13. Technology
 

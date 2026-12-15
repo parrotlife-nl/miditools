@@ -111,9 +111,9 @@ Anything beyond this goes out through MusicXML.
 
 ### 5.9 UI and design principles
 
-`DESIGN.md` is now shared by all Miditools tools (*Core and conventions* §7). Score uses the light paper variant; the rules below were its origin and still hold for Score.
+`DESIGN.md` and `docs/ui-conventions.md` are shared by all Miditools tools (*Core and conventions* §7) and win where this section differs. Score's paper is the reference for the work surface.
 
-The tool should feel like music software, not a generic web app. The shared `DESIGN.md` holds the rules below; whoever builds the UI (person or AI coding tool) follows it, and reviews are done on screenshots, not code.
+The tool should feel like music software, not a generic web app. The notes below are what Score adds to the shared docs; whoever builds the UI (person or AI coding tool) follows both, and reviews are done on screenshots, not code.
 
 **Character**
 
@@ -140,7 +140,7 @@ The tool should feel like music software, not a generic web app. The shared `DES
 - Keyboard first, with the shortcuts musicians expect: the shared keys (*Core and conventions* §7: Space play/stop, R record, left/right move the selection, up/down change the selected note's pitch, Ctrl/Cmd+Z undo), plus number keys for durations.
 - The transport bar is always visible; no dialogs for everyday actions; undo for everything.
 - Musician language everywhere: bars, voices, count-in, staff, not items, sessions or tracks-as-files.
-- Every real-world state has a designed screen: no MIDI device, permission denied, Web MIDI not available (Safari, iOS: file import, editing and export still work), nothing recorded yet, clock lost during recording, MIDI device unplugged.
+- Every real-world state has a designed message, in the place *ui-conventions* §3.7 gives for its severity: no MIDI device, permission denied, Web MIDI not available (Safari, iOS: file import, editing and export still work), nothing recorded yet, clock lost during recording, MIDI device unplugged.
 - Accessibility: visible keyboard focus, sufficient contrast, all controls reachable by keyboard.
 
 **Acceptance test for the UI.** Two or three musicians who haven't seen the tool, one task without help: plug in, record 8 bars, fix one note, export a PDF. Target: under three minutes and no questions. Every hesitation is a UI bug.

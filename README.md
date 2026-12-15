@@ -34,7 +34,7 @@ Shows what you are playing as you play it, or while a MIDI file runs.
 - Cards for the chord now, chord progression, key, tempo, timing, groove,
   repeats, notes, velocity and MIDI activity, plus a written description.
 - Cards can be added, moved and resized on the dashboard.
-- Exports the session as MIDI, the analysis bar by bar, markers and images.
+- Exports the take as MIDI, the analysis bar by bar, markers and images.
 
 ### [Practice](https://miditools.parrotlife.nl/practice/): learn parts, tighten timing
 

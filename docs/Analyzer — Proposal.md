@@ -18,19 +18,19 @@ It builds on the shared packages (*Core and conventions* §3) and adds a real-ti
 - Be extremely intuitive and visual: big readouts, pictures instead of tables, uncertainty shown honestly.
 - Let users shape their own dashboard and switch views with one click.
 - Work with any MIDI gear out of the box (General MIDI naming), adjustable per channel.
-- Keep a full log of the session that can be exported and revisited.
+- Keep a full log of the take that can be exported and revisited.
 - Run entirely in the browser: no backend, no account.
 
 **Non-goals**
 
-- No notation (that's Score) and no editing of the music. No compare mode (two sessions or takes side by side).
+- No notation (that's Score) and no editing of the music. No compare mode (two takes side by side).
 - No audio input; MIDI only.
 - No generating or suggesting music.
 - No mobile support: browser MIDI access is missing on iOS (*Core and conventions* §7).
 
 ## 3. Users and setting
 
-Musicians with hardware synths, drum machines or keyboards who want to understand what they or their machines play: checking the key before adding a part, seeing how a groove swings, seeing how tight one take is and how a groove has changed between takes, learning why a progression works, or debugging gear that doesn't respond. Typical sessions: a few minutes to an hour, 1–8 channels, mostly electronic, pop and jazz idioms.
+Musicians with hardware synths, drum machines or keyboards who want to understand what they or their machines play: checking the key before adding a part, seeing how a groove swings, seeing how tight one take is and how a groove has changed between takes, learning why a progression works, or debugging gear that doesn't respond. Typical takes: a few minutes to an hour, 1–8 channels, mostly electronic, pop and jazz idioms.
 
 ## 4. Uses from core
 
@@ -41,7 +41,7 @@ Musicians with hardware synths, drum machines or keyboards who want to understan
 
 ## 5. Screen layout
 
-- **Top bar**: input ports and their status, clock source and MIDI clock status, analysis window switch (last 4 bars / last 16 bars / whole session), bar position, record / play / stop, open file, export.
+- **Top bar**: input ports and their status, clock source and MIDI clock status, analysis window switch (last 4 bars / last 16 bars / whole take), bar position, record / play / stop, open file, export.
 - **Dashboard**: a grid of cards (§7). Default layout leads with three large readouts: Tempo, Key, Chord now.
 - **Card library bar** (right, collapsible): every card not on the dashboard, with a small preview; drag one onto the grid to add it.
 - **Piano roll** (bottom, height adjustable): one lane per channel, chord names above each bar, playhead, off-key notes highlighted. Linked to the cards (§10).
@@ -52,11 +52,11 @@ The engine turns the incoming stream into numbers the cards display. It is separ
 
 **Principles**
 
-- **Rolling windows**: every metric is computed for the selected window (last 4 bars, last 16 bars, whole session). Windows are measured in bars when timing is known, otherwise in seconds.
+- **Rolling windows**: every metric is computed for the selected window (last 4 bars, last 16 bars, whole take). Windows are measured in bars when timing is known, otherwise in seconds.
 - **Update rate**: results about 10 times a second; chord and key decisions per beat.
 - **Stable readouts**: smoothing plus hysteresis, so a value only changes when the new one is clearly better for a while (e.g. the key changes only after the new key wins for at least 2 bars).
 - **Confidence everywhere**: each result carries a confidence 0–1. Cards show it visually: solid when confident, faded when not, and the runner-up where useful.
-- **Same results live and from a file**: a MIDI file is analysed by streaming it through the same engine at playback speed, or instantly for the whole-session view.
+- **Same results live and from a file**: a MIDI file is analysed by streaming it through the same engine at playback speed, or instantly for the whole-take view.
 
 **Metrics**
 
@@ -118,7 +118,7 @@ Turns detected features into one line, rule-based (no AI), e.g. *"Four-on-the-fl
 ## 9. Channel naming: profiles
 
 - Names come from the device's profile (*Profiles — Proposal*) when the user picks a device for a port and channel, or the device is recognised by its port name; otherwise from the built-in General MIDI profile: drum notes on channel 10, standard controller names, and instrument names from program changes when the gear sends them.
-- A channel name for this session ("Bass") is set in the channel panel (from `ui`) and saved with the Analyzer's session. Voice display names belong to the device profile and are changed in Profiles, through the panel's "open in Profiles" link, so every tool sees them.
+- A channel name for this take ("Bass") is set in the channel panel (from `ui`) and saved with the take's project (`.mtproj`). Voice display names belong to the device profile and are changed in Profiles, through the panel's "open in Profiles" link, so every tool sees them.
 
 ## 10. Dashboard mechanics
 
@@ -132,21 +132,21 @@ Turns detected features into one line, rule-based (no AI), e.g. *"Four-on-the-fl
 
 ## 11. Markers
 
-- Press **M** (or the marker button) during a session to drop a marker at the current bar; optionally type a short note. Markers come from the computer keyboard only, not from MIDI messages. Space stays play/stop, as in Score and most music software.
+- Press **M** (or the marker button) during a take to drop a marker at the current bar; optionally type a short note. Markers come from the computer keyboard only, not from MIDI messages. Space stays play/stop, as in Score and most music software.
 - Each marker stores a **snapshot of the analysis** at that moment (all metrics and their confidence), so it can be reopened later exactly as it was.
 - The Markers card shows them on a timeline; click one to jump the piano roll and dashboard to that moment.
 - Markers are saved in the project file and included in exports.
 
 ## 12. Event log and export
 
-- **Always recording**: every incoming message is kept with its timestamp in the background (the raw recording from `core`), whether or not a card shows it. Limit: a session of at least 60 minutes without slowing down.
-- **Export**: the session as a MIDI file; the event log as midicsv-style CSV; the analysis results (per bar) as CSV/JSON; markers with their snapshots; a PNG snapshot of the dashboard.
-- **Shared shelf** (*Core and conventions* §4.7): the session, or the range between two markers, can be put on the shelf as a MIDI file, for Score or the Toolbox; MIDI files on the shelf open here for analysis.
+- **Always recording**: every incoming message is kept with its timestamp in the background (the raw recording from `core`), whether or not a card shows it. Limit: a take of at least 60 minutes without slowing down.
+- **Export**: the take as a MIDI file; the event log as midicsv-style CSV; the analysis results (per bar) as CSV/JSON; markers with their snapshots; a PNG snapshot of the dashboard.
+- **Shared shelf** (*Core and conventions* §4.7): the take, or the range between two markers, can be put on the shelf as a MIDI file, for Score or the Toolbox; MIDI files on the shelf open here for analysis.
 - **Project file** (`.mtproj`, *Core and conventions* §5.2): raw recording, channel settings, layout, markers. Auto-save to browser storage, plus download/upload. A project or MIDI file can be reopened and analysed again.
 
 ## 13. UI and design principles
 
-Per *Core and conventions* §7 (dark studio variant), plus:
+Per *Core and conventions* §7, plus:
 
 - **One glance**: three big readouts first; every other card is one question with one picture.
 - **Pictures over tables**: circles, strips, bars and sparklines; numbers in a monospaced font.
@@ -176,7 +176,7 @@ Per *Core and conventions* §3–§8. Analyzer specifics: analysis in a Web Work
 - **Fixture files** (MIDI) with known answers: straight and swung drum loops at known swing %, a bassline laid back by a known number of ms, flams at known spacing, progressions in major, minor and a mode, a 2-bar loop with a variation in bar 8, a file without clock where tempo must be estimated.
 - Unit tests per metric against those fixtures (tolerances stated per metric); tests for hysteresis (readouts don't flicker on a constant input).
 - Every card rendered at its smallest and largest size, with and without data, in each view option. After the build, the structured card-by-card test with real gear (*Core and conventions* §9).
-- **Usability test**: two or three musicians who haven't seen the tool, without help: connect gear, tell the key and tempo, find out which voice plays behind the beat, rearrange the dashboard, export the session. Target: under five minutes and no questions.
+- **Usability test**: two or three musicians who haven't seen the tool, without help: connect gear, tell the key and tempo, find out which voice plays behind the beat, rearrange the dashboard, export the take. Target: under five minutes and no questions.
 
 ## 17. Desktop app (later)
 

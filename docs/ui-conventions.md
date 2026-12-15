@@ -2,7 +2,7 @@
 
 Dec 14, 2026 · Build baseline
 
-*How every Miditools tool looks, reads and behaves, so the seven tools feel like one product. This spec extends* Miditools — Core and conventions *(§7 Design) and* `DESIGN.md`*; where they disagree, §10 lists the conflict and the Core spec wins until the PM settles it. The appendix holds the inventory of what each tool does today and the screenshots it is based on (`docs/ui-conventions/`).*
+*How every Miditools tool reads and behaves, so the seven tools feel like one product. This spec extends* Miditools — Core and conventions *(§7 Design); tokens, the shell's geometry and the look of each component are in* `DESIGN.md`*, and this spec uses them by name. The appendix holds the inventory of what each tool does today and the screenshots it is based on (`docs/ui-conventions/`).*
 
 Two users decide every rule here:
 
@@ -26,24 +26,7 @@ Where they conflict: simple by default, power one step away (one click, one key 
 
 ### 2.1 Layout
 
-Every tool page is one grid of five regions. Score is the reference for structure; the other tools fill the same regions.
-
-```
-┌ app bar (40px) ──────────────────────────────────────────────────────────────────────────────────┐
-│ Miditools / Score ▾   MIDI to editable notation          [view nav]   ● Demo sequencer ▾   ?    │
-├ tool bar (44px, one row at ≥1280px) ────────────────────────────────────────────────────────────┤
-│ ● ▶ ■ ⇄ │ 1:1 │ Clock 120.0  BPM [120] Tap  4/4 │ Metronome  Count-in │ …tool… ├ Undo Redo │ Open… Export ⚙ │
-├──────────────────────────────────────────────────────────────────────────────────────────────────┤
-│ notice bar (only when there is a notice; one line; dismissible)                                  │
-├ left panel (240px) ─┬ main area ───────────────────────────────────────┬ right panel (280px) ─────┤
-│ ‹ Voices            │                                                  │ Selection             › │
-│ sources, lists,     │  the tool's work surface: score, dashboard,      │ inspector, options,       │
-│ navigation          │  falling notes, report, table                    │ results                   │
-│                     │  empty → start card (§3.8)                       │                           │
-├ status bar (28px) ──┴──────────────────────────────────────────────────┴───────────────────────────┤
-│ Input: Demo sequencer · 3 bars · 4 staves   Recorded 5 s. Transcribed 3 bars.    Space play  R record  ? keys │
-└──────────────────────────────────────────────────────────────────────────────────────────────────┘
-```
+Every tool page is one grid of seven regions: app bar, tool bar, notice bar, left panel, main area, right panel, status bar (drawing and sizes: `DESIGN.md`, App shell). Score is the reference for structure; the other tools fill the same regions.
 
 - Regions a tool doesn't need are left out, never left empty: Librarian has no left or right panel; Profiles has no right panel; Timing and Profiles have no transport.
 - Nothing scrolls but the main area and the panels. The app bar, tool bar and status bar stay put.
@@ -86,19 +69,19 @@ Left to right:
 | Left | What you work **from**: sources, lists, navigation | Score voices, Toolbox files and recipes, Timing tests, Profiles filters and sections |
 | Right | What you work **on**: inspector, options, results | Score selection and settings, Toolbox operations and history, Timing report, Practice take, Analyzer card library |
 
-- Widths: left `--panel-left` (240px), right `--panel-right` (280px); a results panel with charts may use `--panel-right-wide` (320px: Timing report, Practice take).
-- Each panel has a header row: title (`--fs-title`) and a collapse button at its outer edge (`‹` on the left panel, `›` on the right; `aria-expanded`; `aria-label="Hide <title>"` / `"Show <title>"`). Collapsed, the panel becomes a 28px strip with the vertical title, which expands it on click. Analyzer's `Cards ›` button is the reference.
+- Widths: left `--panel-left`, right `--panel-right`; a results panel with charts may use `--panel-right-wide` (Timing report, Practice take).
+- Each panel has a header row: title (`--fs-title`) and a collapse button at its outer edge (`‹` on the left panel, `›` on the right; `aria-expanded`; `aria-label="Hide <title>"` / `"Show <title>"`). Collapsed, the panel becomes a strip with the vertical title (`DESIGN.md`), which expands it on click. Analyzer's `Cards ›` button is the reference.
 - Keys: `[` toggles the left panel, `]` the right panel (§5).
 - Collapsed state is kept per tool in `localStorage` (`miditools.<tool>.panels`).
 - A panel's content can switch (Score's inspector shows Selection, Shelf or About): the header title says which, and `Esc` returns to the default view.
 
 ### 2.5 Narrow windows
 
-Below 1100px the three columns become tabs above the main area, named after the panel titles (`Voices | Score | Selection`); Toolbox's `Files | Editor | Operations` is the reference. Below 1000px the tagline and the key hints in the status bar are hidden.
+Below 1100px the three columns become tabs above the main area, named after the panel titles (`Voices | Score | Selection`); Toolbox's `Files | Editor | Operations` is the reference. The tagline is hidden below 1100px, the key hints in the status bar below 1000px.
 
 ### 2.6 Status bar
 
-28px, `--frame-1`, `--fs-label`. Left to right:
+`--status-h`, `--frame-1`, `--fs-label`. Left to right:
 
 1. **Context** (`--font-num` for numbers): what is connected or open. `Input: Demo sequencer`, `26 notes · 2 tracks`, `13 of 13 devices`. Score is the reference.
 2. **Message** (`role="status"`, `aria-live="polite"`): the last thing that happened, in past tense (`Recorded 5 s. Transcribed 3 bars.`, `Exported the run.`). Errors use `--accent` text with the word `Error:` first; never colour alone.
@@ -195,7 +178,7 @@ Practice plays at a share of the file’s tempo: its control is `Speed` (`aria-l
 
 ### 3.4 Transport
 
-**Rule.** Icon buttons, leftmost in the tool bar, in the order Record, Play, Stop, Loop; each 36 × 32 px, with `aria-label` and a title naming its key. Score and Analyzer are the reference (`ICON.rec`, `ICON.play`, `ICON.stop`, `ICON.loop` from `packages/ui`).
+**Rule.** Icon buttons, leftmost in the tool bar, in the order Record, Play, Stop, Loop; each a `.tbtn` (`DESIGN.md`), with `aria-label` and a title naming its key. Score and Analyzer are the reference (`ICON.rec`, `ICON.play`, `ICON.stop`, `ICON.loop` from `packages/ui`).
 
 | Button | aria-label | Title |
 | --- | --- | --- |
@@ -261,10 +244,10 @@ Three places, by how much the state blocks the work:
 | Severity | Place | Component | Example |
 | --- | --- | --- | --- |
 | Blocks the work (nothing to show yet, can't continue) | Centred in the main area | **State card** | No file open; no Web MIDI; nothing recorded |
-| Work continues but something is wrong | **Notice bar** under the tool bar: one line, `--frame-1`, 3px `--accent` left border for problems or `--data` for information, a close button (`Dismiss`) | Notice | Clock lost; device unplugged; nothing coming in; storage nearly full |
+| Work continues but something is wrong | **Notice bar** under the tool bar: one line, marked as a problem or as information (`DESIGN.md`), a close button (`Dismiss`) | Notice | Clock lost; device unplugged; nothing coming in; storage nearly full |
 | It happened and needs nothing | Status bar message | | `Exported the run.` |
 
-State card (shared component; Timing's `states.ts` structure is the reference): heading (`--fs-title`, says what is true: `No MIDI devices found`), one to three short lines (what it means, what to do), at most two buttons (primary first). Solid 1px `--line` border, `--r` radius, max width 560px. One card at a time.
+State card (shared component; Timing's `states.ts` structure is the reference): heading (`--fs-title`, says what is true: `No MIDI devices found`), one to three short lines (what it means, what to do), at most two buttons (primary first). Its look is in `DESIGN.md`. One card at a time.
 
 Notice: starts with the state in bold (`Clock lost.`), then one sentence. One notice at a time; a newer one replaces it; it clears itself when the state ends (`Clock back.` goes to the status bar).
 
@@ -314,25 +297,13 @@ Rule in §2.3: one row, ≤ 12 visible controls, fixed group order, the rest in 
 
 ### 3.10 Visual components
 
-All of these live in `packages/ui` (§9) and use the tokens in §6.
+The components (buttons, pressed state, segmented control, chip, badge, verdict, state card, notice bar, popover, `kbd`, focus ring, drop target) live in `packages/ui` (§9); their look is in `DESIGN.md`, Components. Reference tools: Timing and Toolbox for buttons, Analyzer for `.seg`, Timing for the verdict and the state card, Toolbox for `kbd`.
 
-| Component | Class | Rule | Reference |
-| --- | --- | --- | --- |
-| Button | `.btn` | 28px high, `--frame-2`, 1px `--line` border, `--r` | all |
-| Primary button | `.btn.primary` | Border `--text`, weight 600. One per view. | Timing, Toolbox |
-| Write button | `.btn.write` | Border `--accent`, filled `--accent` on hover: writes to a device or deletes for good | Librarian |
-| Small button | `.btn.small` | 22px high, in tables and lists | Toolbox |
-| Pressed state | `[aria-pressed="true"]` | `--line` background, `--text` border. No `.on` class. | Score, Analyzer (`.on` style, `aria-pressed` semantics) |
-| Icon button | `.tbtn` | 36 × 32px, transport only | Score |
-| Segmented control | `.seg` | A `role="group"` with `aria-label`, buttons with `aria-pressed`, shared borders | Analyzer |
-| Chip | `.chip` | A fact or a selected item: 20px, `--frame-2`, `--r`; removable chips have a `×` button with `aria-label="Remove <name>"` | Analyzer inputs, Profiles "Known" |
-| Badge | `.badge` | A state word in `--font-num` or `--fs-label`, 1px border; `.badge.warn` has an `--accent` border | Practice, Timing |
-| Verdict | `.verdict` | The verdict word at `--fs-big`, weight 600, its statistic under it; only *loose* gets `--accent`, with the word | Timing |
-| State card, notice | `.mt-state`, `.mt-notice` | §3.7 | Timing |
-| Focus ring | `:focus-visible` | `outline: 2px solid var(--focus); outline-offset: 1px`, defined once in `tokens.css`; inside scroll areas offset `-2px` | all |
-| Keys | `kbd` | `--font-num`, 1px `--line` border, `--r`, padding 0 `--s1` | Toolbox status bar |
+- Pressed means `aria-pressed="true"`; there is no `.on` class.
+- A segmented control is a `role="group"` with an `aria-label`; a removable chip's `×` has `aria-label="Remove <name>"`.
+- The focus ring is defined once, in `tokens.css`.
 
-Popovers (Open, Export, ⚙, MIDI, tool switcher): one open at a time, close on Esc and outside click, return focus to their button, max width 360px.
+Popovers (Open, Export, ⚙, MIDI, tool switcher): one open at a time, close on Esc and outside click, return focus to their button; their look is in `DESIGN.md`.
 
 ## 4. Accessibility
 
@@ -373,7 +344,7 @@ Free for each tool, as long as they don’t clash with §5.1. Today’s keys fit
 
 | Tool | Keys |
 | --- | --- |
-| Score | ←/→ select note, ↑/↓ semitone, Ctrl+↑/↓ octave, Alt+↑/↓ staff, 1–6 duration, `.` dot, T tie, J respell, N enter note, A accent, S staccato, W trill, G ghost, V voice. **M metronome becomes K** (§10, C2). |
+| Score | ←/→ select note, ↑/↓ semitone, Ctrl+↑/↓ octave, Alt+↑/↓ staff, 1–6 duration, `.` dot, T tie, J respell, N enter note, A accent, S staccato, W trill, G ghost, V voice. M is marker, so the metronome is K (§5.1). |
 | Analyzer | Arrows move a focused card, Shift+arrows resize it; ↑/↓ on the roll handle resize the roll |
 | Practice | Enter restart the take, + / - speed, W wait, V notation / falling notes; ←/→, Shift+←/→ on the overview strip select bars |
 | Toolbox | B before / after (A/B); `/` focuses the operation filter (*new*); shared roll keys (Ctrl+A/C/X/V/D, Alt+←/→ fine nudge, Ctrl+←/→ length, Alt+↑/↓ velocity) |
@@ -395,37 +366,7 @@ Free for each tool, as long as they don’t clash with §5.1. Today’s keys fit
 
 ## 6. Design tokens
 
-Token values live in `packages/ui/src/tokens.css`, written down in `DESIGN.md` (Core §7). The existing tokens stay as they are; this spec adds the ones marked *new*, which `DESIGN.md` must take over (§10, C1).
-
-| Token | Value | Use |
-| --- | --- | --- |
-| `--font-ui` | `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif` | All UI text |
-| `--font-num` | `ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace` | Numbers, positions, `kbd` |
-| `--frame-0` | `#17181a` | Page background |
-| `--frame-1` | `#1f2124` | Bars, panels |
-| `--frame-2` | `#2a2d31` | Inputs, buttons, hover |
-| `--line` | `#383c42` | Borders, separators, pressed background |
-| `--text` | `#e6e7e9` | Primary text |
-| `--text-dim` | `#9aa0a8` | Secondary text |
-| `--paper` / `--ink` | `#ffffff` / `#000000` | Score paper |
-| `--accent` | `#e5484d` | Record, write to device, attention |
-| `--data` | `#4ea1ff` | The one data colour |
-| `--focus` | `#7aa7ff` | Focus ring |
-| `--s1` … `--s6` | 4 / 8 / 12 / 16 / 24 / 32px | Spacing |
-| `--r` | 3px | Control radius |
-| `--fs-label` / `--fs-body` / `--fs-title` / `--fs-big` / `--fs-readout` | 12 / 13 / 15 / 22 / 44px | Type scale; nothing smaller than 12 |
-| `--paper-shadow` | `0 2px 12px rgba(0,0,0,0.45)` | Under the paper only |
-| `--appbar-h` *new* | 40px | App bar |
-| `--toolbar-h` *new* | 44px | Tool bar row |
-| `--status-h` *new* | 28px | Status bar |
-| `--control-h` *new* | 28px | Buttons, inputs, selects |
-| `--control-h-sm` *new* | 22px | Small buttons in tables |
-| `--panel-left` *new* | 240px | Left panel |
-| `--panel-right` *new* | 280px | Right panel |
-| `--panel-right-wide` *new* | 320px | Results panel with charts |
-| `--grade-on`, `--grade-close`, `--grade-off`, `--grade-missed`, `--grade-extra` *new* | Practice's current `color-mix` values, moved from `apps/practice` | Practice grades; shared so Analyzer and Score can show grades the same way |
-
-Rules: no hex colours outside `tokens.css` (Score's inline editor and Analyzer's PNG fallbacks today); no px sizes for spacing or type outside the scales (layout widths use the panel tokens); weights 400 and 600 only.
+Every token and its value is in `DESIGN.md`, Tokens, and defined once in `packages/ui/src/tokens.css`. Its rules hold here: no hex colours outside `tokens.css` (Score's inline editor and Analyzer's PNG fallbacks have some today); no px sizes for spacing or type outside the scales (layout widths use the panel and bar tokens); weights 400 and 600 only. Practice's grade colours move from `apps/practice` to the shared `--grade-*` tokens.
 
 ## 7. Words
 
@@ -457,6 +398,7 @@ Rules: no hex colours outside `tokens.css` (Score's inline editor and Analyzer's
 | **track** | A track inside a MIDI file | Toolbox, Practice's part bar, file summaries | voice (for a file track) |
 | **part** | What one player plays and learns | Practice (`the part you play`), Score staff names | track, voice (in Practice's learning sense) |
 | **take** | One recording, or one attempt in Practice | Score, Analyzer, Practice | session, recording (as a noun in labels) |
+| **groove** | Practice's mode that judges timing only, with a pattern or against the grid | Practice | timing (for the mode: Timing is a tool) |
 | **pass** | One time through a loop within a take | Practice | round, lap |
 | **run** | One Timing test from Start to its report | Timing | take, session |
 | **setup** | A named combination of ports, cables and interface (Core §4.3) | Timing, Practice, MIDI popover | rig, configuration |
@@ -484,7 +426,7 @@ Effort: **S** under a day, **M** one to three days, **L** more. Priority: **P1**
 | --- | --- | --- | --- |
 | 1 | App shell: app bar with tool switcher, status bar, panel headers with collapse, `[`/`]` keys (`mountAppShell`) | M | P1 |
 | 2 | MIDI chip and popover (§3.2) over `MidiHub`, with `Use MIDI devices`, optgroups, refused / no-Web-MIDI / no-devices states; never asks when a simulated port is picked | M | P1 |
-| 3 | Base CSS in `tokens.css`: focus ring, `.btn` family, `.seg`, `.chip`, `.badge`, `.verdict`, `kbd`, new tokens (§6) | S | P1 |
+| 3 | Base CSS in `tokens.css`: focus ring, `.btn` family, `.seg`, `.chip`, `.badge`, `.verdict`, `kbd`, the tokens `DESIGN.md` adds (§6) | S | P1 |
 | 4 | State card and notice bar (`stateCard`, `showNotice`) | S | P1 |
 | 5 | Shortcut overlay and a key registry each tool fills (`registerKeys`), which also feeds titles, `aria-keyshortcuts` and the status-bar hints | M | P2 |
 | 6 | Open popover (file, shelf, reopen) and Export menu (`openMenu`, `exportMenu`), page-wide drop target (`acceptDrop`) | M | P2 |
@@ -515,7 +457,7 @@ Effort: **S** under a day, **M** one to three days, **L** more. Priority: **P1**
 | 2 | App bar with `Analyzer ▾` and tagline | S | P1 |
 | 3 | Start card (`Play something, see what it is.`) replaces the one-line `Nothing playing yet.` notice | S | P1 |
 | 4 | Drop a `.mid` or `.mtproj` anywhere to open it | S | P2 |
-| 5 | Every on-screen `session` becomes `take` (§10, C4): the Window segment `Session` → `Take` (title `Analyse the whole take`), export items `Take as project (.mtproj)`, `Take as MIDI file`, `Put take on shelf`, the Record title `Record: listen live and keep the take (R)`, the autosave message, and the groove card’s text. Code names may keep `session`. | S | P2 |
+| 5 | Every on-screen `session` becomes `take` (§7.3): the Window segment `Session` → `Take` (title `Analyse the whole take`), export items `Take as project (.mtproj)`, `Take as MIDI file`, `Put take on shelf`, the Record title `Record: listen live and keep the take (R)`, the autosave message, and the groove card’s text. Code names may keep `session`. | S | P2 |
 | 6 | Tool bar to one row: `Settings` → `⚙`; `Floor` moves to the status bar; inputs into the MIDI popover, the chips stay in the chip's text (`● 2 inputs`) | S | P2 |
 | 7 | `K` metronome when Analyzer gets one; `Home` back to start in file playback | S | P3 |
 | 8 | 11px text (`.circle .lbl`, the roll’s canvas labels in `ui/roll.ts`) to `--fs-label` | S | P3 |
@@ -524,7 +466,7 @@ Effort: **S** under a day, **M** one to three days, **L** more. Priority: **P1**
 
 | # | Change | Effort | Priority |
 | --- | --- | --- | --- |
-| 1 | Tool bar from up to 20 controls on two rows to 12 on one, in §2.3’s group order: transport `Play` `Stop` `Loop` (icons, `.tbtn`) · `Speed` · `Metronome` `Count-in` · `Mode` (segmented `Notes and timing` / `Timing only`) `Wait` view (segmented `Falling notes` / `Notation`) · spacer · `Open…` `Export` `⚙`. Into `⚙`: `Strictness`, `Grid`, `Speed trainer`, `Clock`. Into the MIDI popover: Input, Output, `Use MIDI devices`, calibration. Into `Open…`: `Open file…`, `Open pack…` (as `Exercise packs…`), shelf. `Progress` becomes the app bar view nav `Practise | Progress`. | M | P1 |
+| 1 | Tool bar from up to 20 controls on two rows to 12 on one, in §2.3’s group order: transport `Play` `Stop` `Loop` (icons, `.tbtn`) · `Speed` · `Metronome` `Count-in` · `Mode` (segmented `Notes and timing` / `Groove`) `Wait` view (segmented `Falling notes` / `Notation`) · spacer · `Open…` `Export` `⚙`. Into `⚙`: `Strictness`, `Grid`, `Speed trainer`, `Clock`. Into the MIDI popover: Input, Output, `Use MIDI devices`, calibration. Into `Open…`: `Open file…`, `Open pack…` (as `Exercise packs…`), shelf. `Progress` becomes the app bar view nav `Practise | Progress`. | M | P1 |
 | 2 | App bar (Practice has the brand link already: it becomes the shared one) | S | P1 |
 | 3 | Start card with `Try a demo exercise` (opens the first exercise of the first pack with the demo player selected) | S | P1 |
 | 4 | `Player (simulated)` → `Demo player (simulated)`; `Receiver (simulated)` → `Demo receiver (simulated)` | S | P1 |
@@ -532,7 +474,7 @@ Effort: **S** under a day, **M** one to three days, **L** more. Priority: **P1**
 | 6 | Take panel export buttons `MIDI` `CSV` `JSON` → Export menu items `Take as MIDI file`, `Take as CSV`, `Take as JSON`, `Put take on shelf` | S | P2 |
 | 7 | Status bar (Practice has none): context `Input: Demo player`, messages from `#notice` that aren't problems, key hints `Space play  Enter restart  L loop  W wait` | S | P2 |
 | 8 | `L` and `K` per §5.1 (L loop exists; metronome gets K); `Home` back to start | S | P2 |
-| 9 | `Notes + timing` → `Notes and timing` | S | P3 |
+| 9 | Mode names: `Timing` → `Groove`, so the mode no longer shares its name with the Timing tool; `Notes + timing` → `Notes and timing` | S | P2 |
 | 10 | `.seg` radio chips use the shared `.seg`; `.btn.small-btn` (defined twice) → `.btn.small`; pressed state per §3.10; 10–11px text to 12px | S | P3 |
 
 ### 8.4 Timing
@@ -595,31 +537,6 @@ Everything in §2 and §3 that more than one tool shows is one component in `pac
 | `registerKeys`, shortcut overlay | Each tool's `onKey` help text and Score's `keysHelp` |
 | `openMenu`, `exportMenu`, `acceptDrop` | Score's export panel and drop handler, Analyzer's popovers, Timing's `<details class="menu">`, Practice's and Toolbox's drop handlers |
 | Base CSS | Seven copies of `:focus-visible`, `.btn`, `.sep`, `.spacer`, two `.seg`s, two screen-reader classes |
-
-## 10. Conflicts with the Core spec and DESIGN.md
-
-For the PM to settle; until then, Core and conventions wins.
-
-| # | Where | Conflict | This spec proposes |
-| --- | --- | --- | --- |
-| C1 | Core §7: "Token values live in DESIGN.md only" | §6 lists token values and adds new ones | `DESIGN.md` takes the *new* tokens and §3.10's component rules; this spec then links there instead of repeating values |
-| C2 | Core §7 shared keys "M marker"; Score uses M for the metronome; DESIGN.md's list has no metronome key | Same key, two meanings | M = marker everywhere, K = metronome, added to Core §7's shared keys with Esc, Home, Ctrl+O, ?, [ and ] |
-| C3 | DESIGN.md Layout: "Export (right inspector switches to export settings)" | §3.5: Export is a menu; only items that need options use the right panel | Amend DESIGN.md's Export state to "Export menu; options in the right inspector" |
-| C4 | DESIGN.md: musician words "Not: … session"; Core §5.2 calls `.mtproj` a "Session or score project"; Analyzer's UI says Session | One word, three uses | UI says **take**; Core §5.2's file table may keep "session" as a data-format word |
-| C5 | DESIGN.md Layout draws the transport bar with "title" at the right end and no app bar | §2 adds an app bar above the tool bar | Amend DESIGN.md's layout drawing to §2.1 |
-| C6 | Overview proposal §2 status column ("Detailed proposal ready") | The start page says all seven are Ready | Overview drops its status column; status lives on the start page |
-| C7 | DESIGN.md Layout: channel panel 260px, inspector 240px | §2.4: left 240px, right 280px (320px for results) | DESIGN.md takes the panel tokens |
-| C8 | DESIGN.md Behaviour: every state has its message "in the score area" | §3.7 puts states that don’t block the work (clock lost, unplugged, nothing coming in) in a notice bar | DESIGN.md takes §3.7’s three places |
-| C9 | DESIGN.md Behaviour: "Esc stop" | §5.1: Esc closes a popover first, then clears the selection, then stops | DESIGN.md takes §5.1’s order (Score already clears the selection when idle) |
-| C10 | Core §4.7: one IndexedDB database for storage | §2.4 keeps panel state in `localStorage`, as Score keeps its metronome setting | Core §4.7 says UI preferences (panels, toggles) live in `localStorage` under `miditools.<tool>.*`, outside the storage view |
-
-## 11. Open questions
-
-Labelled `needs-the-boss`; only product decisions that the specs can't settle.
-
-1. `needs-the-boss` **Analyzer or Analyser?** §7.1 picks British spelling, and every Analyzer screen already says "analyse"; only the tool's name, URL and folder use -yze (Core §2). Rename the tool to *Analyser* (`/analyser`), or keep *Analyzer* as the one exception? This spec assumes the exception.
-2. `needs-the-boss` **Practice's "Timing" mode and the Timing tool.** Practice has a mode called *Timing* (play against the grid), next to a tool called *Timing* (measure your setup). This spec renames the mode to *Timing only* for now; would you rather call it *Groove* or *Grid*, which names what you practise?
-3. `needs-the-boss` **Start page "Start here".** Should the start page point a first visitor to one tool (for example a line `New here? Start with Score: play something and get sheet music.`), or keep the seven tools equal, grouped as in §3.1? This spec keeps them equal.
 
 ## Appendix A. Inventory: what each tool does today
 
