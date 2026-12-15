@@ -62,6 +62,22 @@ describe('storage view', () => {
     expect(el.querySelector('.mt-storage-browser')!.textContent).toBe('All Miditools together use 4.4 KB of the 1.0 GB this browser allows.The browser keeps this data until you clear it yourself.');
   });
 
+  it("names Analyzer's takes and the Librarian's backups (ui-conventions §7.3, §8.0 #10)", async () => {
+    await storePut('analyzer', 'autosave', '{}');
+    await storePut('librarian', 'backup:1', '{}');
+    const el = document.body.appendChild(document.createElement('div'));
+    mountStorageView(el);
+    await settle();
+    expect([...el.querySelectorAll('.mt-storage-row button')].map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Delete your Analyzer takes…',
+      'Delete your Librarian backups…',
+    ]);
+    const banner = document.body.appendChild(document.createElement('div'));
+    exportReminderBanner(banner, 'librarian', () => {});
+    await settle();
+    expect(banner.textContent).toContain('Your Librarian backups are only in this browser.');
+  });
+
   it('names the shelf row in a sentence, like the tool rows', async () => {
     await storePut('shelf', 'index', '{}');
     const el = document.body.appendChild(document.createElement('div'));
