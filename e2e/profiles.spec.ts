@@ -7,6 +7,16 @@ test('browse, search, open a device and read where its facts come from', async (
   const devices = page.getByRole('table', { name: 'Devices' });
   await expect(devices.getByRole('link', { name: 'General MIDI Level 1' })).toBeVisible();
 
+  // The legend above the list, and the table's description, so a screen reader hears it with the table.
+  const legend = 'Checked on hardware: someone played it on the device. From documentation: taken from the maker’s manual. Community data: from MIDI Guide, not checked yet.';
+  await expect(page.getByText(legend, { exact: true })).toBeVisible();
+  await expect(devices).toHaveAccessibleDescription(legend);
+  // One chip per device, its overall status. By hand from the pinned files: General MIDI's sources are all documentation;
+  // the TR-8S has a MIDI Guide CSV, so community data is its least checked status.
+  const chips = (name: string) => devices.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) }).locator('td.stat .status');
+  await expect(chips('General MIDI Level 1')).toHaveText(['From documentation']);
+  await expect(chips('Roland TR-8S')).toHaveText(['Community data, not checked']);
+
   await page.getByRole('searchbox', { name: 'Search' }).fill('tr8s');
   await expect(devices.getByRole('row')).toHaveCount(2); // header + TR-8S
   await devices.getByRole('link', { name: 'Roland TR-8S' }).click();

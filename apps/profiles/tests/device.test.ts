@@ -3,7 +3,7 @@
 import { describe, expect, test } from 'vitest';
 import { EXTENSIONS_ATTRIBUTION } from '@miditools/core';
 import type { DeviceProfile, VerificationStatus } from '@miditools/core';
-import { devicePage, midiGuideFileUrl, provenanceLine, SECTION_NAV, verificationSummaryPanel } from '../src/device';
+import { devicePage, listStatusChip, midiGuideFileUrl, provenanceLine, SECTION_NAV, STATUS_LEGEND, verificationSummaryPanel } from '../src/device';
 import { overallStatus, profileStatuses, verificationSummary } from '../src/provenance';
 import type { TestHooks } from '../src/test-panel';
 
@@ -216,5 +216,52 @@ describe('device page order', () => {
       'SysEx sandbox',
       'Contribute',
     ]);
+  });
+});
+
+describe('the list: one status chip per device and its legend', () => {
+  // Hand-made index entries; only `verification` matters to the chip.
+  const chip = (verification?: VerificationStatus[]) => {
+    const el = listStatusChip(verification ? { verification } : {});
+    return [el.textContent, el.dataset.status, el.classList.contains('weak')];
+  };
+
+  test('each status alone gives its own chip', () => {
+    expect(chip(['hardware'])).toEqual(['Checked on hardware', 'hardware', false]);
+    expect(chip(['documentation'])).toEqual(['From documentation', 'documentation', false]);
+    expect(chip(['community'])).toEqual(['Community data, not checked', 'community', true]);
+  });
+
+  test('untested only, or no status at all, gives No source given', () => {
+    expect(chip(['untested'])).toEqual(['No source given', 'none', true]);
+    expect(chip([])).toEqual(['No source given', 'none', true]);
+    expect(chip()).toEqual(['No source given', 'none', true]);
+  });
+
+  test('a MIDI Guide device with documented and hardware-checked extension facts is community data', () => {
+    expect(chip(['hardware', 'documentation', 'community', 'untested'])).toEqual(['Community data, not checked', 'community', true]);
+    expect(chip(['hardware', 'documentation', 'untested'])).toEqual(['From documentation', 'documentation', false]);
+  });
+
+  test('the list chip and the device page summary say the same for the same profile', () => {
+    const NO_GUIDE = { midi_guide: null, overrides: [] };
+    const HW = { about: ['engine'], source: 'Checked on the unit', status: 'hardware' as const };
+    const DOC = { about: ['identity'], source: 'Acme Box Two manual, p. 4', status: 'documentation' as const };
+    const UNTESTED = { about: ['storage'], source: 'A forum post', status: 'untested' as const };
+    const cases: [string, DeviceProfile, string][] = [
+      ['MIDI Guide rows and a hardware source', profile({ sources: [HW] }), 'Community data, not checked'],
+      ['untested sources only', profile({ base: NO_GUIDE, controls: [], sources: [UNTESTED] }), 'No source given'],
+      ['hardware and documentation, no MIDI Guide', profile({ base: NO_GUIDE, controls: [], sources: [HW, DOC, UNTESTED] }), 'From documentation'],
+      ['hardware only, no MIDI Guide', profile({ base: NO_GUIDE, controls: [], sources: [HW] }), 'Checked on hardware'],
+    ];
+    for (const [name, p, expected] of cases) {
+      const page = verificationSummaryPanel(p).querySelector('.vsum-overall .status')!.textContent;
+      const list = listStatusChip({ verification: profileStatuses(p) }).textContent;
+      expect([name, page, list]).toEqual([name, expected, expected]);
+    }
+  });
+
+  test('the legend says what the checked statuses mean', () => {
+    expect(STATUS_LEGEND).toBe('Checked on hardware: someone played it on the device. From documentation: taken from the maker’s manual. Community data: from MIDI Guide, not checked yet.');
   });
 });
