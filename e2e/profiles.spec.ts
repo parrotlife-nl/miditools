@@ -155,7 +155,7 @@ test('SysEx sandbox: read the TB-3 Patch block with its recipe, then send a raw 
   await page.locator('#sec-test').getByLabel('Output', { exact: true }).selectOption({ label: 'TB-3, silent (simulated)' });
   const sbx = page.locator('#sec-sandbox');
   await expect(sbx.getByRole('heading', { name: 'SysEx sandbox' })).toBeVisible();
-  await expect(sbx).toContainText('Simulated data');
+  await expect(sbx).toContainText('Demo data');
 
   // RQ1 for address 00 20 00 00, size 00 00 00 21; Roland checksum over 00 20 00 00 00 00 00 21: 128 - 41H = 3FH.
   await expect(sbx.locator('#sbx-request')).toHaveText('F0 41 10 00 00 7B 11 00 20 00 00 00 00 00 21 3F F7');

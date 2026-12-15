@@ -108,7 +108,7 @@ describe('Test on the device', () => {
     const result = page.querySelector('[aria-label="Identity Reply"]')!;
     expect(result.querySelector('h3')!.textContent).toBe('No reply');
     expect(result.querySelector('p')!.textContent).toBe(
-      'This profile gives no Identity Reply pattern or SysEx manufacturer id, so the simulated device has nothing to answer with. A real device may still answer.',
+      'This profile gives no Identity Reply pattern or SysEx manufacturer id, so the demo device has nothing to answer with. A real device may still answer.',
     );
     panel.dispose();
   });

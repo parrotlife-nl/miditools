@@ -185,7 +185,7 @@ export class TestPanel implements TestHooks {
       out.push(
         box('Testing on a device needs Chrome, Edge or Firefox', [
           'This browser has no Web MIDI, so it can’t reach your devices. Everything else on this page works here.',
-          'The simulated device below still shows what each Play button and slider would send.',
+          'The demo device below still shows what each Play button and slider would send.',
         ]),
       );
     else if (s === 'denied')
@@ -299,7 +299,7 @@ function identityView(r: Exclude<IdentityResult, { state: 'cancelled' }>, patter
       'div',
       { class: 'id-reply' },
       h('h3', {}, 'No reply'),
-      h('p', { class: 'dim' }, 'This profile gives no Identity Reply pattern or SysEx manufacturer id, so the simulated device has nothing to answer with. A real device may still answer.'),
+      h('p', { class: 'dim' }, 'This profile gives no Identity Reply pattern or SysEx manufacturer id, so the demo device has nothing to answer with. A real device may still answer.'),
     );
   if (r.state === 'none')
     return h('div', { class: 'id-reply' }, h('h3', {}, 'No reply'), h('p', { class: 'dim' }, 'Nothing answered within a second. Check the input port, the cable back from the device, and that the device answers SysEx.'));
