@@ -571,3 +571,46 @@ test('a cancelled drag on the ruler leaves no loop behind', async ({ page }) => 
   });
   expect(tinted).toEqual(plain);
 });
+
+test('the operation filter finds operations by name or description, and / and Esc work as the conventions say', async ({ page }) => {
+  await page.goto('/toolbox/');
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
+  await expect(page.getByRole('region', { name: 'Summary' })).toBeVisible();
+  const ops = page.locator('#side');
+  const filter = page.getByRole('searchbox', { name: 'Find an operation' });
+
+  await page.locator('body').click({ position: { x: 1, y: 1 } });
+  await page.keyboard.press('/');
+  await expect(filter).toBeFocused();
+
+  // Only Transpose's description mentions semitones.
+  await filter.fill('semitones');
+  await expect(ops.locator('button.op:visible')).toHaveText(['Transpose']);
+  await expect(ops.getByRole('group', { name: 'Timing' })).toBeHidden();
+
+  await filter.fill('qUANT');
+  await expect(ops.getByRole('button', { name: 'Quantize', exact: true })).toBeVisible();
+  await expect(ops.getByRole('button', { name: 'Transpose', exact: true })).toBeHidden();
+
+  await filter.fill('zzz');
+  await expect(ops.locator('button.op:visible')).toHaveCount(0);
+  await expect(ops.getByText('No operation matches “zzz”.')).toBeVisible();
+
+  // The first Esc clears the field and shows everything again; the second leaves the field.
+  await filter.press('Escape');
+  await expect(filter).toHaveValue('');
+  await expect(filter).toBeFocused();
+  await expect(ops.getByRole('button', { name: 'Transpose', exact: true })).toBeVisible();
+  await expect(ops.getByText('No operation matches')).toBeHidden();
+  await filter.press('Escape');
+  await expect(filter).not.toBeFocused();
+
+  // Typing in the field never triggers single-key shortcuts, and the text survives picking an operation.
+  await page.keyboard.press('/');
+  await filter.pressSequentially('trans l b');
+  await expect(page.getByRole('status', { name: 'Playback state' })).toHaveText('Stopped');
+  await filter.fill('trans');
+  await ops.getByRole('button', { name: 'Transpose', exact: true }).click();
+  await expect(filter).toHaveValue('trans');
+  await expect(ops.getByRole('region', { name: 'Transpose options' })).toBeVisible();
+});

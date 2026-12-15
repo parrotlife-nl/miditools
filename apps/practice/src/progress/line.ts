@@ -90,7 +90,7 @@ export interface BestAtTempo {
 }
 
 /**
- * The best take per tempo %, modes apart as in seriesOf (Notes + timing, Timing, wait mode), fastest first; takes
+ * The best take per tempo %, modes apart as in seriesOf (Notes and timing, Groove, wait mode), fastest first; takes
  * without a score are counted, never best.
  */
 export function bestPerTempo(takes: readonly TakeSummary[]): BestAtTempo[] {
