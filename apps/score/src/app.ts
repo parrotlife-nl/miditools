@@ -587,6 +587,21 @@ export class App {
     this.renderTransport();
   }
 
+  /** Loop on / off (L): on, it covers the start bar and the next one until a shift-click sets another range. */
+  toggleLoop() {
+    if (this.loop) this.loop = null;
+    else if (this.score) this.loop = { from: this.startBar, to: Math.min(this.score.measures.length - 1, this.startBar + 1) };
+    this.renderTransport();
+  }
+
+  /** Back to the start (Home): play from bar 1, or from the loop's start while a loop is set. Not while running. */
+  toStart() {
+    if (this.transport !== 'idle' || !this.score) return;
+    this.startBar = 0;
+    this.flash(this.loop ? `Play from bar ${this.loop.from + 1}, the start of the loop.` : 'Play from bar 1.');
+    this.renderTransport();
+  }
+
   stopPlayback() {
     this.player?.stop();
     if (this.cursorFrame !== null) cancelAnimationFrame(this.cursorFrame);
@@ -989,6 +1004,8 @@ export class App {
     if (k === ' ') this.play();
     else if (k === 'r' || k === 'R') this.record();
     else if (k === 'k' || k === 'K') this.toggleMetronome();
+    else if (k === 'l' || k === 'L') this.toggleLoop();
+    else if (k === 'Home') this.toStart();
     else if (k === 'Escape') {
       // §5.1: the open panel view first, then the selection, then the transport.
       if (this.side !== 'inspect') this.toggleSide(this.side);
@@ -1258,14 +1275,10 @@ export class App {
     const stopBtn = h('button', { class: 'btn tbtn', title: 'Stop (Esc)', 'aria-label': 'Stop', onclick: () => this.stop() });
     stopBtn.innerHTML = ICON.stop;
     const loopBtn = h('button', {
-      class: 'btn tbtn', 'aria-pressed': String(this.loop),
-      title: this.loop ? `Loop bars ${this.loop.from + 1}–${this.loop.to + 1} (click to clear)` : 'Loop: shift-click a bar in the score to set the range',
+      class: 'btn tbtn', 'aria-pressed': String(!!this.loop),
+      title: this.loop ? `Loop bars ${this.loop.from + 1}–${this.loop.to + 1} (L or click to clear)` : 'Loop (L): shift-click a bar in the score to set the range',
       'aria-label': 'Loop',
-      onclick: () => {
-        if (this.loop) this.loop = null;
-        else if (this.score) this.loop = { from: this.startBar, to: Math.min(this.score.measures.length - 1, this.startBar + 1) };
-        this.renderTransport();
-      },
+      onclick: () => this.toggleLoop(),
     });
     loopBtn.innerHTML = ICON.loop;
     const inputs = this.hub.inputs();
@@ -1733,7 +1746,8 @@ export class App {
 
   private keysHelp() {
     return h('div', { class: 'keys', html: [
-      '<kbd>Space</kbd> play/stop · <kbd>R</kbd> record · <kbd>Esc</kbd> close, deselect, stop · <kbd>K</kbd> metronome',
+      '<kbd>Space</kbd> play/stop · <kbd>R</kbd> record · <kbd>Esc</kbd> close, deselect, stop',
+      '<kbd>K</kbd> metronome · <kbd>L</kbd> loop · <kbd>Home</kbd> to the start',
       '<kbd>←</kbd><kbd>→</kbd> select · <kbd>Alt</kbd>+<kbd>↑</kbd><kbd>↓</kbd> staff',
       '<kbd>↑</kbd><kbd>↓</kbd> semitone · <kbd>Ctrl</kbd>+<kbd>↑</kbd><kbd>↓</kbd> octave',
       '<kbd>1</kbd>–<kbd>6</kbd> 16th…whole · <kbd>.</kbd> dot · <kbd>T</kbd> tie',

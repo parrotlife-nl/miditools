@@ -187,6 +187,28 @@ test('keys follow the shared map: K metronome, Esc closes then deselects, Space 
   await expect(play).toHaveAttribute('aria-pressed', 'false');
 });
 
+test('L toggles the loop and Home goes back to bar 1', async ({ page }) => {
+  await page.goto('/score/');
+  await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
+  await expectNotation(page);
+  const status = page.locator('#status');
+  const loop = page.getByRole('button', { name: 'Loop' });
+  const startBar = () => page.evaluate(() => (window as unknown as { miditools: { startBar: number } }).miditools.startBar);
+  await page.locator('#score g.measure').nth(1).dispatchEvent('click');
+  await expect(status).toContainText('Play from bar 2.');
+  expect(await startBar()).toBe(1);
+  await page.keyboard.press('Home');
+  await expect(status).toContainText('Play from bar 1.');
+  expect(await startBar()).toBe(0);
+  await page.keyboard.press('l');
+  await expect(loop).toHaveAttribute('aria-pressed', 'true');
+  await expect(loop).toHaveAttribute('title', 'Loop bars 1–2 (L or click to clear)');
+  await page.keyboard.press('Home');
+  await expect(status).toContainText('Play from bar 1, the start of the loop.');
+  await page.keyboard.press('L');
+  await expect(loop).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('two voices on a staff: the lower voice is selected and edited, and notes move between voices', async ({ page }) => {
   await page.goto('/score/');
   // Bar 1: a held whole-note C4 under moving quarters; bar 2: one line of quarters.
