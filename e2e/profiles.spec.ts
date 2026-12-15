@@ -11,6 +11,9 @@ test('browse, search, open a device and read where its facts come from', async (
   const legend = 'Checked on hardware: someone played it on the device. From documentation: taken from the maker’s manual. Community data: from MIDI Guide, not checked yet.';
   await expect(page.getByText(legend, { exact: true })).toBeVisible();
   await expect(devices).toHaveAccessibleDescription(legend);
+  // The filter keeps a device with any fact of a status, so its choices say "has"; the counts depend on the data, so only the words are checked.
+  const choices = (await page.getByLabel('Verification').locator('option').allTextContents()).map((t) => t.replace(/ \(\d+\)$/, ''));
+  expect(choices).toEqual(['Any status', 'Has facts checked on hardware', 'Has facts from documentation', 'Has community data, not checked', 'Has untested facts']);
   // One chip per device, its overall status. By hand from the pinned files: General MIDI's sources are all documentation;
   // the TR-8S has a MIDI Guide CSV, so community data is its least checked status.
   const chips = (name: string) => devices.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) }).locator('td.stat .status');
