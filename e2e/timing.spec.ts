@@ -21,9 +21,13 @@ test('self-test and clock stability on simulated ports', async ({ page }) => {
 
   // Self-test through the simulated loopback.
   await expect(page.getByRole('button', { name: /Self-test/ })).toHaveAttribute('aria-current', 'true');
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Simulated loopback' });
-  await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Simulated loopback' });
-  await expect(page.locator('.wiring-list')).toContainText('Timing out (Simulated loopback)');
+  // A first visit without a cable: the device hint offers the demo loopback, which sets both pickers and focuses Start.
+  await page.getByRole('button', { name: 'Try the demo loopback' }).click();
+  await expect(page.getByLabel('Input', { exact: true }).locator('option:checked')).toHaveText('Loopback (simulated)');
+  await expect(page.getByLabel('Output', { exact: true }).locator('option:checked')).toHaveText('Loopback (simulated)');
+  await expect(page.getByRole('button', { name: 'Start' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Try the demo loopback' })).toHaveCount(0);
+  await expect(page.locator('.wiring-list')).toContainText('Timing out (Loopback (simulated))');
   // At ?simspeed=20 a run lasts a second or two of real time: under load it can end before Stop is ever seen, so
   // the tests check what a run leaves behind (its verdict), not the button that is shown while it runs.
   await page.getByRole('button', { name: 'Start' }).click();
@@ -36,7 +40,7 @@ test('self-test and clock stability on simulated ports', async ({ page }) => {
 
   // Clock stability from the simulated master, started with Space.
   await page.getByRole('button', { name: /Clock stability/ }).click();
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Simulated clock (master)' });
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Clock master (simulated)' });
   await page.getByLabel('Length').selectOption('quick');
   await page.locator('#panel h2').click();
   await page.keyboard.press('Space');
@@ -76,7 +80,7 @@ test('self-test and clock stability on simulated ports', async ({ page }) => {
 test('a run with the tab hidden is marked invalid', async ({ page }) => {
   await page.goto('/timing/?simspeed=20');
   await page.getByRole('button', { name: /Clock stability/ }).click();
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Simulated clock (master)' });
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Clock master (simulated)' });
   // A long run (30 s of real time at 20×) is still going when the tab is hidden and Stop is pressed, even under load.
   await page.getByLabel('Length').selectOption('long');
   await page.getByRole('button', { name: 'Start' }).click();
@@ -102,8 +106,8 @@ test('round trips on two setups: compare, export .mtrun and import it back', asy
 
   // Setup 1: round trip through the simulated loopback.
   await page.getByRole('button', { name: /Round-trip latency/ }).click();
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Simulated loopback' });
-  await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Simulated loopback' });
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Loopback (simulated)' });
+  await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Loopback (simulated)' });
   await page.getByLabel('Length').selectOption('quick');
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(card.locator('.verdict-word')).toHaveText(verdict, { timeout: 45_000 });

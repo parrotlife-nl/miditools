@@ -32,7 +32,7 @@ import {
 import { h, select } from '@miditools/ui';
 import { plannedDuration, RUNNERS } from './runners/index';
 import type { Progress, RunHandle } from './runners/api';
-import { createSimulatedRig, type SimulatedRig } from './sim/rig';
+import { createSimulatedRig, SIMULATED_PORT_NAMES, type SimulatedRig } from './sim/rig';
 import { comparisonFile, csvColumns, MTRUN_EXT, parseMtrun, runFile, samplesCsv } from './files';
 import * as store from './store/index';
 import type { RunSummary } from './store/index';
@@ -73,6 +73,9 @@ const thisBrowser = () => browserName(navigator.userAgent);
 const DEFAULTS: TestSettings = { length: 'default', bpm: 120, noteEvery: '16th', tempoStep: false, loadPerSecond: 0, driftClock: 'timing', driftSplit: 'ports' };
 
 /** Which ports a test needs; optional ports improve the result when given. */
+/** Tests measured through a loopback cable, which the demo loopback stands in for. */
+const LOOPBACK_TESTS: ReadonlySet<TestId> = new Set(['self-test', 'round-trip', 'own-clock']);
+
 function needs(test: TestId, s: TestSettings): { input: boolean; output: boolean | 'optional'; inputB: boolean } {
   switch (test) {
     case 'self-test':
@@ -913,6 +916,33 @@ export class App {
     this.render();
   }
 
+  /**
+   * For the tests a loopback cable serves (both ends on one loop): picks the demo loopback in both pickers and moves
+   * focus to Start, so a first visitor without a cable can see a test run (UI conventions §3.6).
+   */
+  private demoLoopbackButton(): HTMLElement | null {
+    if (!LOOPBACK_TESTS.has(this.test)) return null;
+    const input = this.inputs.find((p) => p.name === SIMULATED_PORT_NAMES.loopback);
+    const output = this.outputs.find((p) => p.name === SIMULATED_PORT_NAMES.loopback);
+    if (!input || !output || (this.sel.input === input.id && this.sel.output === output.id)) return null;
+    return h(
+      'button',
+      {
+        id: 'try-demo-loopback',
+        class: 'btn',
+        type: 'button',
+        disabled: !!this.running,
+        onclick: () => {
+          this.choosePort('input', input.id);
+          this.choosePort('output', output.id);
+          this.renderTop();
+          document.getElementById('start')?.focus();
+        },
+      },
+      'Try the demo loopback',
+    );
+  }
+
   private stateBox(m: StateMessage, cls = ''): HTMLElement {
     return h('div', { class: `state ${cls}`, role: 'status' }, h('p', { class: 'state-title' }, m.title), h('ul', {}, ...m.checks.map((c) => h('li', {}, c))));
   }
@@ -964,6 +994,7 @@ export class App {
       wiringDiagram(this.test, s, ports),
       h('h3', {}, 'Device hints'),
       h('p', {}, DEVICE_HINTS[this.test]),
+      ...[this.demoLoopbackButton()].filter((b): b is HTMLElement => !!b),
       ...this.hintsFor(need).map((d) =>
         h(
           'div',

@@ -64,7 +64,7 @@ class WatchedInput extends SimulatedInput {
 export function createDriftPair(options: DriftPairOptions = {}): DriftPair {
   const clock = options.clock ?? performanceClock;
   const base = options.id ?? simulatedId('drift');
-  const name = options.name ?? 'Drift pair (simulated)';
+  const name = options.name ?? 'Drift pair';
   const rng = seededRandom(options.seed ?? 1);
   const drawA = sampler(options.a?.offset ?? 0, rng);
   const drawB = sampler(options.b?.offset ?? 0, rng);
@@ -77,11 +77,12 @@ export function createDriftPair(options: DriftPairOptions = {}): DriftPair {
   const onIdle = () => {
     if (--listening === 0) gen++;
   };
+  // Port names per UI conventions §3.6: `<name> <part> (simulated)`.
   const mk = (suffix: string, label: string) =>
-    new WatchedInput({ ...options, id: `${base}-${suffix}`, name: `${name} ${label}`, clock }, onActive, onIdle);
+    new WatchedInput({ ...options, id: `${base}-${suffix}`, name: `${name} ${label} (simulated)`, clock }, onActive, onIdle);
   const inputA = mk('a', 'A');
   const inputB = mk('b', 'B');
-  const merged = mk('ab', 'A+B (merged)');
+  const merged = mk('ab', 'A+B merged');
 
   const play = (who: 'a' | 'b', beatAt: number) => {
     const on = beatAt + (who === 'a' ? drawA() : drawB());
@@ -123,7 +124,7 @@ export function createDriftPair(options: DriftPairOptions = {}): DriftPair {
 
   let running = false;
   let pulse = 0;
-  const output = new SimulatedOutput({ ...options, id: `${base}-out`, name: `${name} (clock in)`, clock }, (data, t) => {
+  const output = new SimulatedOutput({ ...options, id: `${base}-out`, name: `${name} clock in (simulated)`, clock }, (data, t) => {
     if (pair.mode !== 'timing') return;
     switch (data[0]) {
       case 0xfa:
