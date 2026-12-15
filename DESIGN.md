@@ -37,6 +37,7 @@ Defined once, in `packages/ui/src/tokens.css`, with these values. No colour, fon
 | `--paper-shadow` | `0 2px 12px rgba(0,0,0,0.45)` | Under the paper only; the one shadow |
 | `--appbar-h` | 40px | App bar |
 | `--toolbar-h` | 44px | One tool-bar row |
+| `--notice-h` | 32px | Notice bar |
 | `--status-h` | 28px | Status bar |
 | `--control-h` | 28px | Buttons, inputs, selects |
 | `--control-h-sm` | 22px | Small buttons in tables and lists |
@@ -71,7 +72,7 @@ Every tool page is one grid of seven regions, the same in all seven tools. What 
 ├ tool bar (--toolbar-h, one row at ≥1280px) ─────────────────────────────────────────────────────┤
 │ ● ▶ ■ ⇄ │ 1:1 │ Clock 120.0  BPM [120] Tap  4/4 │ Metronome  Count-in │ …tool… ├ Undo Redo │ Open… Export ⚙ │
 ├──────────────────────────────────────────────────────────────────────────────────────────────────┤
-│ notice bar (only when there is a notice; one line; dismissible)                                  │
+│ notice bar (--notice-h; only when there is a notice; one line; dismissible)                      │
 ├ left panel (--panel-left) ┬ main area ─────────────────────────────────┬ right panel (--panel-right) ┤
 │ ‹ Voices                  │                                            │ Selection                 › │
 │ what you work from:       │  the work surface: paper, cards, falling   │ what you work on:           │
@@ -83,11 +84,14 @@ Every tool page is one grid of seven regions, the same in all seven tools. What 
 ```
 
 - App bar, tool bar and status bar: `--frame-1`, separated from the rest by 1px `--line`. Main area: `--frame-0`; paper sits centred on it with `--paper-shadow`.
-- Regions a tool doesn't need are left out, never left empty. A tool bar with nothing in it is left out too.
+- Regions a tool doesn't need are left out, never left empty. A page with nothing for the tool bar leaves it out.
+- At 1280px and wider, the frame above and below the main area is at most the app bar, one tool-bar row, the notice bar and the status bar: 148px with their four 1px borders. A tool adds no bars of its own. At a 1280 × 680 window that leaves the main area 532px with a notice and 565px without.
 - Only the main area and the panels scroll.
 - A collapsed panel is a strip `--status-h` wide with its title written vertically.
 - Below 1100px the three columns become tabs above the main area and the tagline is hidden; below 1000px the status bar's key hints are hidden.
 - No modal dialogs for everyday actions: options open in the right panel or a popover.
+
+The shell on three tools, at a 1280 × 680 window and at 1024 × 768: [Score](docs/ui-conventions/shell-score-1280x680.png), [Practice](docs/ui-conventions/shell-practice-1280x680.png), [Librarian](docs/ui-conventions/shell-librarian-1280x680.png), [Score at 1024 × 768](docs/ui-conventions/shell-score-1024x768.png). Their work surfaces are today's screens; only the frame is the design.
 
 **Score in the shell.** Score's main area has four states: **Connect** (the start card), **Recording** (the live piano roll), **Review** (the paper), and **Export**, which is the Export menu, whose PDF options open in the right panel.
 
@@ -108,7 +112,7 @@ All in `packages/ui`, built from the tokens above. Behaviour and wording: [`docs
 | Badge | `.badge` | A state word in `--font-num` or `--fs-label`, 1px border; `.badge.warn` has an `--accent` border |
 | Verdict | `.verdict` | The verdict word at `--fs-big`, weight 600, its statistic under it; only *loose* in `--accent`, with the word |
 | State card | `.mt-state` | Centred in the main area, max width 560px, `--frame-1`, solid 1px `--line` border, `--r`; heading `--fs-title`, at most two buttons |
-| Notice bar | `.mt-notice` | One line under the tool bar, `--frame-1`, 3px left border: `--accent` for a problem, `--data` for information |
+| Notice bar | `.mt-notice` | One line, `--notice-h` high, under the tool bar, `--frame-1`, 3px left border: `--accent` for a problem, `--data` for information; `Dismiss` is a `.btn.small` |
 | Popover | | `--frame-1`, 1px `--line` border, `--r`, max width 360px; one open at a time |
 | Keys | `kbd` | `--font-num`, 1px `--line` border, `--r`, padding 0 `--s1` |
 | Focus ring | `:focus-visible` | `outline: 2px solid var(--focus); outline-offset: 1px`; inside scroll areas offset `-2px` |
