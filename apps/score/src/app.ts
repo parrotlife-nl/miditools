@@ -1252,14 +1252,14 @@ export class App {
     const t = this.el.transport;
     t.innerHTML = '';
     const recState = this.transport === 'recording' || this.transport === 'countin' ? 'on' : this.transport === 'armed' ? 'armed' : '';
-    const recBtn = h('button', { class: `btn tbtn rec ${recState}`, title: 'Record (R)', 'aria-label': 'Record', 'aria-pressed': String(!!recState), onclick: () => this.record() });
+    const recBtn = h('button', { class: `btn tbtn rec ${recState === 'armed' ? 'armed' : ''}`, title: 'Record (R)', 'aria-label': 'Record', 'aria-pressed': String(!!recState), onclick: () => this.record() });
     recBtn.innerHTML = ICON.rec;
-    const playBtn = h('button', { class: `btn tbtn ${this.transport === 'playing' ? 'on' : ''}`, title: 'Play / stop (Space)', 'aria-label': 'Play', disabled: !this.score || this.transport === 'recording', onclick: () => this.play() });
+    const playBtn = h('button', { class: 'btn tbtn', 'aria-pressed': String(this.transport === 'playing'), title: 'Play / stop (Space)', 'aria-label': 'Play', disabled: !this.score || this.transport === 'recording', onclick: () => this.play() });
     playBtn.innerHTML = ICON.play;
     const stopBtn = h('button', { class: 'btn tbtn', title: 'Stop (Esc)', 'aria-label': 'Stop', onclick: () => this.stop() });
     stopBtn.innerHTML = ICON.stop;
     const loopBtn = h('button', {
-      class: `btn tbtn ${this.loop ? 'on' : ''}`,
+      class: 'btn tbtn', 'aria-pressed': String(this.loop),
       title: this.loop ? `Loop bars ${this.loop.from + 1}–${this.loop.to + 1} (click to clear)` : 'Loop: shift-click a bar in the score to set the range',
       'aria-label': 'Loop',
       onclick: () => {
@@ -1317,7 +1317,7 @@ export class App {
       h('div', { class: 'pos num', 'aria-label': 'Position (bar:beat)' }, '1:1'),
       h('div', { class: 'sep' }),
       h('div', { class: 'tgroup' }, h('span', { class: 'clock' }, 'No clock'), h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'BPM'), bpm), tap, meter),
-      h('button', { class: `btn ${this.metronome ? 'on' : ''}`, 'aria-pressed': String(this.metronome), title: 'Metronome (K): clicks while recording and playing', onclick: () => this.toggleMetronome() }, 'Metronome'),
+      h('button', { class: 'btn', 'aria-pressed': String(this.metronome), title: 'Metronome (K): clicks while recording and playing', onclick: () => this.toggleMetronome() }, 'Metronome'),
       h('label', { class: 'field', title: 'Bars of clicks before recording without clock' }, h('span', { class: 'lbl' }, 'Count-in'), select(COUNT_IN_OPTIONS, String(this.countInBars), (v) => (this.countInBars = Number(v)))),
       h('div', { class: 'sep' }),
       h('div', { class: 'tgroup' }, inputSel, outSel),
@@ -1329,8 +1329,8 @@ export class App {
       h('div', { class: 'tgroup' },
         h('button', { class: 'btn', disabled: !this.raw && !this.score, onclick: () => this.newScore(), title: 'Clear the recording and score and go back to the start screen' }, 'New'),
         h('button', { class: 'btn', onclick: () => this.el.file.click(), title: 'Open a MIDI file or a project' }, 'Open…'),
-        h('button', { class: `btn ${this.side === 'shelf' ? 'on' : ''}`, 'aria-pressed': String(this.side === 'shelf'), onclick: () => this.toggleSide('shelf'), title: 'MIDI files shared between the tools, and what Score keeps in this browser' }, 'Shelf'),
-        h('button', { class: `btn ${this.side === 'export' ? 'on' : ''}`, disabled: !this.score, onclick: () => this.toggleSide('export') }, 'Export'),
+        h('button', { class: 'btn', 'aria-pressed': String(this.side === 'shelf'), onclick: () => this.toggleSide('shelf'), title: 'MIDI files shared between the tools, and what Score keeps in this browser' }, 'Shelf'),
+        h('button', { class: 'btn', 'aria-pressed': String(this.side === 'export'), disabled: !this.score, onclick: () => this.toggleSide('export') }, 'Export'),
       ),
     );
     this.renderClock();
@@ -1776,17 +1776,17 @@ export class App {
     }
     if (!(e.kind === 'rest' && e.measureRest) && !e.dur.tuplet && !e.grace) {
       const durs: [number, string, string][] = [[16, '16th', '1'], [8, '8th', '2'], [4, 'Quarter', '3'], [2, 'Half', '4'], [1, 'Whole', '6']];
-      box.append(h('div', { class: 'btnrow' }, ...durs.map(([v, l, k]) => h('button', { class: `btn ${e.dur.base === v ? 'on' : ''}`, title: `${l} (${k})`, onclick: () => this.edit(C.setDuration(s, id, v)) }, l)), b('Dot', 'Dot (.)', () => C.toggleDot(s, id))));
+      box.append(h('div', { class: 'btnrow' }, ...durs.map(([v, l, k]) => h('button', { class: 'btn', 'aria-pressed': String(e.dur.base === v), title: `${l} (${k})`, onclick: () => this.edit(C.setDuration(s, id, v)) }, l)), b('Dot', 'Dot (.)', () => C.toggleDot(s, id))));
     }
     if (e.kind === 'note') {
       const has = (m: string) => e.marks.includes(m as never);
       box.append(
         h('div', { class: 'btnrow' },
-          !part.drum && !e.grace && h('button', { class: `btn ${e.notes.some((n) => n.tieToNext) ? 'on' : ''}`, title: 'Tie (T)', onclick: () => this.edit(C.toggleTie(s, id)) }, 'Tie'),
-          h('button', { class: `btn ${has('accent') ? 'on' : ''}`, title: 'Accent (A)', onclick: () => this.edit(C.toggleMark(s, id, 'accent')) }, 'Accent'),
-          h('button', { class: `btn ${has('staccato') ? 'on' : ''}`, title: 'Staccato (S)', onclick: () => this.edit(C.toggleMark(s, id, 'staccato')) }, 'Staccato'),
-          !part.drum && !e.grace && h('button', { class: `btn ${this.trilled(s, id) ? 'on' : ''}`, title: 'Trill, over the whole tied note (W)', onclick: () => this.edit(C.toggleMark(s, id, 'trill')) }, 'Trill'),
-          part.drum && h('button', { class: `btn ${e.notes.some((n) => n.ghost) ? 'on' : ''}`, title: 'Ghost note (G)', onclick: () => this.edit(C.toggleGhost(s, id)) }, 'Ghost'),
+          !part.drum && !e.grace && h('button', { class: 'btn', 'aria-pressed': String(e.notes.some((n) => n.tieToNext)), title: 'Tie (T)', onclick: () => this.edit(C.toggleTie(s, id)) }, 'Tie'),
+          h('button', { class: 'btn', 'aria-pressed': String(has('accent')), title: 'Accent (A)', onclick: () => this.edit(C.toggleMark(s, id, 'accent')) }, 'Accent'),
+          h('button', { class: 'btn', 'aria-pressed': String(has('staccato')), title: 'Staccato (S)', onclick: () => this.edit(C.toggleMark(s, id, 'staccato')) }, 'Staccato'),
+          !part.drum && !e.grace && h('button', { class: 'btn', 'aria-pressed': String(this.trilled(s, id)), title: 'Trill, over the whole tied note (W)', onclick: () => this.edit(C.toggleMark(s, id, 'trill')) }, 'Trill'),
+          part.drum && h('button', { class: 'btn', 'aria-pressed': String(e.notes.some((n) => n.ghost)), title: 'Ghost note (G)', onclick: () => this.edit(C.toggleGhost(s, id)) }, 'Ghost'),
           b('Delete', e.grace ? 'Remove the grace note (Delete)' : 'Make it a rest (Delete)', () => C.deleteNote(s, id)),
         ),
       );
