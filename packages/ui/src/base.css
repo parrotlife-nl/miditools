@@ -1,0 +1,77 @@
+/*
+ * Base look of the shared controls (DESIGN.md, Components). A layer, so a tool's own rules always win over these.
+ * A tool loads it with `import '@miditools/ui/base.css'`: loading it with the tokens would restyle tools that still
+ * carry their own copies of these classes.
+ */
+@layer mt-base {
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  /* Inside a scroll area an outer ring would be clipped. */
+  .mt-scroll :focus-visible { outline-offset: -2px; }
+
+  .num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  .sep { width: 1px; align-self: stretch; background: var(--line); }
+  .spacer { flex: 1; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: var(--s1);
+    height: var(--control-h); padding: 0 var(--s3);
+    font: inherit; font-size: var(--fs-body); color: var(--text); white-space: nowrap;
+    background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); cursor: pointer;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--text-dim); }
+  .btn:disabled { opacity: 0.4; cursor: default; }
+  .btn[aria-pressed='true'] { background: var(--line); border-color: var(--text); }
+  .btn.primary { border-color: var(--text); font-weight: 600; }
+  .btn.write { border-color: var(--accent); }
+  .btn.write:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); }
+  .btn.small { height: var(--control-h-sm); padding: 0 var(--s2); font-size: var(--fs-label); }
+
+  /* Transport only. Record, armed or running, is filled with the accent. */
+  .tbtn { width: 36px; height: 32px; padding: 0; }
+  .tbtn svg { width: var(--s4); height: var(--s4); fill: currentColor; }
+  .tbtn.rec[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); }
+
+  .seg { display: inline-flex; }
+  .seg > button {
+    height: var(--control-h); padding: 0 var(--s2);
+    font: inherit; font-size: var(--fs-label); color: var(--text-dim);
+    background: var(--frame-2); border: 1px solid var(--line); border-radius: 0; cursor: pointer;
+  }
+  /* Neighbours overlap by their 1px border, so a pressed one can show its whole border above the others. */
+  .seg > button + button { margin-left: -1px; }
+  .seg > button:first-child { border-radius: var(--r) 0 0 var(--r); }
+  .seg > button:last-child { border-radius: 0 var(--r) var(--r) 0; }
+  .seg > button:only-child { border-radius: var(--r); }
+  .seg > button:hover:not(:disabled) { color: var(--text); }
+  .seg > button[aria-pressed='true'] { position: relative; background: var(--line); border-color: var(--text); color: var(--text); }
+
+  .chip {
+    display: inline-flex; align-items: center; gap: var(--s1);
+    height: 20px; padding: 0 var(--s2); font-size: var(--fs-label);
+    background: var(--frame-2); border-radius: var(--r);
+  }
+  .chip > button {
+    padding: 0; font: inherit; color: var(--text-dim); background: none; border: none; cursor: pointer;
+  }
+  .chip > button:hover { color: var(--text); }
+
+  .badge {
+    display: inline-block; padding: 0 var(--s1); font-family: var(--font-num); font-size: var(--fs-label);
+    white-space: nowrap; border: 1px solid var(--line); border-radius: var(--r);
+  }
+  .badge.warn { border-color: var(--accent); }
+
+  .verdict { display: flex; flex-direction: column; font-size: var(--fs-big); font-weight: 600; }
+  .verdict .stat { font-size: var(--fs-body); font-weight: 400; color: var(--text-dim); }
+  /* Loose is the one verdict in the accent; the word itself always says it too. */
+  .verdict[data-verdict='loose'] { color: var(--accent); }
+
+  kbd {
+    font-family: var(--font-num); font-size: var(--fs-label); color: var(--text);
+    padding: 0 var(--s1); border: 1px solid var(--line); border-radius: var(--r);
+  }
+}
