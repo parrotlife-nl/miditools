@@ -61,7 +61,8 @@ export function rangeMs(r: BarRange, tempo: TempoMap, meterMap: { at: number; me
 
 /**
  * The BPM a take starts at, for the Speed readout: the file's tempo at the start of bar `firstBar` (0-based) times
- * `pct` / 100, rounded to a whole number.
+ * `pct` / 100, rounded to a whole number. The file's tempo is first rounded to 0.1 BPM, as the file line shows it:
+ * a whole BPM is stored in µs per quarter and reads back a hair off (95 BPM as 94.99999).
  */
 export function speedBpm(pct: number, firstBar: number, tempo: TempoMap, meterMap: { at: number; meter: Meter }[], meter0: Meter): number {
   let tick = 0;
@@ -73,7 +74,7 @@ export function speedBpm(pct: number, firstBar: number, tempo: TempoMap, meterMa
   }
   let bpm = tempo[0].bpm;
   for (const x of tempo) if (x.at <= tick) bpm = x.bpm;
-  return Math.round((bpm * pct) / 100);
+  return Math.round((Math.round(bpm * 10) / 10) * pct / 100);
 }
 
 /** The Speed readout: "80% · 100 BPM", or just "80%" when there is nothing to play at a tempo. */
