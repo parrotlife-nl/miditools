@@ -744,6 +744,14 @@ export class Transport {
 
   // ------------------------------------------------------------------ the view
 
+  /** The part's notes between `from` and `to`, none judged: a frame that leaves out the take. */
+  partFrame(now: number, from: number, to: number): Frame {
+    const rate = this.segs.length ? this.segs[this.running ? segmentAt(this.segs, this.clock.now()) : this.segs.length - 1].rate : 1;
+    const notes: Frame['notes'] = [];
+    for (const n of this.viewNotes) if (n.end >= from && n.t <= to) notes.push({ ...n, status: 'pending', offsetMs: null });
+    return { now, rate, notes, extras: [], graded: [], pressed: this.pressed };
+  }
+
   /** What the view draws at piece time `now` (ms at 100 %), notes between `from` and `to`. */
   frame(now: number, from: number, to: number): Frame {
     const s = this.setup;
@@ -767,10 +775,7 @@ export class Transport {
       const xs = this.final ? this.final.extras : [];
       return { now, rate, notes, extras: xs.filter((x) => x.t >= from && x.t <= to).map((x) => ({ t: x.t, key: Number(x.key) })), graded, pressed: this.pressed };
     }
-    if (!s || !this.passes.length) {
-      for (const n of this.viewNotes) if (inView(n)) notes.push({ ...n, status: 'pending', offsetMs: null });
-      return { now, rate, notes, extras, graded: [], pressed: this.pressed };
-    }
+    if (!s || !this.passes.length) return this.partFrame(now, from, to);
     const off = offWindowMs(s.strictness);
     const loop = s.loop;
     // The pass on screen: the one playing, or after the take the last one judged.
