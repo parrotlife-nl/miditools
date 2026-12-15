@@ -10,7 +10,7 @@ import { devicePage, focusSection, listStatusChip, SECTION_NAV, STATUS_LEGEND, t
 import { DeviceEditor } from './editor';
 import { deleteMyDevice, fromBuiltIn, listMyDevices, loadMyDevice, MyDeviceVersionError, newKey, renameMyDevice, resolveMyDevice, rowsOrigin, saveEdit, saveMyDevice, type MyDevice, type MyDeviceList } from './mine';
 import { allDevicesZip, minePage, type MineFocus, type MinePage as MinePageHandle } from './mine-page';
-import { browse, deviceName, deviceTypes, EMPTY_BROWSE, KNOWN_LABEL, KNOWN_ORDER, STATUS_LABEL, statusesPresent, TYPE_LABEL, type BrowseState } from './model';
+import { browse, deviceName, deviceTypes, EMPTY_BROWSE, FILTER_LABEL, KNOWN_LABEL, KNOWN_ORDER, statusesPresent, TYPE_LABEL, type BrowseState } from './model';
 import { BROWSE_HREF, deviceHref, MINE_HREF, mineEditHref, mineHref, parseRoute, type Route } from './route';
 import { SandboxPanel } from './sandbox-panel';
 import { TestPanel } from './test-panel';
@@ -221,7 +221,7 @@ export class App {
       'select',
       { id: 'f-status', onchange: (e: Event) => set({ verification: (e.target as HTMLSelectElement).value as VerificationStatus | '' }) },
       h('option', { value: '' }, 'Any status'),
-      ...statusesPresent(entries).map(([s, n]) => h('option', { value: s, selected: this.state.verification === s }, `${STATUS_LABEL[s]} (${n})`)),
+      ...statusesPresent(entries).map(([s, n]) => h('option', { value: s, selected: this.state.verification === s }, `${FILTER_LABEL[s]} (${n})`)),
     );
     statusSel.value = this.state.verification;
     const known = h(
