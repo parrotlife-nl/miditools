@@ -22,6 +22,73 @@ The tokens load with the package. The base rules don't, because they would resty
 
 The rules sit in `@layer mt-base`, so any rule of a tool's own wins over them, whatever its order or specificity. Inside a scroll area, give the scroll container `mt-scroll` so the focus ring draws inside, where it isn't clipped. `e2e/ui-base.spec.ts` checks the computed look against DESIGN.md.
 
+## App shell (`src/shell.ts`)
+
+The frame of every tool page (DESIGN.md, App shell; ui-conventions §2): app bar, tool bar, notice slot, left panel,
+main area, right panel, status bar. The shell owns the frame and its keys; the tool fills the regions.
+
+```ts
+import { mountAppShell } from '@miditools/ui';
+
+const shell = mountAppShell(document.getElementById('app')!, {
+  tool: 'score',                                   // name, tagline and switcher entry come from TOOLS
+  main: { name: 'Score' },                         // skip link "Skip to Score", middle tab; id defaults to "main"
+  toolbar: true,                                   // leave out for a page with nothing for it
+  left: { title: 'Voices', id: 'channels' },       // ids are for the tool's own tests
+  right: { title: 'Selection', id: 'inspector' },  // wide: true for --panel-right-wide
+  views: [{ label: 'Devices', href: '/librarian/', current: true }], // tools with several pages
+  midi: true,                                      // the MIDI chip's slot (live tools)
+  help: () => overlay.open(),                      // the ? button, the ? key and the "? keys" hint
+});
+shell.toolbar!.append(transport, sep, position);   // shell.left, shell.right, shell.main, shell.midi likewise
+shell.notice.append(noticeEl);                     // takes no space while empty
+shell.say('Recorded 5 s. Transcribed 3 bars.');    // shell.say(text, true) shows "Error: text" in the accent
+shell.setContext(['Input: Demo sequencer', [{ num: '3' }, ' bars'], [{ num: '4' }, ' staves']]); // joined with " · "
+shell.setFacts([['Floor ', { num: '0.005' }, ' ms'], aboutLink]); // { num } is shown in --font-num
+shell.setKeys([['Space', 'play'], ['R', 'record']]);
+shell.setPanelTitle('right', 'Shelf');             // a panel whose content switches says which
+shell.setCollapsed('left', true);                  // shell.collapsed('left')
+shell.setNavigationLocked(true);                   // during a restore: switcher, home and view links disabled
+shell.dispose();                                   // removes the shell and its document and matchMedia listeners
+```
+
+- Regions not asked for are left out, not left empty. App bar, notice slot, main area and status bar are always there.
+- The shell is fixed to the window; only the main area and the panel bodies scroll. It needs no rule on `body`; its
+  classes are all `mt-shell-…`.
+- It assumes `base.css` is loaded: the focus ring is defined there once (ui-conventions §3.10), so a tool mounts the
+  shell in the same PR that imports `@miditools/ui/base.css`. The main area, the panels and their bodies carry
+  `mt-scroll`, so the ring draws inside them.
+- App bar: skip link (first focusable), `Miditools` → `/`, `/`, the tool switcher (the page's `h1`; a menu of the
+  seven tools in Core §2 order and `All tools`; opens on click, Enter, Space or ↓, ↑/↓ move, Esc closes, the current
+  tool is `aria-current` and not a link), tagline, view nav, MIDI slot, `?`.
+- Panels: header with title and a collapse button at the outer edge (`‹` left, `›` right, `Hide <title>`); collapsed,
+  a `--status-h` strip with the vertical title (`Show <title>`). `[` and `]` toggle them, ignored while typing in a
+  text or number field, textarea or contenteditable (not in a select, checkbox, button or range), with Ctrl, Alt or
+  Meta (AltGr allowed), and on repeat. The state is kept in `localStorage` as `miditools.<tool>.panels`.
+- Below 1100px the columns are tabs (`Voices | Score | Selection`, ←/→ move) and the tagline is hidden; `[` and `]`
+  then switch to that panel's tab and back. Each column's wrapper (`#mt-shell-col-left`, `-main`, `-right`) is the
+  tab panel, so `main` and the panels' `aside`s stay landmarks. Below 1000px the key hints are hidden.
+- Below 1100px the panel tabs carry the panel's key in their title and `aria-keyshortcuts`. Focus never falls to
+  the page: collapsing a panel that holds it moves it to the strip, and `[`/`]` in tabs move it to the new tab.
+- Status bar parts are text, nodes or `{ num }` (a number in `--font-num`, ui-conventions §2.6), or a row of these.
+  The status bar has no link to `/` (that is in the app bar). A tool's About and licences link (Score's
+  `About & licences`) goes in the facts, or in its `⚙` settings popover.
+- The notice slot is `#notice`, itself the polite live region (`role="status"`), so a notice put in it is announced.
+  It holds one notice line (`--notice-h`, overflow hidden); stacking or replacing notices is `showNotice`'s job
+  (ui-conventions §8.0 #4). Put the notice in as an element: with no children, or only `hidden` or empty
+  ones, the slot takes no space.
+- The switcher menu closes on Esc, on a press outside it, and when focus moves to another element by keyboard.
+- `TOOLS` is the list of tools: id, name, path, one-liner.
+
+### Tests
+
+- Unit tests: `shell.test` reads and drives the shell: `status()` gives `{ text, error }` as shown, plus
+  `collapsed(side)`, `setCollapsed(side, c)`, `tab()` (null above 1100px) and `menuOpen()`.
+- Playwright: the status bar is `#status`, its message `#status-message` (`role="status"`, `data-error` on errors);
+  each panel is its `id` (default `mt-shell-left` / `mt-shell-right`) with `data-collapsed` when collapsed, and its
+  buttons are found by role and name (`Hide Voices`, `Show Voices`). `e2e/ui-shell.spec.ts` checks the geometry.
+- The shell has two `role="status"` regions, the notice (`#notice`) and the message (`#status-message`), so `getByRole('status')` without a name is ambiguous: use those ids.
+
 ## Storage view and export reminders (`src/storage.ts`)
 
 Browser storage can be cleared, so each tool shows what it keeps and reminds the user to export (Core spec §4.7).
