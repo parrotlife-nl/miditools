@@ -131,7 +131,7 @@ export function packsPanel(p: PacksPanel): HTMLElement[] {
               h('td', {}, keyText(e.key)),
               h('td', { class: 'num' }, String(e.difficulty)),
               h('td', { class: 'num' }, tempoText(e.tempo)),
-              h('td', {}, e.mode === 'notes' ? 'Notes + timing' : 'Timing'),
+              h('td', {}, e.mode === 'notes' ? 'Notes and timing' : 'Groove'),
             );
           }),
         ),

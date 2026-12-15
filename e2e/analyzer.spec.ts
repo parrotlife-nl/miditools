@@ -187,6 +187,28 @@ test.describe('dashboard', () => {
   });
 });
 
+test('only Use MIDI devices asks for MIDI permission; opening Inputs and the demo never do', async ({ page }) => {
+  // Headless Chromium answers the permission prompt with a refusal, so any ask shows as "refused".
+  await page.goto('/analyzer/');
+  const list = page.getByRole('group', { name: 'MIDI inputs' });
+  await page.locator('summary', { hasText: 'Inputs' }).click();
+  await page.getByLabel('Demo sequencer (simulated)').check();
+  await page.getByRole('button', { name: 'Record' }).click();
+  await expect(page.getByLabel('Position (bar:beat)')).toHaveText(/^\d+:[1-4]$/, { timeout: 15_000 });
+  await expect(list.getByRole('button', { name: 'Use MIDI devices' })).toBeVisible();
+  await expect(list).not.toContainText('refused');
+  await expect(page.locator('#notice')).not.toContainText('refused');
+
+  await list.getByRole('button', { name: 'Use MIDI devices' }).click();
+  await expect(list).toContainText('MIDI access was refused');
+  // The notice says what to do, not the browser's own error text.
+  await expect(page.locator('#notice')).toContainText('click the icon left of the address bar');
+  await expect(page.locator('#notice')).not.toContainText('NotAllowedError');
+  await expect(list.getByRole('button', { name: 'Ask again' })).toBeEnabled();
+  // The demo kept running throughout.
+  await expect(page.getByLabel('Demo sequencer (simulated)')).toBeChecked();
+});
+
 /** Start the demo sequencer through the Inputs list and record it. */
 async function recordDemo(page: Page) {
   const inputs = page.locator('summary', { hasText: 'Inputs' });
