@@ -111,7 +111,7 @@ All in `packages/ui`, built from the tokens above. Behaviour and wording: [`docs
 | Chip | `.chip` | 20px high, `--frame-2`, `--r`; a removable chip has a `×` button |
 | Badge | `.badge` | A state word in `--font-num` or `--fs-label`, 1px border; `.badge.warn` has an `--accent` border |
 | Verdict | `.verdict` | The verdict word at `--fs-big`, weight 600, its statistic under it; only *loose* in `--accent`, with the word |
-| State card | `.mt-state` | Centred in the main area, max width 560px, `--frame-1`, solid 1px `--line` border, `--r`; heading `--fs-title`, at most two buttons |
+| State card | `.mt-state` | Centred in the main area, both ways (from the top, scrolling, when taller than the area), max width 560px, `--frame-1`, solid 1px `--line` border in every state (a problem shows in the words, never in the border), `--r`; heading `--fs-title`, at most two buttons |
 | Notice bar | `.mt-notice` | One line, `--notice-h` high, under the tool bar, `--frame-1`, 3px left border: `--accent` for a problem, `--data` for information; `Dismiss` is a `.btn.small` |
 | Popover | | `--frame-1`, 1px `--line` border, `--r`, max width 360px; one open at a time |
 | Keys | `kbd` | `--font-num`, 1px `--line` border, `--r`, padding 0 `--s1` |

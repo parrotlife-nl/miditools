@@ -146,6 +146,7 @@ Rules:
 
 - **Choosing a simulated port never asks for MIDI permission.** Opening the popover or the input list doesn't either; only `Use MIDI devices` does. Once permission was granted before, the page asks silently on load (`requestIfGranted`), as every tool does now.
 - Refused: heading `MIDI access was refused`, line `Allow MIDI devices for this site: click the icon left of the address bar, then press Use MIDI devices again. In Firefox, the add-on asks first.`, button `Ask again`.
+- Firefox found no device: Firefox refuses without asking when no MIDI device is connected (its add-on prompt appears only once one is). Heading `MIDI access was refused`, line `Firefox found no MIDI device, so it did not offer access. Connect and switch on your device, quit Firefox completely, start it again and try again. Or use Chrome or Edge.`, button `Ask again`.
 - No Web MIDI: heading `Web MIDI is not available in this browser`, line `Safari and iPhone/iPad have no Web MIDI. Open this page in Chrome, Edge or Firefox to use your devices.`, then one tool-specific line saying what still works (`The demo sequencer and MIDI files work here.`).
 - No devices: `No MIDI devices found. Plug one in: the list updates by itself. Or try the demo.`
 - Unplugged mid-take: notice bar (§3.7), `<name> was unplugged. Plug it back in or pick another input.`
