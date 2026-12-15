@@ -159,6 +159,10 @@ describe('the Speed readout: BPM at the take\'s start', () => {
     expect(speedBpm(100, 1, tempo, meters, FOUR)).toBe(120);
   });
 
+  test('a whole BPM stored in µs per quarter counts as that BPM: 95 BPM (631579 µs) at 90 % is 85.5, so 86', () => {
+    expect(speedBpm(90, 0, [{ at: 0, bpm: 60_000_000 / 631_579 }], [], FOUR)).toBe(86);
+  });
+
   test('a change inside the bar does not count: the tempo at the bar\'s start', () => {
     expect(speedBpm(100, 0, [{ at: 0, bpm: 120 }, { at: 960, bpm: 150 }], [], FOUR)).toBe(120);
   });
