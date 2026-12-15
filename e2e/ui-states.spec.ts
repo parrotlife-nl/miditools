@@ -30,13 +30,17 @@ type Shell = { notice: HTMLElement; main: HTMLElement };
 type Bar = { show(n: object): void; clear(id?: string): void };
 type Win = {
   MtShell: { mountAppShell: (host: HTMLElement, opts: object) => Shell };
-  MtStates: { stateCard: (c: object) => { el: HTMLElement }; showNotice: (slot: HTMLElement, n: object) => Bar };
+  MtStates: {
+    stateCard: (c: object) => { el: HTMLElement };
+    showNotice: (slot: HTMLElement, n: object) => Bar;
+    noWebMidiCard: (stillWorks: string) => object;
+  };
   shell: Shell;
   bar: Bar | undefined;
 };
 
-async function mount(page: Page) {
-  await page.setViewportSize({ width: 1280, height: 680 });
+async function mount(page: Page, height = 680) {
+  await page.setViewportSize({ width: 1280, height });
   const css = ['tokens.css', 'base.css', 'shell.css', 'states.css'].map((f) => readFileSync(src(f), 'utf8')).join('\n');
   await page.setContent(`<!doctype html><html><head><style>${css}</style></head><body><div id="host"></div></body></html>`);
   await page.addScriptTag({ content: await bundle('shell.ts', 'MtShell') });
@@ -88,13 +92,52 @@ test.describe('ui state card and notice bar', () => {
     expect(await style(page, '.mt-state button.primary', ['font-weight', 'border-top-color'])).toEqual({ 'font-weight': '600', 'border-top-color': 'rgb(230, 231, 233)' });
   });
 
-  test('the warn card has the accent border', async ({ page }) => {
+  test('a card has one look: no variant, a 1px --line border even for a problem', async ({ page }) => {
     await mount(page);
     await page.evaluate(() => {
       const w = window as unknown as Win;
-      w.shell.main.append(w.MtStates.stateCard({ heading: 'Web MIDI is not available in this browser', lines: ['Use Chrome.'], variant: 'warn' }).el);
+      w.shell.main.append(w.MtStates.stateCard(w.MtStates.noWebMidiCard('The demo works here.')).el);
     });
-    expect(await style(page, '.mt-state', ['border-top-color'])).toEqual({ 'border-top-color': 'rgb(229, 72, 77)' });
+    expect(await page.locator('.mt-state').getAttribute('data-variant')).toBeNull();
+    expect(await style(page, '.mt-state', ['border-top-width', 'border-top-color', 'border-left-color'])).toEqual({
+      'border-top-width': '1px', 'border-top-color': 'rgb(56, 60, 66)', 'border-left-color': 'rgb(56, 60, 66)',
+    });
+  });
+
+  test('the card is centred both ways in the main area', async ({ page }) => {
+    await mount(page);
+    await page.evaluate(() => {
+      const w = window as unknown as Win;
+      w.shell.main.append(w.MtStates.stateCard({ heading: 'No MIDI devices found', lines: ['Plug one in.'] }).el);
+    });
+    // Tool bar, no notice: the main area starts at 40 + 1 + 44 + 1 = 86 and is 565 high, so its centre is at
+    // 86 + 565 / 2 = 368.5; across, 1280 / 2 = 640.
+    const main = await box(page, '#main');
+    expect([main.y, main.height]).toEqual([86, 565]);
+    const card = await box(page, '.mt-state');
+    expect(card.y + card.height / 2).toBeCloseTo(368.5, 1);
+    expect(card.x + card.width / 2).toBeCloseTo(640, 1);
+    expect(await page.locator('#main').evaluate((m) => m.scrollHeight <= m.clientHeight)).toBe(true);
+  });
+
+  test('a card taller than the main area starts at its top and the main area scrolls', async ({ page }) => {
+    // 250 − 115 = 135px of main area, less than the card with its host's 32px padding above and below.
+    await mount(page, 250);
+    await page.evaluate(() => {
+      const w = window as unknown as Win;
+      w.shell.main.append(w.MtStates.stateCard({
+        heading: 'Nothing came back',
+        checks: ['Connect a cable from MIDI out to MIDI in.', 'Check that output and input are the two ends of that cable.', 'Then press Start again.'],
+        buttons: [{ label: 'Start again', onClick: () => {} }],
+      }).el);
+    });
+    const main = await box(page, '#main');
+    expect([main.y, main.height]).toEqual([86, 135]);
+    const card = await box(page, '.mt-state');
+    expect(card.height).toBeGreaterThan(135 - 64);
+    // The host's top padding is --s6, 32px.
+    expect(card.y).toBe(86 + 32);
+    expect(await page.locator('#main').evaluate((m) => m.scrollHeight > m.clientHeight)).toBe(true);
   });
 
   test('a problem notice is 32px high with a 3px --accent left border; Dismiss is a 22px small button', async ({ page }) => {
@@ -131,13 +174,31 @@ test.describe('ui state card and notice bar', () => {
     await expect(page.locator('.mt-notice')).toHaveCount(0);
   });
 
-  test('a long sentence stays on one line', async ({ page }) => {
+  test('a long sentence stays on one line, cut with an ellipsis', async ({ page }) => {
     await mount(page);
     await page.evaluate(() => {
       const w = window as unknown as Win;
       w.MtStates.showNotice(w.shell.notice, { id: 'long', kind: 'problem', state: 'Clock lost.', text: 'Tempo is estimated from the notes until it comes back. '.repeat(10) });
     });
+    const text = page.locator('.mt-notice-text');
+    expect(await style(page, '.mt-notice-text', ['white-space', 'text-overflow'])).toEqual({ 'white-space': 'nowrap', 'text-overflow': 'ellipsis' });
+    const m = await text.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth, height: el.getBoundingClientRect().height }));
+    expect(m.scroll).toBeGreaterThan(m.client);
+    expect(m.height).toBeLessThan(32);
     expect((await box(page, '.mt-notice')).height).toBe(32);
+    expect((await box(page, '#main')).height).toBe(532);
+  });
+
+  test('the empty notice slot takes no space but stays rendered, so the live region is in the accessibility tree', async ({ page }) => {
+    await mount(page);
+    const slot = await style(page, '#notice', ['display', 'visibility', 'height', 'border-bottom-width']);
+    expect(slot.display).not.toBe('none');
+    expect(slot.visibility).toBe('visible');
+    expect([slot.height, slot['border-bottom-width']]).toEqual(['0px', '0px']);
+    expect((await box(page, '#main')).height).toBe(565);
+    // Both live regions are in the accessibility tree: the notice slot and the status bar message.
+    await expect(page.getByRole('status')).toHaveCount(2);
+    await notice(page, 'problem');
     expect((await box(page, '#main')).height).toBe(532);
   });
 });

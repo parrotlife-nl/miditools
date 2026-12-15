@@ -15,7 +15,7 @@ export {
   LOADING_DELAY_MS, clockLostNotice, loadingLine, noMidiDevicesCard, noWebMidiCard, noticeBar, nothingComingInNotice, showNotice, stateCard,
   storageNearlyFullNotice, unpluggedNotice,
   type LoadingLine, type LoadingTimer, type Notice, type NoticeBar, type NoticeKind, type NoticeReading, type StateButton, type StateCard,
-  type StateCardContent, type StateCardReading, type StateCardVariant,
+  type StateCardContent, type StateCardReading,
 } from './states';
 export * from './storage';
 export { EditableRoll, type RollMerge, type RollOptions, type RollTool } from './roll/editable';

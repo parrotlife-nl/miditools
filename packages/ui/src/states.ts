@@ -8,8 +8,6 @@ import './states.css';
 
 // ---------------------------------------------------------------------------------------------------- state card
 
-export type StateCardVariant = 'plain' | 'warn';
-
 export interface StateButton {
   label: string;
   onClick: () => void;
@@ -28,8 +26,6 @@ export interface StateCardContent {
   checks?: readonly string[];
   /** At most two; the first is the primary button. */
   buttons?: readonly StateButton[];
-  /** `warn` when something is wrong rather than not there yet; the heading says so too, never the colour alone. */
-  variant?: StateCardVariant;
   /** Id of the card element, for the tool's own tests. */
   id?: string;
 }
@@ -39,12 +35,16 @@ export interface StateCardReading {
   lines: string[];
   checks: string[];
   buttons: { label: string; primary: boolean; disabled: boolean }[];
-  variant: StateCardVariant;
 }
 
 export interface StateCard {
-  /** The `.mt-state` element; the tool puts it in the main area, or wherever the state belongs. */
+  /**
+   * What the tool puts in the main area, or wherever the state belongs: a `.mt-state-host` that fills its container
+   * and centres the card both ways; a card taller than the container starts at the top and the container scrolls.
+   */
   readonly el: HTMLElement;
+  /** The `.mt-state` card itself. */
+  readonly card: HTMLElement;
   /**
    * Changes the card in place: only text that differs is written and the buttons are kept, so a tool can call it on
    * every progress tick without moving focus or making a screen reader read unchanged text again.
@@ -104,15 +104,16 @@ export function stateCard(content: StateCardContent): StateCard {
   const lines = h('div', { class: 'mt-state-lines' });
   const checks = h('ul', { class: 'mt-state-checks' });
   const actions = h('div', { class: 'mt-state-actions' });
-  const el = h('section', { class: 'mt-state', 'aria-labelledby': headingId }, heading, lines, checks, actions);
+  const card = h('section', { class: 'mt-state', 'aria-labelledby': headingId }, heading, lines, checks, actions);
+  // The card centres itself in a host of its own, so the container's layout stays as it is for other content.
+  const el = h('div', { class: 'mt-state-host' }, card);
   const ac = new AbortController();
   // Each button calls whatever its slot holds now, so update() can swap handlers without replacing the button.
   let handlers: (() => void)[] = [];
 
   function update(c: StateCardContent): void {
     checkCard(c);
-    setAttr(el, 'id', c.id ?? null);
-    setAttr(el, 'data-variant', c.variant ?? 'plain');
+    setAttr(card, 'id', c.id ?? null);
     setText(heading, c.heading);
     syncTexts(lines, 'p', 'mt-state-line', c.lines ?? []);
     setAttr(lines, 'hidden', c.lines?.length ? null : '');
@@ -143,6 +144,7 @@ export function stateCard(content: StateCardContent): StateCard {
   update(content);
   return {
     el,
+    card,
     update,
     focus: () => heading.focus(),
     test: {
@@ -151,7 +153,6 @@ export function stateCard(content: StateCardContent): StateCard {
         lines: lines.hidden ? [] : [...lines.children].map((p) => p.textContent ?? ''),
         checks: checks.hidden ? [] : [...checks.children].map((li) => li.textContent ?? ''),
         buttons: [...actions.children].map((b, i) => ({ label: b.textContent ?? '', primary: i === 0, disabled: (b as HTMLButtonElement).disabled })),
-        variant: el.dataset.variant as StateCardVariant,
       }),
     },
     dispose() {
@@ -227,16 +228,36 @@ export function noticeBar(slot: HTMLElement): NoticeBar {
   let actionHandlers: (() => void)[] = [];
   let onDismiss: (() => void) | undefined;
 
-  function remove(): void {
-    if (!shown) return;
+  /** Removes the notice; returns whether it held focus. */
+  function remove(): boolean {
+    if (!shown) return false;
     const hadFocus = shown.el.contains(document.activeElement);
     shown.ac.abort();
     shown.el.remove();
     shown = null;
     actionHandlers = [];
     onDismiss = undefined;
-    // Focus never falls to the page: it goes to the main area, which comes after the notice in the tab order.
-    if (hadFocus) slot.closest('.mt-shell')?.querySelector<HTMLElement>('main')?.focus();
+    return hadFocus;
+  }
+
+  /**
+   * Focus never falls to the page: it goes to the main area, which comes after the notice in the tab order. Below
+   * 1100px a panel's tab may hide the main area; then the selected tab, which is always visible, takes it.
+   */
+  function focusAfter(): void {
+    const shell = slot.closest<HTMLElement>('.mt-shell');
+    if (!shell) return;
+    const mainHidden = shell.hasAttribute('data-narrow') && shell.dataset.tab !== 'main';
+    const target = mainHidden ? shell.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') : shell.querySelector<HTMLElement>('main');
+    target?.focus();
+  }
+
+  function dismiss(): void {
+    if (!shown) return;
+    const done = onDismiss;
+    dismissed = { key: shown.key, id: shown.notice.id };
+    if (remove()) focusAfter();
+    done?.();
   }
 
   function build(n: Notice): HTMLElement {
@@ -253,9 +274,9 @@ export function noticeBar(slot: HTMLElement): NoticeBar {
       b.addEventListener('click', () => actionHandlers[i]?.(), { signal: ac.signal });
       el.append(b);
     });
-    const dismiss = h('button', { type: 'button', class: 'btn small mt-notice-dismiss' }, 'Dismiss');
-    dismiss.addEventListener('click', () => bar.test.dismiss(), { signal: ac.signal });
-    el.append(dismiss);
+    const dismissBtn = h('button', { type: 'button', class: 'btn small mt-notice-dismiss' }, 'Dismiss');
+    dismissBtn.addEventListener('click', dismiss, { signal: ac.signal });
+    el.append(dismissBtn);
     shown = { notice: n, key: noticeKey(n), el, ac };
     return el;
   }
@@ -267,8 +288,10 @@ export function noticeBar(slot: HTMLElement): NoticeBar {
       if (key === dismissed?.key) return;
       dismissed = null;
       if (shown?.key !== key) {
-        remove();
+        const hadFocus = remove();
         slot.append(build(n));
+        // The newer notice takes the place of the one holding focus, so focus stays in the notice bar.
+        if (hadFocus) shown!.el.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
       }
       shown!.notice = n;
       actionHandlers = (n.actions ?? []).map((a) => a.onClick);
@@ -277,7 +300,7 @@ export function noticeBar(slot: HTMLElement): NoticeBar {
     clear(id) {
       // The state ended, so a later return of it is news again, even if its notice was dismissed.
       if (id === undefined || dismissed?.id === id) dismissed = null;
-      if (shown && (id === undefined || shown.notice.id === id)) remove();
+      if (shown && (id === undefined || shown.notice.id === id) && remove()) focusAfter();
     },
     current: () => shown?.notice.id ?? null,
     test: {
@@ -292,16 +315,10 @@ export function noticeBar(slot: HTMLElement): NoticeBar {
           actions: [...el.querySelectorAll('.mt-notice-action')].map((b) => b.textContent ?? ''),
         };
       },
-      dismiss() {
-        if (!shown) return;
-        const done = onDismiss;
-        dismissed = { key: shown.key, id: shown.notice.id };
-        remove();
-        done?.();
-      },
+      dismiss,
     },
     dispose() {
-      remove();
+      if (remove()) focusAfter();
       dismissed = null;
       bars.delete(slot);
     },
@@ -361,8 +378,9 @@ export function loadingLine(area: HTMLElement, text: string, timer: LoadingTimer
 // ---------------------------------------------------------------------------------------------------- designed states
 
 /*
- * Core §7's designed states whose wording ui-conventions §3.7 and §3.2 pin. The tool-specific parts are parameters;
- * the permission-refused state lives in the MIDI popover and is not here.
+ * Core §7's designed states whose wording ui-conventions §3.7 and §3.2 pin. The tool-specific parts are parameters.
+ * Permission refused is not here: §3.2 pins its wording for the MIDI popover only, so a tool whose take waited for
+ * permission writes that notice itself, from §3.2's text.
  */
 
 /** Live tools before a first result: `No MIDI devices found`. The tool adds its demo button. */
@@ -377,7 +395,6 @@ export const noWebMidiCard = (stillWorks: string, buttons?: readonly StateButton
   heading: 'Web MIDI is not available in this browser',
   lines: ['Safari and iPhone/iPad have no Web MIDI. Open this page in Chrome, Edge or Firefox to use your devices.', stillWorks],
   buttons,
-  variant: 'warn',
 });
 
 /** `meanwhile` is what the tool does until the clock is back (Score: `Still recording at the last tempo.`). */

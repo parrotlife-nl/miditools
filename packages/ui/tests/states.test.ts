@@ -33,9 +33,11 @@ const watch = (el: HTMLElement) => {
 describe('stateCard', () => {
   it('is a region named by its h2 heading, with lines, checks and buttons in that order', () => {
     const c = card({ heading: 'Nothing came back', lines: ['The loopback cable is missing.'], checks: ['Connect MIDI out to MIDI in.'], buttons: [{ label: 'Start again', onClick: () => {} }] });
-    const el = c.el;
+    const el = c.card;
     expect(el.tagName).toBe('SECTION');
     expect(el.classList.contains('mt-state')).toBe(true);
+    expect(c.el.classList.contains('mt-state-host')).toBe(true);
+    expect(c.el.firstElementChild).toBe(el);
     const h2 = el.querySelector('h2')!;
     expect(h2.textContent).toBe('Nothing came back');
     expect(el.getAttribute('aria-labelledby')).toBe(h2.id);
@@ -67,13 +69,21 @@ describe('stateCard', () => {
     expect(() => stateCard({ heading: 'H', checks: ['a', 'b', 'c'] })).not.toThrow();
   });
 
-  it('plain by default, warn on request; empty parts are hidden', () => {
+  it('has no variant: a problem shows in its words only; empty parts are hidden', () => {
     const c = card({ heading: 'H', checks: ['a'] });
-    expect(c.el.dataset.variant).toBe('plain');
+    expect(c.card.hasAttribute('data-variant')).toBe(false);
+    expect(c.card.className).toBe('mt-state');
+    expect(Object.keys(c.test.read())).toEqual(['heading', 'lines', 'checks', 'buttons']);
     expect((c.el.querySelector('.mt-state-lines') as HTMLElement).hidden).toBe(true);
     expect((c.el.querySelector('.mt-state-actions') as HTMLElement).hidden).toBe(true);
-    c.update({ heading: 'H', checks: ['a'], variant: 'warn' });
-    expect(c.el.dataset.variant).toBe('warn');
+  });
+
+  it('an update from one button to two keeps the first primary and adds a plain second', () => {
+    const c = card({ heading: 'H', lines: ['a'], buttons: [{ label: 'Start', onClick: () => {} }] });
+    const first = buttons(c.el)[0]!;
+    c.update({ heading: 'H', lines: ['a'], buttons: [{ label: 'Start', onClick: () => {} }, { label: 'Open a run…', onClick: () => {} }] });
+    expect(buttons(c.el)[0]).toBe(first);
+    expect(buttons(c.el).map((b) => [b.textContent, b.className])).toEqual([['Start', 'btn primary'], ['Open a run…', 'btn']]);
   });
 
   it('an update with the same content changes nothing in the page', () => {
@@ -123,13 +133,12 @@ describe('stateCard', () => {
   });
 
   it('the test hook reads what is shown', () => {
-    const c = card({ heading: 'Web MIDI is not available', lines: ['Use Chrome.'], buttons: [{ label: 'Try the demo', onClick: () => {} }, { label: 'Asking…', onClick: () => {}, disabled: true }], variant: 'warn' });
+    const c = card({ heading: 'Web MIDI is not available', lines: ['Use Chrome.'], buttons: [{ label: 'Try the demo', onClick: () => {} }, { label: 'Asking…', onClick: () => {}, disabled: true }] });
     expect(c.test.read()).toEqual({
       heading: 'Web MIDI is not available',
       lines: ['Use Chrome.'],
       checks: [],
       buttons: [{ label: 'Try the demo', primary: true, disabled: false }, { label: 'Asking…', primary: false, disabled: true }],
-      variant: 'warn',
     });
   });
 
@@ -140,6 +149,7 @@ describe('stateCard', () => {
     const btn = buttons(c.el)[0]!;
     c.dispose();
     expect(host.contains(c.el)).toBe(false);
+    expect(c.card.isConnected).toBe(false);
     btn.click();
     expect(onClick).not.toHaveBeenCalled();
   });
@@ -216,6 +226,31 @@ describe('notice bar', () => {
     expect(noticeBar(slot).current()).toBe('clock-lost');
   });
 
+  it('showing a different notice forgets the dismissed one', () => {
+    showNotice(slot, clock);
+    noticeBar(slot).test.dismiss();
+    showNotice(slot, pinned);
+    showNotice(slot, clock);
+    expect(noticeBar(slot).current()).toBe('clock-lost');
+  });
+
+  it('the Dismiss button does its own work, not the test hook’s', () => {
+    const bar = showNotice(slot, clock);
+    (bar.test as { dismiss: () => void }).dismiss = () => {};
+    (slot.querySelector('.mt-notice-dismiss') as HTMLButtonElement).click();
+    expect(bar.current()).toBeNull();
+    expect(slot.children).toHaveLength(0);
+  });
+
+  it('a newer notice replacing the one holding focus takes the focus: its first button', () => {
+    showNotice(slot, clock);
+    (slot.querySelector('.mt-notice-dismiss') as HTMLButtonElement).focus();
+    showNotice(slot, { ...pinned, actions: [{ label: 'Undo', onClick: () => {} }] });
+    expect(document.activeElement).toBe(slot.querySelector('.mt-notice-action'));
+    showNotice(slot, clock);
+    expect(document.activeElement).toBe(slot.querySelector('.mt-notice-dismiss'));
+  });
+
   it('a dismissed notice comes back when its content changes', () => {
     showNotice(slot, clock);
     noticeBar(slot).test.dismiss();
@@ -265,6 +300,27 @@ describe('notice bar', () => {
       bar.dispose();
     } finally {
       shell.dispose();
+    }
+  });
+
+  it('below 1100px with a panel tab selected, the main area is hidden, so focus goes to the selected tab', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, media: '', addEventListener: () => {}, removeEventListener: () => {} }));
+    const shell = mountAppShell(host, { tool: 'timing', main: { name: 'Report' }, left: { title: 'Tests' } });
+    try {
+      (host.querySelector('#mt-shell-tab-left') as HTMLButtonElement).click();
+      expect(shell.test.tab()).toBe('left');
+      const bar = showNotice(shell.notice, clock);
+      buttons(shell.notice)[0]!.focus();
+      bar.test.dismiss();
+      expect(document.activeElement).toBe(host.querySelector('#mt-shell-tab-left'));
+      showNotice(shell.notice, pinned);
+      buttons(shell.notice)[0]!.focus();
+      bar.clear();
+      expect(document.activeElement).toBe(host.querySelector('#mt-shell-tab-left'));
+      bar.dispose();
+    } finally {
+      shell.dispose();
+      vi.unstubAllGlobals();
     }
   });
 });
@@ -324,7 +380,6 @@ describe('designed states (ui-conventions §3.7, §3.2)', () => {
       heading: 'Web MIDI is not available in this browser',
       lines: ['Safari and iPhone/iPad have no Web MIDI. Open this page in Chrome, Edge or Firefox to use your devices.', 'The demo sequencer and MIDI files work here.'],
       buttons: undefined,
-      variant: 'warn',
     });
   });
 

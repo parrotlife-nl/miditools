@@ -2,13 +2,15 @@
  * State card, notice bar and loading line (states.ts; DESIGN.md, Components). Tokens only; every class is mt-state…,
  * mt-notice… or mt-loading, so loading this restyles nothing a tool has. Buttons are base.css's .btn family.
  */
+.mt-state-host {
+  box-sizing: border-box; display: flex; min-height: 100%; padding: var(--s6) var(--s4);
+}
+/* Auto margins centre it both ways in the host; when it is taller than the host they are 0, so it starts at the top. */
 .mt-state {
-  box-sizing: border-box; max-width: 560px; margin: var(--s6) auto; padding: var(--s4) var(--s5);
+  box-sizing: border-box; flex: 0 1 560px; max-width: 560px; margin: auto; padding: var(--s4) var(--s5);
   font: var(--fs-body)/1.4 var(--font-ui); color: var(--text);
   background: var(--frame-1); border: 1px solid var(--line); border-radius: var(--r);
 }
-/* Like .badge.warn: the accent marks it, and the heading says what is wrong. */
-.mt-state[data-variant='warn'] { border-color: var(--accent); }
 .mt-state-heading { margin: 0 0 var(--s2); font-size: var(--fs-title); font-weight: 600; }
 .mt-state-lines[hidden], .mt-state-checks[hidden], .mt-state-actions[hidden] { display: none; }
 .mt-state-line { margin: 0 0 var(--s2); }
