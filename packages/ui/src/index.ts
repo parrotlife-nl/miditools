@@ -6,6 +6,11 @@ export * from './dom';
 export { GrooveStrip, type GrooveRow, type GrooveStripOptions } from './groove';
 export * from './pianoroll';
 export * from './shelf';
+export {
+  TOOLS, mountAppShell,
+  type AppShell, type AppShellOptions, type ShellKey, type ShellPanelOptions, type ShellSide, type ShellTab, type ShellTestHook,
+  type ShellView, type ToolId, type ToolInfo,
+} from './shell';
 export * from './storage';
 export { EditableRoll, type RollMerge, type RollOptions, type RollTool } from './roll/editable';
 export { applyEdits, nudgeEdits, rollKeyAction, type NudgeKind, type NudgeTotal, type RollKeyAction } from './roll/keys';

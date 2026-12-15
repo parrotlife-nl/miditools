@@ -1,0 +1,481 @@
+/**
+ * The app shell every tool page uses (DESIGN.md, App shell; ui-conventions §2): app bar with the tool switcher, tool
+ * bar, notice slot, left panel, main area, right panel and status bar. The shell owns the frame and its keys; the tool
+ * fills the regions through the handle.
+ */
+import { h } from './dom';
+import './shell.css';
+
+export type ToolId = 'score' | 'analyzer' | 'practice' | 'timing' | 'librarian' | 'toolbox' | 'profiles';
+
+export interface ToolInfo {
+  id: ToolId;
+  name: string;
+  /** Where the tool lives on the site. */
+  path: string;
+  /** Core spec §2's one-liner; the tool's tagline in the app bar. */
+  line: string;
+}
+
+/** The seven tools in Core spec §2 order, with its names, paths and one-liners. */
+export const TOOLS: readonly ToolInfo[] = [
+  { id: 'score', name: 'Score', path: '/score/', line: 'MIDI to editable notation' },
+  { id: 'analyzer', name: 'Analyzer', path: '/analyzer/', line: 'Live analysis dashboard' },
+  { id: 'practice', name: 'Practice', path: '/practice/', line: 'Learn parts, tighten timing' },
+  { id: 'timing', name: 'Timing', path: '/timing/', line: 'Clock, latency and drift tests' },
+  { id: 'librarian', name: 'Librarian', path: '/librarian/', line: 'Back up and restore what is stored in devices' },
+  { id: 'toolbox', name: 'Toolbox', path: '/toolbox/', line: 'Inspect, fix and batch-edit MIDI files' },
+  { id: 'profiles', name: 'Profiles', path: '/profiles/', line: 'What Miditools knows about each device; the shared device data' },
+];
+
+export type ShellSide = 'left' | 'right';
+/** Which column shows below 1100px, where the three columns are tabs. */
+export type ShellTab = ShellSide | 'main';
+
+export interface ShellPanelOptions {
+  /** Header title, also the tab name below 1100px and the collapsed strip's text. */
+  title: string;
+  /** Id of the panel element, for the tool's own tests (Score: `channels`, `inspector`). */
+  id?: string;
+  /** Right panel only: `--panel-right-wide`, for a results panel with charts. */
+  wide?: boolean;
+}
+
+export interface ShellView {
+  label: string;
+  href: string;
+  current?: boolean;
+}
+
+export interface AppShellOptions {
+  tool: ToolId;
+  /** The main area: its name is the skip link's target and the middle tab; its id defaults to `main`. */
+  main: { name: string; id?: string };
+  /** Include the tool bar. A page with nothing for it leaves it out. */
+  toolbar?: boolean;
+  left?: ShellPanelOptions;
+  right?: ShellPanelOptions;
+  /** View navigation, for tools with several pages. */
+  views?: readonly ShellView[];
+  /** Include the MIDI chip's slot (live tools). */
+  midi?: boolean;
+  /** Opens the shortcut overlay: shows the `?` button and the `? keys` hint, and binds the `?` key. */
+  help?: () => void;
+}
+
+/** One key hint in the status bar: `['Space', 'play']`. */
+export type ShellKey = readonly [key: string, action: string];
+
+/** What a tool's tests read and drive, so they never reach into the shell's DOM. */
+export interface ShellTestHook {
+  /** The status bar message as shown (`Error: …` included) and whether it is an error. */
+  status(): { text: string; error: boolean };
+  collapsed(side: ShellSide): boolean;
+  setCollapsed(side: ShellSide, collapsed: boolean): void;
+  /** The selected tab while the columns are tabs (below 1100px), else null. */
+  tab(): ShellTab | null;
+  menuOpen(): boolean;
+}
+
+export interface AppShell {
+  readonly root: HTMLElement;
+  /** Regions the tool fills. A region it didn't ask for is null. */
+  readonly toolbar: HTMLElement | null;
+  /** The notice bar's slot: it takes no space while empty. */
+  readonly notice: HTMLElement;
+  readonly main: HTMLElement;
+  readonly left: HTMLElement | null;
+  readonly right: HTMLElement | null;
+  readonly midi: HTMLElement | null;
+  /** The status bar message: the last thing that happened. Errors get `Error:` first and the accent colour. */
+  say(text: string, error?: boolean): void;
+  /** Status bar context: what is connected or open (`Input: Demo sequencer`, `3 bars · 4 staves`). */
+  setContext(parts: readonly (string | Node)[]): void;
+  /** Status bar facts at the right (`Floor 0.005 ms`). */
+  setFacts(parts: readonly (string | Node)[]): void;
+  /** The 2–4 keys of the current state; `? keys` follows when the shell has help. */
+  setKeys(keys: readonly ShellKey[]): void;
+  /** A panel whose content switches (Selection, Shelf, About) says which in its title. */
+  setPanelTitle(side: ShellSide, title: string): void;
+  collapsed(side: ShellSide): boolean;
+  setCollapsed(side: ShellSide, collapsed: boolean): void;
+  /** During a restore the links away from the page are disabled (ui-conventions §2.2). */
+  setNavigationLocked(locked: boolean): void;
+  readonly test: ShellTestHook;
+  /** Removes the shell and every listener it put on document and matchMedia. */
+  dispose(): void;
+}
+
+/** Narrow windows: below this width the columns become tabs (DESIGN.md). Kept in step with shell.css. */
+const NARROW = '(max-width: 1099.98px)';
+
+interface Panel {
+  side: ShellSide;
+  el: HTMLElement;
+  body: HTMLElement;
+  title: HTMLElement;
+  strip: HTMLButtonElement;
+  stripText: HTMLElement;
+  toggle: HTMLButtonElement;
+  tab: HTMLButtonElement;
+}
+
+/** Text fields take single keys as typing (ui-conventions §5.4); these input types don't. */
+const NOT_TYPING = new Set(['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit']);
+function typing(t: EventTarget | null): boolean {
+  if (!(t instanceof HTMLElement)) return false;
+  if (t.isContentEditable) return true;
+  if (t instanceof HTMLInputElement) return !NOT_TYPING.has(t.type);
+  return t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement;
+}
+
+export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShell {
+  const info = TOOLS.find((t) => t.id === opts.tool);
+  if (!info) throw new Error(`mountAppShell: unknown tool ${opts.tool}`);
+  const mainId = opts.main.id ?? 'main';
+  const storeKey = `miditools.${info.id}.panels`;
+
+  // App bar.
+  const menuId = 'mt-shell-tools';
+  const switcher = h(
+    'button',
+    { class: 'mt-shell-btn mt-shell-switch', type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': menuId },
+    info.name,
+    h('span', { class: 'mt-shell-caret', 'aria-hidden': 'true' }, '▾'),
+  );
+  const items: HTMLElement[] = [];
+  const menu = h(
+    'ul',
+    { class: 'mt-shell-menu', id: menuId, role: 'menu', 'aria-label': 'Miditools tools', hidden: true },
+    TOOLS.map((t) => {
+      const content = [h('span', { class: 'mt-shell-menu-name' }, t.name), h('span', { class: 'mt-shell-menu-line' }, t.line)];
+      const item =
+        t.id === info.id
+          ? h('span', { class: 'mt-shell-menu-item', role: 'menuitem', 'aria-current': 'page', 'aria-disabled': 'true', tabindex: -1 }, content)
+          : h('a', { class: 'mt-shell-menu-item', role: 'menuitem', href: t.path, tabindex: -1 }, content);
+      items.push(item);
+      return h('li', { role: 'none' }, item);
+    }),
+    h('li', { role: 'none' }, (() => {
+      const all = h('a', { class: 'mt-shell-menu-item mt-shell-menu-all', role: 'menuitem', href: '/', tabindex: -1 }, 'All tools');
+      items.push(all);
+      return all;
+    })()),
+  );
+  const home = h('a', { class: 'mt-shell-home', href: '/' }, 'Miditools');
+  const viewNav = opts.views?.length
+    ? h(
+        'nav',
+        { class: 'mt-shell-views', 'aria-label': `${info.name} pages` },
+        opts.views.map((v) => h('a', { class: 'mt-shell-view', href: v.href, 'aria-current': v.current ? 'page' : undefined }, v.label)),
+      )
+    : null;
+  const midi = opts.midi ? h('div', { class: 'mt-shell-midi' }) : null;
+  const helpBtn = opts.help
+    ? h('button', { class: 'mt-shell-btn mt-shell-help', type: 'button', 'aria-label': 'Keys and help', title: 'Keys and help (?)', 'aria-keyshortcuts': '?', onclick: () => opts.help!() }, '?')
+    : null;
+  const appbar = h(
+    'header',
+    { class: 'mt-shell-appbar' },
+    h('a', { class: 'mt-shell-skip', href: `#${mainId}` }, `Skip to ${opts.main.name}`),
+    home,
+    h('span', { class: 'mt-shell-slash', 'aria-hidden': 'true' }, '/'),
+    h('div', { class: 'mt-shell-switcher' }, h('h1', { class: 'mt-shell-tool' }, switcher), menu),
+    h('span', { class: 'mt-shell-tagline' }, info.line),
+    h('span', { class: 'mt-shell-spacer' }),
+    viewNav,
+    midi,
+    helpBtn,
+  );
+
+  // Tool bar and notice slot.
+  const toolbar = opts.toolbar ? h('div', { class: 'mt-shell-toolbar' }) : null;
+  const notice = h('div', { class: 'mt-shell-notice' });
+
+  // Columns.
+  const main = h('main', { class: 'mt-shell-main mt-scroll', id: mainId, tabindex: -1, 'aria-label': opts.main.name });
+  const panels: Partial<Record<ShellSide, Panel>> = {};
+  const tabs = h('div', { class: 'mt-shell-tabs', role: 'tablist', 'aria-label': 'Panels' });
+  const mainTab = tabButton('main', opts.main.name, mainId);
+
+  function tabButton(tab: ShellTab, label: string, controls: string): HTMLButtonElement {
+    return h('button', { class: 'mt-shell-btn mt-shell-tab', type: 'button', role: 'tab', id: `mt-shell-tab-${tab}`, 'aria-controls': controls, 'aria-selected': 'false', tabindex: -1, onclick: () => selectTab(tab) }, label);
+  }
+
+  function makePanel(side: ShellSide, p: ShellPanelOptions): Panel {
+    const id = p.id ?? `mt-shell-${side}`;
+    const bodyId = `${id}-body`;
+    const titleId = `${id}-title`;
+    const title = h('h2', { class: 'mt-shell-panel-title', id: titleId }, p.title);
+    const toggle = h('button', { class: 'mt-shell-btn mt-shell-collapse', type: 'button', 'aria-expanded': 'true', 'aria-controls': bodyId, onclick: () => setCollapsed(side, true, true) }, side === 'left' ? '‹' : '›');
+    const stripText = h('span', { class: 'mt-shell-strip-text' }, p.title);
+    const strip = h('button', { class: 'mt-shell-btn mt-shell-strip', type: 'button', 'aria-expanded': 'false', 'aria-controls': bodyId, hidden: true, onclick: () => setCollapsed(side, false, true) }, stripText);
+    const body = h('div', { class: 'mt-shell-panel-body mt-scroll', id: bodyId });
+    // The collapse button sits at the panel's outer edge (ui-conventions §2.4).
+    const head = h('div', { class: 'mt-shell-panel-head' }, ...(side === 'left' ? [toggle, title] : [title, toggle]));
+    const el = h(
+      'aside',
+      { class: `mt-shell-panel mt-shell-${side}${p.wide ? ' mt-shell-wide' : ''}`, id, 'data-side': side, 'aria-labelledby': titleId },
+      head,
+      body,
+      strip,
+    );
+    return { side, el, body, title, strip, stripText, toggle, tab: tabButton(side, p.title, id) };
+  }
+
+  if (opts.left) panels.left = makePanel('left', opts.left);
+  if (opts.right) panels.right = makePanel('right', opts.right);
+  const hasPanels = !!(panels.left || panels.right);
+  if (hasPanels) tabs.append(...[panels.left?.tab, mainTab, panels.right?.tab].filter((t): t is HTMLButtonElement => !!t));
+  const body = h('div', { class: 'mt-shell-body' }, panels.left?.el, main, panels.right?.el);
+
+  // Status bar.
+  const context = h('span', { class: 'mt-shell-context' });
+  const message = h('span', { class: 'mt-shell-message', id: 'status-message', role: 'status', 'aria-live': 'polite' });
+  const facts = h('span', { class: 'mt-shell-facts' });
+  const keys = h('span', { class: 'mt-shell-keys' });
+  const status = h('footer', { class: 'mt-shell-status', id: 'status' }, context, message, h('span', { class: 'mt-shell-spacer' }), facts, keys);
+
+  const root = h('div', { class: 'mt-shell', 'data-tab': 'main' }, appbar, toolbar, notice, hasPanels ? tabs : null, body, status);
+  host.replaceChildren(root);
+
+  // Panels: collapsed state per tool, kept across visits.
+  const state: Record<ShellSide, boolean> = { left: false, right: false };
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(storeKey) ?? 'null');
+    if (saved && typeof saved === 'object') {
+      for (const side of ['left', 'right'] as const) if ((saved as Record<string, unknown>)[side] === true) state[side] = true;
+    }
+  } catch {
+    // Unreadable or unavailable storage: start with both panels open.
+  }
+
+  function render(side: ShellSide) {
+    const p = panels[side];
+    if (!p) return;
+    const c = state[side];
+    p.el.toggleAttribute('data-collapsed', c);
+    p.toggle.hidden = c;
+    p.strip.hidden = !c;
+    p.toggle.setAttribute('aria-label', `Hide ${p.title.textContent}`);
+    p.toggle.title = `Hide ${p.title.textContent} (${side === 'left' ? '[' : ']'})`;
+    p.toggle.setAttribute('aria-keyshortcuts', side === 'left' ? '[' : ']');
+    p.strip.setAttribute('aria-label', `Show ${p.title.textContent}`);
+    p.strip.title = `Show ${p.title.textContent} (${side === 'left' ? '[' : ']'})`;
+    p.strip.setAttribute('aria-keyshortcuts', side === 'left' ? '[' : ']');
+  }
+
+  function setCollapsed(side: ShellSide, collapsed: boolean, moveFocus = false) {
+    const p = panels[side];
+    if (!p) throw new Error(`mountAppShell: no ${side} panel`);
+    if (state[side] === collapsed) return;
+    const from = collapsed ? p.toggle : p.strip;
+    const hadFocus = moveFocus || document.activeElement === from;
+    state[side] = collapsed;
+    render(side);
+    // The button that was pressed is hidden now; keep the keyboard user on the one that replaced it.
+    if (hadFocus) (collapsed ? p.strip : p.toggle).focus();
+    try {
+      localStorage.setItem(storeKey, JSON.stringify(state));
+    } catch {
+      // Storage unavailable: the state still holds for this visit.
+    }
+  }
+  render('left');
+  render('right');
+
+  // Narrow windows: the columns become tabs.
+  const mq = typeof window.matchMedia === 'function' ? window.matchMedia(NARROW) : null;
+  let tab: ShellTab = 'main';
+  const narrow = () => hasPanels && !!mq?.matches;
+  function selectTab(t: ShellTab, focus = false) {
+    tab = t;
+    root.dataset.tab = t;
+    const all: [ShellTab, HTMLButtonElement][] = [['main', mainTab]];
+    if (panels.left) all.push(['left', panels.left.tab]);
+    if (panels.right) all.push(['right', panels.right.tab]);
+    for (const [k, b] of all) {
+      b.setAttribute('aria-selected', String(k === t));
+      b.tabIndex = k === t ? 0 : -1;
+      if (focus && k === t) b.focus();
+    }
+  }
+  function applyWidth() {
+    const n = narrow();
+    root.toggleAttribute('data-narrow', n);
+    tabs.hidden = !n;
+    // Below 1100px each column is a tab panel; above it the panels are asides again.
+    for (const [el, t] of [[panels.left?.el, 'left'], [main, 'main'], [panels.right?.el, 'right']] as const) {
+      if (!el) continue;
+      if (n) {
+        el.setAttribute('role', 'tabpanel');
+        el.setAttribute('aria-labelledby', `mt-shell-tab-${t}`);
+      } else {
+        el.removeAttribute('role');
+        if (t === 'main') el.removeAttribute('aria-labelledby');
+        else el.setAttribute('aria-labelledby', panels[t]!.title.id);
+      }
+    }
+  }
+  selectTab('main');
+  applyWidth();
+  mq?.addEventListener('change', applyWidth);
+
+  tabs.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const order = [...tabs.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    const i = order.findIndex((b) => b.getAttribute('aria-selected') === 'true');
+    const next = order[(i + (e.key === 'ArrowRight' ? 1 : order.length - 1)) % order.length]!;
+    e.preventDefault();
+    selectTab(next.id.replace('mt-shell-tab-', '') as ShellTab, true);
+  });
+
+  // Tool switcher menu: click, Enter, Space or Down opens; Up/Down move; Escape closes.
+  const isOpen = () => !menu.hidden;
+  function openMenu(focusIndex: number) {
+    menu.hidden = false;
+    switcher.setAttribute('aria-expanded', 'true');
+    items[focusIndex]?.focus();
+  }
+  function closeMenu(refocus: boolean) {
+    if (!isOpen()) return;
+    menu.hidden = true;
+    switcher.setAttribute('aria-expanded', 'false');
+    if (refocus) switcher.focus();
+  }
+  const current = () => Math.max(0, TOOLS.findIndex((t) => t.id === info.id));
+  switcher.addEventListener('click', () => (isOpen() ? closeMenu(true) : openMenu(current())));
+  switcher.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || ((e.key === 'Enter' || e.key === ' ') && !isOpen())) {
+      e.preventDefault();
+      openMenu(current());
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      openMenu(items.length - 1);
+    }
+  });
+  menu.addEventListener('keydown', (e) => {
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = items.length;
+      items[(i + (e.key === 'ArrowDown' ? 1 : n - 1) + n) % n]!.focus();
+    } else if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      items[e.key === 'Home' ? 0 : items.length - 1]!.focus();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeMenu(true);
+    } else if (e.key === 'Enter' && items[i]?.getAttribute('aria-current') === 'page') {
+      e.preventDefault();
+      closeMenu(true);
+    } else if (e.key === 'Tab') closeMenu(false);
+  });
+  menu.addEventListener('click', (e) => {
+    if ((e.target as Element).closest('[aria-current="page"]')) closeMenu(true);
+  });
+  // Clicking or tabbing anywhere else closes it; focus leaving the switcher says so without a document listener.
+  const switcherBox = switcher.closest('.mt-shell-switcher')!;
+  switcherBox.addEventListener('focusout', (e) => {
+    if (!switcherBox.contains((e as FocusEvent).relatedTarget as Node | null)) closeMenu(false);
+  });
+
+  // Shell keys: [ and ] for the panels, ? for help (ui-conventions §5.1, §5.4).
+  function onKey(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.repeat || typing(e.target)) return;
+    // AltGr reports Ctrl+Alt on Windows, and some layouts need it for [ and ].
+    if ((e.ctrlKey || e.altKey || e.metaKey) && !e.getModifierState?.('AltGraph')) return;
+    let side: ShellSide | null = null;
+    if (e.key === '[') side = 'left';
+    else if (e.key === ']') side = 'right';
+    else if (e.key === '?' && opts.help) {
+      e.preventDefault();
+      opts.help();
+      return;
+    }
+    if (!side || !panels[side]) return;
+    e.preventDefault();
+    if (narrow()) selectTab(tab === side ? 'main' : side);
+    else setCollapsed(side, !state[side]);
+  }
+  document.addEventListener('keydown', onKey);
+
+  // Status bar.
+  let hints: readonly ShellKey[] = [];
+  function renderKeys() {
+    const all = opts.help ? [...hints, ['?', 'keys'] as const] : hints;
+    keys.replaceChildren(...all.flatMap(([k, action]) => [h('span', { class: 'mt-shell-key' }, h('kbd', { class: 'mt-shell-kbd' }, k), ` ${action}`)]));
+  }
+  renderKeys();
+  const parts = (el: HTMLElement, list: readonly (string | Node)[]) =>
+    el.replaceChildren(...list.flatMap((p, i) => (i ? [' · ', p] : [p])));
+
+  function say(text: string, error = false) {
+    message.textContent = error ? `Error: ${text}` : text;
+    message.toggleAttribute('data-error', error);
+  }
+
+  function panel(side: ShellSide): Panel {
+    const p = panels[side];
+    if (!p) throw new Error(`mountAppShell: no ${side} panel`);
+    return p;
+  }
+
+  let disposed = false;
+  const shell: AppShell = {
+    root,
+    toolbar,
+    notice,
+    main,
+    left: panels.left?.body ?? null,
+    right: panels.right?.body ?? null,
+    midi,
+    say,
+    setContext: (list) => parts(context, list),
+    setFacts: (list) => parts(facts, list),
+    setKeys(list) {
+      hints = list;
+      renderKeys();
+    },
+    setPanelTitle(side, title) {
+      const p = panel(side);
+      p.title.textContent = title;
+      p.stripText.textContent = title;
+      p.tab.textContent = title;
+      render(side);
+    },
+    collapsed: (side) => (panel(side), state[side]),
+    setCollapsed: (side, c) => setCollapsed(side, c),
+    setNavigationLocked(locked) {
+      switcher.disabled = locked;
+      if (locked) closeMenu(false);
+      for (const a of [home, ...(viewNav ? [...viewNav.querySelectorAll('a')] : [])]) {
+        if (locked) {
+          a.dataset.href = a.getAttribute('href') ?? '';
+          a.removeAttribute('href');
+          a.setAttribute('aria-disabled', 'true');
+        } else if (a.dataset.href !== undefined) {
+          a.setAttribute('href', a.dataset.href);
+          delete a.dataset.href;
+          a.removeAttribute('aria-disabled');
+        }
+      }
+    },
+    test: {
+      status: () => ({ text: message.textContent ?? '', error: message.hasAttribute('data-error') }),
+      collapsed: (side) => shell.collapsed(side),
+      setCollapsed: (side, c) => shell.setCollapsed(side, c),
+      tab: () => (narrow() ? tab : null),
+      menuOpen: isOpen,
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      document.removeEventListener('keydown', onKey);
+      mq?.removeEventListener('change', applyWidth);
+      root.remove();
+    },
+  };
+  return shell;
+}

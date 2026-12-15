@@ -22,6 +22,58 @@ The tokens load with the package. The base rules don't, because they would resty
 
 The rules sit in `@layer mt-base`, so any rule of a tool's own wins over them, whatever its order or specificity. Inside a scroll area, give the scroll container `mt-scroll` so the focus ring draws inside, where it isn't clipped. `e2e/ui-base.spec.ts` checks the computed look against DESIGN.md.
 
+## App shell (`src/shell.ts`)
+
+The frame of every tool page (DESIGN.md, App shell; ui-conventions §2): app bar, tool bar, notice slot, left panel,
+main area, right panel, status bar. The shell owns the frame and its keys; the tool fills the regions.
+
+```ts
+import { mountAppShell } from '@miditools/ui';
+
+const shell = mountAppShell(document.getElementById('app')!, {
+  tool: 'score',                                   // name, tagline and switcher entry come from TOOLS
+  main: { name: 'Score' },                         // skip link "Skip to Score", middle tab; id defaults to "main"
+  toolbar: true,                                   // leave out for a page with nothing for it
+  left: { title: 'Voices', id: 'channels' },       // ids are for the tool's own tests
+  right: { title: 'Selection', id: 'inspector' },  // wide: true for --panel-right-wide
+  views: [{ label: 'Devices', href: '/librarian/', current: true }], // tools with several pages
+  midi: true,                                      // the MIDI chip's slot (live tools)
+  help: () => overlay.open(),                      // the ? button, the ? key and the "? keys" hint
+});
+shell.toolbar!.append(transport, sep, position);   // shell.left, shell.right, shell.main, shell.midi likewise
+shell.notice.append(noticeEl);                     // takes no space while empty
+shell.say('Recorded 5 s. Transcribed 3 bars.');    // shell.say(text, true) shows "Error: text" in the accent
+shell.setContext(['Input: Demo sequencer', '3 bars', '4 staves']); // joined with " · "
+shell.setFacts(['Floor 0.005 ms']);
+shell.setKeys([['Space', 'play'], ['R', 'record']]);
+shell.setPanelTitle('right', 'Shelf');             // a panel whose content switches says which
+shell.setCollapsed('left', true);                  // shell.collapsed('left')
+shell.setNavigationLocked(true);                   // during a restore: switcher, home and view links disabled
+shell.dispose();                                   // removes the shell and its document and matchMedia listeners
+```
+
+- Regions not asked for are left out, not left empty. App bar, notice slot, main area and status bar are always there.
+- The shell is fixed to the window; only the main area and the panel bodies scroll. It needs no rule on `body` and
+  not `base.css`; its classes are all `mt-shell-…`.
+- App bar: skip link (first focusable), `Miditools` → `/`, `/`, the tool switcher (the page's `h1`; a menu of the
+  seven tools in Core §2 order and `All tools`; opens on click, Enter, Space or ↓, ↑/↓ move, Esc closes, the current
+  tool is `aria-current` and not a link), tagline, view nav, MIDI slot, `?`.
+- Panels: header with title and a collapse button at the outer edge (`‹` left, `›` right, `Hide <title>`); collapsed,
+  a `--status-h` strip with the vertical title (`Show <title>`). `[` and `]` toggle them, ignored while typing in a
+  text field, textarea, select or contenteditable, with Ctrl, Alt or Meta (AltGr allowed), and on repeat. The state
+  is kept in `localStorage` as `miditools.<tool>.panels`.
+- Below 1100px the columns are tabs (`Voices | Score | Selection`, ←/→ move) and the tagline is hidden; `[` and `]`
+  then switch to that panel's tab and back. Below 1000px the key hints are hidden.
+- `TOOLS` is the list of tools: id, name, path, one-liner.
+
+### Tests
+
+- Unit tests: `shell.test` reads and drives the shell: `status()` gives `{ text, error }` as shown, plus
+  `collapsed(side)`, `setCollapsed(side, c)`, `tab()` (null above 1100px) and `menuOpen()`.
+- Playwright: the status bar is `#status`, its message `#status-message` (`role="status"`, `data-error` on errors);
+  each panel is its `id` (default `mt-shell-left` / `mt-shell-right`) with `data-collapsed` when collapsed, and its
+  buttons are found by role and name (`Hide Voices`, `Show Voices`). `e2e/ui-shell.spec.ts` checks the geometry.
+
 ## Storage view and export reminders (`src/storage.ts`)
 
 Browser storage can be cleared, so each tool shows what it keeps and reminds the user to export (Core spec §4.7).

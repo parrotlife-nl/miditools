@@ -1,0 +1,147 @@
+/*
+ * App shell (DESIGN.md, App shell). Sizes come from the bar, panel and control tokens; every class is mt-shell-…,
+ * so loading this restyles nothing a tool already has. It needs neither base.css nor any rule on body.
+ */
+.mt-shell {
+  position: fixed; inset: 0;
+  display: flex; flex-direction: column;
+  font: var(--fs-body)/1.4 var(--font-ui); color: var(--text); background: var(--frame-0);
+  overflow: hidden;
+}
+.mt-shell-btn[hidden], .mt-shell-menu[hidden], .mt-shell-tabs[hidden] { display: none; }
+.mt-shell-spacer { flex: 1; }
+
+/* Shell's own buttons: plain, so the shell looks the same with or without base.css. */
+.mt-shell-btn {
+  font: inherit; color: var(--text); background: none; border: 1px solid transparent; border-radius: var(--r);
+  cursor: pointer; padding: 0 var(--s2); height: var(--control-h);
+}
+.mt-shell-btn:hover:not(:disabled) { border-color: var(--line); }
+.mt-shell-btn:disabled { cursor: default; color: var(--text-dim); }
+.mt-shell-btn:focus-visible, .mt-shell-home:focus-visible, .mt-shell-view:focus-visible, .mt-shell-skip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+/* App bar */
+.mt-shell-appbar {
+  position: relative; z-index: 2;
+  flex: none; box-sizing: content-box; height: var(--appbar-h);
+  display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s3);
+  background: var(--frame-1); border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.mt-shell-skip {
+  position: absolute; left: var(--s2); top: var(--s1); z-index: 3; padding: var(--s1) var(--s2);
+  background: var(--frame-2); color: var(--text); border-radius: var(--r);
+  transform: translateY(-200%);
+}
+.mt-shell-skip:focus { transform: none; }
+.mt-shell-home { color: var(--text-dim); font-size: var(--fs-label); text-decoration: none; }
+.mt-shell-home:hover[href] { color: var(--text); }
+.mt-shell-home:not([href]), .mt-shell-view:not([href]) { cursor: default; }
+.mt-shell-slash { color: var(--text-dim); }
+.mt-shell-switcher { position: relative; }
+.mt-shell-tool { margin: 0; font-size: var(--fs-title); font-weight: 600; }
+.mt-shell-switch { font-weight: 600; padding: 0 var(--s1); }
+.mt-shell-caret { margin-left: var(--s1); color: var(--text-dim); }
+.mt-shell-tagline { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; }
+.mt-shell-views { display: flex; gap: var(--s1); }
+.mt-shell-view { color: var(--text-dim); text-decoration: none; padding: var(--s1) var(--s2); border-radius: var(--r); }
+.mt-shell-view:hover[href] { color: var(--text); }
+.mt-shell-view[aria-current='page'] { color: var(--text); background: var(--frame-2); }
+.mt-shell-midi { display: flex; align-items: center; }
+.mt-shell-help { width: var(--control-h); padding: 0; border-color: var(--line); }
+
+.mt-shell-menu {
+  position: absolute; top: 100%; left: 0; margin: var(--s1) 0 0; padding: var(--s1) 0; list-style: none;
+  max-width: 360px; background: var(--frame-1); border: 1px solid var(--line); border-radius: var(--r);
+  white-space: normal; z-index: 3;
+}
+.mt-shell-menu-item {
+  display: flex; flex-direction: column; padding: var(--s1) var(--s3); color: var(--text); text-decoration: none;
+}
+.mt-shell-menu-item:hover[href], .mt-shell-menu-item:focus { background: var(--frame-2); outline: none; }
+.mt-shell-menu-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.mt-shell-menu-item[aria-current='page'] { cursor: default; }
+.mt-shell-menu-name { font-weight: 600; }
+.mt-shell-menu-line { color: var(--text-dim); font-size: var(--fs-label); }
+.mt-shell-menu-all { border-top: 1px solid var(--line); margin-top: var(--s1); }
+
+/* Tool bar: one row at 1280px and wider; below that it may wrap. */
+.mt-shell-toolbar {
+  flex: none; box-sizing: border-box; min-height: calc(var(--toolbar-h) + 1px);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: 0 var(--s3);
+  background: var(--frame-1); border-bottom: 1px solid var(--line);
+}
+
+/* Notice slot: one line under the tool bar while it holds a notice, nothing at all otherwise. */
+.mt-shell-notice {
+  flex: none; box-sizing: content-box; height: var(--notice-h); overflow: hidden;
+  background: var(--frame-1); border-bottom: 1px solid var(--line);
+}
+.mt-shell-notice:empty { display: none; }
+
+/* Tabs above the main area below 1100px. */
+.mt-shell-tabs {
+  flex: none; display: flex; gap: var(--s1); padding: var(--s1) var(--s3);
+  background: var(--frame-1); border-bottom: 1px solid var(--line);
+}
+.mt-shell-tab { color: var(--text-dim); }
+.mt-shell-tab[aria-selected='true'] { color: var(--text); background: var(--frame-2); border-color: var(--line); }
+
+/* Columns. Only the main area and the panel bodies scroll. */
+.mt-shell-body { flex: 1; min-height: 0; display: flex; }
+.mt-shell-main { flex: 1; min-width: 0; overflow: auto; background: var(--frame-0); }
+.mt-shell-main:focus { outline: none; }
+.mt-shell-panel {
+  flex: none; box-sizing: border-box; min-height: 0; display: flex; flex-direction: column;
+  background: var(--frame-1);
+}
+.mt-shell-left { width: var(--panel-left); border-right: 1px solid var(--line); }
+.mt-shell-right { width: var(--panel-right); border-left: 1px solid var(--line); }
+.mt-shell-right.mt-shell-wide { width: var(--panel-right-wide); }
+.mt-shell-panel[data-collapsed] { width: var(--status-h); }
+.mt-shell-panel[data-collapsed] > .mt-shell-panel-head,
+.mt-shell-panel[data-collapsed] > .mt-shell-panel-body { display: none; }
+.mt-shell-panel-head {
+  flex: none; display: flex; align-items: center; gap: var(--s1); padding: var(--s1) var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+.mt-shell-right > .mt-shell-panel-head { padding-left: var(--s3); }
+.mt-shell-left > .mt-shell-panel-head { padding-right: var(--s3); }
+.mt-shell-panel-title { flex: 1; margin: 0; font-size: var(--fs-title); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-shell-collapse { width: var(--control-h); padding: 0; color: var(--text-dim); }
+.mt-shell-panel-body { flex: 1; min-height: 0; overflow: auto; }
+.mt-shell-strip {
+  flex: 1; width: 100%; height: auto; padding: var(--s2) 0; border-radius: 0; color: var(--text-dim);
+  display: flex; align-items: flex-start; justify-content: center;
+}
+.mt-shell-strip:focus-visible { outline-offset: -2px; }
+.mt-shell-strip-text { writing-mode: vertical-rl; white-space: nowrap; font-size: var(--fs-label); }
+
+/* Below 1100px one column shows at a time, full width, under its tab. */
+.mt-shell[data-narrow] .mt-shell-panel { width: auto; flex: 1; border: none; }
+.mt-shell[data-narrow] .mt-shell-panel > .mt-shell-panel-head,
+.mt-shell[data-narrow] .mt-shell-strip { display: none; }
+.mt-shell[data-narrow] .mt-shell-panel > .mt-shell-panel-body { display: block; }
+.mt-shell[data-narrow]:not([data-tab='left']) .mt-shell-left,
+.mt-shell[data-narrow]:not([data-tab='right']) .mt-shell-right,
+.mt-shell[data-narrow]:not([data-tab='main']) .mt-shell-main { display: none; }
+
+/* Status bar */
+.mt-shell-status {
+  flex: none; box-sizing: content-box; height: var(--status-h);
+  display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s3);
+  font-size: var(--fs-label); background: var(--frame-1); border-top: 1px solid var(--line);
+  white-space: nowrap; overflow: hidden;
+}
+.mt-shell-context, .mt-shell-facts { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.mt-shell-message { overflow: hidden; text-overflow: ellipsis; }
+.mt-shell-message[data-error] { color: var(--accent); }
+.mt-shell-keys { display: flex; gap: var(--s3); color: var(--text-dim); }
+.mt-shell-kbd {
+  font-family: var(--font-num); font-size: var(--fs-label); color: var(--text);
+  padding: 0 var(--s1); border: 1px solid var(--line); border-radius: var(--r);
+}
+
+/* Narrow windows (DESIGN.md): the tagline goes below 1100px, the key hints below 1000px. */
+@media (max-width: 1099.98px) { .mt-shell-tagline { display: none; } }
+@media (max-width: 999.98px) { .mt-shell-keys { display: none; } }
