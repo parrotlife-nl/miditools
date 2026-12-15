@@ -208,6 +208,10 @@ test('a drop beside the drop zone stays in the page on every screen and says whe
  * (269,484,032 bytes), backed up, exported, imported again and compared. Every file stays a Blob, never read whole.
  */
 test('a card folder of 257 MiB backs up, exports, imports again and compares the same', async ({ page }, info) => {
+  // Each of the four steps reads or writes all 257 MiB: alone a step takes 1 to 4 s, but under several workstreams'
+  // verifies at once one took over the 15 s expect default. Each step gets a minute, and the test four of them plus setup.
+  const STEP = { timeout: 60_000 };
+  test.setTimeout(5 * 60_000);
   const MiB = 1048576;
   const files = new Map<string, Buffer>();
   for (let n = 1; n <= 4; n++) {
@@ -227,21 +231,21 @@ test('a card folder of 257 MiB backs up, exports, imports again and compares the
   await chooser.setFiles(dir);
   await expect(page.getByText('5 files, 257 MB in the folder you picked.')).toBeVisible();
   await page.getByRole('button', { name: 'Back up this folder' }).click();
-  await expect(page.getByRole('heading', { name: '5 files, 257 MB backed up' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: '5 files, 257 MB backed up' })).toBeFocused(STEP);
   const backedUp = Date.now();
   await page.getByRole('link', { name: 'Open in the library' }).click();
   await expect(page.getByRole('table', { name: 'Files in SAMPLES' }).getByRole('row')).toHaveCount(6); // header + 5
-  const [mtlib] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export .mtlib' }).click()]);
+  const [mtlib] = await Promise.all([page.waitForEvent('download', STEP), page.getByRole('button', { name: 'Export .mtlib' }).click()]);
   const mtlibPath = (await mtlib.path())!;
   const exported = Date.now();
   await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Library' }).click();
   await page.locator('#import').setInputFiles(mtlibPath);
   const backups = page.getByRole('table', { name: 'Backups of Any device (whole folder)' });
-  await expect(backups.getByRole('row')).toHaveCount(3);
+  await expect(backups.getByRole('row')).toHaveCount(3, STEP);
   const imported = Date.now();
   for (const box of await backups.getByRole('checkbox').all()) await box.check();
   await page.getByRole('button', { name: 'Compare the two ticked backups' }).click();
-  await expect(page.getByText('0 changed, 0 added, 0 removed, 0 not read in one, 5 the same')).toBeVisible();
+  await expect(page.getByText('0 changed, 0 added, 0 removed, 0 not read in one, 5 the same')).toBeVisible(STEP);
   const ms = (a: number, b: number) => `${((b - a) / 1000).toFixed(1)} s`;
   info.annotations.push({ type: 'timing', description: `back up ${ms(started, backedUp)}, export ${ms(backedUp, exported)}, import ${ms(exported, imported)}, all ${ms(started, Date.now())}` });
   console.log(`257 MiB card: back up ${ms(started, backedUp)}, export ${ms(backedUp, exported)}, import ${ms(exported, imported)}, all ${ms(started, Date.now())}`);
