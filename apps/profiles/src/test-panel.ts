@@ -55,7 +55,7 @@ export class TestPanel implements TestHooks {
   private drawn = '';
   private state = h('div', { class: 'test-state' });
   private fields = h('div', { class: 'fields' });
-  private hint = h('p', { class: 'dim' }, 'Choose an output to play notes and move CCs. The Play buttons and sliders then appear in the tables below.');
+  private hint = h('p', { class: 'dim' }, 'Choose an output to play notes and move CCs. The Play buttons and sliders then appear in the tables above.');
   private playBtn: HTMLButtonElement;
   private identifyBtn: HTMLButtonElement;
   private panicBtn: HTMLButtonElement;
@@ -88,7 +88,7 @@ export class TestPanel implements TestHooks {
       'section',
       { class: 'sec test', id: 'sec-test', 'aria-labelledby': 'sec-test-h' },
       h('h2', { id: 'sec-test-h', tabindex: -1 }, 'Test on the device'),
-      h('p', { class: 'dim' }, 'Play notes and move CCs on the device itself, to check this profile by ear. Choose an output, then use the Play buttons and sliders in the tables below.'),
+      h('p', { class: 'dim' }, 'Play notes and move CCs on the device itself, to check this profile by ear. Choose an output, then use the Play buttons and sliders in the tables above.'),
       this.state,
       this.fields,
       this.hint,

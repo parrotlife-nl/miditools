@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-/** The device page's provenance line and missing-section text, rendered from small hand-made profiles. */
+/** The device page's verification summary, provenance line, section order and missing-section text, rendered from small hand-made profiles. */
 import { describe, expect, test } from 'vitest';
 import { EXTENSIONS_ATTRIBUTION } from '@miditools/core';
-import type { DeviceProfile } from '@miditools/core';
-import { devicePage, midiGuideFileUrl, provenanceLine } from '../src/device';
+import type { DeviceProfile, VerificationStatus } from '@miditools/core';
+import { devicePage, midiGuideFileUrl, provenanceLine, SECTION_NAV, verificationSummaryPanel } from '../src/device';
+import { overallStatus, profileStatuses, verificationSummary } from '../src/provenance';
+import type { TestHooks } from '../src/test-panel';
 
 const PIN = { repository: 'https://github.com/pencilresearch/midi', commit: 'abc1234def', path: 'Acme/Box Two' };
 
@@ -72,5 +74,147 @@ describe('device page', () => {
 
   test('the MIDI Guide link points at the device CSV at the pinned commit', () => {
     expect(midiGuideFileUrl(PIN)).toBe('https://github.com/pencilresearch/midi/blob/abc1234def/Acme/Box%20Two.csv');
+  });
+});
+
+describe('overall status', () => {
+  test.each([
+    [[], null],
+    [['untested'], null],
+    [['hardware'], 'hardware'],
+    [['hardware', 'untested'], 'hardware'],
+    [['hardware', 'documentation'], 'documentation'],
+    [['community', 'hardware'], 'community'],
+    [['documentation', 'community', 'untested'], 'community'],
+    [['hardware', 'documentation', 'community', 'untested'], 'community'],
+  ] as [VerificationStatus[], VerificationStatus | null][])('%j → %s', (statuses, expected) => {
+    expect(overallStatus(statuses)).toBe(expected);
+  });
+
+  test('the profile feeds it as the index does: its sources, plus community for MIDI Guide rows', () => {
+    expect(profileStatuses(profile())).toEqual(['hardware', 'community']);
+    expect(profileStatuses(profile({ base: { midi_guide: null, overrides: [] } }))).toEqual(['hardware']);
+  });
+});
+
+describe('verification summary', () => {
+  const IDENTITY_DOC = { about: ['identity.sysex_model_id'], source: 'Acme Box Two manual, p. 4', status: 'documentation' as const };
+  const ENGINE_HW = { about: ['engine.cc_types'], detail: 'VCO 1 wave positions', source: 'Checked by ear on the unit', status: 'hardware' as const };
+  const STORAGE_UNTESTED = { about: ['storage'], source: 'A forum post', status: 'untested' as const };
+  const NO_GUIDE = { midi_guide: null, overrides: [] };
+
+  /** Each line as the page reads it: section, statuses, sources. */
+  const lines = (el: HTMLElement) => [...el.querySelectorAll('.vsum-list li')].map((li) => [...li.children].map((c) => c.textContent).join(' | '));
+  const overall = (el: HTMLElement) => el.querySelector('.vsum-overall')!.textContent;
+
+  test('overall is the least checked source; MIDI Guide rows make it community data', () => {
+    const p = profile({ sources: [IDENTITY_DOC, ENGINE_HW] });
+    expect(verificationSummary(p, ['identity', 'controls', 'engine', 'timing']).overall).toBe('community');
+    const el = verificationSummaryPanel(p);
+    expect(overall(el)).toBe('Overall: Community data, not checked · How this is checked');
+    expect(lines(el)).toEqual([
+      'Identity | From documentation | Acme Box Two manual, p. 4',
+      'Voices | Nothing yet',
+      'CCs and NRPNs | Community data, not checked | MIDI Guide',
+      'Note map | Nothing yet',
+      'Programs | Nothing yet',
+      'Engine | Checked on hardware | Checked by ear on the unit',
+      'Sequencer | Nothing yet',
+      'Storage | Nothing yet',
+      'Timing | Nothing yet',
+    ]);
+  });
+
+  test('untested sources and sections without a source keep their own chips but do not set the overall status', () => {
+    const p = profile({ base: NO_GUIDE, controls: [], storage: { routes: [] }, sources: [ENGINE_HW, STORAGE_UNTESTED] });
+    const el = verificationSummaryPanel(p);
+    expect(overall(el)).toBe('Overall: Checked on hardware · How this is checked');
+    const l = lines(el);
+    expect(l[0]).toBe('Identity | No source given | Miditools extension');
+    expect(l[7]).toBe('Storage | Untested | A forum post');
+  });
+
+  test('a device with only untested sources has no overall status: it says no source is given', () => {
+    const p = profile({ base: NO_GUIDE, controls: [], engine: undefined, storage: { routes: [] }, sources: [STORAGE_UNTESTED] });
+    expect(verificationSummary(p, ['identity', 'storage']).overall).toBeNull();
+    expect(overall(verificationSummaryPanel(p))).toBe('Overall: No source given · How this is checked');
+  });
+
+  test('a section with sources of different strength lists each status, strongest first, and every source once', () => {
+    const p = profile({ sources: [IDENTITY_DOC, { about: ['engine'], source: 'Acme Box Two manual, p. 4', status: 'documentation' }, ENGINE_HW] });
+    const engine = lines(verificationSummaryPanel(p))[5];
+    expect(engine).toBe('Engine | Checked on hardware | From documentation | Acme Box Two manual, p. 4; Checked by ear on the unit');
+  });
+
+  test('a My device: its own data is untested where no source speaks, MIDI Guide rows are community', () => {
+    const p = profile({
+      sources: [{ about: ['engine'], source: 'My ears', status: 'hardware' }],
+      base: { midi_guide: PIN, overrides: [] },
+      attribution: [],
+    });
+    const el = verificationSummaryPanel(p, true);
+    expect(overall(el)).toBe('Overall: Community data, not checked · How this is checked');
+    expect(lines(el)).toEqual([
+      'Identity | Untested | My device',
+      'Voices | Nothing yet',
+      'CCs and NRPNs | Community data, not checked | My device',
+      'Note map | Nothing yet',
+      'Programs | Nothing yet',
+      'Engine | Checked on hardware | My ears',
+      'Sequencer | Nothing yet',
+      'Storage | Nothing yet',
+      'Timing | Nothing yet',
+    ]);
+  });
+});
+
+describe('device page order', () => {
+  const part = (id: string) => {
+    const el = document.createElement('section');
+    el.id = `sec-${id}`;
+    return el;
+  };
+
+  test('summary under the title, then the data sections, Sources and Notes; Test on the device and the SysEx sandbox before Contribute', () => {
+    const test: TestHooks = { section: part('test'), play: () => undefined, control: () => undefined, bind: () => undefined };
+    const page = devicePage(profile(), { test, sandbox: { section: part('sandbox') }, contribute: part('contribute') });
+    const order = [...page.children].map((c) => c.id || c.getAttribute('aria-label') || c.tagName.toLowerCase());
+    expect(order).toEqual([
+      'header',
+      'Verification summary',
+      'sec-identity',
+      'sec-voices',
+      'sec-controls',
+      'sec-triggers',
+      'sec-programs',
+      'sec-engine',
+      'sec-sequencer',
+      'sec-storage',
+      'sec-timing',
+      'sec-sources',
+      'sec-notes',
+      'sec-test',
+      'sec-sandbox',
+      'sec-contribute',
+    ]);
+  });
+
+  test('the section nav follows the page', () => {
+    expect(SECTION_NAV.map(([, label]) => label)).toEqual([
+      'Identity',
+      'Voices',
+      'CCs and NRPNs',
+      'Note map',
+      'Programs',
+      'Engine',
+      'Sequencer',
+      'Storage',
+      'Timing',
+      'Sources',
+      'Notes',
+      'Test on the device',
+      'SysEx sandbox',
+      'Contribute',
+    ]);
   });
 });
