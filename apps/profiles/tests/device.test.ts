@@ -3,7 +3,7 @@
 import { describe, expect, test } from 'vitest';
 import { EXTENSIONS_ATTRIBUTION } from '@miditools/core';
 import type { DeviceProfile, VerificationStatus } from '@miditools/core';
-import { devicePage, midiGuideFileUrl, provenanceLine, SECTION_NAV, verificationSummaryPanel } from '../src/device';
+import { devicePage, listStatusChip, midiGuideFileUrl, provenanceLine, SECTION_NAV, STATUS_LEGEND, verificationSummaryPanel } from '../src/device';
 import { overallStatus, profileStatuses, verificationSummary } from '../src/provenance';
 import type { TestHooks } from '../src/test-panel';
 
@@ -216,5 +216,34 @@ describe('device page order', () => {
       'SysEx sandbox',
       'Contribute',
     ]);
+  });
+});
+
+describe('the list: one status chip per device and its legend', () => {
+  // Hand-made index entries; only `verification` matters to the chip.
+  const chip = (verification?: VerificationStatus[]) => {
+    const el = listStatusChip(verification ? { verification } : {});
+    return [el.textContent, el.dataset.status, el.classList.contains('weak')];
+  };
+
+  test('each status alone gives its own chip', () => {
+    expect(chip(['hardware'])).toEqual(['Checked on hardware', 'hardware', false]);
+    expect(chip(['documentation'])).toEqual(['From documentation', 'documentation', false]);
+    expect(chip(['community'])).toEqual(['Community data, not checked', 'community', true]);
+  });
+
+  test('untested only, or no status at all, gives No source given', () => {
+    expect(chip(['untested'])).toEqual(['No source given', 'none', true]);
+    expect(chip([])).toEqual(['No source given', 'none', true]);
+    expect(chip()).toEqual(['No source given', 'none', true]);
+  });
+
+  test('a MIDI Guide device with documented and hardware-checked extension facts is community data', () => {
+    expect(chip(['hardware', 'documentation', 'community', 'untested'])).toEqual(['Community data, not checked', 'community', true]);
+    expect(chip(['hardware', 'documentation', 'untested'])).toEqual(['From documentation', 'documentation', false]);
+  });
+
+  test('the legend says what the checked statuses mean', () => {
+    expect(STATUS_LEGEND).toBe('Checked on hardware: someone played it on the device. From documentation: taken from the maker’s manual. Community data: from MIDI Guide, not checked yet.');
   });
 });

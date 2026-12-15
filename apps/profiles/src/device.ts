@@ -1,9 +1,9 @@
 /** The Device page (Profiles proposal §7): every section of one resolved profile, each with its origin and status. */
 import { drumVoices, GENERAL_MIDI_ID } from '@miditools/core';
-import type { DeviceProfile, FileStorageRecipe, MidiGuideControl, MidiGuidePin, ProfileEngine, StorageRoute, SysexStorageRecipe, VerificationStatus } from '@miditools/core';
+import type { DeviceProfile, FileStorageRecipe, MidiGuideControl, MidiGuidePin, ProfileEngine, ProfileIndexEntry, StorageRoute, SysexStorageRecipe, VerificationStatus } from '@miditools/core';
 import { h, noteName as pitchName } from '@miditools/ui';
 import { controlAddress, deviceName, controlGroups, controlRange, hexBytes, isWeakStatus, STATUS_LABEL, triggerGroups, triggerNotes, TYPE_LABEL } from './model';
-import { ORIGIN_LABEL, sectionHasData, sectionProvenance, sourceAbout, verificationSummary, type ProfileSection } from './provenance';
+import { ORIGIN_LABEL, overallStatus, sectionHasData, sectionProvenance, sourceAbout, verificationSummary, type ProfileSection } from './provenance';
 import type { RowsOrigin } from './mine';
 import type { TestHooks } from './test-panel';
 import { controlSpec, melodicTestNote, triggerNote } from './tester';
@@ -16,6 +16,15 @@ export function statusBadge(s: VerificationStatus): HTMLElement {
 
 /** The chip for facts, or a device, that no source speaks about. */
 export const noSourceBadge = (): HTMLElement => h('span', { class: 'status weak', 'data-status': 'none' }, 'No source given');
+
+/** What the checked statuses mean, as the list's legend and the Sources section say it. */
+export const STATUS_LEGEND = 'Checked on hardware: someone played it on the device. From documentation: taken from the maker’s manual. Community data: from MIDI Guide, not checked yet.';
+
+/** A device's one chip in the list: its overall status, as its page's summary shows it, so the two always agree. */
+export function listStatusChip(e: Pick<ProfileIndexEntry, 'verification'>): HTMLElement {
+  const s = overallStatus(e.verification ?? []);
+  return s ? statusBadge(s) : noSourceBadge();
+}
 
 /**
  * Under a section title: where the facts come from and how far they are checked, then each source that speaks about
@@ -434,7 +443,7 @@ function sources(p: DeviceProfile, mine?: MinePage): HTMLElement {
     h(
       'div',
       { class: 'legend' },
-      h('p', {}, 'Checked on hardware: someone played it on the device. From documentation: taken from the maker’s manual. Community data: from MIDI Guide, not checked yet.'),
+      h('p', {}, STATUS_LEGEND),
       h('p', {}, 'Untested: nobody has checked it against a manual or the device yet. The overall status at the top is the least checked of these three; untested facts are marked where they stand and don’t set it.'),
     ),
     p.sources.length

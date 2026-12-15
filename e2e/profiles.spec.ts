@@ -1,11 +1,27 @@
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 test('browse, search, open a device and read where its facts come from', async ({ page }) => {
   await page.goto('/profiles/');
   await expect(page).toHaveTitle('Profiles · Miditools');
   const devices = page.getByRole('table', { name: 'Devices' });
   await expect(devices.getByRole('link', { name: 'General MIDI Level 1' })).toBeVisible();
+
+  // One chip per device: the least checked of its statuses, untested left out (ui-conventions §8.7 #1, #3). Worked out
+  // here from the pinned files: a source's own status, and community data for a device with a MIDI Guide CSV.
+  await expect(page.locator('.list > .legend')).toHaveText(
+    'Checked on hardware: someone played it on the device. From documentation: taken from the maker’s manual. Community data: from MIDI Guide, not checked yet.',
+  );
+  const label: Record<string, string> = { hardware: 'Checked on hardware', documentation: 'From documentation', community: 'Community data, not checked' };
+  const overall = (statuses: string[]) => ['community', 'documentation', 'hardware'].find((s) => statuses.includes(s));
+  const gm = JSON.parse(readFileSync('profiles/general-midi/general-midi.json', 'utf8')) as { sources: { status: string }[] };
+  const tr8s = JSON.parse(readFileSync('profiles/extensions/Roland/TR-8S.mtdevice', 'utf8')) as { sources: { status: string }[] };
+  const gmChip = label[overall(gm.sources.map((s) => s.status))!];
+  const tr8sChip = label[overall([...tr8s.sources.map((s) => s.status), ...(existsSync('profiles/midi-guide/Roland/TR-8S.csv') ? ['community'] : [])])!];
+  expect([gmChip, tr8sChip]).toEqual(['From documentation', 'Community data, not checked']);
+  const chips = (name: string) => devices.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) }).locator('td.stat .status');
+  await expect(chips('General MIDI Level 1')).toHaveText([gmChip]);
+  await expect(chips('Roland TR-8S')).toHaveText([tr8sChip]);
 
   await page.getByRole('searchbox', { name: 'Search' }).fill('tr8s');
   await expect(devices.getByRole('row')).toHaveCount(2); // header + TR-8S
