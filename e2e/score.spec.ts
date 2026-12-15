@@ -19,7 +19,7 @@ test('records the demo sequencer and engraves it', async ({ page }) => {
   // Two full bars give the transcription enough notes; the position readout (bar:beat) says when they are in.
   await expect(page.getByLabel('Position (bar:beat)')).toHaveText(/^([3-9]|\d{2,}):/, { timeout: 20_000 });
   await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(page.locator('#status')).toContainText(/Recorded .*Transcribed [1-9]\d* bars/);
+  await expect(page.locator('#status-message')).toContainText(/Recorded .*Transcribed [1-9]\d* bars/);
   await expectNotation(page);
 });
 
@@ -61,7 +61,7 @@ test('a take without clock gets its tempo and bar 1 from the notes, once the use
 test('opens a MIDI file and engraves it', async ({ page }) => {
   await page.goto('/score/');
   await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
-  await expect(page.locator('#status')).toContainText('Opened bassline.mid');
+  await expect(page.locator('#status-message')).toContainText('Opened bassline.mid');
   await expectNotation(page);
   // The shared base CSS draws the primary button bold (DESIGN.md, Buttons); Score's own rules don't reset it.
   await page.getByRole('button', { name: 'Export', exact: true }).click();
@@ -220,7 +220,7 @@ test('two voices on a staff: the lower voice is selected and edited, and notes m
   await expect(inspector).toContainText('B3, whole');
   // The upper voice is busy over the whole bar.
   await page.keyboard.press('v');
-  await expect(page.locator('#status')).toContainText('The upper voice already has a note there.');
+  await expect(page.locator('#status-message')).toContainText('The upper voice already has a note there.');
   // In bar 2, the second quarter goes down to a new lower voice, and comes back with undo.
   await bar(1).locator('g.note').nth(1).dispatchEvent('click');
   await expect(inspector).toContainText('B4, quarter');
@@ -236,16 +236,16 @@ test('the shared shelf: put the score on it, open it back, delete the saved proj
   await page.goto('/score/');
   await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
   await expectNotation(page);
-  await page.getByRole('button', { name: 'Export' }).click();
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
   await page.getByRole('button', { name: 'Put on shelf' }).click();
-  await expect(page.locator('#status')).toContainText('"bassline" is on the shelf');
+  await expect(page.locator('#status-message')).toContainText('"bassline" is on the shelf');
 
   await page.getByRole('button', { name: 'Shelf', exact: true }).click();
   const shelf = page.getByLabel('Shared shelf');
   await expect(shelf.locator('.mt-shelf-row', { hasText: 'bassline' })).toContainText('Score');
   page.once('dialog', (d) => void d.accept());
   await shelf.getByRole('button', { name: 'Open bassline' }).click();
-  await expect(page.locator('#status')).toContainText('Opened bassline');
+  await expect(page.locator('#status-message')).toContainText('Opened bassline');
   await expectNotation(page);
 
   // The auto-saved project shows in Score's storage view (the open panel follows each save) and can be deleted there,
@@ -254,7 +254,7 @@ test('the shared shelf: put the score on it, open it back, delete the saved proj
   await expect(page.locator('.mt-storage-row[data-ns="score"]')).toBeVisible();
   await page.getByRole('button', { name: 'Delete your Score projects…' }).click();
   await page.getByRole('button', { name: 'Delete your Score projects now' }).click();
-  await expect(page.locator('#status')).toContainText('Deleted the saved project');
+  await expect(page.locator('#status-message')).toContainText('Deleted the saved project');
   await expect(page.locator('.mt-storage-row[data-ns="score"]')).toHaveCount(0);
 });
 
@@ -262,16 +262,16 @@ test('a score saved as MusicXML opens again as notation', async ({ page }) => {
   await page.goto('/score/');
   await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
   await expectNotation(page);
-  await page.getByRole('button', { name: 'Export' }).click();
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save MusicXML' }).click()]);
   const xml = await (await dl.createReadStream()).toArray();
   page.once('dialog', (d) => void d.accept());
   await page.locator('input[type=file]').setInputFiles({ name: 'bassline.musicxml', mimeType: 'application/xml', buffer: Buffer.concat(xml) });
-  await expect(page.locator('#status')).toContainText(/Opened bassline\.musicxml: 1 part, \d+ bars/);
+  await expect(page.locator('#status-message')).toContainText(/Opened bassline\.musicxml: 1 part, \d+ bars/);
   await expectNotation(page);
   // No recording behind it: nothing to re-transcribe, and "as played" is the notated score.
   await expect(page.locator('#inspector').getByText('Grid', { exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Export' }).click();
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
   await expect(page.getByRole('button', { name: 'As played' })).toBeEnabled();
 });
 
@@ -353,7 +353,7 @@ test('opening MusicXML says what the score keeps as written or leaves out', asyn
     .replace('<measure number="2">', '<measure number="2">\n      <print new-system="yes"/>')
     .replace('<type>quarter</type><staff>1</staff></note>', '<type>quarter</type><staff>1</staff><lyric><text>la</text></lyric></note>');
   await page.locator('input[type=file]').setInputFiles({ name: 'hand.musicxml', mimeType: 'application/xml', buffer: Buffer.from(xml) });
-  await expect(page.locator('#status')).toContainText('Opened hand.musicxml: 1 part, 2 bars. Kept but not editable: 1 lyric line. Not imported: 1 layout instruction.');
+  await expect(page.locator('#status-message')).toContainText('Opened hand.musicxml: 1 part, 2 bars. Kept but not editable: 1 lyric line. Not imported: 1 layout instruction.');
   await expectNotation(page);
 });
 
@@ -376,4 +376,59 @@ test('a voice’s device gives its drum sounds their names (§5.2)', async ({ pa
   await expect(names).toHaveCount(expected.length);
   for (const [i, name] of expected.entries()) await expect(names.nth(i)).toHaveValue(name);
   await expectNotation(page);
+});
+
+type ShellHook = { status(): { text: string; error: boolean }; collapsed(side: 'left' | 'right'): boolean; tab(): string | null };
+// The shell's supported test hook (packages/ui README, App shell, Tests), reached through Score's window.miditools.
+type WithShell = { miditools: { shell: { test: ShellHook } } };
+
+test('Score sits in the shared shell: tool switcher, [ and ] panels, status message, About & licences', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/score/');
+  // App bar: Miditools / Score, the switcher a menu button that lists Score as the current tool.
+  await expect(page.getByRole('link', { name: 'Miditools', exact: true })).toHaveAttribute('href', '/');
+  const switcher = page.getByRole('button', { name: 'Score', exact: true });
+  await expect(switcher).toHaveAttribute('aria-haspopup', 'menu');
+  await switcher.click();
+  await expect(page.getByRole('menu', { name: 'Miditools tools' }).locator('[aria-current="page"]')).toContainText('Score');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu', { name: 'Miditools tools' })).toBeHidden();
+
+  // [ hides Voices, ] the right panel; the panels keep their ids.
+  await page.locator('#main').focus();
+  await page.keyboard.press('[');
+  await expect(page.locator('#channels')).toHaveAttribute('data-collapsed', '');
+  await expect(page.getByRole('button', { name: 'Show Voices' })).toBeVisible();
+  await page.keyboard.press(']');
+  await expect(page.locator('#inspector')).toHaveAttribute('data-collapsed', '');
+  expect(await page.evaluate(() => {
+    const t = (window as unknown as WithShell).miditools.shell.test;
+    return [t.collapsed('left'), t.collapsed('right')];
+  })).toEqual([true, true]);
+  await page.keyboard.press('[');
+  await expect(page.locator('#channels')).not.toHaveAttribute('data-collapsed');
+
+  // Score's messages go to the shell's status message: Space with nothing to play is an error.
+  await page.keyboard.press(' ');
+  await expect(page.locator('#status-message')).toHaveText('Error: Nothing to play yet.');
+  await expect(page.locator('#status-message')).toHaveAttribute('data-error', '');
+  expect(await page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.status())).toEqual({ text: 'Error: Nothing to play yet.', error: true });
+  await expect(page.locator('#status')).toContainText('Input: no input');
+
+  // The About & licences fact opens the About view, showing the hidden right panel, whose title follows.
+  await page.locator('#status').getByRole('button', { name: 'About & licences' }).click();
+  await expect(page.locator('#inspector')).not.toHaveAttribute('data-collapsed');
+  await expect(page.locator('#inspector').getByRole('heading', { name: 'About', exact: true })).toBeVisible();
+  await expect(page.locator('#inspector')).toContainText('About Miditools Score');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#inspector').getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+});
+
+test('below 1100px the columns are the tabs Voices | Score | Settings', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto('/score/');
+  await expect(page.getByRole('tablist', { name: 'Panels' }).getByRole('tab')).toHaveText(['Voices', 'Score', 'Settings']);
+  await page.locator('#main').focus();
+  await page.keyboard.press('[');
+  expect(await page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.tab())).toBe('left');
 });
