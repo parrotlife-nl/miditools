@@ -13,7 +13,7 @@ const BODY = `
   <button class="btn small" id="small">Delete…</button>
   <button class="btn" id="pressed" aria-pressed="true">Loop</button>
   <button class="btn tbtn rec" id="rec" aria-pressed="true" aria-label="Record"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg></button>
-  <div class="seg" role="group" aria-label="View" id="seg"><button aria-pressed="true">Paper</button><button aria-pressed="false">Roll</button><button aria-pressed="false">Both</button></div>
+  <div class="seg" role="group" aria-label="View" id="seg"><button aria-pressed="false">Paper</button><button aria-pressed="true">Roll</button><button aria-pressed="false">Both</button></div>
   <span class="chip" id="chip">Ch 1 <button aria-label="Remove Ch 1">×</button></span>
   <span class="badge" id="badge">ok</span><span class="badge warn" id="warn">late</span>
   <div class="verdict" data-verdict="loose" id="verdict">Loose<span class="stat" id="stat">±9.1 ms</span></div>
@@ -80,18 +80,28 @@ test.describe('ui base CSS', () => {
     expect(await style(page, '#small', ['height'])).toEqual({ height: '22px' });
     expect(await style(page, '#pressed', ['background-color', 'border-top-color'])).toEqual({ 'background-color': 'rgb(56, 60, 66)', 'border-top-color': 'rgb(230, 231, 233)' });
     expect(await style(page, '#rec', ['width', 'height', 'background-color'])).toEqual({ width: '36px', height: '32px', 'background-color': 'rgb(229, 72, 77)' });
+    expect(await style(page, '#rec svg', ['width', 'height'])).toEqual({ width: '16px', height: '16px' });
     // Segments share borders: only the first has a left border, and the ends carry the radius.
     const seg = await page.locator('#seg button').evaluateAll((bs) =>
       bs.map((b) => {
         const cs = getComputedStyle(b);
-        return [cs.borderLeftWidth, cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.backgroundColor];
+        const sides = [cs.borderTopColor, cs.borderRightColor, cs.borderBottomColor, cs.borderLeftColor];
+        return [cs.marginLeft, cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.backgroundColor, new Set(sides).size === 1 ? sides[0] : sides];
       }),
     );
+    // Shared borders: each segment after the first overlaps the one before by 1px. The pressed middle one has the
+    // --line fill and a --text border on all four sides.
     expect(seg).toEqual([
-      ['1px', '3px', '0px', 'rgb(56, 60, 66)'],
-      ['0px', '0px', '0px', 'rgb(42, 45, 49)'],
-      ['0px', '0px', '3px', 'rgb(42, 45, 49)'],
+      ['0px', '3px', '0px', 'rgb(42, 45, 49)', 'rgb(56, 60, 66)'],
+      ['-1px', '0px', '0px', 'rgb(56, 60, 66)', 'rgb(230, 231, 233)'],
+      ['-1px', '0px', '3px', 'rgb(42, 45, 49)', 'rgb(56, 60, 66)'],
     ]);
+    // Its left border is drawn over the first segment's right border, not under it.
+    const [first, pressed] = await page.locator('#seg button').evaluateAll((bs) => bs.slice(0, 2).map((b) => b.getBoundingClientRect().right));
+    const edge = await page.locator('#seg button').nth(1).boundingBox();
+    expect(Math.round(edge!.x)).toBe(Math.round(first!) - 1);
+    expect(pressed).toBeGreaterThan(first!);
+    expect(await page.locator('#seg button').nth(1).evaluate((b) => document.elementFromPoint(b.getBoundingClientRect().left + 0.5, b.getBoundingClientRect().top + 5) === b)).toBe(true);
     expect(await style(page, '#chip', ['height', 'background-color'])).toEqual({ height: '20px', 'background-color': 'rgb(42, 45, 49)' });
     expect(await style(page, '#badge', ['border-top-width', 'border-top-color', 'font-size'])).toEqual({ 'border-top-width': '1px', 'border-top-color': 'rgb(56, 60, 66)', 'font-size': '12px' });
     expect(await style(page, '#warn', ['border-top-color'])).toEqual({ 'border-top-color': 'rgb(229, 72, 77)' });

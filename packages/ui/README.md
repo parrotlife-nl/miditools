@@ -9,7 +9,7 @@ Shared UI pieces (Core spec §3): design tokens (`tokens.css`, loaded by importi
 The shared controls' look from DESIGN.md, Components:
 - focus ring;
 - `.btn`, with `.primary`, `.write`, `.small` and `[aria-pressed="true"]`;
-- `.tbtn` (a transport button; `.tbtn.rec[aria-pressed="true"]` is filled with the accent);
+- `.btn.tbtn` (a transport button; `.btn.tbtn.rec[aria-pressed="true"]` is filled with the accent);
 - `.seg`, a `role="group"` holding buttons with `aria-pressed`;
 - `.chip`, with an optional `×` button inside;
 - `.badge` and `.badge.warn`;

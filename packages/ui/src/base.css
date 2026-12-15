@@ -32,7 +32,7 @@
 
   /* Transport only. Record, armed or running, is filled with the accent. */
   .tbtn { width: 36px; height: 32px; padding: 0; }
-  .tbtn svg { width: 14px; height: 14px; fill: currentColor; }
+  .tbtn svg { width: var(--s4); height: var(--s4); fill: currentColor; }
   .tbtn.rec[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); }
 
   .seg { display: inline-flex; }
@@ -41,12 +41,13 @@
     font: inherit; font-size: var(--fs-label); color: var(--text-dim);
     background: var(--frame-2); border: 1px solid var(--line); border-radius: 0; cursor: pointer;
   }
-  .seg > button + button { border-left: none; }
+  /* Neighbours overlap by their 1px border, so a pressed one can show its whole border above the others. */
+  .seg > button + button { margin-left: -1px; }
   .seg > button:first-child { border-radius: var(--r) 0 0 var(--r); }
   .seg > button:last-child { border-radius: 0 var(--r) var(--r) 0; }
   .seg > button:only-child { border-radius: var(--r); }
   .seg > button:hover:not(:disabled) { color: var(--text); }
-  .seg > button[aria-pressed='true'] { background: var(--line); color: var(--text); }
+  .seg > button[aria-pressed='true'] { position: relative; background: var(--line); border-color: var(--text); color: var(--text); }
 
   .chip {
     display: inline-flex; align-items: center; gap: var(--s1);
