@@ -265,8 +265,8 @@ export class SandboxPanel {
                 ? h(
                     'span',
                     { class: 'sim-note' },
-                    ` Simulated data: the simulated device answers this profile’s recipes with made-up items (zeros, named ${simulatedName(0)} to ${simulatedName(SIMULATED_SLOTS - 1)} where a recipe has a name), not anything read from a real device.`,
-                    profileDeviceId(this.p) === null ? ` This profile gives no device id, so the simulated device answers to device id ${hex2(SIMULATED_DEVICE_ID)}, core’s simulated default.` : '',
+                    ` Demo data: the demo device answers this profile’s recipes with made-up items (zeros, named ${simulatedName(0)} to ${simulatedName(SIMULATED_SLOTS - 1)} where a recipe has a name), not anything read from a real device.`,
+                    profileDeviceId(this.p) === null ? ` This profile gives no device id, so the demo device answers to device id ${hex2(SIMULATED_DEVICE_ID)}, core’s simulated default.` : '',
                   )
                 : null,
             )

@@ -192,7 +192,11 @@ test('only Use MIDI devices asks for MIDI permission; opening Inputs and the dem
   await page.goto('/analyzer/');
   const list = page.getByRole('group', { name: 'MIDI inputs' });
   await page.locator('summary', { hasText: 'Inputs' }).click();
-  await page.getByLabel('Demo sequencer (simulated)').check();
+  // Ticking from the keyboard: the list is rebuilt, and focus stays on the same checkbox.
+  await page.getByLabel('Demo sequencer (simulated)').focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByLabel('Demo sequencer (simulated)')).toBeChecked();
+  await expect(page.getByLabel('Demo sequencer (simulated)')).toBeFocused();
   await page.getByRole('button', { name: 'Record' }).click();
   await expect(page.getByLabel('Position (bar:beat)')).toHaveText(/^\d+:[1-4]$/, { timeout: 15_000 });
   await expect(list.getByRole('button', { name: 'Use MIDI devices' })).toBeVisible();
