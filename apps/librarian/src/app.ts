@@ -23,8 +23,8 @@ import { folderSection, guardWindowDrops, STRAY_DROP_TEXT } from './folder-open'
 import { hasFilesRoute } from './layout';
 import { state, type Ctx, type Device } from './common';
 
-const DEMO_NAME = 'Miditools Demo synth (simulated)';
-const DEMO_FM_NAME = 'Miditools Demo FM (simulated)';
+const DEMO_NAME = 'Demo synth (simulated)';
+const DEMO_FM_NAME = 'Demo FM (simulated)';
 /** Byte 3 of the demo synth's dump request (F0 7D dev 11 bank slot F7). */
 const DEMO_DUMP_REQUEST = 0x11;
 /** Long enough for any test, short enough for a browser timer (which overflows past 2^31 - 1 ms). */
@@ -182,7 +182,7 @@ export class App {
       this.hub.onStatusChange(() => this.portsChanged()),
       this.hub.onStateChange(() => this.portsChanged()),
     );
-    this.top.replaceChildren(h('a', { class: 'brand', href: '#/' }, 'Librarian'), h('span', { class: 'dim' }, 'Back up what is stored in your devices'), nav);
+    this.top.replaceChildren(h('a', { class: 'brand', href: '#/' }, 'Librarian'), h('span', { class: 'dim' }, 'Back up and restore what is stored in devices'), nav);
     this.top.addEventListener('click', this.onTopClick);
     window.addEventListener('hashchange', this.onHash);
     this.unguardDrops = guardWindowDrops(window, () => this.status(STRAY_DROP_TEXT));

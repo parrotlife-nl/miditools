@@ -7,7 +7,7 @@ const nav = (page: Page, name: string) => page.getByRole('navigation', { name: '
 
 type Hooks = { miditools: { demoEdit(b: number, s: number, n: string): void; demoFmReceived(): number[][]; demoHoldAfter(n: number): void; demoRelease(): void; demoFmPaceMs(ms: number): void } };
 
-async function openDemo(page: Page, name = 'Miditools Demo synth (simulated)') {
+async function openDemo(page: Page, name = 'Demo synth (simulated)') {
   await page.goto(URL);
   await page.getByRole('link', { name: `Open ${name}` }).click();
 }
@@ -25,7 +25,7 @@ test('restore the one changed program from a backup: dry run, safety backup, wri
 
   await page.getByRole('button', { name: 'Restore…' }).click();
   await page.getByRole('region', { name: 'Restore from a backup' }).getByRole('link').first().click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Restore · Miditools Demo synth (simulated)' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Restore · Demo synth (simulated)' })).toBeVisible();
   // Every program of the backup is offered, all ticked, each into its own slot.
   const pick = page.getByRole('table', { name: 'Sounds to restore' });
   await expect(pick.getByRole('row')).toHaveCount(65);
@@ -61,7 +61,7 @@ test('restore the one changed program from a backup: dry run, safety backup, wri
 
   // The device holds "Dark Pad" in A03 again.
   await nav(page, 'Devices');
-  await page.getByRole('link', { name: 'Open Miditools Demo synth (simulated)' }).click();
+  await page.getByRole('link', { name: 'Open Demo synth (simulated)' }).click();
   await backUpEverything(page);
   await expect(page.locator('label.slot[data-slot="A03"]')).toContainText('Dark Pad');
 });
@@ -90,7 +90,7 @@ for (const end of ['release', 'stop'] as const) {
     await expect(library).toHaveAttribute('aria-disabled', 'true');
     await library.click({ force: true });
     await expect(page.locator('#status')).toContainText('A restore is running: stop it first.');
-    await expect(page.getByRole('heading', { level: 1, name: 'Restore · Miditools Demo synth (simulated)' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Restore · Demo synth (simulated)' })).toBeVisible();
     // Typing another address, or going back, is undone the same way.
     const here = await page.evaluate(() => location.hash);
     await page.evaluate(() => (location.hash = '#/library'));
@@ -146,7 +146,7 @@ test('the export reminder’s Not now holds for the rest of the session', async 
   await expect(page.locator('.mt-storage-row[data-ns="librarian"]')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Not now' })).toHaveCount(0);
   await nav(page, 'Devices');
-  await page.getByRole('link', { name: 'Open Miditools Demo synth (simulated)' }).click();
+  await page.getByRole('link', { name: 'Open Demo synth (simulated)' }).click();
   await backUpEverything(page);
   await nav(page, 'Library');
   await expect(page.locator('.mt-storage-row[data-ns="librarian"]')).toBeVisible();
@@ -174,9 +174,9 @@ function bank(): number[] {
 
 test('load a DX7 bank into the receive-only demo device: checked, sent as is, nothing read back, kept in the library', async ({ page }) => {
   await page.goto(URL);
-  const row = page.getByRole('table', { name: 'Devices' }).getByRole('row').filter({ hasText: 'Miditools Demo FM (simulated)' });
+  const row = page.getByRole('table', { name: 'Devices' }).getByRole('row').filter({ hasText: 'Demo FM (simulated)' });
   await expect(row).toContainText('Nothing: it only receives sounds');
-  await row.getByRole('link', { name: 'Open Miditools Demo FM (simulated)' }).click();
+  await row.getByRole('link', { name: 'Open Demo FM (simulated)' }).click();
   await expect(page.getByRole('heading', { name: 'Nothing is read back from this device' })).toBeVisible();
 
   // A damaged bank is refused before anything is sent.
@@ -218,7 +218,7 @@ test('load a DX7 bank into the receive-only demo device: checked, sent as is, no
 
 test('a running send can’t be left either; Stop says what was sent', async ({ page }) => {
   await page.goto(URL);
-  await page.getByRole('link', { name: 'Open Miditools Demo FM (simulated)' }).click();
+  await page.getByRole('link', { name: 'Open Demo FM (simulated)' }).click();
   const sendBank = async () => {
     await page.getByRole('checkbox', { name: /recipe has not been checked on hardware/ }).check();
     await page.getByRole('button', { name: 'Send the bank to the Demo FM' }).click();
@@ -239,7 +239,7 @@ test('a running send can’t be left either; Stop says what was sent', async ({ 
   const here = await page.evaluate(() => location.hash);
   await page.evaluate(() => (location.hash = '#/library'));
   await expect.poll(() => page.evaluate(() => location.hash)).toBe(here);
-  await expect(page.getByRole('heading', { level: 1, name: 'Miditools Demo FM (simulated)' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Demo FM (simulated)' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect(page.getByRole('heading', { name: 'Sending stopped' })).toBeFocused();
