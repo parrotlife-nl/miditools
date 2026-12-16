@@ -1378,10 +1378,11 @@ export class App {
 
   private toggleSide(s: Side) {
     this.setSide(this.side === s ? 'inspect' : s);
-    // A view opened from the tool bar or the status bar must be seen: the panel opens, or below 1100px its tab comes forward.
-    if (this.side !== 'inspect') this.shell.reveal('right');
     this.renderTransport();
     this.renderInspector();
+    // A view opened from the tool bar or the status bar must be seen: the panel opens, or below 1100px its tab comes
+    // forward. After filling it, so focus moves into its new content.
+    if (this.side !== 'inspect') this.shell.reveal('right');
     // Only on opening: a refresh on every re-render would pull focus while a delete is being confirmed.
     if (this.side === 'shelf') {
       void this.storageView?.refresh();
