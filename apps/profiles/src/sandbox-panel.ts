@@ -128,8 +128,8 @@ function messageBlock(i: number, of: number, reply: TimedSysex, gap: number, bud
       { class: 'msg-head' },
       h('span', { class: 'msg-n' }, `Message ${i + 1}`),
       h('span', { class: 'dim num' }, `${reply.data.length} bytes · ${when}`),
-      check ? h('span', { class: `status${check.match ? '' : ' chip'}`, 'data-match': check.match ? 'yes' : 'no' }, check.match ? 'Fits the response' : `Differs at byte ${check.mismatchAt}`) : null,
-      check?.checksum !== undefined ? h('span', { class: `status${check.checksum ? '' : ' chip'}`, 'data-checksum': check.checksum ? 'ok' : 'wrong' }, check.checksum ? 'Checksum right' : 'Wrong checksum') : null,
+      check ? h('span', { class: `status ${check.match ? 'badge' : 'chip'}`, 'data-match': check.match ? 'yes' : 'no' }, check.match ? 'Fits the response' : `Differs at byte ${check.mismatchAt}`) : null,
+      check?.checksum !== undefined ? h('span', { class: `status ${check.checksum ? 'badge' : 'chip'}`, 'data-checksum': check.checksum ? 'ok' : 'wrong' }, check.checksum ? 'Checksum right' : 'Wrong checksum') : null,
       limit < reply.data.length ? h('span', { class: 'dim' }, `first ${limit} bytes drawn`) : null,
     ),
     hexTable(reply.data, `Message ${i + 1} of ${of}, ${reply.data.length} bytes`, check && !check.match ? { at: check.mismatchAt!, expected: check.expected! } : undefined, limit),
@@ -200,9 +200,9 @@ export class SandboxPanel {
     this.key = this.recipes[0]?.key ?? '';
     const id = profileDeviceId(p);
     this.device = id === null ? '' : hex2(id);
-    this.readBtn = h('button', { id: 'sbx-read', class: 'btn send', type: 'button', onclick: () => void this.read() }, 'Send request');
+    this.readBtn = h('button', { id: 'sbx-read', class: 'btn', type: 'button', onclick: () => void this.read() }, 'Send request');
     this.readStop = h('button', { id: 'sbx-read-stop', class: 'btn', type: 'button', hidden: true, onclick: () => this.stop('Stopped.') }, 'Stop');
-    this.sendBtn = h('button', { id: 'sbx-send', class: 'btn send', type: 'button', onclick: () => void this.sendRaw() }, 'Send');
+    this.sendBtn = h('button', { id: 'sbx-send', class: 'btn', type: 'button', onclick: () => void this.sendRaw() }, 'Send');
     this.sendStop = h('button', { id: 'sbx-send-stop', class: 'btn', type: 'button', hidden: true, onclick: () => this.stop('Stopped.') }, 'Stop');
     this.rawInput = h('textarea', {
       id: 'sbx-raw',
@@ -520,7 +520,7 @@ export class SandboxPanel {
       h(
         'div',
         { class: 'answer', 'data-state': ok ? 'ok' : 'problem' },
-        h('p', {}, ok ? h('span', { class: 'status', 'data-verdict': 'ok' }, 'Fits the recipe') : h('span', { class: 'status chip', 'data-verdict': 'problem' }, 'Doesn’t fit the recipe')),
+        h('p', {}, ok ? h('span', { class: 'status badge', 'data-verdict': 'ok' }, 'Fits the recipe') : h('span', { class: 'status chip', 'data-verdict': 'problem' }, 'Doesn’t fit the recipe')),
         h(
           'dl',
           { class: 'facts' },

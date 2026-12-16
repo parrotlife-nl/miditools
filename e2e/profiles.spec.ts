@@ -421,9 +421,10 @@ test('keys: / focuses Search, Esc clears it, a second Esc leaves it; / types nor
   await expect(search).not.toBeFocused();
 });
 
-test('the shared base look: a weak status is the shared chip, a strong one is framed, Start is the primary button', async ({ page }) => {
+test('the shared base look: a weak status is the shared chip, a strong one the shared badge, Start the primary button, Send a plain button', async ({ page }) => {
   // Expected values by hand from packages/ui/src/tokens.css and base.css: --frame-2 #2a2d31, --line #383c42, --text #e6e7e9,
-  // .chip 20px high on --frame-2 without a border, .btn --control-h (28px) high, .btn.primary border --text and weight 600.
+  // --s1 4px, --font-num; .chip 20px high on --frame-2 without a border; .badge in --font-num with a 1px --line border and
+  // padding 0 --s1; .btn --control-h (28px) high with a --line border; .btn.primary border --text and weight 600.
   await page.goto('/profiles/');
   const devices = page.getByRole('table', { name: 'Devices' });
   const chip = (name: string) => devices.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) }).locator('td.stat .status');
@@ -436,7 +437,18 @@ test('the shared base look: a weak status is the shared chip, a strong one is fr
   const strong = chip('General MIDI Level 1');
   await expect(strong).toHaveText('From documentation');
   await expect(strong).toHaveCSS('border-top-style', 'solid');
+  await expect(strong).toHaveCSS('border-top-width', '1px');
   await expect(strong).toHaveCSS('border-top-color', 'rgb(56, 60, 66)');
+  await expect(strong).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(strong).toHaveCSS('padding-left', '4px');
+  await expect(strong).toHaveCSS('font-family', 'ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace');
+
+  // A request to the device stores nothing on it: a plain button, no accent.
+  await page.goto('/profiles/#/device/tb3');
+  const send = page.locator('#sbx-send');
+  await expect(send).toHaveText('Send');
+  await expect(send).toHaveCSS('border-top-color', 'rgb(56, 60, 66)');
+  await expect(send).toHaveCSS('height', '28px');
 
   await page.getByRole('navigation', { name: 'Profiles' }).getByRole('link', { name: 'My devices' }).click();
   const start = page.getByRole('button', { name: 'Start', exact: true });

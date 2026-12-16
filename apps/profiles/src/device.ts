@@ -12,7 +12,7 @@ import { controlSpec, melodicTestNote, triggerNote } from './tester';
 type Child = Node | string | null | undefined | false;
 
 export function statusBadge(s: VerificationStatus): HTMLElement {
-  return h('span', { class: `status${isWeakStatus(s) ? ' chip' : ''}`, 'data-status': s }, STATUS_LABEL[s]);
+  return h('span', { class: `status ${isWeakStatus(s) ? 'chip' : 'badge'}`, 'data-status': s }, STATUS_LABEL[s]);
 }
 
 /** The chip for facts, or a device, that no source speaks about. */
@@ -158,7 +158,7 @@ function table(head: string[], rows: Child[][], label: string, test = false): HT
 
 /** A button that plays one note on the device. */
 function playButton(test: TestHooks, note: number, label: string): HTMLElement {
-  return h('button', { class: 'btn send', type: 'button', 'aria-label': `Play ${label}`, onclick: () => test.play(note, label) }, 'Play');
+  return h('button', { class: 'btn', type: 'button', 'aria-label': `Play ${label}`, onclick: () => test.play(note, label) }, 'Play');
 }
 
 /** A slider over a CC or NRPN row's range that sends as it moves, with its value next to it. */

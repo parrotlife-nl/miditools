@@ -43,10 +43,9 @@ table.grid { border-collapse: collapse; width: 100%; }
 .devices td:first-child a { font-weight: 600; }
 .known .chip { margin: 0 var(--s1) 2px 0; }
 
-/* Verification and check results: a strong status is framed, a weak one (community, untested, none, a mismatch) is the
-   shared .chip. Both say it in words, never by colour alone. */
-.status { font-size: var(--fs-label); margin: 0 var(--s1) 2px 0; white-space: nowrap; }
-.status:not(.chip) { display: inline-block; border: 1px solid var(--line); border-radius: var(--r); padding: 0 var(--s1); }
+/* Verification and check results: a strong status is the shared .badge, a weak one (community, untested, none, a
+   mismatch) the shared .chip. Both say it in words, never by colour alone. */
+.status { margin: 0 var(--s1) 2px 0; white-space: nowrap; }
 .stat .status { display: flex; width: max-content; }
 
 /* device page */
@@ -64,7 +63,7 @@ table.grid { border-collapse: collapse; width: 100%; }
 .vsum-list li .status { flex: 0 1 auto; margin: 0; }
 /* In a column narrower than a chip, the chip's words wrap rather than run out of the page. */
 .vsum .status { white-space: normal; }
-/* A wrapped chip grows with its words instead of keeping the shared chip's one-line height. */
+/* Known gap: DESIGN.md's chip is one line; here a wrapped chip grows with its words. */
 .vsum .chip { height: auto; min-height: 20px; }
 /* At least 16em wide, so on a narrow window the source moves to its own line rather than shrinking away. */
 .vsum-src { flex: 1 1 16em; min-width: min(16em, 100%); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-dim); }
@@ -91,7 +90,8 @@ table.grid { border-collapse: collapse; width: 100%; }
 #status .msg { color: var(--text); }
 #status a { color: var(--text-dim); }
 
-/* Test on the device. Everything that sends to a device carries the accent colour (Profiles proposal §10). */
+/* Test on the device. The CC sliders carry the accent colour (Profiles proposal §10); the buttons are plain .btn, since a
+   note or a request stores nothing on the device. */
 .test .fields { display: flex; flex-wrap: wrap; gap: var(--s3); margin: var(--s3) 0; }
 .test .field { display: grid; gap: var(--s1); min-width: 200px; }
 .test .field label { font-size: var(--fs-label); color: var(--text-dim); }
@@ -100,9 +100,6 @@ table.grid { border-collapse: collapse; width: 100%; }
 .midi-state { border: 1px dashed var(--line); padding: var(--s2) var(--s3); margin: var(--s3) 0; }
 .midi-state h3 { margin-top: 0; }
 .midi-state p { margin: 0 0 var(--s2); }
-.btn.send { border-color: var(--accent); }
-.btn.send:hover { background: var(--frame-2); }
-.btn.send:disabled { border-color: var(--line); color: var(--text-dim); cursor: not-allowed; }
 input[type='range'].send { accent-color: var(--accent); width: 140px; vertical-align: middle; }
 .slider { display: inline-flex; align-items: center; gap: var(--s2); white-space: nowrap; }
 .slider output { min-width: 3ch; text-align: right; }
@@ -113,7 +110,7 @@ input[type='range'].send { accent-color: var(--accent); width: 140px; vertical-a
 .device:not([data-testing]) .send-cell { display: none; }
 .send-cell { width: 1%; white-space: nowrap; }
 
-/* SysEx sandbox: sends in the accent colour like Test on the device; problems are said in words, marked by a frame. */
+/* SysEx sandbox: problems are said in words, marked by a frame. */
 .sandbox .group { margin-top: var(--s3); }
 .sandbox .field.wide { min-width: 0; }
 .sandbox textarea { width: 100%; background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: var(--s1) var(--s2); color: inherit; font: inherit; font-family: var(--font-num); resize: vertical; }

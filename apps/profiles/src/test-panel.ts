@@ -80,9 +80,9 @@ export class TestPanel implements TestHooks {
       hub.onStateChange(() => this.update()),
       hub.onStatusChange(() => this.update()),
     );
-    this.playBtn = h('button', { id: 'test-play', class: 'btn send', type: 'button', onclick: () => this.play(this.melodic, `Test note ${noteName(this.melodic)}`) }, `Play ${noteName(this.melodic)}`);
-    this.identifyBtn = h('button', { id: 'test-identify', class: 'btn send', type: 'button', onclick: () => void this.identify() }, 'Send Identity Request');
-    this.panicBtn = h('button', { id: 'test-panic', class: 'btn send', type: 'button', onclick: () => this.tester?.panic() }, 'All notes off');
+    this.playBtn = h('button', { id: 'test-play', class: 'btn', type: 'button', onclick: () => this.play(this.melodic, `Test note ${noteName(this.melodic)}`) }, `Play ${noteName(this.melodic)}`);
+    this.identifyBtn = h('button', { id: 'test-identify', class: 'btn', type: 'button', onclick: () => void this.identify() }, 'Send Identity Request');
+    this.panicBtn = h('button', { id: 'test-panic', class: 'btn', type: 'button', onclick: () => this.tester?.panic() }, 'All notes off');
     this.actions = h('p', { class: 'actions' }, this.playBtn, this.identifyBtn, this.panicBtn);
     this.section = h(
       'section',
@@ -307,7 +307,7 @@ function identityView(r: Exclude<IdentityResult, { state: 'cancelled' }>, patter
     r.match === null
       ? h('span', { class: 'status chip', 'data-match': 'unknown' }, 'This profile has no Identity Reply to compare with')
       : r.match
-        ? h('span', { class: 'status', 'data-match': 'yes' }, 'Matches this profile')
+        ? h('span', { class: 'status badge', 'data-match': 'yes' }, 'Matches this profile')
         : h('span', { class: 'status chip', 'data-match': 'no' }, 'Does not match this profile');
   return h(
     'div',
