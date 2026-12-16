@@ -35,6 +35,8 @@ function harness(library: Promise<LibraryEntry[]> = Promise.resolve([]), banks?:
     devices: () => [device],
     exportReminder: () => document.createElement('div'),
     blockLeaving: () => {},
+    notify: () => {},
+    clearNotice: () => {},
   };
   const unplug = () => {
     connected = false;

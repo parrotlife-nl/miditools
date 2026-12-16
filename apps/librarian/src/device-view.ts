@@ -3,9 +3,9 @@
  * slots, progress per slot and a Stop button. A run is saved to the library, a partial one too, saying what it lacks.
  */
 import { PROFILES_VERSION } from '@miditools/core';
-import { h } from '@miditools/ui';
+import { h, unpluggedNotice } from '@miditools/ui';
 import { channelHelp, deviceChannel, setDeviceChannel, usesChannel } from './channel';
-import { labelFor, shownNotes, state, type Ctx, type Device } from './common';
+import { labelFor, resultHeading, shownNotes, state, type Ctx, type Device } from './common';
 import { missingSlots, runBackup, type BackupResult, type SlotState } from './backup';
 import { runSummary } from './summary';
 import { DEMO_PROFILE } from './demo';
@@ -65,7 +65,7 @@ export class DeviceView {
     const p = d.profile;
     const head = [h('a', { class: 'back', href: '#/' }, '← Devices'), h('h2', {}, d.name)];
     if (!p) {
-      this.el.replaceChildren(...head, state('No profile can back up this device yet', ['The Librarian needs a profile with a SysEx recipe for this device. Profiles are written and tested in the Profiles tool.'], h('a', { class: 'btn', href: '/profiles/' }, 'Open Profiles')));
+      this.el.replaceChildren(...head, state('No profile can back up this device yet', ['The Librarian needs a profile with a SysEx recipe for this device. Profiles are written and tested in the Profiles tool.'], { link: h('a', { class: 'btn', href: '/profiles/' }, 'Open Profiles') }));
       return;
     }
     if (!d.ports) {
@@ -116,7 +116,11 @@ export class DeviceView {
     this.unplugged = true;
     this.unlisten();
     if (this.stop) this.stop.abort();
-    else this.el.replaceChildren(h('a', { class: 'back', href: '#/' }, '← Devices'), h('h2', {}, this.device.name), unpluggedState());
+    else {
+      this.el.replaceChildren(h('a', { class: 'back', href: '#/' }, '← Devices'), h('h2', {}, this.device.name), unpluggedState());
+      // Nothing was running, so nothing moves focus here: the notice line says it (ui-conventions §3.7).
+      this.ctx.notify(unpluggedNotice(this.device.name, 'Plug it back in and open it again from the Devices screen.'));
+    }
   }
 
   private typeSection(t: ReadableType, known: Map<string, string | null>): HTMLElement {
@@ -268,7 +272,7 @@ export class DeviceView {
 
   private focusResult(): void {
     if (this.disposed) return;
-    const heading = this.result.querySelector('h3');
+    const heading = resultHeading(this.result);
     // A heading takes focus only with a tabindex; -1 keeps it out of the Tab order.
     heading?.setAttribute('tabindex', '-1');
     (heading ?? this.result).focus();
@@ -300,7 +304,7 @@ export class DeviceView {
     }
     if (this.disposed) return;
     const open = saved ? h('a', { class: 'btn', href: `#/backup/${encodeURIComponent(saved)}` }, 'Open in the library') : undefined;
-    this.result.replaceChildren(state(sum.title, sum.lines, open));
+    this.result.replaceChildren(state(sum.title, sum.lines, { link: open }));
     this.focusResult();
     if (saved) this.reminder.replaceChildren(this.ctx.exportReminder());
   }
@@ -308,5 +312,5 @@ export class DeviceView {
 
 /** The designed state for a device that is no longer connected. */
 function unpluggedState(): HTMLElement {
-  return state('Device unplugged', ['This device is no longer connected. Plug it back in, or pick another on the Devices screen.'], h('a', { class: 'btn', href: '#/' }, '← Devices'));
+  return state('Device unplugged', ['This device is no longer connected. Plug it back in, or pick another on the Devices screen.'], { link: h('a', { class: 'btn', href: '#/' }, '← Devices') });
 }

@@ -18,6 +18,12 @@ const when = (iso: string) => new Date(iso).toLocaleString();
 const deviceName = (m: BackupManifest) => `${m.device.manufacturer} ${m.device.model}`;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/**
+ * An action on a backup failed (import, export, delete, a note saved): the page goes on, so it is a notice, not a card
+ * (ui-conventions §3.7). `what` names it in the bold state, the browser's message follows.
+ */
+const failed = (ctx: Ctx, id: string, what: string) => (e: unknown) => ctx.notify({ id, kind: 'problem', state: `${what}.`, text: message(e) });
+
 /** "64 programs", "63 programs, 1 not read"; for a card, "Folder BACKUP: 297 files, 3.8 MB", then any not read or left out. */
 function contents(m: BackupManifest): string {
   if (m.route === 'files') {
@@ -35,15 +41,14 @@ function contents(m: BackupManifest): string {
 
 /** The designed state for a backup that can't be opened, by why. */
 function cannotOpen(r: Exclude<Loaded, { backup: Backup }>, what = 'This backup'): HTMLElement {
-  if (r.problem === 'missing') return state(`${what} is not in the library`, ['It may have been deleted.'], null, 'h2');
-  if (r.problem === 'other-version') return state(`${what} was saved by another version of the Librarian`, ['This version can’t open it.'], null, 'h2');
-  if (r.problem === 'old-card') return state(`${what} can’t be opened`, [OLD_CARD_TEXT], null, 'h2');
-  return state(`${what} is damaged`, ['Its record in this browser’s storage can’t be read as a backup, so it can’t be opened.'], null, 'h2');
+  if (r.problem === 'missing') return state(`${what} is not in the library`, ['It may have been deleted.'], { level: 2 });
+  if (r.problem === 'other-version') return state(`${what} was saved by another version of the Librarian`, ['This version can’t open it.'], { level: 2 });
+  if (r.problem === 'old-card') return state(`${what} can’t be opened`, [OLD_CARD_TEXT], { level: 2 });
+  return state(`${what} is damaged`, ['Its record in this browser’s storage can’t be read as a backup, so it can’t be opened.'], { level: 2 });
 }
 
 export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) => void): Promise<HTMLElement> {
   const { entries, otherVersion, damaged, oldCards } = await listBackups();
-  const notice = h('div', { role: 'alert', class: 'notice' });
   const file = h('input', { type: 'file', accept: '.mtlib', id: 'import', class: 'sr-only' });
   file.addEventListener('change', async () => {
     const f = file.files?.[0];
@@ -54,7 +59,7 @@ export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) =
       await saveBackup(b);
       rerender();
     } catch (e) {
-      notice.replaceChildren(state('This file can’t be imported', [message(e)]));
+      failed(ctx, 'import-failed', 'This file can’t be imported')(e);
     }
   });
   const reminder = ctx.exportReminder();
@@ -73,13 +78,12 @@ export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) =
     h('h2', {}, 'Library'),
     h('p', { class: 'dim' }, 'Backups are kept in this browser and open without the device connected. Export them so clearing browser data can’t lose them.'),
     h('div', { class: 'actions' }, h('label', { class: 'btn', for: 'import' }, 'Import .mtlib…'), file),
-    notice,
     reminder,
     not(otherVersion, 'saved by another version of the Librarian'),
     not(damaged, 'damaged, their records in this browser can’t be read'),
-    oldCardsLine(oldCards, notice, rerender),
-    entries.length ? null : state('No backups yet', ['Open a device and use Back up everything; the backup lands here.'], h('a', { class: 'btn', href: '#/' }, 'Devices')),
-    [...byDevice.values()].map((list) => deviceGroup(ctx, list, notice, rerender)),
+    oldCardsLine(ctx, oldCards, rerender),
+    entries.length ? null : state('No backups yet', ['Open a device and use Back up everything; the backup lands here.'], { link: h('a', { class: 'btn', href: '#/' }, 'Devices') }),
+    [...byDevice.values()].map((list) => deviceGroup(ctx, list, rerender)),
     storage,
   );
 }
@@ -88,7 +92,7 @@ export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) =
  * Old card backups can't be opened, yet each can hold hundreds of MB of the site's storage: the line that says they
  * are not shown offers deleting them all, never in one click.
  */
-function oldCardsLine(ids: readonly string[], notice: HTMLElement, rerender: (focusHeading?: boolean) => void): HTMLElement | null {
+function oldCardsLine(ctx: Ctx, ids: readonly string[], rerender: (focusHeading?: boolean) => void): HTMLElement | null {
   const n = ids.length;
   if (!n) return null;
   const actions = h('span', {});
@@ -107,7 +111,7 @@ function oldCardsLine(ids: readonly string[], notice: HTMLElement, rerender: (fo
               for (const id of ids) await deleteBackup(id);
               rerender(true);
             } catch (x) {
-              notice.replaceChildren(state('These backups could not all be deleted', [message(x)]));
+              failed(ctx, 'delete-failed', 'These backups could not all be deleted')(x);
               normal();
             }
           },
@@ -127,7 +131,7 @@ function oldCardsLine(ids: readonly string[], notice: HTMLElement, rerender: (fo
   );
 }
 
-function deviceGroup(ctx: Ctx, list: LibraryEntry[], notice: HTMLElement, rerender: (focusHeading?: boolean) => void): HTMLElement {
+function deviceGroup(ctx: Ctx, list: LibraryEntry[], rerender: (focusHeading?: boolean) => void): HTMLElement {
   const name = deviceName(list[0]!.manifest);
   const ticked = new Set<string>();
   const compare = h('button', { class: 'btn', type: 'button', disabled: true }, 'Compare the two ticked backups');
@@ -140,7 +144,6 @@ function deviceGroup(ctx: Ctx, list: LibraryEntry[], notice: HTMLElement, rerend
     const [a, b] = list.filter((e) => ticked.has(e.id)).reverse();
     ctx.go(`#/compare/${encodeURIComponent(a!.id)}/${encodeURIComponent(b!.id)}`);
   });
-  const failed = (what: string) => (e: unknown) => notice.replaceChildren(state(`The ${what} could not be saved`, [message(e)]));
   const rows = list.map((e) => {
     const m = e.manifest;
     const label = when(m.created);
@@ -151,18 +154,18 @@ function deviceGroup(ctx: Ctx, list: LibraryEntry[], notice: HTMLElement, rerend
       sync();
     });
     const note = h('input', { type: 'text', value: m.note, 'aria-label': `Note for backup of ${label}`, placeholder: 'Note' });
-    note.addEventListener('change', () => void updateBackup(e.id, { note: note.value }).catch(failed('note')));
+    note.addEventListener('change', () => void updateBackup(e.id, { note: note.value }).catch(failed(ctx, 'save-failed', 'The note could not be saved')));
     const tags = h('input', { type: 'text', value: m.tags.join(', '), 'aria-label': `Tags for backup of ${label}`, placeholder: 'gig set, before firmware 3.0' });
     tags.addEventListener('change', () => {
       const t = parseTags(tags.value);
       tags.value = t.join(', ');
-      void updateBackup(e.id, { tags: t }).catch(failed('tags'));
+      void updateBackup(e.id, { tags: t }).catch(failed(ctx, 'save-failed', 'The tags could not be saved'));
     });
     const actions = h('td', { class: 'row-actions' });
     const normal = () =>
       actions.replaceChildren(
         h('a', { class: 'btn', href: `#/backup/${encodeURIComponent(e.id)}` }, 'Open'),
-        h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(e.id).catch((x: unknown) => notice.replaceChildren(state('This backup could not be exported', [message(x)]))) }, 'Export .mtlib'),
+        h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(e.id).catch(failed(ctx, 'export-failed', 'This backup could not be exported')) }, 'Export .mtlib'),
         h('button', { class: 'btn', type: 'button', onclick: confirm }, 'Delete…'),
       );
     // Deleting is never one click: later restores make a safety backup first, and that one must go only on purpose.
@@ -177,7 +180,7 @@ function deviceGroup(ctx: Ctx, list: LibraryEntry[], notice: HTMLElement, rerend
             type: 'button',
             onclick: () =>
               void deleteBackup(e.id).then(() => rerender(true), (x: unknown) => {
-                notice.replaceChildren(state('This backup could not be deleted', [message(x)]));
+                failed(ctx, 'delete-failed', 'This backup could not be deleted')(x);
                 normal();
               }),
           },
@@ -211,7 +214,6 @@ export async function backupView(ctx: Ctx, id: string): Promise<HTMLElement> {
   const m = r.backup.manifest;
   if (m.route === 'files') return folderBackupView(ctx, id, r.backup, back);
   const profile = await ctx.profileFor(m.device.profile);
-  const notice = h('div', { role: 'alert' });
   return h(
     'div',
     { class: 'page' },
@@ -221,12 +223,11 @@ export async function backupView(ctx: Ctx, id: string): Promise<HTMLElement> {
     h(
       'div',
       { class: 'actions' },
-      h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(id).catch((x: unknown) => notice.replaceChildren(state('This backup could not be exported', [message(x)]))) }, 'Export .mtlib'),
+      h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(id).catch(failed(ctx, 'export-failed', 'This backup could not be exported')) }, 'Export .mtlib'),
       // Only a SysEx route with a write recipe can be restored (Librarian §11).
       m.route === 'sysex' && m.items.length && profile && restorableTypes(profile).length ? h('a', { class: 'btn write', href: `#/restore/${encodeURIComponent(id)}` }, 'Restore…') : null,
     ),
     m.route === 'receive_only' ? h('p', { class: 'dim' }, 'Sent to a device that only receives. Nothing was read back from it: this is what was sent. Open the device to send it again.') : null,
-    notice,
     m.failed?.length ? state('A partial backup', [`These slots are not in it: ${m.failed.map((f) => `${labelFor(profile, f)} (${f.reason})`).join(', ')}.`]) : null,
     h(
       'table',
@@ -246,7 +247,6 @@ export async function backupView(ctx: Ctx, id: string): Promise<HTMLElement> {
 /** The files of a card backup, by folder; Download as ZIP gives them back at their paths, to copy to the card by hand. */
 function folderBackupView(ctx: Ctx, id: string, b: Backup, back: HTMLElement): HTMLElement {
   const m = b.manifest;
-  const notice = h('div', { role: 'alert' });
   const zip = async () => download(folderZip(b), `${safeName(m.folder || 'folder')}.zip`, 'application/zip');
   return h(
     'div',
@@ -257,11 +257,10 @@ function folderBackupView(ctx: Ctx, id: string, b: Backup, back: HTMLElement): H
     h(
       'div',
       { class: 'actions' },
-      h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(id).catch((x: unknown) => notice.replaceChildren(state('This backup could not be exported', [message(x)]))) }, 'Export .mtlib'),
-      h('button', { class: 'btn', type: 'button', onclick: () => void zip().catch((x: unknown) => notice.replaceChildren(state('The ZIP could not be made', [message(x)]))) }, 'Download as ZIP'),
+      h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(id).catch(failed(ctx, 'export-failed', 'This backup could not be exported')) }, 'Export .mtlib'),
+      h('button', { class: 'btn', type: 'button', onclick: () => void zip().catch(failed(ctx, 'zip-failed', 'The ZIP could not be made')) }, 'Download as ZIP'),
     ),
     h('p', { class: 'dim' }, NO_CARD_WRITES),
-    notice,
     m.failedFiles?.length ? state('A partial backup', [`These files are not in it: ${m.failedFiles.map((f) => `${f.path} (${f.reason})`).join(', ')}.`]) : null,
     m.skippedFiles?.length ? state('Left out of this backup', [`These files were left out and are not in it: ${m.skippedFiles.map((f) => `${f.path} (${skipReasonText(f.reason)})`).join(', ')}.`]) : null,
     byFolder(m.files ?? []).map(([folder, files]) =>
@@ -361,10 +360,10 @@ export async function compareView(ctx: Ctx, olderId: string, newerId: string): P
   if (!('backup' in b)) return h('div', { class: 'page' }, back, cannotOpen(b, 'One of these backups'));
   const [older, newer] = a.backup.manifest.created <= b.backup.manifest.created ? [a.backup.manifest, b.backup.manifest] : [b.backup.manifest, a.backup.manifest];
   if (older.device.profile !== newer.device.profile) {
-    return h('div', { class: 'page' }, back, state('These backups are of different devices', [`One is of the ${deviceName(older)}, the other of the ${deviceName(newer)}. Compare two backups of the same device.`], null, 'h2'));
+    return h('div', { class: 'page' }, back, state('These backups are of different devices', [`One is of the ${deviceName(older)}, the other of the ${deviceName(newer)}. Compare two backups of the same device.`], { level: 2 }));
   }
   if ((older.route === 'files') !== (newer.route === 'files')) {
-    return h('div', { class: 'page' }, back, state('These backups are of different kinds', ['One is of a card or drive folder, the other of the device’s memory over MIDI. Compare two card backups, or two MIDI backups.'], null, 'h2'));
+    return h('div', { class: 'page' }, back, state('These backups are of different kinds', ['One is of a card or drive folder, the other of the device’s memory over MIDI. Compare two card backups, or two MIDI backups.'], { level: 2 }));
   }
   if (newer.route === 'files') return folderCompareView(older, newer, back);
   const profile = await ctx.profileFor(newer.device.profile);

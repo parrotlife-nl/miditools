@@ -87,6 +87,56 @@ test('the SysEx permission is explained first, and refusing it is its own state'
   await expect(page.getByRole('table', { name: 'Devices' })).toContainText('Miditools Demo synth, firmware 0.0.0.0');
 });
 
+const startCard = (page: Page) => page.locator('#start-card');
+
+test('the start card on a cold start: what you get, three steps, the demo synth first and one Use MIDI devices on the page', async ({ page }) => {
+  await page.goto(URL);
+  const card = startCard(page);
+  await expect(card.getByRole('heading', { level: 3, name: 'Back up what is stored in your devices.' })).toBeVisible();
+  await expect(card.getByRole('listitem')).toHaveText([
+    'Click Use MIDI devices and allow MIDI with SysEx when the browser asks.',
+    'Open a device and click Back up everything.',
+    'Find every backup under Library.',
+  ]);
+  await expect(card.getByRole('button')).toHaveText(['Open the demo synth', 'Use MIDI devices']);
+  await expect(card.getByRole('button', { name: 'Open the demo synth' })).toHaveClass(/primary/);
+  // Above the Devices table, which lists only the simulated devices.
+  const above = await card.evaluate((el) => !!(el.compareDocumentPosition(document.querySelector('table.devices')!) & Node.DOCUMENT_POSITION_FOLLOWING));
+  expect(above).toBe(true);
+  // The Connect your devices box keeps its heading and text, without a second Use MIDI devices.
+  await expect(page.getByRole('heading', { name: 'Connect your devices' })).toBeVisible();
+  await expect(page.getByText(/reads what is stored in your instruments with SysEx/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use MIDI devices' })).toHaveCount(1);
+  await expect(page.getByText('No MIDI devices are connected.', { exact: false })).toHaveCount(0);
+});
+
+test('Open the demo synth opens the demo synth’s page, its heading focused', async ({ page }) => {
+  await page.goto(URL);
+  // Recognised first: the card's button goes to the device page the table's Open goes to.
+  await expect(page.getByRole('link', { name: 'Open Demo synth (simulated)' })).toBeVisible();
+  await startCard(page).getByRole('button', { name: 'Open the demo synth' }).click();
+  await expect(page).toHaveURL(/#\/device\/demo$/);
+  const heading = page.getByRole('heading', { level: 2, name: 'Demo synth (simulated)' });
+  await expect(heading).toBeFocused();
+  await expect(page.getByRole('group', { name: 'Bank A' })).toBeVisible();
+});
+
+test('after a refusal the start card keeps the demo synth only, the box says Ask again, and focus stays in the screen', async ({ page }) => {
+  // Headless Chromium refuses the MIDI permission.
+  await page.goto(URL);
+  await startCard(page).getByRole('button', { name: 'Use MIDI devices' }).click();
+  await expect(page.getByRole('heading', { name: 'No SysEx permission' })).toBeVisible();
+  await expect(startCard(page).getByRole('button')).toHaveText(['Open the demo synth']);
+  await expect(page.getByRole('button', { name: 'Ask again' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use MIDI devices' })).toHaveCount(0);
+  // The button pressed is gone: the keyboard is on the heading of what it led to, never on the page body.
+  await expect(page.getByRole('heading', { name: 'No SysEx permission' })).toBeFocused();
+  // Ask again is pressed and refused again: focus stays in the screen.
+  await page.getByRole('button', { name: 'Ask again' }).click();
+  await expect(page.getByRole('heading', { name: 'No SysEx permission' })).toBeVisible();
+  expect(await page.evaluate(() => document.activeElement !== document.body && !!document.getElementById('main')!.contains(document.activeElement))).toBe(true);
+});
+
 test('an .mtlib of another format version is refused on import', async ({ page }) => {
   await page.goto('/librarian/#/library');
   await expect(page.getByRole('heading', { name: 'No backups yet' })).toBeVisible();
@@ -94,8 +144,10 @@ test('an .mtlib of another format version is refused on import', async ({ page }
   zip.file('manifest.json', JSON.stringify({ app: 'miditools', kind: 'device-backup', schemaVersion: 2, created: '2026-12-14T10:00:00.000Z' }));
   const bytes = await zip.generateAsync({ type: 'nodebuffer' });
   await page.locator('#import').setInputFiles({ name: 'old.mtlib', mimeType: 'application/zip', buffer: bytes });
-  await expect(page.getByRole('heading', { name: 'This file can’t be imported' })).toBeVisible();
-  await expect(page.getByText('This backup has format version 2; this Librarian reads version 1 only.')).toBeVisible();
+  // The Library goes on: a notice in the shell's notice line (ui-conventions §3.7), not a card.
+  const notice = page.locator('#notice .mt-notice');
+  await expect(notice.locator('.mt-notice-state')).toHaveText('This file can’t be imported.');
+  await expect(notice.locator('.mt-notice-sentence')).toHaveText('This backup has format version 2; this Librarian reads version 1 only.');
 });
 
 /** Starts Back up everything with the demo synth holding its answers after A01 and A02: the run waits at A03. */

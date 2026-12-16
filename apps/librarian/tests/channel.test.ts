@@ -44,6 +44,8 @@ function harness(deviceChannel: number) {
     devices: () => [device],
     exportReminder: () => document.createElement('div'),
     blockLeaving: () => {},
+    notify: () => {},
+    clearNotice: () => {},
   };
   return { clock, dev, device, ctx };
 }

@@ -6,7 +6,7 @@
  */
 import { buildStorageDump, createReceiver, download, fillStorageWrite, MidiHub, simulatedDeviceFor, noteExport, pageClock, PROFILES_VERSION, profileLoader } from '@miditools/core';
 import type { DeviceProfile, MidiInputPort, MidiOutputPort, ProfileLoader, SysexPorts, TimerClock, SysexDevice } from '@miditools/core';
-import { exportReminderBanner, h, mountAppShell, type AppShell, type ExportReminderBanner, type ShellPart } from '@miditools/ui';
+import { exportReminderBanner, h, mountAppShell, noticeBar, showNotice, stateCard, type AppShell, type ExportReminderBanner, type ShellPart, type StateCard, type StateCardContent } from '@miditools/ui';
 import { DEMO_DEVICE_ID, DEMO_FM_PROFILE, DEMO_PROFILE, demoProgram, demoPrograms } from './demo';
 import { askIdentity, recognise, replyDeviceId, replyFirmware } from './detect';
 import { DeviceView } from './device-view';
@@ -44,6 +44,17 @@ function inputFor(out: MidiOutputPort, inputs: MidiInputPort[]): MidiInputPort |
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Focus on a heading (ui-conventions §4); -1 keeps it out of the Tab order. */
+function focusOn(heading: HTMLElement | null): void {
+  if (!heading) return;
+  heading.setAttribute('tabindex', '-1');
+  heading.focus();
+}
+
+/** The Devices screen's start card (ui-conventions §3.8), decisions in #239. */
+const START_HEADING = 'Back up what is stored in your devices.';
+const START_STEPS = ['Click Use MIDI devices and allow MIDI with SysEx when the browser asks.', 'Open a device and click Back up everything.', 'Find every backup under Library.'];
 
 /** A screen that holds a device or a run: disposed when the address changes. */
 interface View {
@@ -94,6 +105,10 @@ export class App {
   /** The device picked for a folder ('' for any device), kept while the Devices screen is drawn again; null before a pick. */
   private cardChoice: string | null = null;
   private view: View | null = null;
+  /** The Devices screen's start card (ui-conventions §3.8), kept across repaints so a button keeps the keyboard. */
+  private startCard: StateCard | null = null;
+  /** The next screen drawn takes focus on its heading once drawn (set by a button that leaves for it). */
+  private focusNext = false;
   /** The frame (ui-conventions §2): app bar with the switcher and the Devices | Library nav, main area, status bar. */
   shell!: AppShell;
   private main!: HTMLElement;
@@ -165,6 +180,8 @@ export class App {
       }
       this.shell.setNavigationLocked(!!message);
     },
+    notify: (n) => void showNotice(this.shell.notice, n),
+    clearNotice: (id) => noticeBar(this.shell.notice).clear(id),
   };
   private portListeners = new Set<() => void>();
 
@@ -211,6 +228,8 @@ export class App {
     this.unguardDrops = null;
     this.view?.dispose();
     this.view = null;
+    this.startCard?.dispose();
+    this.startCard = null;
     this.hub.remove(this.demo.output);
     this.hub.remove(this.demo.input);
     this.hub.remove(this.demoFm.output);
@@ -377,7 +396,8 @@ export class App {
       this.status(message(e));
     }
     if (this.page() === 'devices') this.renderDevices();
-    else if (this.page() === 'device' && this.view?.device === d) this.route();
+    // Drawn again with what it turned out to be; focus on the old screen goes to the new one's heading.
+    else if (this.page() === 'device' && this.view?.device === d) this.route(this.main.contains(document.activeElement));
   }
 
   private status(text: string): void {
@@ -391,6 +411,10 @@ export class App {
   /** Draws the screen for the address; `focusHeading` puts focus on its heading once drawn (after a delete). */
   private route(focusHeading = false): void {
     const ticket = ++this.ticket;
+    focusHeading ||= this.focusNext;
+    this.focusNext = false;
+    // A notice said what failed on the screen being left (an import, a folder that could not be opened).
+    noticeBar(this.shell.notice).clear();
     this.view?.dispose();
     this.view = null;
     const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
@@ -398,26 +422,25 @@ export class App {
     const show = (el: HTMLElement) => {
       if (ticket !== this.ticket) return;
       this.main.replaceChildren(el);
-      const heading = focusHeading ? el.querySelector('h2') : null;
-      if (heading) {
-        heading.setAttribute('tabindex', '-1');
-        heading.focus();
-      }
+      if (focusHeading) focusOn(el.querySelector('h2'));
     };
-    const fail = (e: unknown) => show(state('Something went wrong', [message(e)], null, 'h2'));
+    const fail = (e: unknown) => show(state('Something went wrong', [message(e)], { level: 2 }));
     // Any other address shows the Devices screen.
     const sub = page === 'device' || page === 'card' || PAGE_WORDS.has(page);
     setCurrentView(this.shell, !sub ? '#/' : page === 'library' ? '#/library' : null);
     document.title = pageTitle(!sub ? null : page === 'device' ? (this.devices.get(parts[1] ?? '')?.name ?? 'Device unplugged') : page === 'card' ? (this.card ? cardTitle(this.card) : 'No folder open') : PAGE_WORDS.get(page)!);
     if (page === 'device') {
       const d = this.devices.get(parts[1] ?? '');
-      if (!d) return show(state('Device unplugged', ['This device is no longer connected. Plug it back in, or pick another on the Devices screen.'], h('a', { class: 'btn', href: '#/' }, '← Devices'), 'h2'));
+      if (!d) return show(state('Device unplugged', ['This device is no longer connected. Plug it back in, or pick another on the Devices screen.'], { level: 2, link: h('a', { class: 'btn', href: '#/' }, '← Devices') }));
       const view: View = d.profile && receivesOnly(d.profile) ? new ReceiveView(d, this.ctx) : new DeviceView(d, this.ctx);
       this.view = view;
       show(view.el);
-      void view.init();
+      // The device's heading is drawn by init: focus waits for it.
+      void view.init().then(() => {
+        if (focusHeading && ticket === this.ticket) focusOn(view.el.querySelector('h2'));
+      });
     } else if (page === 'card') {
-      if (!this.card) return show(state('No folder open', ['Open an SD card or drive folder on the Devices screen first.'], h('a', { class: 'btn', href: '#/' }, '← Devices'), 'h2'));
+      if (!this.card) return show(state('No folder open', ['Open an SD card or drive folder on the Devices screen first.'], { level: 2, link: h('a', { class: 'btn', href: '#/' }, '← Devices') }));
       const view = new CardView(this.card, this.ctx);
       this.view = view;
       show(view.el);
@@ -442,18 +465,22 @@ export class App {
 
   private paintDevices(entries: LibraryEntry[]): void {
     if (this.page() !== 'devices') return;
+    // The screen is drawn anew: a control that had the keyboard is put back, or the keyboard stays in the screen.
+    const had = this.main.contains(document.activeElement) && document.activeElement !== this.main ? (document.activeElement as HTMLElement) : null;
     const s = this.hub.status;
-    const ask = (label: string) => h('button', { class: 'btn', type: 'button', onclick: () => void this.hub.request() }, label);
+    const rows = [...this.devices.values()].sort((a, b) => Number(a.simulated) - Number(b.simulated));
+    const hardware = rows.filter((d) => !d.simulated);
+    const start = hardware.length ? null : this.startCardFor(s);
+    const ask = { label: 'Use MIDI devices', onClick: () => void this.hub.request() };
     const boxes: HTMLElement[] = [];
     if (s === 'unsupported')
       boxes.push(state('Web MIDI is not available in this browser', ['Backing up a device needs Chrome, Edge or Firefox. The library and the demo synth still work here.']));
     else if (s === 'denied')
-      boxes.push(state('No SysEx permission', ['The browser refused MIDI with SysEx, so the Librarian cannot read your devices. Allow MIDI and SysEx for this site in the browser’s site settings, then ask again.', ...(this.hub.error ? [this.hub.error] : [])], ask('Ask again')));
+      boxes.push(state('No SysEx permission', ['The browser refused MIDI with SysEx, so the Librarian cannot read your devices. Allow MIDI and SysEx for this site in the browser’s site settings, then ask again.', ...(this.hub.error ? [this.hub.error] : [])], { buttons: [{ ...ask, label: 'Ask again' }] }));
     else if (s === 'requesting') boxes.push(state('Asking for MIDI access…', ['Answer the browser’s question to see your devices.']));
-    else if (s === 'idle') boxes.push(state('Connect your devices', PERMISSION_LINES, ask('Use MIDI devices')));
+    // One Use MIDI devices on the page: while the start card offers it, this box only explains.
+    else if (s === 'idle') boxes.push(state('Connect your devices', PERMISSION_LINES, { buttons: start ? [] : [ask] }));
     const last = (p: DeviceProfile | null) => entries.find((e) => p && e.manifest.device.profile === p.id)?.manifest.created;
-    const rows = [...this.devices.values()].sort((a, b) => Number(a.simulated) - Number(b.simulated));
-    const hardware = rows.filter((d) => !d.simulated);
     const table = h(
       'table',
       { class: 'grid devices', 'aria-label': 'Devices' },
@@ -480,17 +507,50 @@ export class App {
         'div',
         { class: 'page' },
         h('h2', {}, 'Devices'),
+        start,
         ...boxes,
-        s === 'ready' && !hardware.length ? h('p', { class: 'dim' }, 'No MIDI devices are connected. Connect one with a cable both ways, or try the demo synth.') : null,
         table,
         this.folderSection(),
       ),
     );
+    // The control pressed is gone (Use MIDI devices, Ask again): focus goes to what it led to, the MIDI state's card.
+    if (had && !this.main.contains(document.activeElement)) {
+      if (had.isConnected) had.focus();
+      else focusOn(boxes[0]?.querySelector<HTMLElement>('.mt-state-heading') ?? start?.querySelector<HTMLElement>('.mt-state-heading') ?? this.main.querySelector('h2'));
+    }
+  }
+
+  /** The start card, while the Devices table lists no real device; its element, updated in place. */
+  private startCardFor(s: MidiHub['status']): HTMLElement {
+    const content: StateCardContent = {
+      id: 'start-card',
+      heading: START_HEADING,
+      level: 3,
+      checks: START_STEPS,
+      buttons: [
+        {
+          label: 'Open the demo synth',
+          onClick: () => {
+            this.focusNext = true;
+            this.ctx.go('#/device/demo');
+          },
+        },
+        ...(s === 'idle' ? [{ label: 'Use MIDI devices', onClick: () => void this.hub.request() }] : []),
+      ],
+    };
+    if (this.startCard) this.startCard.update(content);
+    else {
+      this.startCard = stateCard(content);
+      this.startCard.el.classList.add('lib-state', 'start');
+    }
+    return this.startCard.el;
   }
 
   /** Open an SD card or drive folder (Librarian proposal §9): the device it is from, then the folder (see folderSection). */
   private folderSection(): HTMLElement {
     return folderSection({
+      notify: this.ctx.notify,
+      clearNotice: this.ctx.clearNotice,
       profiles: this.folderProfiles(),
       choice: this.cardChoice,
       onChoice: (id) => (this.cardChoice = id),
