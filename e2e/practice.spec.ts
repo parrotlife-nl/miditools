@@ -585,6 +585,11 @@ test('the strip chooses bars with the keyboard, and Loop these bars loops a wors
   await expect(page.locator('#loop-range')).toHaveText('bar 1');
   await page.keyboard.press('Shift+ArrowRight');
   await expect(page.locator('#loop-range')).toHaveText('bars 1–2');
+  // Shift+Home and Shift+End grow the range from bar 1 to the first and the last bar (scale-late has 2).
+  await page.keyboard.press('Shift+Home');
+  await expect(page.locator('#loop-range')).toHaveText('bar 1');
+  await page.keyboard.press('Shift+End');
+  await expect(page.locator('#loop-range')).toHaveText('bars 1–2');
   await expect(page.locator('#overview')).toBeFocused();
   // The anchor the range grows from is marked on bar 1, and named.
   await expect(page.locator('.ov-bar[data-bar="1"] .ov-anchor')).toHaveCount(1);

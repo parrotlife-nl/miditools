@@ -329,7 +329,7 @@ export class App {
     this.shell = mountAppShell(root, { tool: 'practice', main: { name: 'Practice' }, toolbar: true, right: { title: 'Take', id: 'take', wide: true }, views: VIEWS, help: () => this.keys.toggleOverlay() });
     this.navLinks();
     this.els = {
-      strip: h('div', { id: 'overview', tabindex: 0, role: 'group', 'aria-keyshortcuts': 'ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home End Escape' }),
+      strip: h('div', { id: 'overview', tabindex: 0, role: 'group', 'aria-keyshortcuts': 'ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home End Shift+Home Shift+End Escape' }),
       bars: h('div', { class: 'ov-bars' }),
       head: h('div', { class: 'ov-head', 'aria-hidden': 'true', hidden: true }),
       part: h('section', { id: 'partbar', 'aria-label': 'Part' }),
@@ -911,7 +911,7 @@ export class App {
       { id: 'wait', key: 'W', label: 'Wait for me on / off', when: idle, run: () => this.setWait(!this.wait), hint: 'wait' },
       { id: 'view', key: 'V', label: 'Notation / falling notes', run: () => this.setMainView(this.mainView === 'notation' ? 'falling' : 'notation') },
       { id: 'bars', shared: 'arrows', key: ['ArrowLeft', 'ArrowRight'], label: 'Choose a bar (overview strip)', repeat: true, when: onStrip, run: (_e, k) => strip(k as StripKey, false) },
-      { id: 'bars-extend', key: ['Shift+ArrowLeft', 'Shift+ArrowRight'], label: 'Choose more bars (overview strip)', repeat: true, when: onStrip, run: (_e, k) => strip(k.slice(6) as StripKey, true) },
+      { id: 'bars-extend', key: ['Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+Home', 'Shift+End'], label: 'Choose more bars (overview strip)', repeat: true, when: onStrip, run: (_e, k) => strip(k.slice(6) as StripKey, true) },
       { id: 'bars-end', key: 'End', label: 'Choose the last bar (overview strip)', when: onStrip, run: () => strip('End', false) },
     ];
   }
@@ -1795,7 +1795,6 @@ export class App {
     ));
   }
 
-  /** Play, Stop and Loop as icon buttons (ui-conventions §3.4), then the looped bars as a readout. */
   /** Links a control to its key (title and aria-keyshortcuts, §4) and returns it, for building in place. */
   private linked<T extends HTMLElement>(id: string, el: T, title: string): T {
     this.keys.link(id, el, title);
@@ -1808,6 +1807,7 @@ export class App {
     return this.transportEl;
   }
 
+  /** Play, Stop and Loop as icon buttons (ui-conventions §3.4), then the looped bars as a readout. */
   private transportGroup(): (HTMLElement | null)[] {
     const running = this.transport.running;
     const song = !!this.song;
