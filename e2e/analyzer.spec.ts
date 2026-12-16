@@ -178,9 +178,10 @@ test.describe('dashboard', () => {
     await expect(page.locator('#dash-live')).toHaveText('Tempo resized to 3 columns by 4 rows.');
     expect(await place(page, 'tempo')).toEqual([1, 0, 3, 4]);
     await expect(card(page, 'tempo')).toBeFocused();
-    // The shared keys still work while a card has focus: R asks for an input, and the card stays put.
+    // The shared keys still work while a card has focus: R opens the MIDI popover for an input, and the card stays put.
     await page.keyboard.press('r');
-    await expect(page.locator('#status-message')).toContainText('Pick an input first');
+    await expect(page.getByRole('dialog', { name: 'MIDI devices' })).toBeVisible();
+    await page.keyboard.press('Escape');
     expect(await place(page, 'tempo')).toEqual([1, 0, 3, 4]);
     await card(page, 'chord').getByRole('button', { name: 'Numerals' }).click();
     await page.getByRole('button', { name: 'Remove Which notes?' }).click();
