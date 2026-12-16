@@ -1,13 +1,15 @@
 /** The Contribute section of a device page (Profiles proposal §7): exports, attribution, what's missing. */
 import { attributionText, controlsCsvOf, download, loadUpstreamTodo, triggersCsvOf } from '@miditools/core';
 import type { DeviceExtension, DeviceProfile, UpstreamTodo } from '@miditools/core';
-import { h } from '@miditools/ui';
+import { h, noticeBar, showNotice } from '@miditools/ui';
 import { chartText, contributionFiles, contributionNames, contributionZip, missingFacts, mtdeviceText, needsNotice, onceUntilFailure, todoText, upstreamCorrections, type FetchText } from './contribute';
 import { sectionId } from './device';
 
 export interface ContributeOptions {
   /** The status bar message: an export happened and needs nothing (ui-conventions §3.7). */
   say: (text: string) => void;
+  /** The shell's notice slot: an export or the list below that failed (ui-conventions §3.7). */
+  notice: HTMLElement;
   /** Called after every export (My devices: the export reminder's bookkeeping). */
   onExport?: () => void;
   /** A built-in device: start a My device from it, to change it before contributing. */
@@ -22,6 +24,7 @@ export interface ContributeOptions {
 }
 
 const NOT_IN_GUIDE = 'Not in MIDI Guide yet';
+const LIST_NOTICE = 'not-in-guide-list';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -29,36 +32,35 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const sharedUpstreamTodo = onceUntilFailure(() => loadUpstreamTodo());
 
 /**
- * The devices MIDI Guide has no file for yet, filled in when the list arrives. Only a failure and a retry the user asked for are
- * announced: the list itself would be read aloud on every device page. A failed load is a quiet line with Try again; the rest of
- * Contribute works without it.
+ * The devices MIDI Guide has no file for yet, filled in when the list arrives. A failed load is a problem notice with
+ * Try again (ui-conventions §3.7); the rest of Contribute works without it, and the group says the list is not there.
  */
-function notInGuide(load: () => Promise<UpstreamTodo>): HTMLElement {
+function notInGuide(load: () => Promise<UpstreamTodo>, notice: HTMLElement): HTMLElement {
   const heading = h('h4', { tabindex: -1 }, NOT_IN_GUIDE);
   const body = h('div', {});
-  // One status line stays in the page and only its text changes, so a screen reader announces each new failure,
-  // also when a retry fails again.
-  const status = h('p', { role: 'status' });
-  const retry = h('button', { type: 'button', class: 'btn', onclick: () => void show(true) }, 'Try again') as HTMLButtonElement;
-  const failed = h('div', { 'data-state': 'failed' }, status, h('p', { class: 'actions' }, retry));
   let loading = false;
   const show = async (again = false) => {
     if (loading) return;
     loading = true;
-    // A retry is not marked busy: the status line inside must be announced while it loads.
-    if (!again) body.setAttribute('aria-busy', 'true');
-    // Try again stays where it is (and keeps focus) while the list loads again.
-    if (again) status.replaceChildren('Loading the list again…');
-    else body.replaceChildren(h('p', { class: 'dim' }, 'Loading the list…'));
+    body.setAttribute('aria-busy', 'true');
+    // A retry keeps the notice, and focus on its Try again, until the list is there or fails again.
+    body.replaceChildren(h('p', { class: 'dim' }, again ? 'Loading the list again…' : 'Loading the list…'));
     let list: UpstreamTodo;
     try {
       list = await load();
     } catch (e) {
-      status.replaceChildren('The list could not be loaded. ', h('span', { class: 'dim' }, message(e)));
-      if (!body.contains(failed)) body.replaceChildren(failed);
+      body.replaceChildren(h('p', { class: 'dim' }, 'The list could not be loaded.'));
       body.removeAttribute('aria-busy');
       loading = false;
-      if (again) retry.focus();
+      // A device page left while the list loaded says nothing on the next page.
+      if (group.isConnected)
+        showNotice(notice, {
+          id: LIST_NOTICE,
+          kind: 'problem',
+          state: `${NOT_IN_GUIDE}: the list could not be loaded.`,
+          text: message(e),
+          actions: [{ label: 'Try again', onClick: () => void show(true) }],
+        });
       return;
     }
     body.replaceChildren(
@@ -72,17 +74,19 @@ function notInGuide(load: () => Promise<UpstreamTodo>): HTMLElement {
     );
     body.removeAttribute('aria-busy');
     loading = false;
-    // Try again is gone with the failed line: focus goes to the section it loaded.
+    noticeBar(notice).clear(LIST_NOTICE);
+    // The retry was pressed in the notice, which is gone: focus goes to the section it loaded.
     if (again) heading.focus();
   };
-  void show();
-  return h(
+  const group = h(
     'div',
     { class: 'group' },
     heading,
     h('p', { class: 'dim' }, 'MIDI Guide has no file for these devices. Anyone with the manual can write the CSV from its MIDI chart and send it upstream to MIDI Guide; each entry says where the chart is.'),
     body,
   );
+  void show();
+  return group;
 }
 
 const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
@@ -91,17 +95,16 @@ export function contributePanel(p: DeviceProfile, ext: DeviceExtension, opts: Co
   const now = opts.now ?? (() => new Date());
   const save = opts.save ?? download;
   const names = contributionNames(p);
-  const said = h('p', { class: 'msg', role: 'status' });
   const csv = controlsCsvOf(p);
   const trig = triggersCsvOf(p);
-  // A failure stays here, next to the button to try again; a done export is the status bar's.
+  // A failure is a problem notice (ui-conventions §3.7); a done export is the status bar's.
   const done = (what: string) => {
-    said.textContent = '';
+    noticeBar(opts.notice).clear('export');
     opts.say(what);
     opts.onExport?.();
   };
   const fail = (e: unknown) => {
-    said.textContent = `Not exported: ${e instanceof Error ? e.message : String(e)}`;
+    showNotice(opts.notice, { id: 'export', kind: 'problem', state: 'Not exported.', text: e instanceof Error ? e.message : String(e) });
   };
   const exportFile = (make: () => string, name: string, type: string) => () => {
     try {
@@ -143,7 +146,6 @@ export function contributePanel(p: DeviceProfile, ext: DeviceExtension, opts: Co
         'All files with attribution (.zip)',
       ),
     ),
-    said,
     h(
       'p',
       { class: 'dim' },
@@ -175,6 +177,6 @@ export function contributePanel(p: DeviceProfile, ext: DeviceExtension, opts: Co
         ? h('ul', { class: 'notes', 'aria-label': 'Known upstream corrections' }, ...upstream.map((t) => h('li', {}, todoText(t.text), h('span', { class: 'dim' }, ` (${t.where})`))))
         : h('p', { class: 'dim' }, 'None: no line of this profile is marked TODO(upstream):.'),
     ),
-    notInGuide(opts.upstreamTodo ?? sharedUpstreamTodo),
+    notInGuide(opts.upstreamTodo ?? sharedUpstreamTodo, opts.notice),
   );
 }
