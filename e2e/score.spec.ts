@@ -490,3 +490,123 @@ test('below 1100px the columns are the tabs Voices | Score | Selection', async (
   await page.keyboard.press('[');
   expect(await page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.tab())).toBe('left');
 });
+
+// Score's own take and MIDI entry, reached through window.miditools. The page clock is Playwright's, paused, so the
+// 250 ms tick and half a second without clock pass with runFor, not in real time.
+type TakeHook = {
+  miditools: {
+    beginRecording(t: number, clock: boolean): void;
+    onMidi(t: number, bytes: number[]): void;
+    stopRecording(): void;
+  };
+  noticesAdded: number;
+};
+
+test('a lost clock while recording is one notice, cleared with Clock back. or by stopping', async ({ page }) => {
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  await page.goto('/score/');
+  await page.getByLabel('MIDI input').selectOption('demo');
+  // Count each notice put into the slot: the lost clock is announced once however long it stays away.
+  const pulses = () =>
+    page.evaluate(() => {
+      const app = (window as unknown as TakeHook).miditools;
+      const now = performance.now();
+      for (let i = 0; i < 24; i++) app.onMidi(now - (23 - i) * 20, [0xf8]);
+    });
+  await page.evaluate(() => {
+    const w = window as unknown as TakeHook;
+    w.noticesAdded = 0;
+    new MutationObserver((records) => {
+      for (const r of records) for (const n of r.addedNodes) if (n instanceof Element && n.classList.contains('mt-notice')) w.noticesAdded++;
+    }).observe(document.querySelector('#notice')!, { childList: true });
+    w.miditools.beginRecording(performance.now(), true);
+  });
+  await pulses();
+
+  const notice = page.locator('#notice .mt-notice');
+  await page.clock.runFor(250);
+  await expect(notice).toHaveCount(0);
+  await page.clock.runFor(500);
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toHaveAttribute('data-notice-id', 'clock-lost');
+  await expect(notice).toHaveAttribute('data-kind', 'problem');
+  await expect(notice.locator('.mt-notice-text')).toHaveText('Clock lost. No MIDI clock from Demo sequencer (simulated) for half a second. Still recording at the last tempo.');
+  // The tool-bar indicator stays as it was.
+  await expect(page.locator('.clock')).toHaveText('Clock lost');
+  await page.clock.runFor(2000);
+  await expect(notice).toHaveCount(1);
+  expect(await page.evaluate(() => (window as unknown as TakeHook).noticesAdded)).toBe(1);
+
+  await pulses();
+  await page.clock.runFor(250);
+  await expect(notice).toHaveCount(0);
+  await expect(page.locator('#status-message')).toHaveText('Clock back.');
+
+  // Lost again, then the take stops: the notice goes with it.
+  await page.clock.runFor(1000);
+  await expect(notice).toHaveAttribute('data-notice-id', 'clock-lost');
+  await page.evaluate(() => (window as unknown as TakeHook).miditools.stopRecording());
+  await expect(notice).toHaveCount(0);
+});
+
+// The demo input stands in for a cable: a disconnected state and the hub's port change, as Web MIDI reports one.
+type PlugHook = { miditools: { hub: { add(p: unknown): void; remove(p: unknown): void }; input: { demo: { state: string } } } };
+
+test('an unplugged input is a notice, cleared when it comes back or another input is picked', async ({ page }) => {
+  await page.goto('/score/');
+  await page.getByLabel('MIDI input').selectOption('demo');
+  const plug = (connected: boolean) =>
+    page.evaluate((c) => {
+      const { hub, input } = (window as unknown as PlugHook).miditools;
+      input.demo.state = c ? 'connected' : 'disconnected';
+      if (c) hub.add(input.demo);
+      else hub.remove(input.demo);
+    }, connected);
+  const notice = page.locator('#notice .mt-notice');
+
+  await plug(false);
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toHaveAttribute('data-notice-id', 'unplugged');
+  await expect(notice).toHaveAttribute('data-kind', 'problem');
+  await expect(notice.locator('.mt-notice-text')).toHaveText('Demo sequencer (simulated) was unplugged. Plug it back in or pick another input.');
+  await plug(true);
+  await expect(notice).toHaveCount(0);
+
+  await plug(false);
+  await expect(notice).toHaveAttribute('data-notice-id', 'unplugged');
+  await page.getByLabel('MIDI input').selectOption('');
+  await expect(notice).toHaveCount(0);
+});
+
+test('the engraver: a loading line after 300 ms, then a state card when it could not load', async ({ page }) => {
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  let requested!: () => void;
+  const asked = new Promise<void>((r) => (requested = r));
+  let fail!: () => void;
+  const failed = new Promise<void>((r) => (fail = r));
+  await page.route('**/vendor/verovio/verovio-module.mjs', async (route) => {
+    requested();
+    await failed;
+    await route.abort();
+  });
+  await page.goto('/score/');
+  await asked;
+  await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
+  await expect(page.locator('#status-message')).toContainText('Opened bassline.mid');
+
+  const loading = page.locator('#score .mt-loading');
+  await page.clock.runFor(299);
+  await expect(loading).toHaveCount(0);
+  await page.clock.runFor(1);
+  await expect(loading).toHaveText('Loading the engraver…');
+
+  fail();
+  const card = page.getByRole('region', { name: 'The engraver could not load.' });
+  await expect(card).toBeVisible();
+  await expect(card.locator('.mt-state-line').last()).toHaveText('Reload the page. Playback and export of MIDI and MusicXML still work.');
+  await expect(card.locator('.mt-state-line')).toHaveCount(2);
+  await expect(card.getByRole('button', { name: 'Reload' })).toHaveClass(/primary/);
+  await expect(loading).toHaveCount(0);
+});
