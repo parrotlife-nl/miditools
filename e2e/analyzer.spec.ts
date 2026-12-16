@@ -262,6 +262,8 @@ test('only Use MIDI devices asks for MIDI permission; opening the MIDI popover a
   await chip.click();
   // Ticking from the keyboard: focus stays on the same checkbox.
   const demo = pop.getByLabel('Demo sequencer (simulated)');
+  // Its accessible name is the port's name, from the label around it (not its value, demo).
+  await expect(pop.getByRole('checkbox', { name: 'Demo sequencer (simulated)', exact: true })).toHaveCount(1);
   await demo.focus();
   await page.keyboard.press('Space');
   await expect(demo).toBeChecked();
