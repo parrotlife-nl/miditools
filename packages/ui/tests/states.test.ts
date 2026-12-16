@@ -33,8 +33,16 @@ const watch = (el: HTMLElement) => {
 describe('stateCard', () => {
   it('inside a section headed h3 its heading is an h4', () => {
     const c = stateCard({ heading: 'Nothing came back', lines: ['The device did not answer the Identity Request.'], level: 4 });
-    expect(c.el.querySelector('h4')!.textContent).toBe('Nothing came back');
+    document.body.append(c.el);
+    const h4 = c.el.querySelector('h4')!;
+    expect(h4.textContent).toBe('Nothing came back');
     expect(c.el.querySelector('h2, h3')).toBeNull();
+    expect(c.card.getAttribute('aria-labelledby')).toBe(h4.id);
+    c.focus();
+    expect(document.activeElement).toBe(h4);
+    // An update that leaves the level out keeps it.
+    c.update({ heading: 'Still nothing', lines: ['Try again.'] });
+    expect(c.el.querySelector('h4')!.textContent).toBe('Still nothing');
     c.dispose();
   });
 

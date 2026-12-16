@@ -66,7 +66,8 @@ const MAX_LINES = 3;
 const MAX_BUTTONS = 2;
 
 function checkCard(c: StateCardContent, level?: 2 | 3 | 4): void {
-  if (level !== undefined && (c.level ?? 2) !== level) throw new RangeError(`stateCard: the level is ${level}, set when the card was made`);
+  // update() may leave the level out; only another level is refused.
+  if (level !== undefined && c.level !== undefined && c.level !== level) throw new RangeError(`stateCard: the level is ${level}, set when the card was made`);
   const n = (c.lines?.length ?? 0) + (c.checks?.length ?? 0);
   if (n < 1 || n > MAX_LINES) throw new RangeError(`stateCard: ${n} lines and checks; a card has one to three`);
   if ((c.buttons?.length ?? 0) > MAX_BUTTONS) throw new RangeError(`stateCard: ${c.buttons!.length} buttons; a card has at most two`);

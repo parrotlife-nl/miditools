@@ -254,7 +254,7 @@ const card = stateCard({
   lines: ['The device sends no clock.'],             // lines and checks together: one to three
   checks: ['Is Clock Out on?', 'Is its transport running?'], // a list, in order (Timing's checks)
   buttons: [{ label: 'Stop', onClick: stop }],       // at most two; the first is the primary button
-  level: 2,                                          // 3 inside a section headed h2, 4 inside one headed h3; fixed once made
+  level: 2,                                          // 3 inside a section headed h2, 4 inside one headed h3; fixed once made (update() may leave it out)
 });
 shell.main.replaceChildren(card.el);                 // el is the .mt-state-host; card.card is the .mt-state
 card.focus();                                        // after an action that replaced the main area (§4)
