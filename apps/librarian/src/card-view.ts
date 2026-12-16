@@ -125,7 +125,7 @@ export class CardView {
   private stop: AbortController | null = null;
   private disposed = false;
   private readonly backUpBtn = h('button', { class: 'btn', type: 'button', onclick: () => void this.backUp() }, 'Back up this folder');
-  private readonly stopBtn = h('button', { class: 'btn', type: 'button', hidden: true, onclick: () => this.stop?.abort() }, 'Stop');
+  private readonly stopBtn = h('button', { class: 'btn', type: 'button', hidden: true, 'data-key': 'escape', onclick: () => this.stop?.abort() }, 'Stop');
   private readonly progress = h('div', { class: 'progress' });
   private readonly result = h('div', { class: 'result', tabindex: -1 });
   private readonly reminder = h('div', { class: 'reminder' });
@@ -173,6 +173,12 @@ export class CardView {
       this.backUpBtn.disabled = true;
       this.result.replaceChildren(state('This folder is too large', [limit]));
     }
+  }
+
+  /** Esc (ui-conventions §5.1) stops a running backup, as Stop does. */
+  escape(): (() => void) | null {
+    const stop = this.stop;
+    return stop ? () => stop.abort() : null;
   }
 
   dispose(): void {

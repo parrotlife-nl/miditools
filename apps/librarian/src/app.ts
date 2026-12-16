@@ -6,7 +6,7 @@
  */
 import { buildStorageDump, createReceiver, download, fillStorageWrite, MidiHub, simulatedDeviceFor, noteExport, pageClock, PROFILES_VERSION, profileLoader } from '@miditools/core';
 import type { DeviceProfile, MidiInputPort, MidiOutputPort, ProfileLoader, SysexPorts, TimerClock, SysexDevice } from '@miditools/core';
-import { exportReminderBanner, h, mountAppShell, type AppShell, type ExportReminderBanner, type ShellPart } from '@miditools/ui';
+import { exportReminderBanner, h, mountAppShell, registerKeys, type AppShell, type ExportReminderBanner, type Keys, type ShellPart } from '@miditools/ui';
 import { DEMO_DEVICE_ID, DEMO_FM_PROFILE, DEMO_PROFILE, demoProgram, demoPrograms } from './demo';
 import { askIdentity, recognise, replyDeviceId, replyFirmware } from './detect';
 import { DeviceView } from './device-view';
@@ -23,6 +23,7 @@ import { folderSection, guardWindowDrops, STRAY_DROP_TEXT } from './folder-open'
 import { hasFilesRoute } from './layout';
 import { state, type Ctx, type Device } from './common';
 import { setCurrentView } from './shell-views';
+import { librarianKeys, type KeyScreen } from './keys';
 
 const DEMO_NAME = 'Demo synth (simulated)';
 const DEMO_FM_NAME = 'Demo FM (simulated)';
@@ -46,9 +47,11 @@ function inputFor(out: MidiOutputPort, inputs: MidiInputPort[]): MidiInputPort |
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** A screen that holds a device or a run: disposed when the address changes. */
-interface View {
+interface View extends KeyScreen {
   readonly el: HTMLElement;
   readonly device?: Device;
+  /** Set by the app: the screen calls it when its status-bar keys change. */
+  onKeysChange?: () => void;
   init(): Promise<void>;
   dispose(): void;
 }
@@ -96,6 +99,8 @@ export class App {
   private view: View | null = null;
   /** The frame (ui-conventions §2): app bar with the switcher and the Devices | Library nav, main area, status bar. */
   shell!: AppShell;
+  /** The Librarian's keys (ui-conventions §5): Esc, Ctrl+A in a bank, the `?` overlay; tests read `keys.test`. */
+  keys!: Keys;
   private main!: HTMLElement;
   private unsubscribe: (() => void)[] = [];
   /** Removes the window's drop guard (guardWindowDrops), set for the page's lifetime. */
@@ -181,7 +186,10 @@ export class App {
         { label: 'Devices', href: '#/' },
         { label: 'Library', href: '#/library' },
       ],
+      help: () => this.keys.toggleOverlay(),
     });
+    // No start card yet (ui-conventions §8.5 #2), so the overlay has no Getting started line.
+    this.keys = registerKeys({ tool: 'librarian', shell: this.shell, keys: librarianKeys(() => this.view) });
     this.main = this.shell.main;
     this.shell.setFacts([['Profile data ', { num: PROFILES_VERSION }]]);
     this.unsubscribe.push(
@@ -211,6 +219,7 @@ export class App {
     this.unguardDrops = null;
     this.view?.dispose();
     this.view = null;
+    this.keys.dispose();
     this.hub.remove(this.demo.output);
     this.hub.remove(this.demo.input);
     this.hub.remove(this.demoFm.output);
@@ -393,6 +402,7 @@ export class App {
     const ticket = ++this.ticket;
     this.view?.dispose();
     this.view = null;
+    this.refreshHints();
     const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
     const page = parts[0] || 'devices';
     const show = (el: HTMLElement) => {
@@ -413,24 +423,32 @@ export class App {
       const d = this.devices.get(parts[1] ?? '');
       if (!d) return show(state('Device unplugged', ['This device is no longer connected. Plug it back in, or pick another on the Devices screen.'], h('a', { class: 'btn', href: '#/' }, '← Devices'), 'h2'));
       const view: View = d.profile && receivesOnly(d.profile) ? new ReceiveView(d, this.ctx) : new DeviceView(d, this.ctx);
-      this.view = view;
-      show(view.el);
-      void view.init();
+      void this.open(view, show);
     } else if (page === 'card') {
       if (!this.card) return show(state('No folder open', ['Open an SD card or drive folder on the Devices screen first.'], h('a', { class: 'btn', href: '#/' }, '← Devices'), 'h2'));
-      const view = new CardView(this.card, this.ctx);
-      this.view = view;
-      show(view.el);
-      void view.init().catch(fail);
+      this.open(new CardView(this.card, this.ctx), show).catch(fail);
     } else if (page === 'restore') {
-      const view = new RestoreView(this.ctx, parts[1] ?? '', parts[2]);
-      this.view = view;
-      show(view.el);
-      void view.init().catch(fail);
+      this.open(new RestoreView(this.ctx, parts[1] ?? '', parts[2]), show).catch(fail);
     } else if (page === 'library') libraryView(this.ctx, (focus) => this.route(focus)).then(show, fail);
     else if (page === 'backup') backupView(this.ctx, parts[1] ?? '').then(show, fail);
     else if (page === 'compare') compareView(this.ctx, parts[1] ?? '', parts[2] ?? '').then(show, fail);
     else this.renderDevices();
+  }
+
+  /** Shows a screen; once drawn, its Stop button carries Esc in its title and the status bar its keys. */
+  private async open(view: View, show: (el: HTMLElement) => void): Promise<void> {
+    this.view = view;
+    view.onKeysChange = () => this.refreshHints();
+    show(view.el);
+    await view.init();
+    if (this.view !== view) return;
+    for (const el of view.el.querySelectorAll<HTMLElement>('[data-key]')) this.keys.link(el.dataset.key!, el);
+    this.refreshHints();
+  }
+
+  /** The status-bar keys of the screen shown (ui-conventions §2.6); `? keys` follows them. */
+  private refreshHints(): void {
+    this.keys.hints(this.view?.hints?.() ?? []);
   }
 
   private renderDevices(): void {

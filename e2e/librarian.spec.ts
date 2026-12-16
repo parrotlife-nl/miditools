@@ -231,3 +231,75 @@ test('the skip link focuses the main area and keeps the address', async ({ page 
   expect(await page.evaluate(() => location.hash)).toBe('');
   await expect(page.getByRole('heading', { level: 2, name: 'Devices' })).toBeVisible();
 });
+
+// Keys (ui-conventions §5): the shared registry runs them, the status bar shows the screen's, `?` lists them.
+const hints = (page: Page) => page.locator('#status .mt-shell-key');
+
+test('? shows the keys: Esc under Everywhere, Ctrl+A under Librarian; Esc closes it', async ({ page }) => {
+  await page.goto(URL);
+  await expect(page.getByRole('heading', { level: 2, name: 'Devices' })).toBeVisible();
+  // The Devices list has no key of its own: only the overlay's hint.
+  await expect(hints(page)).toHaveText(['? keys']);
+  const overlay = page.getByRole('dialog', { name: 'Keys' });
+  await page.keyboard.press('?');
+  await expect(overlay).toBeVisible();
+  const everywhere = overlay.getByRole('region', { name: 'Everywhere' });
+  const librarian = overlay.getByRole('region', { name: 'Librarian' });
+  await expect(everywhere.locator('.mt-keys-row')).toHaveText(['EscClose, clear the selection or stop', '?Show these keys']);
+  await expect(librarian.locator('.mt-keys-row')).toHaveText(['Ctrl+ASelect all slots in the bank']);
+  // No Getting started: the Librarian has no start card to reopen.
+  await expect(overlay.getByRole('button', { name: 'Getting started' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(overlay).toBeHidden();
+});
+
+test('on a device page Ctrl+A ticks the focused bank, Esc closes Restore… and clears the ticks', async ({ page }) => {
+  await openDemo(page);
+  await expect(hints(page)).toHaveText(['Ctrl+A select bank', 'Esc clear', '? keys']);
+  const bankA = page.getByRole('group', { name: 'Bank A' });
+  const bankB = page.getByRole('group', { name: 'Bank B' });
+  await bankB.getByRole('checkbox').first().focus();
+  await page.keyboard.press('Control+a');
+  await expect(bankB.locator('input:checked')).toHaveCount(32);
+  await expect(bankA.locator('input:checked')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Back up selected (32)' })).toBeVisible();
+
+  const restore = page.getByRole('button', { name: 'Restore…' });
+  await restore.click();
+  await expect(restore).toHaveAttribute('aria-expanded', 'true');
+  await expect(hints(page)).toHaveText(['Ctrl+A select bank', 'Esc close', '? keys']);
+  await page.keyboard.press('Escape');
+  await expect(restore).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('region', { name: 'Restore from a backup' })).toBeHidden();
+  // Closing came first: the ticks are still there.
+  await expect(bankB.locator('input:checked')).toHaveCount(32);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('fieldset.bank input:checked')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Back up selected', exact: true })).toBeDisabled();
+});
+
+test('Esc stops a running backup, as Stop does; Stop says so in its title', async ({ page }) => {
+  await startHeldAtA03(page);
+  const stop = page.getByRole('button', { name: 'Stop' });
+  await expect(stop).toHaveAttribute('title', 'Stop (Esc)');
+  await expect(stop).toHaveAttribute('aria-keyshortcuts', 'Escape');
+  // During a run Ctrl+A does nothing, and a single key can't be a hint (§2.6: 2–4): only the overlay's.
+  await expect(hints(page)).toHaveText(['? keys']);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Backup stopped halfway' })).toBeFocused();
+  await expect(page.locator('.result')).toContainText('2 of 64 programs read and saved in the library as a partial backup.');
+  await expect(hints(page)).toHaveText(['Ctrl+A select bank', 'Esc clear', '? keys']);
+});
+
+test('Ctrl+A and Esc in the Note field of the Library are the field’s', async ({ page }) => {
+  await openDemo(page);
+  await backUpEverything(page);
+  await nav(page, 'Library');
+  const note = page.getByRole('textbox', { name: /^Note for backup of / });
+  await note.fill('gig set');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('x');
+  await expect(note).toHaveValue('x');
+  await page.keyboard.press('Escape');
+  await expect(note).toBeFocused();
+});
