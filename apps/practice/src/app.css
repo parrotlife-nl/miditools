@@ -183,3 +183,5 @@ table.data thead th { color: var(--text-dim); font-weight: 400; }
 #start[hidden] { display: none; }
 /* Its checks are steps, done in order: numbered (§3.8). */
 #start .mt-state-checks { list-style: decimal; }
+/* The transport buttons' box (registerKeys' transport): its buttons sit in the tool bar as if it weren't there. */
+.transport { display: contents; }
