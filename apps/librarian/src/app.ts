@@ -4,7 +4,7 @@
  * demo synth and the receive-only demo FM are simulated in the page, so everything can be tried, and tested, without
  * hardware; ?simspeed=N runs them faster than real time.
  */
-import { buildStorageDump, createReceiver, download, fillStorageWrite, MidiHub, simulatedDeviceFor, noteExport, pageClock, PROFILES_VERSION, profileLoader } from '@miditools/core';
+import { buildStorageDump, createReceiver, download, fillStorageWrite, MidiHub, simulatedDeviceFor, noteExport, PROFILES_VERSION, profileLoader } from '@miditools/core';
 import type { DeviceProfile, MidiInputPort, MidiOutputPort, ProfileLoader, SysexPorts, TimerClock, SysexDevice } from '@miditools/core';
 import { exportReminderBanner, h, mountAppShell, noticeBar, showNotice, stateCard, type AppShell, type ExportReminderBanner, type ShellPart, type StateCard, type StateCardContent } from '@miditools/ui';
 import { DEMO_DEVICE_ID, DEMO_FM_PROFILE, DEMO_PROFILE, demoProgram, demoPrograms } from './demo';
@@ -74,25 +74,30 @@ interface View {
 const receivesOnly = (p: DeviceProfile) => receiveOnlyTypes(p).length > 0 && readableTypes(p).length === 0;
 
 export class App {
-  readonly clock: TimerClock = pageClock(location.search);
+  /** The page's clock: the browser's, or faster for simulated ports; tests pass a virtual one. */
+  constructor(readonly clock: TimerClock) {
+    this.demo = simulatedDeviceFor(DEMO_PROFILE, demoPrograms(), {
+      clock: this.clock,
+      writable: true,
+      deviceId: DEMO_DEVICE_ID,
+      name: DEMO_NAME,
+      // Checked before the stored programs: a dump request while holding is kept instead of answered.
+      rules: [{ match: (req) => this.holds(req), reply: () => [] }],
+    });
+    this.demoFm = createReceiver({ clock, name: DEMO_FM_NAME, sysex: true });
+    this.ctx = this.makeCtx();
+  }
   private readonly hub = new MidiHub({ sysex: true });
   private readonly loader: ProfileLoader = profileLoader();
-  /** The demo synth: writable, so a restore can later be read back from it. */
   /**
    * Test hook state (demoHoldAfter): after `after` dump requests the demo synth holds its answers, kept here, until
    * demoRelease. Null: it answers at once.
    */
   private hold: { after: number; seen: number; held: Uint8Array[] } | null = null;
-  readonly demo: SysexDevice = simulatedDeviceFor(DEMO_PROFILE, demoPrograms(), {
-    clock: this.clock,
-    writable: true,
-    deviceId: DEMO_DEVICE_ID,
-    name: DEMO_NAME,
-    // Checked before the stored programs: a dump request while holding is kept instead of answered.
-    rules: [{ match: (req) => this.holds(req), reply: () => [] }],
-  });
+  /** The demo synth: writable, so a restore can later be read back from it. */
+  readonly demo: SysexDevice;
   /** The receive-only demo device: it keeps every message it gets (demoFmReceived). */
-  readonly demoFm = createReceiver({ clock: this.clock, name: DEMO_FM_NAME, sysex: true });
+  readonly demoFm: ReturnType<typeof createReceiver>;
   private devices = new Map<string, Device>();
   /** Published profiles of receive-only devices, which can't say who they are: picked by hand on the Devices screen. */
   private receiveOnly: Promise<DeviceProfile[]> | null = null;
@@ -162,40 +167,43 @@ export class App {
     e.preventDefault();
     this.status(this.leaving.message);
   };
-  private readonly ctx: Ctx = {
-    clock: this.clock,
-    go: (hash) => (location.hash = hash),
-    library: async () => (await listBackups()).entries,
-    profileFor: (id) => (id === DEMO_PROFILE.id ? Promise.resolve(DEMO_PROFILE) : this.loader.profile(id).catch(() => null)),
-    exportBackup: (id) => this.exportBackup(id),
-    exportAll: () => this.exportAll(),
-    // A held demo synth (test hook) answers only when released, so no answer may time out meanwhile.
-    replyTimeoutMs: () => (this.hold ? HOLD_TIMEOUT_MS : undefined),
-    isConnected: (d) => this.devices.get(d.key) === d,
-    onPortsChange: (fn) => {
-      this.portListeners.add(fn);
-      return () => this.portListeners.delete(fn);
-    },
-    devices: () => [...this.devices.values()],
-    exportReminder: () => {
-      void this.reminder?.refresh();
-      return this.reminderEl;
-    },
-    blockLeaving: (message) => {
-      this.leaving = message ? { hash: location.hash, message } : null;
-      if (message) window.addEventListener('beforeunload', this.onBeforeUnload);
-      else {
-        window.removeEventListener('beforeunload', this.onBeforeUnload);
-        this.status('');
-      }
-      this.shell.setNavigationLocked(!!message);
-    },
-    notify: (n, until) => {
-      showNotice(this.shell.notice, n);
-      this.noticeUntil = until ? { id: n.id, key: until.key } : null;
-    },
-    clearNotice: (id) => noticeBar(this.shell.notice).clear(id),
-  };
+  private readonly ctx: Ctx;
+  private makeCtx(): Ctx {
+    return {
+      clock: this.clock,
+      go: (hash) => (location.hash = hash),
+      library: async () => (await listBackups()).entries,
+      profileFor: (id) => (id === DEMO_PROFILE.id ? Promise.resolve(DEMO_PROFILE) : this.loader.profile(id).catch(() => null)),
+      exportBackup: (id) => this.exportBackup(id),
+      exportAll: () => this.exportAll(),
+      // A held demo synth (test hook) answers only when released, so no answer may time out meanwhile.
+      replyTimeoutMs: () => (this.hold ? HOLD_TIMEOUT_MS : undefined),
+      isConnected: (d) => this.devices.get(d.key) === d,
+      onPortsChange: (fn) => {
+        this.portListeners.add(fn);
+        return () => this.portListeners.delete(fn);
+      },
+      devices: () => [...this.devices.values()],
+      exportReminder: () => {
+        void this.reminder?.refresh();
+        return this.reminderEl;
+      },
+      blockLeaving: (message) => {
+        this.leaving = message ? { hash: location.hash, message } : null;
+        if (message) window.addEventListener('beforeunload', this.onBeforeUnload);
+        else {
+          window.removeEventListener('beforeunload', this.onBeforeUnload);
+          this.status('');
+        }
+        this.shell.setNavigationLocked(!!message);
+      },
+      notify: (n, until) => {
+        showNotice(this.shell.notice, n);
+        this.noticeUntil = until ? { id: n.id, key: until.key } : null;
+      },
+      clearNotice: (id) => noticeBar(this.shell.notice).clear(id),
+    };
+  }
   private portListeners = new Set<() => void>();
 
   init(root: HTMLElement): void {

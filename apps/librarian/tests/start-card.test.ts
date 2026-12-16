@@ -5,7 +5,7 @@
  * 'unsupported'); a real device is a hardware port added to the page's hub. Expected texts by hand.
  */
 import { afterEach, describe, expect, test } from 'vitest';
-import type { MidiOutputPort } from '@miditools/core';
+import { VirtualClock, type MidiOutputPort } from '@miditools/core';
 import { noticeBar } from '@miditools/ui';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
 import { App } from '../src/app';
@@ -40,14 +40,19 @@ function start(): App {
   installFakeIndexedDB();
   const root = document.createElement('div');
   document.body.append(root);
-  app = new App();
+  app = new App(new VirtualClock());
   app.init(root);
   return app;
 }
 
-/** Waits, in real time steps, until `done()` holds (the demo synth answers on the page clock). */
-async function until(done: () => boolean) {
-  for (let i = 0; i < 200 && !done(); i++) await new Promise((r) => setTimeout(r, 10));
+/** Moves the app's virtual clock until `done()` holds (the demo synth answers on it); now and then lets queued tasks run. */
+async function until(clock: VirtualClock, done: () => boolean, maxMs = 100_000) {
+  for (let t = 0; t < maxMs && !done(); t++) {
+    await flush();
+    if (t % 50 === 0) await new Promise((r) => setTimeout(r, 0));
+    clock.advance(1);
+  }
+  await flush();
   if (!done()) throw new Error('never happened');
 }
 
@@ -56,7 +61,7 @@ describe('the start card', () => {
     installFakeIndexedDB();
     const root = document.createElement('div');
     document.body.append(root);
-    app = new App();
+    app = new App(new VirtualClock());
     app.init(root);
     await flush();
 
@@ -89,7 +94,7 @@ describe('the start card', () => {
     installFakeIndexedDB();
     const root = document.createElement('div');
     document.body.append(root);
-    app = new App();
+    app = new App(new VirtualClock());
     app.init(root);
     await flush();
     expect(document.querySelectorAll('.midi-state')).toHaveLength(0);
@@ -121,7 +126,7 @@ describe('the unplugged notice', () => {
   test('unplugging the demo synth on its idle page shows the notice; plugging it back in clears it', async () => {
     const a = start();
     location.hash = '#/device/demo';
-    await until(() => !!document.querySelector('fieldset.bank'));
+    await until(a.clock as VirtualClock, () => !!document.querySelector('fieldset.bank'));
     a.demoUnplug();
     await flush();
     const bar = noticeBar(a.shell.notice);

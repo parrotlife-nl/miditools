@@ -155,12 +155,12 @@ function deviceGroup(ctx: Ctx, list: LibraryEntry[], rerender: (focusHeading?: b
       sync();
     });
     const note = h('input', { type: 'text', value: m.note, 'aria-label': `Note for backup of ${label}`, placeholder: 'Note' });
-    note.addEventListener('change', () => void updateBackup(e.id, { note: note.value }).then(() => ctx.clearNotice('save-failed'), failed(ctx, 'save-failed', 'The note could not be saved')));
+    note.addEventListener('change', () => void updateBackup(e.id, { note: note.value }).then(() => ctx.clearNotice(`save-failed:${e.id}:note`), failed(ctx, `save-failed:${e.id}:note`, 'The note could not be saved')));
     const tags = h('input', { type: 'text', value: m.tags.join(', '), 'aria-label': `Tags for backup of ${label}`, placeholder: 'gig set, before firmware 3.0' });
     tags.addEventListener('change', () => {
       const t = parseTags(tags.value);
       tags.value = t.join(', ');
-      void updateBackup(e.id, { tags: t }).then(() => ctx.clearNotice('save-failed'), failed(ctx, 'save-failed', 'The tags could not be saved'));
+      void updateBackup(e.id, { tags: t }).then(() => ctx.clearNotice(`save-failed:${e.id}:tags`), failed(ctx, `save-failed:${e.id}:tags`, 'The tags could not be saved'));
     });
     const actions = h('td', { class: 'row-actions' });
     const normal = () =>

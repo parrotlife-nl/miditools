@@ -67,11 +67,14 @@ describe('Library notices', () => {
     note.value = 'before the gig';
     note.dispatchEvent(new Event('change'));
     await flush();
-    expect(log.slice(2)).toEqual([{ id: 'save-failed', kind: 'problem', state: 'The note could not be saved.', text: 'The store refused the write.' }]);
+    // Each row's note has its own notice, so another row's save can't clear it.
+    const id = (log[2] as { id: string }).id;
+    expect(id).toMatch(/^save-failed:.+:note$/);
+    expect(log.slice(2)).toEqual([{ id, kind: 'problem', state: 'The note could not be saved.', text: 'The store refused the write.' }]);
     note.value = 'before the gig, again';
     note.dispatchEvent(new Event('change'));
     await flush();
-    expect(log.slice(3)).toEqual(['clear save-failed']);
+    expect(log.slice(3)).toEqual([`clear ${id}`]);
     document.body.replaceChildren();
   });
 });
