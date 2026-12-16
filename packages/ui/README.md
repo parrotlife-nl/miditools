@@ -20,7 +20,7 @@ The tokens load with the package. The base rules don't, because they would resty
 - it adds `import '@miditools/ui/base.css';` next to its `@miditools/ui` import;
 - it deletes its own copies of these rules.
 
-The rules sit in `@layer mt-base`, so any rule of a tool's own wins over them, whatever its order or specificity. Inside a scroll area, give the scroll container `mt-scroll` so the focus ring draws inside, where it isn't clipped. `e2e/ui-base.spec.ts` checks the computed look against DESIGN.md.
+The rules sit in `@layer mt-base`, so any rule of a tool's own wins over them, whatever its order or specificity. One exception: `[hidden] { display: none !important }`, so the `hidden` attribute always hides, even an element a tool's own rule gives a display. `.btn` works on a link too, without an underline. Inside a scroll area, give the scroll container `mt-scroll` so the focus ring draws inside, where it isn't clipped. `e2e/ui-base.spec.ts` checks the computed look against DESIGN.md.
 
 ## App shell (`src/shell.ts`)
 
