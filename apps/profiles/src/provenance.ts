@@ -12,16 +12,31 @@ export type FactOrigin = 'general_midi' | 'midi_guide' | 'extension' | 'override
 
 const STATUS_ORDER: VerificationStatus[] = ['hardware', 'documentation', 'community', 'untested'];
 
-/** What a source speaks about, as shown: its paths named as the page names them, then its detail. */
-export const sourceAbout = (s: ProfileSource): string => s.about.map(pathName).join('; ') + (s.detail ? ` — ${s.detail}` : '');
+/**
+ * What a source speaks about, as shown: its paths named as the page names them, then its detail in brackets, so a line
+ * that goes on with ` — source` has one dash.
+ */
+export const sourceAbout = (s: ProfileSource): string => s.about.map(pathName).join('; ') + (s.detail ? ` (${s.detail})` : '');
 
 /**
  * A source's text as shown, and the repository file it names at its end in brackets
- * (`MIDI Guide (profiles/midi-guide/source.json)`), which the page puts in a title instead.
+ * (`MIDI Guide (profiles/midi-guide/source.json)`), which the page makes the text's link target instead.
  */
 export function sourceText(source: string): { text: string; file?: string } {
   const m = /^(.*\S)\s+\((profiles\/[^\s()]+)\)$/.exec(source);
   return m ? { text: m[1], file: m[2] } : { text: source };
+}
+
+/**
+ * The Miditools repository and branch, from the extensions credit: the one place the app names its repository. The
+ * build knows no commit for the profile data, so a repository file links to that branch.
+ */
+const REPOSITORY = /^(https:\/\/github\.com\/[^/]+\/[^/]+)\/tree\/([^/]+)\/profiles$/.exec(EXTENSIONS_ATTRIBUTION.source);
+
+/** A file in the Miditools repository (`profiles/midi-guide/source.json`) on GitHub. */
+export function repositoryFileUrl(file: string): string {
+  if (!REPOSITORY) throw new Error(`The extensions credit names no GitHub repository folder: ${EXTENSIONS_ATTRIBUTION.source}`);
+  return `${REPOSITORY[1]}/blob/${REPOSITORY[2]}/${file.split('/').map(encodeURIComponent).join('/')}`;
 }
 
 /** The profile's sources that speak about `section`. */

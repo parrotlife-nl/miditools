@@ -51,12 +51,15 @@ test('browse, search, open a device and read where its facts come from', async (
   const sources = page.getByRole('table', { name: 'Sources' });
   await expect(sources.getByRole('row').filter({ hasText: 'MIDAS, checked on the unit' })).toContainText('Checked on hardware');
   await expect(sources.getByRole('row').filter({ hasText: 'Librarian proposal' })).toContainText('Untested');
-  // About names sections as the page does; the MIDI Guide source's file goes into its title.
+  // About names sections as the page does; the MIDI Guide source links to the repository file it names.
   await expect(sources.getByRole('row').filter({ hasText: 'MIDAS, checked on the unit' }).getByRole('cell').first()).toHaveText('Engine: clock sync; Timing');
   await expect(sources.getByRole('row').filter({ hasText: 'tr8s.json' }).getByRole('cell').first()).toHaveText('Voices; Engine: polyphony; Engine: CC types; Engine: velocity');
   const guideRow = sources.getByRole('row').filter({ hasText: 'CCs and NRPNs; Note map' });
   await expect(guideRow.getByRole('cell').nth(1)).toHaveText('MIDI Guide');
-  await expect(guideRow.locator('.src')).toHaveAttribute('title', 'profiles/midi-guide/source.json');
+  await expect(guideRow.getByRole('link', { name: 'MIDI Guide, file profiles/midi-guide/source.json', exact: true })).toHaveAttribute(
+    'href',
+    'https://github.com/parrotlife-nl/miditools/blob/main/profiles/midi-guide/source.json',
+  );
   await expect(page.locator('#sec-engine .srcs')).toContainText('Engine: clock sync; Timing — MIDAS, checked on the unit');
   // The TR-8S extension has no identity reply yet: the page says so instead of leaving it out.
   await expect(page.locator('#sec-identity')).toContainText('Not known');
