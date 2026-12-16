@@ -80,8 +80,8 @@ describe('device screen, unplugged', () => {
     const slot = (label: string) => h.view.el.querySelector(`label.slot[data-slot="${label}"]`)!;
     await until(h.clock, () => slot('2').getAttribute('data-state') === 'done');
     h.unplug();
-    await until(h.clock, () => !!h.view.el.querySelector('.result h2'));
-    expect(h.view.el.querySelector('.result h2')!.textContent).toBe('Device unplugged');
+    await until(h.clock, () => !!h.view.el.querySelector('.result h3'));
+    expect(h.view.el.querySelector('.result h3')!.textContent).toBe('Device unplugged');
     expect(button(h.view.el, 'Back up everything').disabled).toBe(true);
     // Ticking a slot doesn't bring Back up selected back.
     const box = slot('5').querySelector('input')!;

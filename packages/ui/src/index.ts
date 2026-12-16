@@ -13,6 +13,10 @@ export {
 } from './midichip';
 export { FakeMidiHub } from './midichip-fake';
 export {
+  SHARED_KEYS, registerKeys,
+  type KeyDef, type KeyRow, type Keys, type KeysOptions, type KeysTestHook, type SharedKey, type SharedKeyId,
+} from './keys';
+export {
   TOOLS, mountAppShell,
   type AppShell, type AppShellOptions, type ShellKey, type ShellPanelOptions, type ShellPart, type ShellPiece, type ShellSide, type ShellTab, type ShellTestHook,
   type ShellView, type ToolId, type ToolInfo,

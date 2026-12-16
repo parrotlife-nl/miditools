@@ -243,6 +243,8 @@ test.describe('dashboard', () => {
     await page.mouse.move(x + key!.x - tempo!.x, y, { steps: 10 });
     await page.mouse.up();
     expect((await place(page, 'tempo')).slice(0, 2)).toEqual([4, 0]);
+    // The start card above the dashboard can push the corner below the roll: bring it into view first.
+    await card(page, 'tempo').locator('.card-resize').scrollIntoViewIfNeeded();
     const grip = await card(page, 'tempo').locator('.card-resize').boundingBox();
     await page.mouse.move(grip!.x + 8, grip!.y + 8);
     await page.mouse.down();
@@ -273,11 +275,47 @@ test('only Use MIDI devices asks for MIDI permission; opening Inputs and the dem
   await page.keyboard.press('Enter');
   await expect(list).toContainText('MIDI access was refused');
   await expect(list.getByRole('button', { name: 'Ask again' })).toBeFocused();
-  // The notice says what to do, not the browser's own error text.
-  await expect(page.locator('#notice')).toContainText('click the icon left of the address bar');
+  // The shared refused notice, with its own Ask again; never the browser's own error text.
+  const notice = page.locator('#notice .mt-notice');
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toHaveAttribute('data-notice-id', 'midi-refused');
+  await expect(notice.getByRole('button', { name: 'Ask again' })).toBeVisible();
   await expect(page.locator('#notice')).not.toContainText('NotAllowedError');
   await expect(list.getByRole('button', { name: 'Ask again' })).toBeEnabled();
   // The demo kept running throughout.
+  await expect(page.getByLabel('Demo sequencer (simulated)')).toBeChecked();
+});
+
+test('a fresh page shows the start card; it goes once something plays or a file opens', async ({ page }) => {
+  await page.goto('/analyzer/');
+  const card = page.getByRole('region', { name: 'Play something, see what it is.' });
+  await expect(card).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Try the demo sequencer' })).toHaveClass(/primary/);
+  await expect(card.getByRole('button', { name: 'Open a MIDI file…' })).toBeVisible();
+  // The start card is the only state shown: no notice with it.
+  await expect(page.locator('#notice .mt-notice')).toHaveCount(0);
+
+  // Use your own device opens the Inputs list.
+  await card.getByRole('button', { name: 'Use your own device' }).click();
+  await expect(page.getByRole('group', { name: 'MIDI inputs' })).toBeVisible();
+  await page.locator('summary', { hasText: 'Inputs' }).click();
+
+  // Open a MIDI file… opens the file picker; the opened file takes the card's place.
+  const chooser = page.waitForEvent('filechooser');
+  await card.getByRole('button', { name: 'Open a MIDI file…' }).click();
+  await (await chooser).setFiles({ name: 'progression.mid', mimeType: 'audio/midi', buffer: Buffer.from(progression()) });
+  await expect(page.locator('#status-message')).toContainText('Opened progression.mid');
+  await expect(card).toHaveCount(0);
+  await expect(readout(page, 'key')).not.toHaveText('–');
+});
+
+test('the start card\'s Try the demo sequencer records the demo, and the card goes', async ({ page }) => {
+  await page.goto('/analyzer/');
+  const card = page.getByRole('region', { name: 'Play something, see what it is.' });
+  await card.getByRole('button', { name: 'Try the demo sequencer' }).click();
+  await expect(page.getByRole('button', { name: 'Record' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(card).toHaveCount(0);
+  await page.locator('summary', { hasText: 'Inputs' }).click();
   await expect(page.getByLabel('Demo sequencer (simulated)')).toBeChecked();
 });
 

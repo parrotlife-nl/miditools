@@ -158,7 +158,6 @@ describe('tempo set on the device', () => {
     expect(app.options.nominalBpm).toBe(120);
     expect(sent.map((m) => m.type)).toEqual(['options', 'analyze-file']);
     expect(sent[1].options).toMatchObject({ nominalBpm: 120 });
-
   });
 
   test('opening a session file brings back its device tempo, and the card shows it', async () => {
@@ -185,7 +184,6 @@ describe('tempo set on the device', () => {
     const body = tempoCard.create();
     body.update(clockSnap(null), { spark: 'tempo' }, env);
     expect(body.el.querySelector<HTMLInputElement>('input.device-bpm')!.value).toBe('121.5');
-
   });
 
   test('the explanation gives the sign core counts: a clock slower than the field reads +', () => {

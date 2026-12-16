@@ -35,10 +35,10 @@ function contents(m: BackupManifest): string {
 
 /** The designed state for a backup that can't be opened, by why. */
 function cannotOpen(r: Exclude<Loaded, { backup: Backup }>, what = 'This backup'): HTMLElement {
-  if (r.problem === 'missing') return state(`${what} is not in the library`, ['It may have been deleted.']);
-  if (r.problem === 'other-version') return state(`${what} was saved by another version of the Librarian`, ['This version can’t open it.']);
-  if (r.problem === 'old-card') return state(`${what} can’t be opened`, [OLD_CARD_TEXT]);
-  return state(`${what} is damaged`, ['Its record in this browser’s storage can’t be read as a backup, so it can’t be opened.']);
+  if (r.problem === 'missing') return state(`${what} is not in the library`, ['It may have been deleted.'], null, 'h2');
+  if (r.problem === 'other-version') return state(`${what} was saved by another version of the Librarian`, ['This version can’t open it.'], null, 'h2');
+  if (r.problem === 'old-card') return state(`${what} can’t be opened`, [OLD_CARD_TEXT], null, 'h2');
+  return state(`${what} is damaged`, ['Its record in this browser’s storage can’t be read as a backup, so it can’t be opened.'], null, 'h2');
 }
 
 export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) => void): Promise<HTMLElement> {
@@ -70,7 +70,7 @@ export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) =
   return h(
     'div',
     { class: 'page library' },
-    h('h1', {}, 'Library'),
+    h('h2', {}, 'Library'),
     h('p', { class: 'dim' }, 'Backups are kept in this browser and open without the device connected. Export them so clearing browser data can’t lose them.'),
     h('div', { class: 'actions' }, h('label', { class: 'btn', for: 'import' }, 'Import .mtlib…'), file),
     notice,
@@ -193,7 +193,7 @@ function deviceGroup(ctx: Ctx, list: LibraryEntry[], notice: HTMLElement, rerend
   return h(
     'section',
     { class: 'group' },
-    h('h2', {}, name),
+    h('h3', {}, name),
     h(
       'table',
       { class: 'grid', 'aria-label': `Backups of ${name}` },
@@ -216,7 +216,7 @@ export async function backupView(ctx: Ctx, id: string): Promise<HTMLElement> {
     'div',
     { class: 'page' },
     back,
-    h('h1', {}, `${deviceName(m)} · ${when(m.created)}`),
+    h('h2', {}, `${deviceName(m)} · ${when(m.created)}`),
     h('p', { class: 'dim' }, [contents(m), m.device.firmware ? `firmware ${m.device.firmware}` : '', m.note, m.tags.length ? `tags: ${m.tags.join(', ')}` : ''].filter(Boolean).join(' · ')),
     h(
       'div',
@@ -252,7 +252,7 @@ function folderBackupView(ctx: Ctx, id: string, b: Backup, back: HTMLElement): H
     'div',
     { class: 'page' },
     back,
-    h('h1', {}, `${deviceName(m)} · ${when(m.created)}`),
+    h('h2', {}, `${deviceName(m)} · ${when(m.created)}`),
     h('p', { class: 'dim' }, [contents(m), m.note, m.tags.length ? `tags: ${m.tags.join(', ')}` : ''].filter(Boolean).join(' · ')),
     h(
       'div',
@@ -268,7 +268,7 @@ function folderBackupView(ctx: Ctx, id: string, b: Backup, back: HTMLElement): H
       h(
         'section',
         { class: 'group' },
-        h('h2', {}, folder || 'Top folder'),
+        h('h3', {}, folder || 'Top folder'),
         h(
           'table',
           { class: 'grid', 'aria-label': `Files in ${folder || 'the top folder'}` },
@@ -310,7 +310,7 @@ function folderCompareView(older: BackupManifest, newer: BackupManifest, back: H
     'div',
     { class: 'page' },
     back,
-    h('h1', {}, `Compare · ${deviceName(newer)}`),
+    h('h2', {}, `Compare · ${deviceName(newer)}`),
     h('p', { class: 'dim' }, `${older.folder ?? ''}, ${when(older.created)} → ${newer.folder ?? ''}, ${when(newer.created)}`),
     h('p', { class: 'counts' }, fileCountsText(rows)),
     h('p', { class: 'dim' }, 'Files are matched by their path, ignoring case as memory cards do, and compared by their bytes.'),
@@ -319,7 +319,7 @@ function folderCompareView(older: BackupManifest, newer: BackupManifest, back: H
           h(
             'section',
             { class: 'group' },
-            h('h2', {}, folder || 'Top folder'),
+            h('h3', {}, folder || 'Top folder'),
             h(
               'table',
               { class: 'grid', 'aria-label': `Changed files in ${folder || 'the top folder'}` },
@@ -361,10 +361,10 @@ export async function compareView(ctx: Ctx, olderId: string, newerId: string): P
   if (!('backup' in b)) return h('div', { class: 'page' }, back, cannotOpen(b, 'One of these backups'));
   const [older, newer] = a.backup.manifest.created <= b.backup.manifest.created ? [a.backup.manifest, b.backup.manifest] : [b.backup.manifest, a.backup.manifest];
   if (older.device.profile !== newer.device.profile) {
-    return h('div', { class: 'page' }, back, state('These backups are of different devices', [`One is of the ${deviceName(older)}, the other of the ${deviceName(newer)}. Compare two backups of the same device.`]));
+    return h('div', { class: 'page' }, back, state('These backups are of different devices', [`One is of the ${deviceName(older)}, the other of the ${deviceName(newer)}. Compare two backups of the same device.`], null, 'h2'));
   }
   if ((older.route === 'files') !== (newer.route === 'files')) {
-    return h('div', { class: 'page' }, back, state('These backups are of different kinds', ['One is of a card or drive folder, the other of the device’s memory over MIDI. Compare two card backups, or two MIDI backups.']));
+    return h('div', { class: 'page' }, back, state('These backups are of different kinds', ['One is of a card or drive folder, the other of the device’s memory over MIDI. Compare two card backups, or two MIDI backups.'], null, 'h2'));
   }
   if (newer.route === 'files') return folderCompareView(older, newer, back);
   const profile = await ctx.profileFor(newer.device.profile);
@@ -375,7 +375,7 @@ export async function compareView(ctx: Ctx, olderId: string, newerId: string): P
     'div',
     { class: 'page' },
     back,
-    h('h1', {}, `Compare · ${deviceName(newer)}`),
+    h('h2', {}, `Compare · ${deviceName(newer)}`),
     h('p', { class: 'dim' }, `${when(older.created)} → ${when(newer.created)}`),
     h('p', { class: 'counts' }, `${n.changed} changed, ${n.added} added, ${n.removed} empty now, ${n['not-read']} not in both, ${n.same} the same`),
     h('p', { class: 'dim' }, 'Slots are compared by their data, name included: a renamed slot counts as changed. A slot one backup did not read is shown as not in that backup, since nothing is known about it there.'),
