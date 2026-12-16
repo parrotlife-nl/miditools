@@ -215,6 +215,18 @@ test.describe('ui menus', () => {
     expect(r.right).toBeLessThanOrEqual(400 - 8);
   });
 
+  test('a window made narrow while the popover is open places it inside again', async ({ page }) => {
+    await mount(page);
+    await exportButton(page).click();
+    await page.setViewportSize({ width: 400, height: 680 });
+    // A resize event runs the placing again: --s2 (8px) from the left edge.
+    const r = await exportPanel(page).evaluate(async (menu) => {
+      await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+      return menu.closest('.mt-menu-pop')!.getBoundingClientRect().toJSON() as DOMRect;
+    });
+    expect(r.left).toBe(8);
+  });
+
   test('a file dragged over the page outlines the main area; dropping it opens it', async ({ page }) => {
     await mount(page);
     await drag(page, 'dragenter', 'song.mid');

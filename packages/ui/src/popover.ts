@@ -225,6 +225,15 @@ export function popover(slot: HTMLElement, opts: PopoverOptions): Popover {
     s.maxHeight = `${Math.max(0, window.innerHeight - margin - panel.getBoundingClientRect().top)}px`;
   }
 
+  // Content that fills in after opening (the shelf list) and a window resize move the panel: it is placed again.
+  const replace = () => {
+    if (inner.isOpen()) place();
+  };
+  const grown = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(replace);
+  // The panel's own size settles after one placing, as place() writes the same limits each time.
+  grown?.observe(panel);
+  window.addEventListener('resize', replace);
+
   const items = () => [...panel.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter((i) => !i.closest('[hidden]'));
   let start: 'first' | 'last' = 'first';
   function firstFocus(): HTMLElement | null {
@@ -291,6 +300,8 @@ export function popover(slot: HTMLElement, opts: PopoverOptions): Popover {
     test: { isOpen: inner.isOpen, open: inner.open, close: () => close(true) },
     dispose() {
       inner.dispose();
+      grown?.disconnect();
+      window.removeEventListener('resize', replace);
       button.removeEventListener('keydown', onButtonKey);
       panel.removeEventListener('keydown', onPanelKey);
       el.remove();

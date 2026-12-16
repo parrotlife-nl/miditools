@@ -15,12 +15,12 @@ export function typing(t: EventTarget | null): boolean {
 }
 
 /**
- * Focus inside an open menu or dialog (the tool switcher, the MIDI popover, the shortcut overlay): its keys are its
- * own, so a page key must not act behind it.
+ * Focus inside an open menu or dialog (the tool switcher, the MIDI popover, the shortcut overlay, an open menu
+ * popover's panel around its menu list and notes): its keys are its own, so a page key must not act behind it.
  */
 export function inPopup(t: EventTarget | null): boolean {
   if (!(t instanceof Element)) return false;
-  const box = t.closest('[role="menu"], [role="dialog"], dialog');
+  const box = t.closest('[role="menu"], [role="dialog"], dialog, .mt-menu-pop');
   if (!box) return false;
   // A native dialog shows only while open; the others hide with the hidden attribute.
   return box.tagName === 'DIALOG' ? box.hasAttribute('open') : !box.closest('[hidden]');

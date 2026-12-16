@@ -154,6 +154,19 @@ describe('popover mechanics (shared by Open…, Export and ⚙)', () => {
     expect([keys.test.isOpen(), m.test.isOpen()]).toEqual([false, true]);
   });
 
+  it('with the Export panel itself focused (a click on a note), a page key does not run behind the open menu', () => {
+    const m = keep(exportMenu(bar, { items: () => [{ label: 'Take as MIDI file', run: () => {} }], say: () => {} }));
+    const ran: string[] = [];
+    keep(registerKeys({ tool: 'score', keys: [{ id: 'record', shared: 'record', run: () => void ran.push('record') }] }));
+    m.test.open();
+    const panel = panelOf(m.button).closest<HTMLElement>('.mt-menu-pop')!;
+    panel.focus();
+    expect(document.activeElement).toBe(panel);
+    panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true }));
+    expect(ran).toEqual([]);
+    expect(m.test.isOpen()).toBe(true);
+  });
+
   it('a press outside closes it; a press inside does not', () => {
     const { m } = exportWith(three());
     m.test.open();
