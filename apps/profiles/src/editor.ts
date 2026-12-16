@@ -6,9 +6,10 @@
  */
 import { isVocabularyVoice, MIDI_GUIDE_CONTROL_COLUMNS, MIDI_GUIDE_TRIGGER_COLUMNS, VELOCITY_RESPONSE, vocabulary } from '@miditools/core';
 import type { DeviceExtension, DeviceType, ExtensionVoice, MidiGuideControl, MidiGuideTrigger, ProfileEngine, ProfileSource, VelocityResponse, VerificationStatus } from '@miditools/core';
-import { h } from '@miditools/ui';
+import { h, noticeBar, showNotice } from '@miditools/ui';
 import { deviceProblems, deviceRows, withRows, type FieldProblem, type MyDevice } from './mine';
 import { STATUS_LABEL, TYPE_LABEL } from './model';
+import { stateCard } from './state-card';
 
 type Row = Record<string, string>;
 
@@ -89,8 +90,10 @@ export interface EditorOptions {
   /** Stores the device and returns it as stored; rejects when storage fails. */
   save(d: MyDevice): Promise<MyDevice>;
   cancelHref: string;
-  /** The status bar message: saving and saved (ui-conventions §3.7). A refused save stays in the editor. */
+  /** The status bar message: saving and saved (ui-conventions §3.7). The problems of a refused save stay in the editor. */
   say: (text: string) => void;
+  /** The shell's notice slot: a save that storage refused (ui-conventions §3.7). */
+  notice: HTMLElement;
   /** Ids of the built-in profiles, with their names: a My device may share one, but is warned. */
   builtInIds?: ReadonlyMap<string, string>;
 }
@@ -285,9 +288,10 @@ export class DeviceEditor {
       this.device = await this.opts.save(device);
       this.dirty = false;
       this.leave.replaceChildren();
+      noticeBar(this.opts.notice).clear('not-saved');
       this.opts.say('Saved.');
     } catch (e) {
-      this.said.textContent = `Not saved: ${e instanceof Error ? e.message : String(e)}`;
+      showNotice(this.opts.notice, { id: 'not-saved', kind: 'problem', state: 'Not saved.', text: e instanceof Error ? e.message : String(e) });
     } finally {
       this.saving = false;
     }
@@ -309,20 +313,32 @@ export class DeviceEditor {
    * changes calls `discard` (the caller then goes where the user was going).
    */
   askLeave(discard: () => void): void {
-    const stay = h('button', { type: 'button', class: 'btn' }, 'Stay and keep editing');
-    const go = h('button', { type: 'button', class: 'btn' }, 'Discard changes');
-    stay.onclick = () => {
-      this.leave.replaceChildren();
-      (this.element.querySelector('input, select, textarea') as HTMLElement | null)?.focus();
-    };
-    go.onclick = () => {
-      this.dirty = false;
-      this.leave.replaceChildren();
-      discard();
-    };
-    this.leave.replaceChildren(h('div', { class: 'state-box', role: 'alert', 'aria-label': 'Unsaved changes' }, h('p', {}, 'This device has changes that are not saved. Leave without saving them?'), h('p', { class: 'actions' }, stay, go)));
+    const card = stateCard({
+      heading: 'Unsaved changes',
+      lines: ['This device has changes that are not saved. Leave without saving them?'],
+      buttons: [
+        {
+          label: 'Stay and keep editing',
+          onClick: () => {
+            card.dispose();
+            (this.element.querySelector('input, select, textarea') as HTMLElement | null)?.focus();
+          },
+        },
+        {
+          label: 'Discard changes',
+          onClick: () => {
+            this.dirty = false;
+            card.dispose();
+            discard();
+          },
+        },
+      ],
+      // Under the editor page's h2.
+      level: 3,
+    });
+    this.leave.replaceChildren(card.el);
     this.leave.scrollIntoView?.({ block: 'nearest' });
-    stay.focus();
+    card.focus();
   }
 
   private holder(key: string, el: HTMLElement, inputs: Inputs = new Map()): HTMLElement {

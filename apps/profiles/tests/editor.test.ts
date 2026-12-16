@@ -3,6 +3,7 @@
 import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import type { DeviceProfile } from '@miditools/core';
+import { noticeBar } from '@miditools/ui';
 import { mineRowsFact } from '../src/device';
 import { DeviceEditor } from '../src/editor';
 import { minePage, saveAll, type MineFocus } from '../src/mine-page';
@@ -19,7 +20,7 @@ function device(): MyDevice {
 
 function editor(builtInIds?: ReadonlyMap<string, string>, start: MyDevice = device()) {
   const saved: MyDevice[] = [];
-  const ed = new DeviceEditor(start, { save: async (d) => (saved.push(d), d), cancelHref: '#/mine/dedit', say: () => undefined, builtInIds });
+  const ed = new DeviceEditor(start, { save: async (d) => (saved.push(d), d), cancelHref: '#/mine/dedit', say: () => undefined, notice: document.createElement('div'), builtInIds });
   document.body.replaceChildren(ed.element);
   const set = (label: string, value: string) => {
     const el = [...ed.element.querySelectorAll<HTMLInputElement>('input, textarea')].find((i) => i.getAttribute('aria-label') === label || (i.id && ed.element.querySelector(`label[for="${i.id}"]`)?.textContent === label))!;
@@ -34,18 +35,22 @@ describe('editing', () => {
   test('a failed save after a saved one leaves no "Saved." in the status bar', async () => {
     const said: string[] = [];
     let fail = false;
-    const ed = new DeviceEditor(device(), { save: async (d) => { if (fail) throw new Error('disk full'); return d; }, cancelHref: '#/mine/dedit', say: (t) => said.push(t), builtInIds: undefined });
-    document.body.replaceChildren(ed.element);
+    const slot = document.createElement('div');
+    const ed = new DeviceEditor(device(), { save: async (d) => { if (fail) throw new Error('disk full'); return d; }, cancelHref: '#/mine/dedit', say: (t) => said.push(t), notice: slot, builtInIds: undefined });
+    document.body.replaceChildren(slot, ed.element);
     expect(await ed.submit()).toEqual([]);
     expect(said.at(-1)).toBe('Saved.');
     fail = true;
     await ed.submit();
     expect(said.at(-1)).toBe('');
-    expect(ed.element.textContent).toContain('Not saved: disk full');
+    // Storage refused the save: a problem notice (ui-conventions §3.7), not a line in the form.
+    expect(noticeBar(slot).test.read()).toEqual({ id: 'not-saved', kind: 'problem', state: 'Not saved.', text: 'disk full', actions: [] });
+    expect(ed.element.textContent).not.toContain('disk full');
     // Refused for a problem: the earlier "Saved." goes as well.
     fail = false;
     expect(await ed.submit()).toEqual([]);
     expect(said.at(-1)).toBe('Saved.');
+    expect(noticeBar(slot).test.read()).toBeNull();
     const cc = [...ed.element.querySelectorAll<HTMLInputElement>('input')].find((i) => i.getAttribute('aria-label') === 'CC MSB, row 1')!;
     cc.value = '300';
     cc.dispatchEvent(new Event('input'));
@@ -135,9 +140,16 @@ describe('the note range, a built-in id, unsaved changes', () => {
     expect(ed.dirty).toBe(true);
     let left = 0;
     ed.askLeave(() => left++);
-    const buttons = () => [...ed.element.querySelectorAll<HTMLButtonElement>('[aria-label="Unsaved changes"] button')];
+    // A state card under the page's h2: its heading is level 3, and focus goes to it.
+    const card = () => ed.element.querySelector<HTMLElement>('section.mt-state');
+    const buttons = () => [...card()!.querySelectorAll<HTMLButtonElement>('button')];
+    const heading = card()!.querySelector('h3')!;
+    expect(heading.textContent).toBe('Unsaved changes');
+    expect(document.activeElement).toBe(heading);
+    expect(card()!.textContent).toContain('This device has changes that are not saved. Leave without saving them?');
     expect(buttons().map((b) => b.textContent)).toEqual(['Stay and keep editing', 'Discard changes']);
     buttons()[0].click();
+    expect(card()).toBeNull();
     expect(left).toBe(0);
     expect(ed.dirty).toBe(true);
     ed.askLeave(() => left++);
@@ -227,6 +239,7 @@ describe('a restore that stops partway', () => {
       newStart: () => ({ key: 'dnew', now: new Date('2026-12-01T00:00:00Z') }),
       reminder: document.createElement('div'),
       storage: document.createElement('div'),
+      notice: document.createElement('div'),
     };
     const page = minePage({ devices: [], refused: [] }, deps);
     document.body.replaceChildren(page.element);
@@ -240,13 +253,20 @@ describe('a restore that stops partway', () => {
     input.dispatchEvent(new Event('change'));
     page.element.querySelector('form.start-form')!.dispatchEvent(new Event('submit', { cancelable: true }));
     await expect.poll(() => (refreshed.length ? 'refreshed' : page.element.querySelector('.import-problems')?.textContent ?? '')).toBe('refreshed');
-    const focus = { kind: 'heading', said: 'Not every device was restored: 1 of 2 devices restored; then saving failed: storage full' };
+    const focus = { kind: 'heading', notRestored: '1 of 2 devices restored; then saving failed: storage full' };
     expect(refreshed).toEqual([focus]);
-    // What the app does with it: the page drawn again shows the message.
+    expect(noticeBar(deps.notice).test.read()).toBeNull();
+    // What the app does with it: the page drawn again says it in a problem notice.
     const again = minePage({ devices: [one], refused: [] }, deps);
     document.body.replaceChildren(again.element);
     again.focus(focus as MineFocus);
-    expect(again.element.querySelector('p.msg[role="status"]')?.textContent).toBe(focus.said);
+    expect(noticeBar(deps.notice).test.read()).toEqual({
+      id: 'restore',
+      kind: 'problem',
+      state: 'Not every device was restored.',
+      text: '1 of 2 devices restored; then saving failed: storage full.',
+      actions: [],
+    });
   });
 });
 
@@ -288,6 +308,7 @@ describe('a record this version refuses', () => {
         newStart: () => ({ key: 'dnew', now: new Date('2026-12-01T00:00:00Z') }),
         reminder: document.createElement('div'),
         storage: document.createElement('div'),
+        notice: document.createElement('div'),
       },
     );
     document.body.replaceChildren(page.element);
