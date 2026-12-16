@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 test('browse, search, open a device and read where its facts come from', async ({ page }) => {
@@ -24,7 +24,7 @@ test('browse, search, open a device and read where its facts come from', async (
   await expect(devices.getByRole('row')).toHaveCount(2); // header + TR-8S
   await devices.getByRole('link', { name: 'Roland TR-8S' }).click();
   await expect(page).toHaveURL(/\/profiles\/#\/device\/tr8s$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Roland TR-8S' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Roland TR-8S' })).toBeVisible();
 
   // A voice with its note.
   const voices = page.getByRole('table', { name: 'Voices' });
@@ -72,7 +72,7 @@ test('browse, search, open a device and read where its facts come from', async (
 
 test('the device page opens with its verification summary; Test on the device and the SysEx sandbox come before Contribute', async ({ page }) => {
   await page.goto('/profiles/#/device/tb3');
-  await expect(page.getByRole('heading', { level: 1, name: 'Roland TB-3' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Roland TB-3' })).toBeVisible();
 
   // TB-3: MIDI Guide CCs are community data, the least checked of its sources; its untested storage route doesn't count.
   const summary = page.getByRole('region', { name: 'Verification summary' });
@@ -93,17 +93,17 @@ test('the device page opens with its verification summary; Test on the device an
   // The summary comes before every table; the test panel and the sandbox after Notes, before Contribute.
   const order = await page.locator('article.device > *').evaluateAll((els) => els.map((e) => e.id || e.getAttribute('aria-label') || e.tagName.toLowerCase()));
   expect(order).toEqual(['header', 'Verification summary', 'sec-identity', 'sec-voices', 'sec-controls', 'sec-triggers', 'sec-programs', 'sec-engine', 'sec-sequencer', 'sec-storage', 'sec-timing', 'sec-sources', 'sec-notes', 'sec-test', 'sec-sandbox', 'sec-contribute']);
-  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('button')).toHaveText(['Identity', 'Voices', 'CCs and NRPNs', 'Note map', 'Programs', 'Engine', 'Sequencer', 'Storage', 'Timing', 'Sources', 'Notes', 'Test on the device', 'SysEx sandbox', 'Contribute']);
+  await expect(page.getByRole('complementary', { name: 'Sections' }).getByRole('list').getByRole('button')).toHaveText(['Identity', 'Voices', 'CCs and NRPNs', 'Note map', 'Programs', 'Engine', 'Sequencer', 'Storage', 'Timing', 'Sources', 'Notes', 'Test on the device', 'SysEx sandbox', 'Contribute']);
 
   // How this is checked goes to Sources, which starts with what each status means; a section's name goes to that
   // section; the device link stays as it is.
   await summary.getByRole('button', { name: 'How this is checked' }).click();
-  await expect(page.getByRole('heading', { level: 2, name: 'Sources', exact: true })).toBeFocused();
+  await expect(page.getByRole('heading', { level: 3, name: 'Sources', exact: true })).toBeFocused();
   await expect(page.locator('#sec-sources .legend')).toContainText('Checked on hardware: someone played it on the device. From documentation: taken from the maker’s manual. Community data: from MIDI Guide, not checked yet.');
   await summary.getByRole('button', { name: 'Storage', exact: true }).click();
   await expect(page.locator('#sec-storage-h')).toBeFocused();
   await expect(page).toHaveURL(/\/profiles\/#\/device\/tb3$/);
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'SysEx sandbox' }).click();
+  await page.getByRole('complementary', { name: 'Sections' }).getByRole('button', { name: 'SysEx sandbox' }).click();
   await expect(page.locator('#sec-sandbox-h')).toBeFocused();
 });
 
@@ -146,7 +146,7 @@ test('on a narrow window a summary line wraps and its source keeps room on its o
 
 test('CCs are grouped under their MIDI Guide section', async ({ page }) => {
   await page.goto('/profiles/#/device/xd');
-  await expect(page.getByRole('heading', { level: 1, name: 'KORG minilogue xd' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'KORG minilogue xd' })).toBeVisible();
   const eg = page.locator('#sec-controls').getByRole('group', { name: 'EG' });
   await expect(eg.getByRole('heading')).toHaveText('EG · section');
   await expect(eg.getByRole('row').filter({ hasText: 'EG attack' }).getByRole('cell').nth(1)).toHaveText('CC 20');
@@ -175,7 +175,7 @@ test('an unknown device id shows the designed state', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'No device with this id' })).toBeVisible();
   await expect(page.getByText('nosuchdevice')).toBeVisible();
   await page.getByRole('link', { name: 'Open General MIDI' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'General MIDI Level 1' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'General MIDI Level 1' })).toBeVisible();
   await expect(page.locator('#sec-controls')).toContainText('General MIDI');
 });
 
@@ -206,7 +206,7 @@ test('test on the device: play a note, move a CC, send an Identity Request to th
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/profiles/#/device/tb3');
-  await expect(page.getByRole('heading', { level: 1, name: 'Roland TB-3' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Roland TB-3' })).toBeVisible();
   const sec = page.locator('#sec-test');
   await expect(sec.getByRole('heading', { name: 'Test on the device' })).toBeVisible();
   // No Play buttons or sliders until an output is chosen.
@@ -311,9 +311,9 @@ test('My devices: import a CSV, edit a CC name, open its page, export CSV and .m
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/profiles/');
-  await page.getByRole('navigation', { name: 'Profiles' }).getByRole('link', { name: 'My devices' }).click();
+  await page.getByRole('navigation', { name: 'Profiles pages' }).getByRole('link', { name: 'My devices' }).click();
   await expect(page).toHaveURL(/#\/mine$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'My devices' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'My devices' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'No devices of your own yet' })).toBeVisible();
   await expect(page.getByText('Kept in this browser only.')).toBeVisible();
 
@@ -325,12 +325,12 @@ test('My devices: import a CSV, edit a CC name, open its page, export CSV and .m
   await page.getByRole('group', { name: 'Where do the CC and note rows come from?' }).getByLabel('MIDI Guide').check();
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await expect(page).toHaveURL(/#\/mine\/d[a-z0-9]+\/edit$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Edit Acme Box Two' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Edit Acme Box Two' })).toBeVisible();
 
   await page.getByLabel('Parameter name, row 1').fill('Filter cutoff');
   // Leaving with unsaved changes asks first, inline, and keeps the editor's address.
   const editUrl = page.url();
-  await page.getByRole('navigation', { name: 'Profiles' }).getByRole('link', { name: 'My devices' }).click();
+  await page.getByRole('navigation', { name: 'Profiles pages' }).getByRole('link', { name: 'My devices' }).click();
   const unsaved = page.getByRole('alert', { name: 'Unsaved changes' });
   await expect(unsaved).toContainText('This device has changes that are not saved.');
   expect(page.url()).toBe(editUrl);
@@ -338,15 +338,17 @@ test('My devices: import a CSV, edit a CC name, open its page, export CSV and .m
   await expect(unsaved).toBeHidden();
   await expect(page.getByLabel('Parameter name, row 1')).toHaveValue('Filter cutoff');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+  // What happened and needs nothing is the status bar's message (ui-conventions §3.7), not a line by the button.
+  await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('Saved.');
+  await expect(page.getByRole('main').getByText('Saved.', { exact: true })).toHaveCount(0);
 
-  await page.getByRole('navigation', { name: 'Profiles' }).getByRole('link', { name: 'My devices' }).click();
+  await page.getByRole('navigation', { name: 'Profiles pages' }).getByRole('link', { name: 'My devices' }).click();
   const mine = page.getByRole('table', { name: 'My devices' });
   const row = mine.getByRole('row').filter({ hasText: 'Acme Box Two' });
   await expect(row).toContainText('Imported from Box Two.csv');
   await row.getByRole('link', { name: 'Acme Box Two', exact: true }).click();
   await expect(page).toHaveURL(/#\/mine\/d[a-z0-9]+$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Acme Box Two' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Acme Box Two' })).toBeVisible();
   await expect(page.locator('.dhead')).toContainText('My device');
   const filter = page.locator('#sec-controls').getByRole('group', { name: 'Filter' });
   await expect(filter.getByRole('row').filter({ hasText: 'Filter cutoff' }).getByRole('cell').nth(1)).toHaveText('CC 74');
@@ -355,6 +357,7 @@ test('My devices: import a CSV, edit a CC name, open its page, export CSV and .m
   const contribute = page.locator('#sec-contribute');
   const [csv] = await Promise.all([page.waitForEvent('download'), contribute.getByRole('button', { name: 'CC rows (.csv)' }).click()]);
   expect(csv.suggestedFilename()).toBe('Box Two.csv');
+  await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('Saved Box Two.csv.');
   expect(readFileSync((await csv.path())!, 'utf8')).toBe(`${CSV_HEADER}\nAcme,Box Two,Filter,Filter cutoff,,74,,0,127,,,,,,,,,\nAcme,Box Two,Filter,Resonance,,71,,0,127,,,,,,,,,\n`);
   await expect(contribute.getByRole('button', { name: 'Note rows (.triggers.csv)' })).toBeDisabled();
 
@@ -378,12 +381,14 @@ test('My devices: import a CSV, edit a CC name, open its page, export CSV and .m
   await page.getByRole('link', { name: '← My devices' }).click();
   const [all] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export all (.zip)' }).click()]);
   expect(all.suggestedFilename()).toBe('My devices.zip');
-  await expect(page.getByRole('status').filter({ hasText: 'Saved My devices.zip.' })).toBeVisible();
+  await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('Saved My devices.zip.');
+  await expect(page.getByRole('main').getByText('Saved My devices.zip.', { exact: true })).toHaveCount(0);
   const zip = readFileSync((await all.path())!);
   await row.getByRole('button', { name: 'Delete Acme Box Two' }).click();
   await row.getByRole('group', { name: 'Confirm delete' }).getByRole('button', { name: 'Delete Acme Box Two' }).click();
   await expect(page.getByRole('heading', { name: 'No devices of your own yet' })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 1, name: 'My devices' })).toBeFocused();
+  await expect(page.getByRole('heading', { level: 2, name: 'My devices' })).toBeFocused();
+  await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('Deleted Acme Box Two.');
 
   // The ZIP restores the device as it was.
   await page.getByLabel('Start from').selectOption({ label: 'Exported files (.zip, or a .mtdevice with its CSVs)' });
@@ -392,7 +397,7 @@ test('My devices: import a CSV, edit a CC name, open its page, export CSV and .m
   await expect(page.getByText('These files hold saved devices: they are restored as they were, with their own credits.')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Where do the CC and note rows come from?' })).toBeHidden();
   await page.getByRole('button', { name: 'Start', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: '1 of 1 device restored.' })).toBeVisible();
+  await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('1 of 1 device restored.');
   await expect(row).toContainText('Imported from Box Two.csv');
   await row.getByRole('link', { name: 'Acme Box Two', exact: true }).click();
   await expect(page.locator('#sec-controls').getByRole('group', { name: 'Filter' }).getByRole('row').filter({ hasText: 'Filter cutoff' })).toBeVisible();
@@ -448,6 +453,13 @@ test('keys: / focuses Search, Esc clears it, a second Esc leaves it; / types nor
   // With a modifier the key is not the shortcut.
   await page.keyboard.press('Control+/');
   await expect(search).not.toBeFocused();
+
+  // A checkbox is not a text field: "/" on a Known filter still goes to Search, and leaves the box as it was.
+  const box = page.getByRole('checkbox').first();
+  await box.focus();
+  await page.keyboard.press('/');
+  await expect(search).toBeFocused();
+  await expect(box).not.toBeChecked();
 });
 
 test('the shared base look: a weak status is the shared chip, a strong one the shared badge, Start the primary button, Send a plain button', async ({ page }) => {
@@ -483,9 +495,122 @@ test('the shared base look: a weak status is the shared chip, a strong one the s
   const cutoff = page.locator('#sec-controls').getByRole('group', { name: 'Filter', exact: true }).getByRole('slider', { name: 'Cutoff value', exact: true });
   await expect(cutoff).toHaveCSS('accent-color', 'rgb(78, 161, 255)');
 
-  await page.getByRole('navigation', { name: 'Profiles' }).getByRole('link', { name: 'My devices' }).click();
+  await page.getByRole('navigation', { name: 'Profiles pages' }).getByRole('link', { name: 'My devices' }).click();
   const start = page.getByRole('button', { name: 'Start', exact: true });
   await expect(start).toHaveCSS('font-weight', '600');
   await expect(start).toHaveCSS('border-top-color', 'rgb(230, 231, 233)');
   await expect(start).toHaveCSS('height', '28px');
+});
+
+type WithShell = { miditools: { shell: { test: { status(): { text: string; error: boolean }; collapsed(side: 'left' | 'right'): boolean; tab(): string | null } } } };
+const shellStatus = (page: Page) => page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.status());
+
+test('every page has one h1, the app bar’s tool name; the page’s own heading is h2', async ({ page }) => {
+  const onlyH1 = async (heading: string | RegExp) => {
+    await expect(page.getByRole('main').getByRole('heading', { level: 2, name: heading })).toBeAttached();
+    await expect(page.locator('h1')).toHaveCount(1);
+    // The caret is aria-hidden: the heading's name is the tool's.
+    await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName('Profiles');
+  };
+  await page.goto('/profiles/');
+  await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
+  await onlyH1('Devices');
+  await page.getByRole('link', { name: 'Roland TB-3', exact: true }).click();
+  await onlyH1('Roland TB-3');
+  await page.getByRole('button', { name: 'Change it in My devices' }).click();
+  await expect(page).toHaveURL(/#\/mine\/d[a-z0-9]+\/edit$/);
+  await onlyH1(/^Edit /);
+  await page.goto('/profiles/#/mine');
+  await onlyH1('My devices');
+  await page.goto('/profiles/#/device/nosuchdevice');
+  await onlyH1('No device with this id');
+  await page.route('**/data/profiles/*/index.json', (r) => r.fulfill({ status: 500, body: '' }));
+  await page.goto('/profiles/');
+  await onlyH1('Could not load the device list');
+});
+
+test('the shared app shell: views, the Filters and Sections panel, and the status bar on each page', async ({ page }) => {
+  const status = page.getByRole('contentinfo');
+  const views = page.getByRole('navigation', { name: 'Profiles pages' });
+  await page.goto('/profiles/');
+  await expect(views.getByRole('link')).toHaveText(['All devices', 'My devices']);
+  await expect(views.getByRole('link', { name: 'All devices' })).toHaveAttribute('aria-current', 'page');
+  await expect(status).toContainText('13 of 13 devices');
+  // The repository's release version (package.json), the profile data version.
+  await expect(status).toContainText('Profile data 0.2.0');
+  await expect(status).toContainText('/ search');
+  await expect(status).toContainText('[ filters');
+
+  // [ hides the Filters panel; / opens it again to focus Search.
+  const filters = page.getByRole('complementary', { name: 'Filters' });
+  await page.locator('body').focus();
+  await page.keyboard.press('[');
+  await expect(filters.getByRole('searchbox', { name: 'Search' })).toBeHidden();
+  expect(await page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.collapsed('left'))).toBe(true);
+  await page.keyboard.press('/');
+  await expect(filters.getByRole('searchbox', { name: 'Search' })).toBeFocused();
+  expect(await page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.collapsed('left'))).toBe(false);
+
+  await page.getByRole('link', { name: 'Roland TB-3', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: 'Sections' })).toBeVisible();
+  // A device page is below the views: neither is current.
+  await expect(views.locator('[aria-current]')).toHaveCount(0);
+  await expect(status).toContainText('Roland TB-3');
+  await expect(status).toContainText('[ sections');
+  await expect(status).not.toContainText('/ search');
+
+  await views.getByRole('link', { name: 'My devices' }).click();
+  await expect(views.getByRole('link', { name: 'My devices' })).toHaveAttribute('aria-current', 'page');
+  await expect(status).toContainText('0 devices of your own');
+  await expect(page.getByRole('complementary', { name: 'Back' })).toBeVisible();
+
+  await page.goto('/profiles/#/device/nosuchdevice');
+  await expect(status).toContainText('Unknown device');
+  expect(await shellStatus(page)).toEqual({ text: '', error: false });
+
+  await page.route('**/data/profiles/*/index.json', (r) => r.fulfill({ status: 500, body: '' }));
+  await page.goto('/profiles/');
+  await expect(page.getByRole('heading', { name: 'Could not load the device list' })).toBeVisible();
+  expect(await shellStatus(page)).toEqual({ text: 'Error: Could not load the device list', error: true });
+  await page.unroute('**/data/profiles/*/index.json');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
+  expect(await shellStatus(page)).toEqual({ text: '', error: false });
+});
+
+test('below 1100px the panel is a tab; a section link shows the device page again', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.goto('/profiles/#/device/tb3');
+  await expect(page.getByRole('heading', { level: 2, name: 'Roland TB-3' })).toBeVisible();
+  const tab = () => page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.tab());
+  expect(await tab()).toBe('main');
+  await page.getByRole('tab', { name: 'Sections' }).click();
+  expect(await tab()).toBe('left');
+  await page.getByRole('complementary', { name: 'Sections' }).getByRole('button', { name: 'Sources' }).click();
+  expect(await tab()).toBe('main');
+  await expect(page.getByRole('heading', { level: 3, name: 'Sources', exact: true })).toBeFocused();
+});
+
+test('the skip link jumps to the main area and keeps the page and its address', async ({ page }) => {
+  await page.goto('/profiles/#/device/tb3');
+  const heading = page.getByRole('heading', { level: 2, name: 'Roland TB-3' });
+  await expect(heading).toBeVisible();
+  // The page focuses its main area on load, so Tab would start after it: focus the skip link as the first Tab from the top does.
+  const skip = page.getByRole('link', { name: 'Skip to Profiles' });
+  await skip.focus();
+  await expect(skip).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
+  await expect(heading).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('#/device/tb3');
+  await expect(page.getByRole('table', { name: 'Devices' })).toHaveCount(0);
+});
+
+// Known gap (PM, #149): a page whose left panel holds only a back link should have no left panel, with the link at the
+// top of the main area. The shared shell fixes its panels at mount and has no per-page call yet (asked of Core, #8);
+// until then the panel is titled "Back".
+test.fixme('My devices, the editor and the state pages have no left panel; their back link opens the main area', async ({ page }) => {
+  await page.goto('/profiles/#/mine');
+  await expect(page.getByRole('complementary')).toHaveCount(0);
+  await expect(page.getByRole('main').getByRole('link', { name: '← All devices' })).toBeVisible();
 });
