@@ -7,6 +7,7 @@
 import type { MidiHub, MidiInputPort, MidiOutputPort, MidiPort, MidiStatus, PortDirection, PortKind } from '@miditools/core';
 import { h } from './dom';
 import { attachPopover } from './popover';
+import { noMidiDevicesCard, noWebMidiCard, type Notice } from './states';
 import './midichip.css';
 
 /** What the chip needs from a MidiHub; MidiHub itself and FakeMidiHub fit. */
@@ -112,9 +113,9 @@ const REFUSED_LINE =
   'Allow MIDI devices for this site: click the icon left of the address bar, then press Use MIDI devices again. In Firefox, the add-on asks first.';
 const FIREFOX_LINE =
   'Firefox found no MIDI device, so it did not offer access. Connect and switch on your device, quit Firefox completely, start it again and try again. Or use Chrome or Edge.';
-const NO_WEB_MIDI_HEADING = 'Web MIDI is not available in this browser';
-const NO_WEB_MIDI_LINE = 'Safari and iPhone/iPad have no Web MIDI. Open this page in Chrome, Edge or Firefox to use your devices.';
-const NO_DEVICES_LINE = 'No MIDI devices found. Plug one in: the list updates by itself. Or try the demo.';
+// The designed states' wording lives once, in states.ts; the popover shows the no-devices card as one line.
+const NO_DEVICES = noMidiDevicesCard();
+const NO_DEVICES_LINE = `${NO_DEVICES.heading}. ${NO_DEVICES.lines![0]}`;
 
 /** Firefox's refusal when it sees no device names its add-on; Analyzer's and Score's tests of it are the reference. */
 const firefoxNoDevice = (error: string) => /site permission add-on/i.test(error);
@@ -124,17 +125,11 @@ const shortName = (name: string) => name.replace(/ \(simulated\)$/, '');
 
 // ---------------------------------------------------------------------------------------------------- refused notice
 
-/** A notice in the shape showNotice takes (ui-conventions §3.7): a take was waiting for MIDI access. */
-export interface MidiNotice {
-  id: string;
-  kind: 'problem';
-  state: string;
-  text: string;
-  actions?: readonly { label: string; onClick: () => void }[];
-}
-
-/** The notice for a refused MIDI request (§3.2's refused or Firefox line); Ask again asks the hub again. */
-export function refusedNotice(hub: Pick<MidiChipHub, 'error' | 'request'>): MidiNotice {
+/**
+ * The notice for a refused MIDI request while a take waited for it (ui-conventions §3.7): §3.2's refused line, or
+ * Firefox's no-device line; Ask again asks the hub again.
+ */
+export function refusedNotice(hub: Pick<MidiChipHub, 'error' | 'request'>): Notice {
   return {
     id: 'midi-refused',
     kind: 'problem',
@@ -334,8 +329,9 @@ export function midiChip(slot: HTMLElement, hub: MidiChipHub, options: MidiChipO
       ls = [p === 'refused-firefox' ? FIREFOX_LINE : REFUSED_LINE];
       btn = 'Ask again';
     } else if (p === 'unsupported') {
-      head = NO_WEB_MIDI_HEADING;
-      ls = [NO_WEB_MIDI_LINE, options.worksWithoutMidi];
+      const card = noWebMidiCard(options.worksWithoutMidi);
+      head = card.heading;
+      ls = [...(card.lines ?? [])];
     }
     perm.hidden = !head;
     heading.textContent = head ?? '';

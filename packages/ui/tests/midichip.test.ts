@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SimulatedInput, SimulatedOutput, type MidiPort } from '@miditools/core';
-import { FakeMidiHub, midiChip, refusedNotice, type MidiChipOptions, type MidiChipSelection } from '@miditools/ui';
+import { FakeMidiHub, midiChip, noticeBar, refusedNotice, showNotice, type MidiChipOptions, type MidiChipSelection } from '@miditools/ui';
 
 // Expected texts are ui-conventions §3.2, §3.6 and §3.7, copied by hand.
 const ASK = 'The browser asks once before this page may use MIDI devices.';
@@ -465,5 +465,18 @@ describe('refusedNotice (§3.7: a take was waiting for MIDI)', () => {
     expect(n.state).toBe('MIDI access was refused.');
     expect(n.text).toBe(FIREFOX_NO_DEVICE);
     expect(n.actions!.map((a) => a.label)).toEqual(['Ask again']);
+  });
+
+  it('shows in the real notice bar, and its Ask again asks the hub', () => {
+    const hub = new FakeMidiHub();
+    void hub.request();
+    hub.refuse('SecurityError: Permission denied');
+    const bar = showNotice(slot, refusedNotice(hub));
+    expect(bar.test.read()).toEqual({ id: 'midi-refused', kind: 'problem', state: 'MIDI access was refused.', text: REFUSED, actions: ['Ask again'] });
+    expect(noticeBar(slot).current()).toBe('midi-refused');
+    [...slot.querySelectorAll('button')].find((b) => b.textContent === 'Ask again')!.click();
+    expect(hub.requests).toBe(2);
+    expect(hub.status).toBe('requesting');
+    bar.dispose();
   });
 });
