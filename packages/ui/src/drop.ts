@@ -48,18 +48,24 @@ function toolName(tool: ToolId): string {
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Opens one file through the tool, reporting a failure in the status bar. */
-export async function openThrough(opts: OpenFiles, file: File, source: FileSource): Promise<void> {
+/** Opens one file through the tool, reporting a failure in the status bar. False when it failed. */
+export async function openThrough(opts: OpenFiles, file: File, source: FileSource): Promise<boolean> {
   try {
     await opts.onOpen(file, source);
+    return true;
   } catch (e) {
     opts.say(errorText(e), true);
+    return false;
   }
 }
 
+/** PM ruling (#7): several files arrived and one opened. */
+export const othersNotOpenedText = (name: string, others: number) =>
+  `Opened ${name}; ${others} other ${others === 1 ? 'file' : 'files'} not opened.`;
+
 /**
  * Opens the first file the tool reads (every one with `multiple`); when there is none, says which files the tool
- * opens. Files it can't read next to ones it can are left out without a word.
+ * opens. Without `multiple`, when more files came than the one opened, the status bar says how many were not.
  */
 export async function openFiles(opts: OpenFiles, files: readonly File[], from: 'computer' | 'drop', multiple = false): Promise<void> {
   const ok = files.filter((f) => opensFile(f.name, opts.types));
@@ -67,7 +73,12 @@ export async function openFiles(opts: OpenFiles, files: readonly File[], from: '
     if (files.length) opts.say(refusalText(opts.tool, opts.types), true);
     return;
   }
-  for (const f of multiple ? ok : ok.slice(0, 1)) await openThrough(opts, f, { from });
+  if (multiple) {
+    for (const f of ok) await openThrough(opts, f, { from });
+    return;
+  }
+  const first = ok[0]!;
+  if ((await openThrough(opts, first, { from })) && files.length > 1) opts.say(othersNotOpenedText(first.name, files.length - 1));
 }
 
 // ---------------------------------------------------------------------------------------------------- drop target

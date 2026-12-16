@@ -310,7 +310,7 @@ The tool bar's group 7 (ui-conventions §3.5, §8.0 #6; DESIGN.md, Popover and D
 built on `popover`, the one exported popover helper; the MIDI popover and the shortcut overlay share its one-open slot.
 
 ```ts
-import { acceptDrop, exportMenu, openMenu, settingsPopover, type OpenFiles } from '@miditools/ui';
+import { acceptDrop, exportMenu, openMenu, registerKeys, settingsPopover, type OpenFiles } from '@miditools/ui';
 
 // What the tool opens, written once for Open… and the drop target.
 const files: OpenFiles = {
@@ -325,6 +325,9 @@ const open = openMenu(group7, {
   extras: () => [{ label: 'Exercise packs…', run: showPacks }],        // { why } disables with a title
   // fromComputer: 'Open a run (.mtrun)…', shelf: false              // Timing
 });
+// Ctrl/Cmd+O is §5.1's shared open key: the tool registers it, and the link gives Open… its title and key.
+const keys = registerKeys({ tool: 'analyzer', shell, keys: [{ id: 'open', shared: 'open', run: () => open.open() }, /* … */] });
+keys.link('open', open.button);                      // title "Open… (Ctrl+O)", aria-keyshortcuts "Control+O Meta+O"
 const exp = exportMenu(group7, {
   say: shell.say,
   items: () => [                                     // asked on each opening, so labels and reasons follow the state
@@ -348,18 +351,19 @@ const drop = acceptDrop(shell.main, files);          // { ...files, multiple: tr
 open.dispose(); exp.dispose(); gear.dispose(); drop.dispose();
 ```
 
-- `popover(slot, { kind, label, panelLabel, name?, title?, keys?, align?, onOpen? })` gives `{ el, button, panel,
+- `popover(slot, { kind, label, panelLabel, name?, title?, align?, onOpen? })` gives `{ el, button, panel,
   open, close, isOpen, test, dispose }`. The button has `aria-haspopup` (`dialog` or `menu`) and `aria-expanded`; the
   panel opens below it, aligned to its right edge by default. One open at a time. Escape closes it with focus back on
   the button, in the capture phase so the tool's own Escape waits; a text field inside keeps its first Escape. A
   press outside or Tab out closes it. On open, focus goes to the first menu item or the first enabled control, so
   Space and Enter there keep their native meaning; on the panel itself they stop there, so no take starts. A menu's
   items (`role="menuitem"`) move with ↑/↓, Home and End; ↓ or ↑ on the button opens it at the first or last item.
-- `Open…`: title `Open… (Ctrl+O)`; Ctrl/Cmd+O opens it from anywhere on the page. Its dialog `Open` holds
-  `From this computer…` (a file dialog taking `types`), `Reopen last take|file`, the extras, then `From the shelf`
-  with the shelf list filtered to `types` (mounted on first opening). Every item closes the popover first.
+- `Open…`: its dialog `Open` holds, in §3.5's order, `From this computer…` (a file dialog taking `types`), `From the
+  shelf` with the shelf list filtered to `types` (mounted on first opening), `Reopen last take|file`, then the
+  extras. Every item closes the popover first. `open()` opens it; it has no key of its own (see `registerKeys`).
 - Opening a file, from any source: the first file whose name ends in one of `types` (case ignored) goes to
-  `onOpen`; none, and the status bar says `Error: <Tool> opens <types> files.` A throw or rejection from `onOpen`, an
+  `onOpen`; none, and the status bar says `Error: <Tool> opens <types> files.` When more files came and one opened
+  (no `multiple`), it says `Opened <name>; <n> other files not opened.` (`1 other file` for one). A throw or rejection from `onOpen`, an
   item's `run` or a shelf put is shown the same way, with its message.
 - `Export`: a menu named `Export`. A disabled item stays reachable, says why in its title and does nothing when
   pressed. Picking closes the menu with focus on `Export`, then runs; a `put` item calls `shelfPut` and says

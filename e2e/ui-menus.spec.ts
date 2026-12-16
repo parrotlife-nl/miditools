@@ -17,7 +17,8 @@ const entry: Plugin = {
     id === `\0${ENTRY}`
       ? `export { mountAppShell } from '${src('shell.ts')}';
          export { openMenu, exportMenu, settingsPopover } from '${src('menus.ts')}';
-         export { acceptDrop } from '${src('drop.ts')}';`
+         export { acceptDrop } from '${src('drop.ts')}';
+         export { registerKeys } from '${src('keys.ts')}';`
       : null,
 };
 
@@ -37,7 +38,7 @@ async function bundle(): Promise<string> {
 }
 
 type Fn = (...a: never[]) => unknown;
-type Bundled = { MtMenus: Record<'mountAppShell' | 'openMenu' | 'exportMenu' | 'settingsPopover' | 'acceptDrop', Fn> };
+type Bundled = { MtMenus: Record<'mountAppShell' | 'openMenu' | 'exportMenu' | 'settingsPopover' | 'acceptDrop' | 'registerKeys', Fn> };
 
 const LONG_NOTE = 'Columns: time in ms from the start, the interval to the previous clock, its deviation from the mean, and the port it came in on.';
 
@@ -55,7 +56,10 @@ async function mount(page: Page) {
     spacer.className = 'spacer';
     shell.toolbar.append(spacer);
     const files = { tool: 'score', types: ['.mid', '.midi'], say: shell.say, onOpen: (f: File) => void opened.push(f.name) };
-    m.openMenu!(shell.toolbar, { ...files, shelf: false });
+    const open = m.openMenu!(shell.toolbar, { ...files, shelf: false }) as { open(): void; button: HTMLElement };
+    // The tool's wiring of §5.1's open key (README).
+    const keys = m.registerKeys!({ tool: 'score', shell, keys: [{ id: 'open', shared: 'open', run: () => open.open() }] }) as { link(id: string, el: HTMLElement): void };
+    keys.link('open', open.button);
     m.exportMenu!(shell.toolbar, {
       say: shell.say,
       items: () => [
@@ -132,8 +136,9 @@ test.describe('ui menus', () => {
     await expect(exportButton(page)).toHaveAttribute('aria-expanded', 'false');
   });
 
-  test('keyboard: Ctrl+O opens Open…; Escape closes it with focus on Open…', async ({ page }) => {
+  test('keyboard: Ctrl+O (registered with registerKeys) opens Open…; Escape closes it with focus on Open…', async ({ page }) => {
     await mount(page);
+    await expect(page.getByRole('button', { name: 'Open…' })).toHaveAttribute('title', 'Open… (Ctrl+O)');
     await page.keyboard.press('Control+O');
     const dialog = page.getByRole('dialog', { name: 'Open' });
     await expect(dialog).toBeVisible();

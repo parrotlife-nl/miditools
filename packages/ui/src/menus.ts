@@ -70,25 +70,29 @@ export interface OpenMenuTestHook extends MenuTestHook {
 export interface OpenMenu {
   readonly el: HTMLElement;
   readonly button: HTMLButtonElement;
+  /** Opens it: what the tool's §5.1 `open` key (Ctrl/Cmd+O, registered with registerKeys) runs. */
+  open(): void;
   /** Rebuilds the items while open (a take was kept, so Reopen now shows). */
   refresh(): void;
   readonly test: OpenMenuTestHook;
-  /** Removes the button, the shelf listener, Ctrl+O and every other listener. */
+  /** Removes the button, the shelf listener and every other listener. */
   dispose(): void;
 }
 
-const isCtrlO = (e: KeyboardEvent) => (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'o';
-
 /**
  * `Open…` (§3.5): `From this computer…`, `Reopen last <take|file>`, the tool's extras, then `From the shelf` with the
- * shelf list filtered to what the tool opens. Ctrl/Cmd+O opens it (§5.1). Every file goes through `onOpen`; one the
+ * shelf list filtered to what the tool opens. Ctrl/Cmd+O is the tool's: it registers §5.1's `open` key with
+ * `run: () => menu.open()` and links it to `menu.button`, which gives the button its title and aria-keyshortcuts.
+ * Every file goes through `onOpen`; one the
  * tool can't read gets §3.5's refusal in the status bar.
  */
 export function openMenu(slot: HTMLElement, opts: OpenMenuOptions): OpenMenu {
   const pickLabel = opts.fromComputer ?? 'From this computer…';
   const input = h('input', { type: 'file', class: 'mt-menu-file', accept: opts.types.join(','), 'aria-label': pickLabel, tabindex: -1 });
   input.hidden = true;
+  // §3.5's order: the file dialog, the shelf, then Reopen last and the tool's extras.
   const actions = h('div', { class: 'mt-menu-group' });
+  const more = h('div', { class: 'mt-menu-group' });
   const shelfBody = h('div', { class: 'mt-menu-shelf' });
   const shelfHeading = h('h2', { class: 'mt-menu-heading', id: `mt-menu-${++menuIds}-shelf` }, 'From the shelf');
   const shelfSection = opts.shelf === false ? null : h('section', { class: 'mt-menu-section', 'aria-labelledby': shelfHeading.id }, shelfHeading, shelfBody);
@@ -97,8 +101,6 @@ export function openMenu(slot: HTMLElement, opts: OpenMenuOptions): OpenMenu {
   const pop: Popover = popover(slot, {
     kind: 'dialog',
     label: 'Open…',
-    title: 'Open… (Ctrl+O)',
-    keys: 'Control+O Meta+O',
     panelLabel: 'Open',
     onOpen: () => {
       render();
@@ -109,7 +111,7 @@ export function openMenu(slot: HTMLElement, opts: OpenMenuOptions): OpenMenu {
       } });
     },
   });
-  pop.panel.append(actions, ...(shelfSection ? [shelfSection] : []), input);
+  pop.panel.append(actions, ...(shelfSection ? [shelfSection] : []), more, input);
 
   function current(): MenuAction[] {
     const list: MenuAction[] = [{ label: pickLabel, run: () => input.click() }];
@@ -129,17 +131,20 @@ export function openMenu(slot: HTMLElement, opts: OpenMenuOptions): OpenMenu {
   }
 
   function render() {
-    const focused = actions.contains(document.activeElement) ? (document.activeElement as HTMLElement).textContent : null;
-    actions.replaceChildren(
-      ...current().map((a) => {
-        const b = h('button', { class: 'mt-menu-item', type: 'button', title: a.why ?? undefined, 'aria-disabled': a.why ? 'true' : undefined }, a.label);
-        b.addEventListener('click', () => {
-          if (!a.why) void press(a);
-        });
-        return b;
-      }),
-    );
-    if (focused) (([...actions.children].find((b) => b.textContent === focused) as HTMLElement | undefined) ?? pop.panel).focus();
+    const inGroups = (n: Node | null) => actions.contains(n) || more.contains(n);
+    const focused = inGroups(document.activeElement) ? (document.activeElement as HTMLElement).textContent : null;
+    const button = (a: MenuAction) => {
+      const b = h('button', { class: 'mt-menu-item', type: 'button', title: a.why ?? undefined, 'aria-disabled': a.why ? 'true' : undefined }, a.label);
+      b.addEventListener('click', () => {
+        if (!a.why) void press(a);
+      });
+      return b;
+    };
+    const [pick, ...rest] = current();
+    actions.replaceChildren(button(pick!));
+    more.replaceChildren(...rest.map(button));
+    more.hidden = !rest.length;
+    if (focused) (([...actions.children, ...more.children].find((b) => b.textContent === focused) as HTMLElement | undefined) ?? pop.panel).focus();
   }
 
   input.addEventListener('change', () => {
@@ -148,17 +153,10 @@ export function openMenu(slot: HTMLElement, opts: OpenMenuOptions): OpenMenu {
     void openFiles(opts, files, 'computer');
   });
 
-  function onKey(e: KeyboardEvent) {
-    if (e.defaultPrevented || e.repeat || !isCtrlO(e)) return;
-    // The browser's own Open dialog would leave the page.
-    e.preventDefault();
-    pop.open();
-  }
-  document.addEventListener('keydown', onKey);
-
   return {
     el: pop.el,
     button: pop.button,
+    open: pop.open,
     refresh: () => {
       if (pop.isOpen()) render();
     },
@@ -184,7 +182,6 @@ export function openMenu(slot: HTMLElement, opts: OpenMenuOptions): OpenMenu {
       },
     },
     dispose() {
-      document.removeEventListener('keydown', onKey);
       shelfView?.destroy();
       pop.dispose();
     },

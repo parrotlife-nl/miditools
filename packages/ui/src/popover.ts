@@ -127,8 +127,6 @@ export interface PopoverOptions {
   /** The button's accessible name when its text is a sign (`Settings` for `⚙`). */
   name?: string;
   title?: string;
-  /** The button's `aria-keyshortcuts` (`Control+O Meta+O`). */
-  keys?: string;
   /** The panel's accessible name: `Open`, `Export`, `Practice settings`. */
   panelLabel: string;
   /** Which edge of the button the panel lines up with; default `right`, as group 7 sits at the tool bar's right end. */
@@ -173,7 +171,7 @@ export function popover(slot: HTMLElement, opts: PopoverOptions): Popover {
   const id = `mt-pop-${++popoverIds}`;
   const button = h(
     'button',
-    { class: 'btn mt-menu-button', type: 'button', 'aria-haspopup': opts.kind, 'aria-label': opts.name, title: opts.title, 'aria-keyshortcuts': opts.keys },
+    { class: 'btn mt-menu-button', type: 'button', 'aria-haspopup': opts.kind, 'aria-label': opts.name, title: opts.title },
     opts.label,
   );
   const panel = h('div', {

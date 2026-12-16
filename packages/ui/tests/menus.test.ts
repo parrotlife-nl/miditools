@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { shelfPut } from '@miditools/core';
 import {
-  acceptDrop, exportMenu, openMenu, settingsPopover,
+  acceptDrop, exportMenu, openMenu, registerKeys, settingsPopover,
   type DropTarget, type ExportItem, type ExportMenu, type FileSource, type OpenMenu, type OpenMenuOptions, type SettingsItem, type SettingsPopover,
 } from '@miditools/ui';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
@@ -191,11 +191,11 @@ describe('openMenu', () => {
     return { ...t, o: keep(openMenu(bar, t.opts)) as OpenMenu };
   };
 
-  it('is the Open… button with its key in the title, opening a dialog named Open', () => {
+  it('is the Open… button opening a dialog named Open; the key is not its own', () => {
     const { o } = mount();
     expect(o.button.textContent).toBe('Open…');
-    expect(o.button.title).toBe('Open… (Ctrl+O)');
-    expect(o.button.getAttribute('aria-keyshortcuts')).toBe('Control+O Meta+O');
+    expect(o.button.hasAttribute('title')).toBe(false);
+    expect(o.button.hasAttribute('aria-keyshortcuts')).toBe(false);
     expect(o.button.getAttribute('aria-haspopup')).toBe('dialog');
     o.button.click();
     expect(panelOf(o.button).getAttribute('role')).toBe('dialog');
@@ -203,7 +203,7 @@ describe('openMenu', () => {
     expect(document.activeElement?.textContent).toBe('From this computer…');
   });
 
-  it('items: From this computer…, Reopen last <take|file> when there is one, then the tool’s extras', () => {
+  it('§3.5’s order: From this computer…, From the shelf, Reopen last <take|file> when there is one, then the extras', () => {
     let last: 'take' | 'file' | null = null;
     const { o } = mount({
       reopen: () => (last ? { what: last, run: () => {} } : null),
@@ -214,7 +214,8 @@ describe('openMenu', () => {
     expect(o.test.items().map((i) => i.label)).toEqual(['From this computer…', 'Reopen last take', 'Exercise packs…']);
     last = 'file';
     o.test.open();
-    expect(buttonsIn(panelOf(o.button)).slice(0, 3).map((b) => b.textContent)).toEqual(['From this computer…', 'Reopen last file', 'Exercise packs…']);
+    const shown = [...panelOf(o.button).children].filter((c) => !(c as HTMLElement).hidden).map((c) => (c.tagName === 'SECTION' ? c.querySelector('h2')!.textContent : buttonsIn(c).map((b) => b.textContent).join(' | ')));
+    expect(shown).toEqual(['From this computer…', 'From the shelf', 'Reopen last file | Exercise packs…']);
   });
 
   it('Timing names its picker for its own files', () => {
@@ -222,8 +223,12 @@ describe('openMenu', () => {
     expect(o.test.items().map((i) => i.label)).toEqual(['Open a run (.mtrun)…']);
   });
 
-  it('Ctrl+O and Cmd+O open it and keep the browser’s own Open dialog away; Ctrl+Shift+O and Alt do not', () => {
+  it('the tool registers §5.1’s open key: Ctrl+O and Cmd+O open it, and the link gives the button its title', () => {
     const { o } = mount();
+    const keys = keep(registerKeys({ tool: 'score', keys: [{ id: 'open', shared: 'open', run: () => o.open() }] }));
+    keys.link('open', o.button);
+    expect(o.button.title).toBe('Open… (Ctrl+O)');
+    expect(o.button.getAttribute('aria-keyshortcuts')).toBe('Control+O Meta+O');
     expect(key(document.body, 'o', { ctrlKey: true, shiftKey: true })).toBe(true);
     expect(key(document.body, 'o', { ctrlKey: true, altKey: true })).toBe(true);
     expect(o.test.isOpen()).toBe(false);
@@ -571,12 +576,24 @@ describe('acceptDrop', () => {
     expect(timing.said).toEqual([[TIMING_REFUSAL, true]]);
   });
 
-  it('several files: the first the tool reads opens; with multiple, every one it reads', async () => {
-    const one = mount();
-    await one.d.test.drop([file('x.txt'), file('a.mid'), file('b.mid')]);
-    expect(one.opened.map((o) => o.name)).toEqual(['a.mid']);
-    expect(one.said).toEqual([]);
-    one.d.dispose();
+  it('several files: the first the tool reads opens, and the status bar says how many did not (PM, #7)', async () => {
+    const three = mount();
+    await three.d.test.drop([file('x.txt'), file('a.mid'), file('b.mid')]);
+    expect(three.opened.map((o) => o.name)).toEqual(['a.mid']);
+    expect(three.said).toEqual([['Opened a.mid; 2 other files not opened.', undefined]]);
+    three.d.dispose();
+    const two = mount();
+    await two.d.test.drop([file('a.mid'), file('b.midi')]);
+    expect(two.opened.map((o) => o.name)).toEqual(['a.mid']);
+    expect(two.said).toEqual([['Opened a.mid; 1 other file not opened.', undefined]]);
+    two.d.dispose();
+    const failed = mount({ onOpen: () => Promise.reject(new Error('No tracks in a.mid.')) });
+    await failed.d.test.drop([file('a.mid'), file('b.mid')]);
+    expect(failed.said).toEqual([['No tracks in a.mid.', true]]);
+    failed.d.dispose();
+  });
+
+  it('with multiple, every file it reads opens', async () => {
     const many = mount({ multiple: true });
     await many.d.test.drop([file('x.txt'), file('a.mid'), file('b.mid')]);
     expect(many.opened.map((o) => o.name)).toEqual(['a.mid', 'b.mid']);
