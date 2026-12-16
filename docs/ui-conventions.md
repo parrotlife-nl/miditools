@@ -145,7 +145,7 @@ MIDI popover, top to bottom:
 Rules:
 
 - **Choosing a simulated port never asks for MIDI permission.** Opening the popover or the input list doesn't either; only `Use MIDI devices` does. Once permission was granted before, the page asks silently on load (`requestIfGranted`), as every tool does now.
-- Refused: heading `MIDI access was refused`, line `Allow MIDI devices for this site: click the icon left of the address bar, then press Use MIDI devices again. In Firefox, the add-on asks first.`, button `Ask again`.
+- Refused: heading `MIDI access was refused`, line `Allow MIDI devices for this site: click the icon left of the address bar, then press Ask again. In Firefox, the add-on asks first.`, button `Ask again`.
 - Firefox found no device: Firefox refuses without asking when no MIDI device is connected (its add-on prompt appears only once one is). Heading `MIDI access was refused`, line `Firefox found no MIDI device, so it did not offer access. Connect and switch on your device, quit Firefox completely, start it again and try again. Or use Chrome or Edge.`, button `Ask again`.
 - No Web MIDI: heading `Web MIDI is not available in this browser`, line `Safari and iPhone/iPad have no Web MIDI. Open this page in Chrome, Edge or Firefox to use your devices.`, then one tool-specific line saying what still works (`The demo sequencer and MIDI files work here.`).
 - No devices: `No MIDI devices found. Plug one in: the list updates by itself. Or try the demo.`
@@ -268,6 +268,11 @@ Core §7's shared designed states and their exact wording:
 | Clock lost | Notice | `Clock lost.` `No MIDI clock from <port> for half a second.` + what the tool does meanwhile: Score `Still recording at the last tempo.`; Analyzer `Tempo is estimated from the notes until it comes back.` |
 | Nothing coming in | Notice | `Nothing coming in.` `Check the cable, that the device sends MIDI out, and its MIDI channel.` |
 | Storage nearly full | Notice | `Storage nearly full.` `Export what you want to keep, then delete it in <Tool> settings.` |
+
+The permission notice keeps the notice shape (state and one sentence) and names its own button:
+
+- Refused: `MIDI access was refused.` `Allow MIDI devices for this site with the icon left of the address bar, then press Ask again.`, action `Ask again`.
+- Firefox found no device: `MIDI access was refused.` `Firefox found no MIDI device: connect it, restart Firefox, then press Ask again.`, action `Ask again`.
 
 **Don't:** a red paragraph of browser error text (today Analyzer shows `MIDI access refused.` with the raw `SecurityError` text after the user only ticked the demo); dashed state boxes (Librarian, Profiles); two notices at once.
 
