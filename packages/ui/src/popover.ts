@@ -1,0 +1,89 @@
+/**
+ * Popover mechanics shared by the app bar's popovers (DESIGN.md, Popover; ui-conventions §5.1): one open at a time,
+ * Escape closes it and puts focus back on its button, a press outside closes it, and so does focus leaving it by
+ * keyboard. Document listeners exist only while it is open. Internal: components export their own handles.
+ */
+
+export interface PopoverHandle {
+  isOpen(): boolean;
+  open(): void;
+  /** `refocus`: put focus back on the button (Escape, the button pressed again). */
+  close(refocus: boolean): void;
+  dispose(): void;
+}
+
+export interface PopoverOptions {
+  /** Called just before the panel shows. */
+  onOpen?: () => void;
+}
+
+/** The one open popover on the page. */
+let current: PopoverHandle | null = null;
+
+/**
+ * `box` holds both the button and the panel: presses and focus inside it don't close. The panel gets tabindex -1 and
+ * takes focus on open, so a screen reader reads its label and Tab moves on to its controls.
+ */
+export function attachPopover(button: HTMLButtonElement, panel: HTMLElement, box: HTMLElement, opts: PopoverOptions = {}): PopoverHandle {
+  if (!panel.id) throw new Error('attachPopover: the panel needs an id');
+  panel.hidden = true;
+  panel.tabIndex = -1;
+  button.setAttribute('aria-expanded', 'false');
+  button.setAttribute('aria-controls', panel.id);
+
+  const isOpen = () => !panel.hidden;
+
+  function onKey(e: KeyboardEvent) {
+    if (e.key !== 'Escape') return;
+    // Capture phase, so the tool's own Escape (stop, clear the selection) waits until no popover is open.
+    e.preventDefault();
+    e.stopPropagation();
+    handle.close(true);
+  }
+  function onPointer(e: Event) {
+    if (box.contains(e.target as Node | null)) return;
+    // Focus inside would fall to the page once the panel hides; the button keeps it until the press moves it on.
+    handle.close(panel.contains(document.activeElement));
+  }
+  function onFocusOut(e: FocusEvent) {
+    // Only a move to another element (keyboard) counts: a press on the panel's padding blurs to nothing.
+    const to = e.relatedTarget as Node | null;
+    if (to && !box.contains(to)) handle.close(false);
+  }
+  function onClick() {
+    if (isOpen()) handle.close(true);
+    else handle.open();
+  }
+  button.addEventListener('click', onClick);
+
+  const handle: PopoverHandle = {
+    isOpen,
+    open() {
+      if (isOpen()) return;
+      if (current && current !== handle) current.close(false);
+      current = handle;
+      opts.onOpen?.();
+      panel.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+      document.addEventListener('keydown', onKey, true);
+      document.addEventListener('pointerdown', onPointer, true);
+      box.addEventListener('focusout', onFocusOut);
+      panel.focus();
+    },
+    close(refocus) {
+      if (!isOpen()) return;
+      panel.hidden = true;
+      button.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('pointerdown', onPointer, true);
+      box.removeEventListener('focusout', onFocusOut);
+      if (current === handle) current = null;
+      if (refocus) button.focus();
+    },
+    dispose() {
+      handle.close(false);
+      button.removeEventListener('click', onClick);
+    },
+  };
+  return handle;
+}

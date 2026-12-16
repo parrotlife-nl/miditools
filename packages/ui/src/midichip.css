@@ -1,0 +1,44 @@
+/*
+ * MIDI chip and popover (DESIGN.md, Chip and Popover; ui-conventions §3.2). Every class is mt-midi-…; the chip is a
+ * base.css .chip and the permission button a .btn.primary, so this file only adds what those don't have.
+ */
+.mt-midi { position: relative; display: inline-flex; }
+.mt-midi [hidden] { display: none; }
+
+.mt-midi-chip { border: none; font: inherit; font-size: var(--fs-label); color: var(--text); cursor: pointer; }
+.mt-midi-chip:hover { color: var(--text); background: var(--line); }
+.mt-midi-dot { width: var(--s2); height: var(--s2); border-radius: 50%; flex: none; }
+.mt-midi-dot[data-dot='data'] { background: var(--data); }
+.mt-midi-dot[data-dot='accent'] { background: var(--accent); }
+.mt-midi-caret { color: var(--text-dim); }
+
+/* Right-aligned under the chip: the chip sits near the app bar's right end. */
+.mt-midi-pop {
+  position: absolute; top: 100%; right: 0; z-index: 3; box-sizing: border-box;
+  width: max-content; max-width: 360px; margin-top: var(--s1); padding: var(--s3);
+  display: flex; flex-direction: column; gap: var(--s3);
+  font-size: var(--fs-body); color: var(--text); white-space: normal; text-align: left;
+  background: var(--frame-1); border: 1px solid var(--line); border-radius: var(--r);
+}
+.mt-midi-pop:focus { outline: none; }
+.mt-midi-pop:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.mt-midi-ports { display: flex; flex-direction: column; gap: var(--s2); }
+.mt-midi-field { display: flex; flex-direction: column; gap: var(--s1); }
+.mt-midi-label { font-size: var(--fs-label); color: var(--text-dim); padding: 0; }
+.mt-midi-select {
+  height: var(--control-h); max-width: 100%; font: inherit; color: var(--text);
+  background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r);
+}
+.mt-midi-fieldset { margin: 0; padding: 0; border: none; min-width: 0; }
+.mt-midi-checks { display: flex; flex-direction: column; gap: var(--s2); }
+.mt-midi-group { display: flex; flex-direction: column; gap: var(--s1); }
+.mt-midi-group-name { margin: 0; font-size: var(--fs-label); color: var(--text-dim); }
+.mt-midi-check { display: flex; align-items: center; gap: var(--s2); }
+
+.mt-midi-perm { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); }
+.mt-midi-heading { margin: 0; font-size: var(--fs-title); font-weight: 600; }
+.mt-midi-lines { display: flex; flex-direction: column; gap: var(--s1); }
+.mt-midi-line { margin: 0; color: var(--text-dim); }
+
+.mt-midi-setup:empty { display: none; }

@@ -7,6 +7,12 @@ export { GrooveStrip, type GrooveRow, type GrooveStripOptions } from './groove';
 export * from './pianoroll';
 export * from './shelf';
 export {
+  midiChip, refusedNotice,
+  type MidiChip, type MidiChipHub, type MidiChipInputs, type MidiChipOption, type MidiChipOptions, type MidiChipSelection,
+  type MidiChipState, type MidiChipTestHook, type MidiNotice, type MidiPanelState,
+} from './midichip';
+export { FakeMidiHub } from './midichip-fake';
+export {
   TOOLS, mountAppShell,
   type AppShell, type AppShellOptions, type ShellKey, type ShellPanelOptions, type ShellPart, type ShellPiece, type ShellSide, type ShellTab, type ShellTestHook,
   type ShellView, type ToolId, type ToolInfo,
