@@ -54,6 +54,8 @@ export class Dashboard {
   onChange: (state: DashboardState) => void = () => {};
   /** Called after every render: the library refreshes its list. */
   onRender: () => void = () => {};
+  /** The keyboard removed the last card: focus has nowhere left in the grid, so the app moves it to the library. */
+  focusLibrary: () => void = () => {};
   private mounted = new Map<string, Mounted>();
   private last: Snapshot | null = null;
   private env: CardEnv | null = null;
@@ -109,7 +111,7 @@ export class Dashboard {
     const order = this.layout.cards.map((c) => c.id);
     const next = order[order.indexOf(id) + 1] ?? order[order.indexOf(id) - 1];
     this.commit(removeCard(this.layout, id), `${mod.title} removed; it is back in the card library.`, keepFocus ? next : undefined);
-    if (keepFocus && !next) document.getElementById('library-toggle')?.focus();
+    if (keepFocus && !next) this.focusLibrary();
   }
 
   applyStarting(id: StartingId) {

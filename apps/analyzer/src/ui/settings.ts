@@ -1,5 +1,5 @@
 /**
- * Settings: a panel under the top bar, opened by its button, with what the Analyzer keeps in this browser (Core spec
+ * Settings: a panel under the tool bar, opened by its button, with what the Analyzer keeps in this browser (Core spec
  * §4.7: browser storage can be cleared, so the user sees the space used and can delete it). Non-modal, like the
  * inputs list (DESIGN.md: no modal dialogs for everyday actions); Escape closes it and focus goes back to the button.
  */
