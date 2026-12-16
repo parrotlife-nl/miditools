@@ -4,7 +4,7 @@ import type { DeviceProfile, FileStorageRecipe, MidiGuideControl, MidiGuidePin, 
 import { h, noteName as pitchName } from '@miditools/ui';
 import { controlAddress, deviceName, controlGroups, controlRange, hexBytes, isWeakStatus, STATUS_LABEL, triggerGroups, triggerNotes, TYPE_LABEL } from './model';
 import { ENGINE_LABEL, IDENTITY_LABEL, NOTES_TITLE, RECIPE_HEADING, ROUTE_HEADING, ROUTE_LABEL_FIELD, SECTION_TITLE, SEQUENCER_LABEL, STORAGE_LABEL, TIMING_LABEL } from './names';
-import { ORIGIN_LABEL, overallStatus, sectionHasData, sectionProvenance, sourceAbout, sourceText, verificationSummary, type ProfileSection } from './provenance';
+import { ORIGIN_LABEL, overallStatus, sectionHasData, sectionProvenance, repositoryFileUrl, sourceAbout, sourceText, verificationSummary, type ProfileSection } from './provenance';
 import type { RowsOrigin } from './mine';
 import type { TestHooks } from './test-panel';
 import { controlSpec, melodicTestNote, triggerNote } from './tester';
@@ -26,9 +26,12 @@ export function listStatusChip(e: Pick<ProfileIndexEntry, 'verification'>): HTML
   return s ? statusBadge(s) : noSourceBadge();
 }
 
-/** A source's text; the repository file it names goes into the title. */
+/**
+ * A source's text; when it names a repository file, the text links to that file on GitHub and its accessible name says
+ * the file, so keyboard, touch and screen readers reach it too; its title shows the file to a mouse.
+ */
 function sourceSpan({ text, file }: { text: string; file?: string }): HTMLElement {
-  return h('span', { class: 'src', title: file ?? null }, text);
+  return file ? h('a', { class: 'src', href: repositoryFileUrl(file), rel: 'noopener', 'aria-label': `${text}, file ${file}`, title: file }, text) : h('span', { class: 'src' }, text);
 }
 
 /** Sources as shown, each once: the same text naming different files is shown once per file. */
@@ -40,7 +43,7 @@ function shownSources(sources: readonly string[]): { text: string; file?: string
 
 /**
  * Under a section title: where the facts come from and how far they are checked, then each source that speaks about
- * the section with its own scope, so a status that covers one fact ("Engine: CC types — VCO 1 wave positions") is read
+ * the section with its own scope, so a status that covers one fact ("Engine: CC types (VCO 1 wave positions)") is read
  * next to what it covers rather than as a verdict on the whole section.
  */
 export function provenanceLine(p: DeviceProfile, section: ProfileSection, mine = false): HTMLElement {
