@@ -29,11 +29,19 @@ test('opens a file, fixes a problem, transposes, undoes, redoes and exports', as
   await expect(page.getByRole('heading', { level: 1 }).getByRole('button', { name: 'Toolbox', exact: true })).toHaveAttribute('aria-haspopup', 'menu');
   await expect(page.locator('#status')).toContainText('No file');
   await expect(page.locator('#status')).toContainText('Works without Web MIDI');
+  // Key hints only where the keys act: with a file shown in the file view.
+  await expect(page.locator('#status .mt-shell-key')).toHaveCount(0);
 
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
   await expect(page.locator('#status-message')).toContainText('Opened faulty.mid');
   // Six note-ons (one a duplicate, one never released) on the track after the tempo track.
   await expect(page.locator('#status')).toContainText('faulty.mid · 6 notes · 2 tracks');
+  await expect(page.locator('#status .mt-shell-key')).toHaveText(['Space play', 'Home start', 'B A/B', 'L loop']);
+  // ui-conventions §2.3: tool controls, spacer, Undo and Redo, then the export group.
+  const order = await page.locator('.mt-shell-toolbar').evaluate((bar) =>
+    [...bar.children].map((el) => el.matches('.spacer') ? '|' : el.matches('.sep') ? '/' : el.querySelector('select') || el.matches('select') ? 'device' : (el.textContent ?? '').trim()));
+  expect(order.slice(0, 5)).toEqual(['device', '|', 'Undo', 'Redo', '/']);
+  expect(order.at(-1)).toBe('Export');
   const summary = page.getByRole('region', { name: 'Summary' });
   await expect(summary.getByLabel('Notes', { exact: true })).toHaveText(/^\d+$/);
   await expect(page.locator('.mt-roll canvas')).toBeVisible();
@@ -93,6 +101,7 @@ test('saves two steps as a recipe and runs it as a batch on two files, with a fa
 
   await page.getByRole('button', { name: 'Batch…' }).click();
   const batch = page.getByRole('region', { name: 'Batch' });
+  await expect(page.locator('#status .mt-shell-key')).toHaveCount(0); // Space and the other keys do nothing here
   await batch.getByLabel('Recipe').selectOption({ label: 'Fix and lift' });
   await page.getByLabel('Add files to the batch').setInputFiles({ name: 'broken.mid', mimeType: 'audio/midi', buffer: Buffer.from('not a midi file') });
   await expect(batch.getByRole('list', { name: 'Batch files' }).getByRole('listitem')).toHaveCount(3);
@@ -633,4 +642,10 @@ test('the operation filter finds operations by name or description, and / and Es
   await ops.getByRole('button', { name: 'Transpose', exact: true }).click();
   await expect(filter).toHaveValue('trans');
   await expect(ops.getByRole('region', { name: 'Transpose options' })).toBeVisible();
+});
+
+test('the status bar names a file with the extension it was opened with', async ({ page }) => {
+  await page.goto('/toolbox/');
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'song.midi', mimeType: 'audio/midi', buffer: faulty() });
+  await expect(page.locator('#status')).toContainText('song.midi · 6 notes · 2 tracks');
 });

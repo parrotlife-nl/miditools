@@ -23,6 +23,8 @@ import { ScopePicker, barTicks } from './scope';
 interface Opened {
   id: number;
   name: string;
+  /** The name as opened, extension included, for the status bar. */
+  fileName: string;
   bytes: number;
   /** The file as opened, for batch runs. */
   data: Uint8Array;
@@ -154,7 +156,7 @@ export class App {
     document.addEventListener('keydown', (e) => this.onKey(e));
     devices.onChange = () => this.render();
     void devices.init();
-    mountShelf(this.el.shelf, { onOpen: (entry, data) => this.openData(entry.name.replace(/\.midi?$/i, ''), data, { device: entry.device, slot: entry.slot }) });
+    mountShelf(this.el.shelf, { onOpen: (entry, data) => this.openData(entry.name.replace(/\.midi?$/i, ''), data, { device: entry.device, slot: entry.slot }, true, entry.name) });
     const storage = mountStorageView(this.el.storage, { ns: 'toolbox', onDeleted: (ns) => ns === 'toolbox' && this.recipes.reload() });
     this.el.storageBox.append(h('summary', {}, 'Saved in this browser'), this.el.storage);
     this.el.storageBox.addEventListener('toggle', () => this.el.storageBox.open && void storage.refresh());
@@ -184,7 +186,7 @@ export class App {
   openData(name: string, data: Uint8Array, home?: Opened['home'], render = true, label = name) {
     try {
       const { file, skipped } = readMidiFile(data);
-      const o: Opened = { id: this.nextId++, name, bytes: data.length, data, skipped, history: new History({ name, file }, devices.cache), origNotes: pairNotes(file), ...(home?.device ? { home } : {}) };
+      const o: Opened = { id: this.nextId++, name, fileName: /\.midi?$/i.test(label) ? label : `${name}.mid`, bytes: data.length, data, skipped, history: new History({ name, file }, devices.cache), origNotes: pairNotes(file), ...(home?.device ? { home } : {}) };
       this.files.push(o);
       // Files opened while batching join the batch; they don't pull the page back to the file view.
       if (this.centre === 'batch') this.cur = o;
@@ -490,10 +492,12 @@ export class App {
     const c = this.cur;
     const shown = this.view?.shown;
     this.shell.toolbar!.replaceChildren(
+      // ui-conventions §2.3 group order: tool controls (4), spacer (5), Undo and Redo (6), export (7).
+      devices.pickerEl(),
+      h('span', { class: 'spacer' }),
       h('button', { class: 'btn', disabled: !c?.history.canUndo, title: 'Undo (Ctrl+Z)', onclick: () => this.undo() }, 'Undo'),
       h('button', { class: 'btn', disabled: !c?.history.canRedo, title: 'Redo (Ctrl+Shift+Z)', onclick: () => this.redo() }, 'Redo'),
-      h('span', { class: 'spacer' }),
-      devices.pickerEl(),
+      h('span', { class: 'sep' }),
       (this.view?.outputs.length ?? 0) > 1 ? h('button', { class: 'btn', onclick: () => this.exportShown(true) }, `Export all (${this.view!.outputs.length})`) : '',
       this.shelfSlotFor(!!shown),
       h('button', { class: 'btn primary', disabled: !shown, onclick: () => this.exportShown() }, 'Export'),
@@ -605,7 +609,12 @@ export class App {
       h('span', { class: 'pos num', 'aria-label': 'Position' }, v?.bars.length ? bbt(v.bars, Math.round(this.roll.playhead)) : ''),
       h('span', { class: 'lbl state', role: 'status', 'aria-label': 'Playback state' }, p.playing ? `Playing ${p.which === 'a' ? 'original' : 'edited'}${p.output ? ` to ${p.output.port.name}` : ''}` : 'Stopped'),
     );
-    this.shell.setKeys(this.keyHints());
+    this.renderKeys();
+  }
+
+  /** The keys act only in the file view with a file shown (onKey), so the hints show only there (ui-conventions §2.6). */
+  private renderKeys() {
+    this.shell.setKeys(this.centre === 'file' && this.view?.shown ? this.keyHints() : []);
   }
 
   private summaryEl(v: View) {
@@ -757,9 +766,11 @@ export class App {
   private renderStatus() {
     const c = this.cur;
     const v = this.view;
+    this.renderKeys();
     if (!c) return this.shell.setContext(['No file']);
     const shown = v?.shown;
-    const name = shown && shown.name !== c.name ? `${c.name}.mid → ${shown.name}.mid` : `${c.name}.mid`;
+    // A result is exported as .mid whatever the original's extension.
+    const name = shown && shown.name !== c.name ? `${c.fileName} → ${shown.name}.mid` : c.fileName;
     this.shell.setContext([
       name,
       ...(v?.summary ? [[{ num: String(v.summary.notes) }, ' notes'], [{ num: String(v.summary.tracks.length) }, ' tracks']] as const : []),
