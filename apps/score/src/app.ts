@@ -68,6 +68,7 @@ import {
   noticeBar,
   putOnShelfButton,
   refusedNotice,
+  registerKeys,
   select,
   showNotice,
   stateCard,
@@ -76,8 +77,9 @@ import {
   type ExportReminderBanner,
   type MidiChip,
   type MidiChipSelection,
+  type KeyDef,
+  type Keys,
   type LiveNote,
-  type ShellKey,
   type StateCard,
   type StorageView,
 } from '@miditools/ui';
@@ -91,9 +93,6 @@ type Transport = 'idle' | 'countin' | 'armed' | 'recording' | 'playing';
 type Side = 'inspect' | 'export' | 'shelf' | 'about';
 /** The right panel's title for each of its views (ui-conventions §2.4: a panel whose content switches says which). */
 const SIDE_TITLES: Record<Side, string> = { inspect: 'Selection', export: 'Export', shelf: 'Shelf', about: 'About' };
-
-/** Inputs that take no typing: single-key shortcuts still work while one of these has focus. */
-const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file']);
 
 const MAX_RECORDING_MS = 30 * 60 * 1000;
 const METERS: [string, string][] = ['4/4', '3/4', '2/4', '6/8', '9/8', '12/8', '5/4', '7/8', '2/2'].map((m) => [m, m]);
@@ -112,7 +111,8 @@ const CLEFS: [ClefName, string][] = [
   ['bass', 'Bass'],
   ['bass8vb', 'Bass 8vb'],
 ];
-const DUR_KEYS: Record<string, number> = { '1': 16, '2': 8, '3': 4, '4': 2, '5': 1 };
+/** The duration keys and buttons, shortest first: base (1 = whole), the button's word, its key (ui-conventions §5.2). */
+const DURATIONS: [number, string, string][] = [[16, '16th', '1'], [8, '8th', '2'], [4, 'Quarter', '3'], [2, 'Half', '4'], [1, 'Whole', '5']];
 const DUR_NAMES: Record<number, string> = { 1: 'whole', 2: 'half', 4: 'quarter', 8: '8th', 16: '16th', 32: '32nd' };
 
 const parseMeter = (s: string): Meter => {
@@ -212,6 +212,10 @@ export class App {
   private outputName = '';
   /** Record was pressed with no input: a refusal now concerns a take (ui-conventions §3.7). */
   private takeWaitsForMidi = false;
+  /** Score's keys (ui-conventions §5): run, titles, status-bar hints and the `?` overlay; tests read `keys.test`. */
+  keys!: Keys;
+  /** Record, play, stop and loop: kept across renders, so Space on one of them stays play / stop (§5.4). */
+  private transportGroup = h('div', { class: 'tgroup' });
   el = {
     score: h('div', { id: 'score' }),
     file: h('input', { type: 'file', accept: '.mid,.midi,.musicxml,.mxl,.xml,.mtproj', style: 'display:none' }) as HTMLInputElement,
@@ -235,7 +239,9 @@ export class App {
       midi: true,
       left: { title: 'Voices', id: 'channels' },
       right: { title: SIDE_TITLES.inspect, id: 'inspector' },
+      help: () => this.keys.toggleOverlay(),
     });
+    this.keys = registerKeys({ tool: 'score', shell: this.shell, transport: this.transportGroup, keys: this.keyDefs() });
     this.shell.main.append(score, file);
     this.shell.setFacts([h('button', { class: 'linkbtn', onclick: () => this.toggleSide('about') }, 'About & licences')]);
     file.addEventListener('change', () => {
@@ -253,7 +259,6 @@ export class App {
     const savedOutput = localStorage.getItem(OUTPUT_KEY);
     // A saved port not plugged in yet stays pending in the chip and is picked once it appears.
     if (savedInput || savedOutput) this.chip.setSelection({ ...(savedInput ? { inputs: [savedInput] } : {}), output: savedOutput });
-    document.addEventListener('keydown', (e) => this.onKey(e));
     this.setupDrop();
     mountShelf(this.el.shelf, { onOpen: (entry, data) => this.openMidi(data, entry.name) });
     this.profiles
@@ -1029,82 +1034,87 @@ export class App {
   }
 
   // ------------------------------------------------------------------ keyboard
-  private onKey(e: KeyboardEvent) {
-    // The shell's own keys (the tool menu, the panel tabs) are done once it has prevented the default.
-    if (e.defaultPrevented) return;
-    // A key dispatched on the document itself (a script, a test) has no element to look at.
-    const tgt = e.target instanceof HTMLElement ? e.target : null;
-    // UI conventions §5.4: single keys are off while typing; on a focused control, Space and Enter (and a select's
-    // arrows) keep their own meaning, except Space on the transport buttons, which plays.
-    const typing = !!tgt && (tgt.isContentEditable || tgt.tagName === 'TEXTAREA' || (tgt.tagName === 'INPUT' && !NON_TEXT_INPUTS.has((tgt as HTMLInputElement).type)));
-    const control = !!tgt && !typing && !!tgt.closest('button, select, summary, input');
-    if (control && (e.key === 'Enter' || (e.key === ' ' && !tgt.closest('.tbtn')))) return;
-    // A select, radio group or slider moves through its own values with the arrows, Home and End.
-    if ((e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') && (tgt?.tagName === 'SELECT' || ['radio', 'range'].includes((tgt as HTMLInputElement)?.type))) return;
-    const mod = e.ctrlKey || e.metaKey;
-    if (mod && (e.key === 'z' || e.key === 'Z') && !typing) {
-      e.preventDefault();
-      if (e.shiftKey) this.redo();
-      else this.undo();
-      return;
-    }
-    if (mod && (e.key === 'y' || e.key === 'Y') && !typing) {
-      e.preventDefault();
-      return this.redo();
-    }
-    if (typing || e.altKey && !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
-    if (mod && !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+  /**
+   * Every key of Score, in the overlay's order. registerKeys owns when a key runs: not while typing in a field or in an
+   * open menu or dialog, Space and Enter on a focused control stay the control's (Space on the transport plays), and
+   * a select keeps its arrows and Home. A held arrow steps on through the notes or pitches; other keys run once.
+   * `when` lets the press go on to the page when there is nothing to act on.
+   */
+  private keyDefs(): KeyDef[] {
+    const sel = () => !!this.score && !!this.selection;
+    /** A key that edits the selected note or rest with a command. */
+    const edit = (id: string, key: string, label: string, fn: (s: ScoreModel, sel: string) => ScoreModel | string, repeat = false): KeyDef => ({
+      id, key, label, when: sel, repeat, run: () => this.edit(fn(this.score!, this.selection!)),
+    });
+    return [
+      { id: 'play', shared: 'play', run: () => this.play(), hint: () => (this.transport === 'playing' ? 'stop' : 'play') },
+      { id: 'record', shared: 'record', run: () => this.record(), hint: 'record' },
+      { id: 'escape', shared: 'escape', run: () => this.escape(), hint: 'stop' },
+      { id: 'loop', shared: 'loop', run: () => this.toggleLoop() },
+      { id: 'metronome', shared: 'metronome', run: () => this.toggleMetronome(), hint: 'metronome' },
+      { id: 'home', shared: 'home', run: () => this.toStart() },
+      { id: 'undo', shared: 'undo', run: () => this.undo(), hint: 'undo' },
+      { id: 'redo', shared: 'redo', run: () => this.redo() },
+      { id: 'select', shared: 'arrows', key: ['ArrowLeft', 'ArrowRight'], label: 'Select note', repeat: true, when: () => !!this.score, run: (_e, k) => this.selectNext(k === 'ArrowRight' ? 1 : -1), hint: 'select note' },
+      { id: 'semitone-up', shared: 'arrows', key: 'ArrowUp', label: 'Semitone up', repeat: true, when: sel, run: () => this.edit(C.changePitch(this.score!, this.selection!, 1)) },
+      { id: 'semitone-down', shared: 'arrows', key: 'ArrowDown', label: 'Semitone down', repeat: true, when: sel, run: () => this.edit(C.changePitch(this.score!, this.selection!, -1)) },
+      { id: 'delete', shared: 'delete', label: 'Turn into a rest', when: sel, run: () => this.deleteSelected() },
+      edit('octave-up', 'Mod+ArrowUp', 'Octave up', (s, id) => C.changePitch(s, id, 12), true),
+      edit('octave-down', 'Mod+ArrowDown', 'Octave down', (s, id) => C.changePitch(s, id, -12), true),
+      {
+        id: 'staff', key: ['Alt+ArrowUp', 'Alt+ArrowDown'], label: 'Staff', repeat: true, when: sel,
+        run: (_e, k) => this.setSelection(C.staffNeighbour(this.score!, this.selection!, k === 'Alt+ArrowUp' ? -1 : 1) ?? this.selection),
+      },
+      ...DURATIONS.map(([v, label, key]) => edit(`duration-${v}`, key, label, (s, id) => C.setDuration(s, id, v))),
+      edit('dot', '.', 'Dot', (s, id) => C.toggleDot(s, id)),
+      edit('tie', 'T', 'Tie', (s, id) => C.toggleTie(s, id)),
+      edit('respell', 'J', 'Respell', (s, id) => C.respellNote(s, id)),
+      { id: 'enter-note', key: 'N', label: 'Enter note', when: sel, run: () => this.enterNoteSelected() },
+      edit('accent', 'A', 'Accent', (s, id) => C.toggleMark(s, id, 'accent')),
+      edit('staccato', 'S', 'Staccato', (s, id) => C.toggleMark(s, id, 'staccato')),
+      edit('trill', 'W', 'Trill', (s, id) => C.toggleMark(s, id, 'trill')),
+      edit('ghost', 'G', 'Ghost', (s, id) => C.toggleGhost(s, id)),
+      { id: 'voice', key: 'V', label: 'Voice', when: sel, run: () => this.moveVoice(this.selection!) },
+    ];
+  }
+
+  /** Esc (§5.1): the open panel view first, then the selection, then the transport. */
+  private escape() {
+    if (this.side !== 'inspect') this.toggleSide(this.side);
+    else if (this.selection) this.setSelection(null);
+    else if (this.transport !== 'idle') this.stop();
+  }
+
+  /** ←/→: the next or previous note or rest; with nothing selected, the first one. */
+  private selectNext(dir: 1 | -1) {
+    const s = this.score!;
     const sel = this.selection;
-    const s = this.score;
-    const k = e.key;
-    let handled = true;
-    if (k === ' ') this.play();
-    else if (k === 'r' || k === 'R') this.record();
-    else if (k === 'k' || k === 'K') this.toggleMetronome();
-    else if (k === 'l' || k === 'L') this.toggleLoop();
-    else if (k === 'Home') this.toStart();
-    else if (k === 'Escape') {
-      // §5.1: the open panel view first, then the selection, then the transport.
-      if (this.side !== 'inspect') this.toggleSide(this.side);
-      else if (sel) this.setSelection(null);
-      else if (this.transport !== 'idle') this.stop();
-    } else if (!s) handled = false;
-    else if (k === 'ArrowRight' || k === 'ArrowLeft') {
-      const dir = k === 'ArrowRight' ? 1 : -1;
-      if (!sel) this.setSelection(s.parts[0]?.staves[0].measures[0].voices[0].events[0]?.id ?? null);
-      else this.setSelection(C.neighbour(s, sel, dir) ?? sel);
-    } else if ((k === 'ArrowUp' || k === 'ArrowDown') && e.altKey && sel) {
-      this.setSelection(C.staffNeighbour(s, sel, k === 'ArrowUp' ? -1 : 1) ?? sel);
-    } else if ((k === 'ArrowUp' || k === 'ArrowDown') && sel) {
-      this.edit(C.changePitch(s, sel, (k === 'ArrowUp' ? 1 : -1) * (mod ? 12 : 1)));
-    } else if (DUR_KEYS[k] && sel) this.edit(C.setDuration(s, sel, DUR_KEYS[k]));
-    else if (k === '6' && sel) this.edit(C.setDuration(s, sel, 1));
-    else if (k === '.' && sel) this.edit(C.toggleDot(s, sel));
-    else if ((k === 't' || k === 'T') && sel) this.edit(C.toggleTie(s, sel));
-    else if ((k === 'j' || k === 'J') && sel) this.edit(C.respellNote(s, sel));
-    else if ((k === 'Delete' || k === 'Backspace') && sel) {
-      const loc = C.locate(s, sel);
-      this.edit(C.deleteNote(s, sel));
-      if (loc && loc.event.kind === 'note' && loc.event.notes.length === 1) {
-        const bar = this.score!.parts[loc.pi].staves[loc.si].measures[loc.mi];
-        // Select what now stands at that place: the rest left by a note (graces before it go too, so indexes shift),
-        // or the main note of a deleted grace. The last note of a lower voice takes the voice with it: the selection
-        // then goes to the upper voice there.
-        const at = fracToTicks(loc.event.at);
-        const ev = bar.voices[loc.vi]?.events.find((x) => !x.grace && fracToTicks(x.at) === at) ?? [...bar.voices[0].events].reverse().find((x) => !x.grace && fracToTicks(x.at) <= at);
-        this.setSelection(ev?.id ?? null);
-      } else if (loc) this.setSelection(loc.event.id);
-    } else if ((k === 'n' || k === 'N') && sel) {
-      const loc = C.locate(s, sel);
-      this.edit(C.enterNote(s, sel));
-      if (loc) this.setSelection(this.score!.parts[loc.pi].staves[loc.si].measures[loc.mi].voices[loc.vi]?.events[loc.ei]?.id ?? null);
-    } else if ((k === 'a' || k === 'A') && sel) this.edit(C.toggleMark(s, sel, 'accent'));
-    else if ((k === 's' || k === 'S') && sel) this.edit(C.toggleMark(s, sel, 'staccato'));
-    else if ((k === 'w' || k === 'W') && sel) this.edit(C.toggleMark(s, sel, 'trill'));
-    else if ((k === 'g' || k === 'G') && sel) this.edit(C.toggleGhost(s, sel));
-    else if ((k === 'v' || k === 'V') && sel) this.moveVoice(sel);
-    else handled = false;
-    if (handled) e.preventDefault();
+    if (!sel) this.setSelection(s.parts[0]?.staves[0].measures[0].voices[0].events[0]?.id ?? null);
+    else this.setSelection(C.neighbour(s, sel, dir) ?? sel);
+  }
+
+  private deleteSelected() {
+    const s = this.score!;
+    const sel = this.selection!;
+    const loc = C.locate(s, sel);
+    this.edit(C.deleteNote(s, sel));
+    if (loc && loc.event.kind === 'note' && loc.event.notes.length === 1) {
+      const bar = this.score!.parts[loc.pi].staves[loc.si].measures[loc.mi];
+      // Select what now stands at that place: the rest left by a note (graces before it go too, so indexes shift),
+      // or the main note of a deleted grace. The last note of a lower voice takes the voice with it: the selection
+      // then goes to the upper voice there.
+      const at = fracToTicks(loc.event.at);
+      const ev = bar.voices[loc.vi]?.events.find((x) => !x.grace && fracToTicks(x.at) === at) ?? [...bar.voices[0].events].reverse().find((x) => !x.grace && fracToTicks(x.at) <= at);
+      this.setSelection(ev?.id ?? null);
+    } else if (loc) this.setSelection(loc.event.id);
+  }
+
+  private enterNoteSelected() {
+    const s = this.score!;
+    const sel = this.selection!;
+    const loc = C.locate(s, sel);
+    this.edit(C.enterNote(s, sel));
+    if (loc) this.setSelection(this.score!.parts[loc.pi].staves[loc.si].measures[loc.mi].voices[loc.vi]?.events[loc.ei]?.id ?? null);
   }
 
   /**
@@ -1360,19 +1370,19 @@ export class App {
     const t = this.shell.toolbar!;
     t.innerHTML = '';
     const recState = this.transport === 'recording' || this.transport === 'countin' ? 'on' : this.transport === 'armed' ? 'armed' : '';
-    const recBtn = h('button', { class: `btn tbtn rec ${recState === 'armed' ? 'armed' : ''}`, title: 'Record (R)', 'aria-label': 'Record', 'aria-pressed': String(!!recState), onclick: () => this.record() });
+    const recBtn = h('button', { class: `btn tbtn rec ${recState === 'armed' ? 'armed' : ''}`, 'aria-label': 'Record', 'aria-pressed': String(!!recState), onclick: () => this.record() });
     recBtn.innerHTML = ICON.rec;
-    const playBtn = h('button', { class: 'btn tbtn', 'aria-pressed': String(this.transport === 'playing'), title: 'Play / stop (Space)', 'aria-label': 'Play', disabled: !this.score || this.transport === 'recording', onclick: () => this.play() });
+    const playBtn = h('button', { class: 'btn tbtn', 'aria-pressed': String(this.transport === 'playing'), 'aria-label': 'Play', disabled: !this.score || this.transport === 'recording', onclick: () => this.play() });
     playBtn.innerHTML = ICON.play;
-    const stopBtn = h('button', { class: 'btn tbtn', title: 'Stop (Esc)', 'aria-label': 'Stop', onclick: () => this.stop() });
+    const stopBtn = h('button', { class: 'btn tbtn', 'aria-label': 'Stop', onclick: () => this.stop() });
     stopBtn.innerHTML = ICON.stop;
     const loopBtn = h('button', {
       class: 'btn tbtn', 'aria-pressed': String(!!this.loop),
-      title: this.loop ? `Loop bars ${this.loop.from + 1}–${this.loop.to + 1} (L or click to clear)` : 'Loop (L): shift-click a bar in the score to set the range',
       'aria-label': 'Loop',
       onclick: () => this.toggleLoop(),
     });
     loopBtn.innerHTML = ICON.loop;
+    this.transportGroup.replaceChildren(recBtn, playBtn, stopBtn, loopBtn);
     const bpm = h('input', {
       type: 'number',
       class: 'bpm num',
@@ -1389,17 +1399,20 @@ export class App {
     });
     const meter = select(METERS, meterStr(this.settings.meter), (v) => this.changeTranscription(() => (this.settings.meter = parseMeter(v))), { 'aria-label': 'Time signature' });
     const tap = h('button', { class: 'btn', title: 'Tap tempo', onclick: () => this.tapTempo() }, 'Tap');
+    const metronomeBtn = h('button', { class: 'btn', 'aria-pressed': String(this.metronome), onclick: () => this.toggleMetronome() }, 'Metronome');
+    const undoBtn = h('button', { class: 'btn', disabled: !this.history?.canUndo, onclick: () => this.undo() }, 'Undo');
+    const redoBtn = h('button', { class: 'btn', disabled: !this.history?.canRedo, onclick: () => this.redo() }, 'Redo');
     t.append(
-      h('div', { class: 'tgroup' }, recBtn, playBtn, stopBtn, loopBtn),
+      this.transportGroup,
       h('div', { class: 'pos num', 'aria-label': 'Position (bar:beat)' }, '1:1'),
       h('div', { class: 'sep' }),
       h('div', { class: 'tgroup' }, h('span', { class: 'clock' }, 'No clock'), h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'BPM'), bpm), tap, meter),
-      h('button', { class: 'btn', 'aria-pressed': String(this.metronome), title: 'Metronome (K): clicks while recording and playing', onclick: () => this.toggleMetronome() }, 'Metronome'),
+      metronomeBtn,
       h('label', { class: 'field', title: 'Bars of clicks before recording without clock' }, h('span', { class: 'lbl' }, 'Count-in'), select(COUNT_IN_OPTIONS, String(this.countInBars), (v) => (this.countInBars = Number(v)))),
       h('div', { class: 'spacer' }),
       h('div', { class: 'tgroup' },
-        h('button', { class: 'btn', title: 'Undo (Ctrl+Z)', disabled: !this.history?.canUndo, onclick: () => this.undo() }, 'Undo'),
-        h('button', { class: 'btn', title: 'Redo (Ctrl+Shift+Z)', disabled: !this.history?.canRedo, onclick: () => this.redo() }, 'Redo'),
+        undoBtn,
+        redoBtn,
       ),
       h('div', { class: 'tgroup' },
         h('button', { class: 'btn', disabled: !this.raw && !this.score, onclick: () => this.newScore(), title: 'Clear the recording and score and go back to the start screen' }, 'New'),
@@ -1408,6 +1421,14 @@ export class App {
         h('button', { class: 'btn', 'aria-pressed': String(this.side === 'export'), disabled: !this.score, onclick: () => this.toggleSide('export') }, 'Export'),
       ),
     );
+    // Linked once in the page, so each render's link drops the controls the last render threw away.
+    this.keys.link('record', recBtn);
+    this.keys.link('play', playBtn, 'Play / stop');
+    this.keys.link('escape', stopBtn);
+    this.keys.link('loop', loopBtn, this.loop ? `Loop bars ${this.loop.from + 1}–${this.loop.to + 1} (L or click to clear)` : 'Loop: shift-click a bar in the score to set the range');
+    this.keys.link('metronome', metronomeBtn, 'Metronome: clicks while recording and playing');
+    this.keys.link('undo', undoBtn);
+    this.keys.link('redo', redoBtn);
     this.renderClock();
     // Transport state and the score's size both live in the status bar.
     this.renderStatus();
@@ -1640,12 +1661,15 @@ export class App {
     const s = this.score;
     if (!s) {
       root.append(h('p', { class: 'dim' }, 'Once there is a score, its settings and the selected note or rest show here.'));
-      root.append(h('h3', {}, 'Keyboard'), this.keysHelp());
       return;
     }
     // selection
     const loc = this.selection ? C.locate(s, this.selection) : null;
-    if (loc) root.append(this.selectionPanel(s, loc));
+    if (loc) {
+      root.append(this.selectionPanel(s, loc));
+      // Titles and aria-keyshortcuts from the key map (ui-conventions §5.3), once the buttons are in the page.
+      for (const el of root.querySelectorAll<HTMLElement>('[data-key]')) this.keys.link(el.dataset.key!, el, el.title || undefined);
+    }
     else root.append(h('p', { class: 'dim' }, 'Click a note or rest. Click a bar to play from there; shift-click to loop.'));
 
     // staff
@@ -1814,21 +1838,6 @@ export class App {
         } }, 'Re-transcribe all')),
       );
     }
-    root.append(h('h3', {}, 'Keyboard'), this.keysHelp());
-  }
-
-  private keysHelp() {
-    return h('div', { class: 'keys', html: [
-      '<kbd>Space</kbd> play/stop · <kbd>R</kbd> record · <kbd>Esc</kbd> close, deselect, stop',
-      '<kbd>K</kbd> metronome · <kbd>L</kbd> loop · <kbd>Home</kbd> to the start',
-      '<kbd>←</kbd><kbd>→</kbd> select · <kbd>Alt</kbd>+<kbd>↑</kbd><kbd>↓</kbd> staff',
-      '<kbd>↑</kbd><kbd>↓</kbd> semitone · <kbd>Ctrl</kbd>+<kbd>↑</kbd><kbd>↓</kbd> octave',
-      '<kbd>1</kbd>–<kbd>6</kbd> 16th…whole · <kbd>.</kbd> dot · <kbd>T</kbd> tie',
-      '<kbd>J</kbd> respell · <kbd>Del</kbd> rest · <kbd>N</kbd> note on rest',
-      '<kbd>A</kbd> accent · <kbd>S</kbd> staccato · <kbd>W</kbd> trill · <kbd>G</kbd> ghost · <kbd>V</kbd> other voice',
-      '<kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo',
-      '<kbd>[</kbd> Voices · <kbd>]</kbd> this panel: hide, show',
-    ].join('<br>') });
   }
 
   private selectionPanel(s: ScoreModel, loc: C.Loc): HTMLElement {
@@ -1848,36 +1857,36 @@ export class App {
     const voice = twoVoices ? (loc.vi ? ' · lower voice' : ' · upper voice') : '';
     box.append(h('p', {}, what), h('p', { class: 'lbl' }, `${part.name} · bar ${loc.mi + 1}, beat ${beat}${voice}`));
     const id = this.selection!;
-    const b = (label: string, title: string, fn: () => ScoreModel | string, disabled = false) => h('button', { class: 'btn', title, disabled, onclick: () => this.edit(fn()) }, label);
+    // `data-key` names the key the button does too: linked once the panel is in the page (linkPanelKeys).
+    const b = (label: string, key: string, title: string, fn: () => ScoreModel | string) => h('button', { class: 'btn', title, 'data-key': key, onclick: () => this.edit(fn()) }, label);
     if (e.kind === 'note') {
       box.append(
         h('div', { class: 'btnrow' },
-          b('↑', 'Semitone up (↑)', () => C.changePitch(s, id, 1)),
-          b('↓', 'Semitone down (↓)', () => C.changePitch(s, id, -1)),
-          !part.drum && b('Oct ↑', 'Octave up (Ctrl+↑)', () => C.changePitch(s, id, 12)),
-          !part.drum && b('Oct ↓', 'Octave down (Ctrl+↓)', () => C.changePitch(s, id, -12)),
-          !part.drum && b('Respell', 'F♯ ↔ G♭ (J)', () => C.respellNote(s, id)),
-          !part.drum && !e.grace && h('button', { class: 'btn', title: 'Move to the other voice on this staff (V)', onclick: () => this.moveVoice(id) }, loc.vi ? 'To upper voice' : 'To lower voice'),
+          b('↑', 'semitone-up', 'Semitone up', () => C.changePitch(s, id, 1)),
+          b('↓', 'semitone-down', 'Semitone down', () => C.changePitch(s, id, -1)),
+          !part.drum && b('Oct ↑', 'octave-up', 'Octave up', () => C.changePitch(s, id, 12)),
+          !part.drum && b('Oct ↓', 'octave-down', 'Octave down', () => C.changePitch(s, id, -12)),
+          !part.drum && b('Respell', 'respell', 'F♯ ↔ G♭', () => C.respellNote(s, id)),
+          !part.drum && !e.grace && h('button', { class: 'btn', title: 'Move to the other voice on this staff', 'data-key': 'voice', onclick: () => this.moveVoice(id) }, loc.vi ? 'To upper voice' : 'To lower voice'),
         ),
       );
     }
     if (!(e.kind === 'rest' && e.measureRest) && !e.dur.tuplet && !e.grace) {
-      const durs: [number, string, string][] = [[16, '16th', '1'], [8, '8th', '2'], [4, 'Quarter', '3'], [2, 'Half', '4'], [1, 'Whole', '6']];
-      box.append(h('div', { class: 'btnrow' }, ...durs.map(([v, l, k]) => h('button', { class: 'btn', 'aria-pressed': String(e.dur.base === v), title: `${l} (${k})`, onclick: () => this.edit(C.setDuration(s, id, v)) }, l)), b('Dot', 'Dot (.)', () => C.toggleDot(s, id))));
+      box.append(h('div', { class: 'btnrow' }, ...DURATIONS.map(([v, l]) => h('button', { class: 'btn', 'aria-pressed': String(e.dur.base === v), 'data-key': `duration-${v}`, onclick: () => this.edit(C.setDuration(s, id, v)) }, l)), b('Dot', 'dot', 'Dot', () => C.toggleDot(s, id))));
     }
     if (e.kind === 'note') {
       const has = (m: string) => e.marks.includes(m as never);
       box.append(
         h('div', { class: 'btnrow' },
-          !part.drum && !e.grace && h('button', { class: 'btn', 'aria-pressed': String(e.notes.some((n) => n.tieToNext)), title: 'Tie (T)', onclick: () => this.edit(C.toggleTie(s, id)) }, 'Tie'),
-          h('button', { class: 'btn', 'aria-pressed': String(has('accent')), title: 'Accent (A)', onclick: () => this.edit(C.toggleMark(s, id, 'accent')) }, 'Accent'),
-          h('button', { class: 'btn', 'aria-pressed': String(has('staccato')), title: 'Staccato (S)', onclick: () => this.edit(C.toggleMark(s, id, 'staccato')) }, 'Staccato'),
-          !part.drum && !e.grace && h('button', { class: 'btn', 'aria-pressed': String(this.trilled(s, id)), title: 'Trill, over the whole tied note (W)', onclick: () => this.edit(C.toggleMark(s, id, 'trill')) }, 'Trill'),
-          part.drum && h('button', { class: 'btn', 'aria-pressed': String(e.notes.some((n) => n.ghost)), title: 'Ghost note (G)', onclick: () => this.edit(C.toggleGhost(s, id)) }, 'Ghost'),
-          b('Delete', e.grace ? 'Remove the grace note (Delete)' : 'Make it a rest (Delete)', () => C.deleteNote(s, id)),
+          !part.drum && !e.grace && h('button', { class: 'btn', 'aria-pressed': String(e.notes.some((n) => n.tieToNext)), 'data-key': 'tie', onclick: () => this.edit(C.toggleTie(s, id)) }, 'Tie'),
+          h('button', { class: 'btn', 'aria-pressed': String(has('accent')), 'data-key': 'accent', onclick: () => this.edit(C.toggleMark(s, id, 'accent')) }, 'Accent'),
+          h('button', { class: 'btn', 'aria-pressed': String(has('staccato')), 'data-key': 'staccato', onclick: () => this.edit(C.toggleMark(s, id, 'staccato')) }, 'Staccato'),
+          !part.drum && !e.grace && h('button', { class: 'btn', 'aria-pressed': String(this.trilled(s, id)), title: 'Trill, over the whole tied note', 'data-key': 'trill', onclick: () => this.edit(C.toggleMark(s, id, 'trill')) }, 'Trill'),
+          part.drum && h('button', { class: 'btn', 'aria-pressed': String(e.notes.some((n) => n.ghost)), title: 'Ghost note', 'data-key': 'ghost', onclick: () => this.edit(C.toggleGhost(s, id)) }, 'Ghost'),
+          b('Delete', 'delete', e.grace ? 'Remove the grace note' : 'Make it a rest', () => C.deleteNote(s, id)),
         ),
       );
-    } else box.append(h('div', { class: 'btnrow' }, b('Enter note', 'Put a note on this rest (N)', () => C.enterNote(s, id))));
+    } else box.append(h('div', { class: 'btnrow' }, b('Enter note', 'enter-note', 'Put a note on this rest', () => C.enterNote(s, id))));
     // chord symbol at this position
     const existing = s.harmony.find((x) => x.measure === loc.mi && fracToTicks(x.at) === at);
     const chordIn = h('input', { type: 'text', value: existing ? chordText(existing.symbol, s.meta.chordStyle) : '', placeholder: 'e.g. Am7', 'aria-label': 'Chord symbol at this position', style: 'width:100px' });
@@ -2042,20 +2051,20 @@ export class App {
       `Input: ${dev}`,
       ...(s ? [[{ num: String(s.measures.length) }, ' bars'], [{ num: String(s.parts.reduce((n, p) => n + p.staves.length, 0)) }, ' staves']] : []),
     ]);
-    this.shell.setKeys(this.keyHints());
+    this.keys.hints(this.hintIds());
   }
 
-  /** The 2–4 keys that matter now (ui-conventions §2.6, §5.3); the rest are in the inspector's Keyboard list. */
-  private keyHints(): ShellKey[] {
+  /** The 2–4 keys that matter now (ui-conventions §2.6, §5.3); the overlay lists the rest. */
+  private hintIds(): string[] {
     switch (this.transport) {
       case 'recording':
       case 'countin':
       case 'armed':
-        return [['Esc', 'stop'], ['K', 'metronome']];
+        return ['escape', 'metronome'];
       case 'playing':
-        return [['Space', 'stop'], ['K', 'metronome']];
+        return ['play', 'metronome'];
       case 'idle':
-        return this.score ? [['Space', 'play'], ['R', 'record'], ['←/→', 'select note'], ['Ctrl+Z', 'undo']] : [['R', 'record'], ['K', 'metronome']];
+        return this.score ? ['play', 'record', 'select', 'undo'] : ['record', 'metronome'];
     }
   }
 

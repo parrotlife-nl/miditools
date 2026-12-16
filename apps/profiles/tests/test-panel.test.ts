@@ -50,10 +50,10 @@ describe('Test on the device', () => {
   test('without Web MIDI it says which browsers can test, and the simulated device is still offered', () => {
     const { panel, page } = setup();
     const sec = page.querySelector('#sec-test')!;
-    expect(sec.querySelector('.midi-state h3')!.textContent).toBe('Testing on a device needs Chrome, Edge or Firefox');
+    expect(sec.querySelector('.midi-state h4')!.textContent).toBe('Testing on a device needs Chrome, Edge or Firefox');
     expect([...sec.querySelectorAll('#test-out option')].map((o) => o.textContent)).toEqual(['Choose…', 'Box, silent (simulated)']);
     // The rest of the page is there as before.
-    expect(page.querySelector('#sec-voices h2')!.textContent).toBe('Voices');
+    expect(page.querySelector('#sec-voices h3')!.textContent).toBe('Voices');
     panel.dispose();
   });
 
@@ -92,7 +92,7 @@ describe('Test on the device', () => {
     expect(result.querySelector('dd.num')!.textContent).toBe('F0 7E 10 06 02 7D 00 F7');
     expect(result.querySelector('[data-match]')!.textContent).toBe('Matches this profile');
     // A simulated answer says so once, where the identity is shown (ui-conventions §3.6).
-    expect(result.querySelector('h3 + p.dim')!.textContent).toBe('Acme Box · simulated in this page');
+    expect(result.querySelector('h4 + p.dim')!.textContent).toBe('Acme Box · simulated in this page');
     panel.dispose();
   });
 
@@ -106,7 +106,7 @@ describe('Test on the device', () => {
     clock.advance(1100);
     for (let i = 0; i < 10; i++) await Promise.resolve();
     const result = page.querySelector('[aria-label="Identity Reply"]')!;
-    expect(result.querySelector('h3')!.textContent).toBe('No reply');
+    expect(result.querySelector('h4')!.textContent).toBe('No reply');
     expect(result.querySelector('p')!.textContent).toBe(
       'This profile gives no Identity Reply pattern or SysEx manufacturer id, so the demo device has nothing to answer with. A real device may still answer.',
     );
@@ -142,7 +142,7 @@ describe('Test on the device', () => {
     // Back again: the same choice works again.
     hub.add(panel.sim.output);
     expect(page.hasAttribute('data-testing')).toBe(true);
-    expect(page.querySelector('.midi-state h3')!.textContent).not.toBe('Device unplugged');
+    expect(page.querySelector('.midi-state h4')!.textContent).not.toBe('Device unplugged');
     panel.dispose();
   });
 
@@ -169,7 +169,7 @@ describe('Test on the device', () => {
     for (let i = 0; i < 5; i++) await Promise.resolve();
     clock.advance(10);
     for (let i = 0; i < 10; i++) await Promise.resolve();
-    expect(page.querySelector('[aria-label="Identity Reply"] h3')!.textContent).toBe('Profile problem');
+    expect(page.querySelector('[aria-label="Identity Reply"] h4')!.textContent).toBe('Profile problem');
     panel.dispose();
   });
 });

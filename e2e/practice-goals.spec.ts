@@ -95,8 +95,8 @@ async function setTempo(page: Page, pct: number) {
 async function playTake(page: Page) {
   await page.locator('#main').click();
   await page.keyboard.press('Space');
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
-  await expect(page.locator('#play')).toHaveText('Play', { timeout: TAKE_TIMEOUT });
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false', { timeout: TAKE_TIMEOUT });
   const panel = page.getByRole('complementary', { name: 'Take' });
   await expect(panel.locator('#take-score')).toBeVisible();
   return panel;
@@ -194,8 +194,8 @@ test('goal 2: a groove on the pads against the click: tight or not, push or pull
   await openSong(page, 'goal2-drums');
   await setRoles(page, c.settings.roles);
   // Groove mode with the file's groove; just the click to play against.
-  await page.getByLabel('Mode').selectOption('timing');
-  await expect(page.locator('#metronome')).toBeChecked();
+  await page.locator('#mode-timing').click();
+  await expect(page.locator('#metronome')).toHaveAttribute('aria-pressed', 'true');
   await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
   await useTake(page, 'goal2-drums.take.mid');
   const panel = await timed('whole song at 100 %', () => playTake(page));
@@ -285,7 +285,7 @@ test('goal 3: loop the worst four bars with the speed trainer until they are rig
   await page.locator('#trainer').check();
   await page.locator('#main').click();
   await page.keyboard.press('l');
-  await expect(page.locator('#loop')).not.toBeChecked();
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#trainer')).toBeChecked();
 
   // A whole take first, to find the worst bars.
@@ -301,7 +301,7 @@ test('goal 3: loop the worst four bars with the speed trainer until they are rig
   await useTake(page, 'goal3-loop.take.mid');
   const [a, b] = worst.expect.worst_ranges![0];
   await panel.getByRole('button', { name: `Loop bars ${a}–${b}` }).click();
-  await expect(page.locator('#loop')).toBeChecked();
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#loop-range')).toHaveText(`bars ${a}–${b}`);
   await expect(page.locator('.ov-bar[data-loop]')).toHaveCount(4);
 
@@ -324,7 +324,7 @@ test('goal 3: loop the worst four bars with the speed trainer until they are rig
   await expect(panel.locator('#take-silent')).toHaveText(/^Nothing played in pass (1\d|[2-9]\d|\d{3,})\.$/);
   await page.locator('#main').click();
   await page.keyboard.press('Space');
-  await expect(page.locator('#play')).toHaveText('Play');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
   await expect(panel.locator('#take-head')).toHaveText(`Pass ${tempos.length}`);
   await expect(panel.locator('#take-tempo')).toHaveText('100%');
   await expect(panel.locator('#take-score')).toHaveText('100');
@@ -363,7 +363,7 @@ test('goal 4: calibrate once through browser audio, come back later, and see pro
   await expect(panel.locator('#take-tempo')).toHaveText('80%');
   await expect(panel.locator('#take-score')).toHaveText('70');
   await expect(panel.locator('#take-pushpull')).toHaveText('25 ms behind');
-  await page.getByRole('button', { name: 'Progress', exact: true }).click();
+  await page.getByRole('link', { name: 'Progress', exact: true }).click();
   await expect(page.locator('#progress-chart .pc-point')).toHaveCount(1);
   await expect(page.locator('#progress-line')).toHaveText('First take at 80%: 70; timing tight, late.');
 
@@ -382,7 +382,7 @@ test('goal 4: calibrate once through browser audio, come back later, and see pro
   await expect(panel.locator('#take-pushpull')).toHaveText('on the beat');
 
   // Progress on the same piece at the same tempo: both takes, the line comparing them, one best at 80 %.
-  await page.getByRole('button', { name: 'Progress', exact: true }).click();
+  await page.getByRole('link', { name: 'Progress', exact: true }).click();
   await expect(page.locator('#progress-chart .pc-point')).toHaveCount(2);
   await expect(page.locator('#progress-chart .pc-point[data-tempo="80"]')).toHaveCount(2);
   await expect(page.locator('#progress-line')).toHaveText('Up from 70 to 99 at 80%; timing tight, no longer late.');

@@ -80,21 +80,21 @@ export class TestPanel implements TestHooks {
       hub.onStateChange(() => this.update()),
       hub.onStatusChange(() => this.update()),
     );
-    this.playBtn = h('button', { id: 'test-play', class: 'btn send', type: 'button', onclick: () => this.play(this.melodic, `Test note ${noteName(this.melodic)}`) }, `Play ${noteName(this.melodic)}`);
-    this.identifyBtn = h('button', { id: 'test-identify', class: 'btn send', type: 'button', onclick: () => void this.identify() }, 'Send Identity Request');
-    this.panicBtn = h('button', { id: 'test-panic', class: 'btn send', type: 'button', onclick: () => this.tester?.panic() }, 'All notes off');
+    this.playBtn = h('button', { id: 'test-play', class: 'btn', type: 'button', onclick: () => this.play(this.melodic, `Test note ${noteName(this.melodic)}`) }, `Play ${noteName(this.melodic)}`);
+    this.identifyBtn = h('button', { id: 'test-identify', class: 'btn', type: 'button', onclick: () => void this.identify() }, 'Send Identity Request');
+    this.panicBtn = h('button', { id: 'test-panic', class: 'btn', type: 'button', onclick: () => this.tester?.panic() }, 'All notes off');
     this.actions = h('p', { class: 'actions' }, this.playBtn, this.identifyBtn, this.panicBtn);
     this.section = h(
       'section',
       { class: 'sec test', id: 'sec-test', 'aria-labelledby': 'sec-test-h' },
-      h('h2', { id: 'sec-test-h', tabindex: -1 }, 'Test on the device'),
+      h('h3', { id: 'sec-test-h', tabindex: -1 }, 'Test on the device'),
       h('p', { class: 'dim' }, 'Play notes and move CCs on the device itself, to check this profile by ear. Choose an output, then use the Play buttons and sliders in the tables above.'),
       this.state,
       this.fields,
       this.hint,
       this.actions,
       this.result,
-      h('h3', {}, 'Sent'),
+      h('h4', {}, 'Sent'),
       this.sent,
     );
     this.renderSent();
@@ -177,7 +177,7 @@ export class TestPanel implements TestHooks {
 
   private stateBoxes(): HTMLElement[] {
     const box = (title: string, lines: string[], action?: HTMLElement) =>
-      h('div', { class: 'midi-state', role: 'status' }, h('h3', {}, title), ...lines.map((l) => h('p', { class: 'dim' }, l)), action ?? null);
+      h('div', { class: 'midi-state', role: 'status' }, h('h4', {}, title), ...lines.map((l) => h('p', { class: 'dim' }, l)), action ?? null);
     const ask = (label: string) => h('button', { id: 'test-ask', class: 'btn', type: 'button', onclick: () => void this.hub.request() }, label);
     const out: HTMLElement[] = [];
     const s = this.hub.status;
@@ -279,7 +279,7 @@ export class TestPanel implements TestHooks {
       if (t !== this.tester) return;
       this.result.replaceChildren(
         e instanceof ProfileError
-          ? h('div', { class: 'id-reply' }, h('h3', {}, 'Profile problem'), h('p', {}, `The reply arrived, but this profile’s Identity Reply pattern can’t be read: ${e.message}`))
+          ? h('div', { class: 'id-reply' }, h('h4', {}, 'Profile problem'), h('p', {}, `The reply arrived, but this profile’s Identity Reply pattern can’t be read: ${e.message}`))
           : h('p', {}, `Could not send the Identity Request: ${e instanceof Error ? e.message : String(e)}`),
       );
       return;
@@ -298,21 +298,21 @@ function identityView(r: Exclude<IdentityResult, { state: 'cancelled' }>, patter
     return h(
       'div',
       { class: 'id-reply' },
-      h('h3', {}, 'No reply'),
+      h('h4', {}, 'No reply'),
       h('p', { class: 'dim' }, 'This profile gives no Identity Reply pattern or SysEx manufacturer id, so the demo device has nothing to answer with. A real device may still answer.'),
     );
   if (r.state === 'none')
-    return h('div', { class: 'id-reply' }, h('h3', {}, 'No reply'), h('p', { class: 'dim' }, 'Nothing answered within a second. Check the input port, the cable back from the device, and that the device answers SysEx.'));
+    return h('div', { class: 'id-reply' }, h('h4', {}, 'No reply'), h('p', { class: 'dim' }, 'Nothing answered within a second. Check the input port, the cable back from the device, and that the device answers SysEx.'));
   const verdict =
     r.match === null
-      ? h('span', { class: 'status weak', 'data-match': 'unknown' }, 'This profile has no Identity Reply to compare with')
+      ? h('span', { class: 'status chip', 'data-match': 'unknown' }, 'This profile has no Identity Reply to compare with')
       : r.match
-        ? h('span', { class: 'status', 'data-match': 'yes' }, 'Matches this profile')
-        : h('span', { class: 'status weak', 'data-match': 'no' }, 'Does not match this profile');
+        ? h('span', { class: 'status badge', 'data-match': 'yes' }, 'Matches this profile')
+        : h('span', { class: 'status chip', 'data-match': 'no' }, 'Does not match this profile');
   return h(
     'div',
     { class: 'id-reply' },
-    h('h3', {}, 'Identity Reply'),
+    h('h4', {}, 'Identity Reply'),
     simulated ? h('p', { class: 'dim' }, simulated) : null,
     h(
       'dl',

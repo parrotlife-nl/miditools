@@ -1,0 +1,22 @@
+/* The shortcut overlay (ui-conventions §5.3): a popover's look (DESIGN.md, Popover), under the app bar at the right,
+   where its ? button is. Two columns of --panel-right; they stack when the window is narrower than both. */
+.mt-keys {
+  position: fixed; top: calc(var(--appbar-h) + var(--s1)); right: var(--s2); z-index: 3;
+  box-sizing: border-box; max-height: calc(100vh - var(--appbar-h) - 2 * var(--s2));
+  overflow: auto; padding: var(--s3) var(--s4);
+  background: var(--frame-1); color: var(--text); border: 1px solid var(--line); border-radius: var(--r);
+  font-family: var(--font-ui); font-size: var(--fs-body);
+  /* DESIGN.md, Shortcut overlay: a popover, at most 640px wide. */
+  width: max-content; max-width: min(640px, calc(100vw - 2 * var(--s2)));
+}
+.mt-keys-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s3); }
+.mt-keys-title { margin: 0; font-size: var(--fs-title); font-weight: 600; }
+.mt-keys-cols { display: flex; flex-wrap: wrap; gap: var(--s6); }
+.mt-keys-col { width: var(--panel-right); }
+.mt-keys-colhead { margin: 0 0 var(--s2); font-size: var(--fs-label); font-weight: 600; color: var(--text-dim); }
+.mt-keys-list { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: var(--s1) var(--s3); align-items: baseline; }
+/* Each row is a dt and its dd; the wrapper only groups them for the list's markup. */
+.mt-keys-row { display: contents; }
+.mt-keys-list dt { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.mt-keys-list dd { margin: 0; }
+.mt-keys-foot { margin: var(--s4) 0 0; padding-top: var(--s3); border-top: 1px solid var(--line); }

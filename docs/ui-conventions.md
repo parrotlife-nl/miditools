@@ -265,7 +265,7 @@ Core §7's shared designed states and their exact wording:
 | Permission denied | MIDI popover; notice if a take was waiting for it | §3.2 |
 | Web MIDI not available | MIDI popover; state card in tools that need it (Timing real ports, Librarian backups) | §3.2 |
 | Device unplugged | Notice | `<name> was unplugged.` + what happened to the take (Practice: `The take was stopped and not judged.`) |
-| Clock lost | Notice | `Clock lost.` `No MIDI clock from <port> for half a second.` + what the tool does meanwhile: Score `Still recording at the last tempo.`; Analyzer `Tempo is estimated from the notes until it comes back.` |
+| Clock lost | Notice | `Clock lost.` `No MIDI clock from <port>.` + what the tool does meanwhile: Score `Still recording at the last tempo.`; Analyzer `Tempo is estimated from the notes until it comes back.` |
 | Nothing coming in | Notice | `Nothing coming in.` `Check the cable, that the device sends MIDI out, and its MIDI channel.` |
 | Storage nearly full | Notice | `Storage nearly full.` `Export what you want to keep, then delete it in <Tool> settings.` |
 
@@ -351,7 +351,7 @@ Free for each tool, as long as they don’t clash with §5.1. Today’s keys fit
 
 | Tool | Keys |
 | --- | --- |
-| Score | ←/→ select note, ↑/↓ semitone, Ctrl+↑/↓ octave, Alt+↑/↓ staff, 1–6 duration, `.` dot, T tie, J respell, N enter note, A accent, S staccato, W trill, G ghost, V voice. M is marker, so the metronome is K (§5.1). |
+| Score | ←/→ select note, ↑/↓ semitone, Ctrl+↑/↓ octave, Alt+↑/↓ staff, 1–5 duration, `.` dot, T tie, J respell, N enter note, A accent, S staccato, W trill, G ghost, V voice. M is marker, so the metronome is K (§5.1). |
 | Analyzer | Arrows move a focused card, Shift+arrows resize it; ↑/↓ on the roll handle resize the roll |
 | Practice | Enter restart the take, + / - speed, W wait, V notation / falling notes; ←/→, Shift+←/→ on the overview strip select bars |
 | Toolbox | B before / after (A/B); `/` focuses the operation filter (*new*); shared roll keys (Ctrl+A/C/X/V/D, Alt+←/→ fine nudge, Ctrl+←/→ length, Alt+↑/↓ velocity) |

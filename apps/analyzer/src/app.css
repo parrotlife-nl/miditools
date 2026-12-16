@@ -39,10 +39,9 @@ select { background: var(--frame-2); border: 1px solid var(--line); border-radiu
 /* A visible label in front of a segmented control. */
 .segs { display: inline-flex; align-items: center; gap: var(--s2); }
 
-/* designed states: the shell's notice slot holds one line, and the Analyzer can show several notices at once. */
-#notice:not(:empty) { height: auto; padding: var(--s2) var(--s3); }
-#notice p { margin: 0; padding: var(--s1) 0; }
-#notice .btn { margin-left: var(--s1); }
+/* The start card sits above the dashboard, whose cards stay in view under it, so it takes only its own height. */
+#dash-scroll > .mt-state-host { min-height: 0; padding: var(--s3) 0 var(--s4); }
+.start-link { display: block; margin-top: var(--s3); padding: 0; background: none; border: 0; color: var(--text); text-decoration: underline; cursor: pointer; }
 
 /* dashboard */
 /* The dashboard scrolls; the roll under it keeps its height. */

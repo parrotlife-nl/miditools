@@ -4,6 +4,7 @@
  * fills the regions through the handle.
  */
 import { h } from './dom';
+import { inPopup, typing } from './keytarget';
 import './shell.css';
 
 export type ToolId = 'score' | 'analyzer' | 'practice' | 'timing' | 'librarian' | 'toolbox' | 'profiles';
@@ -132,16 +133,6 @@ interface Panel {
 
 /** Each column sits in a wrapper that is the tab panel below 1100px, so main and the asides stay landmarks. */
 const colId = (t: ShellTab) => `mt-shell-col-${t}`;
-
-/** Text and number fields take single keys as typing (ui-conventions §5.4); these input types don't. */
-const NOT_TYPING = new Set(['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit']);
-function typing(t: EventTarget | null): boolean {
-  if (!(t instanceof HTMLElement)) return false;
-  if (t.isContentEditable) return true;
-  if (t instanceof HTMLInputElement) return !NOT_TYPING.has(t.type);
-  // A select is not typing: it keeps its own arrow keys, and [ and ] still work on it.
-  return t instanceof HTMLTextAreaElement;
-}
 
 export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShell {
   const info = TOOLS.find((t) => t.id === opts.tool);
@@ -394,6 +385,12 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
       e.preventDefault();
       closeMenu(true);
     } else if (e.key === 'Tab') closeMenu(false);
+    else if (!e.ctrlKey && !e.altKey && !e.metaKey && (e.key.length === 1 || e.key === 'Delete' || e.key === 'Backspace')) {
+      // The menu owns the keyboard while it has focus: Space, letters and the like must not reach the tool's keys
+      // and start something behind it.
+      e.preventDefault();
+      e.stopPropagation();
+    }
   });
   menu.addEventListener('click', (e) => {
     if ((e.target as Element).closest('[aria-current="page"]')) closeMenu(true);
@@ -411,7 +408,7 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
 
   // Shell keys: [ and ] for the panels, ? for help (ui-conventions §5.1, §5.4).
   function onKey(e: KeyboardEvent) {
-    if (e.defaultPrevented || e.repeat || typing(e.target)) return;
+    if (e.defaultPrevented || e.repeat || typing(e.target) || inPopup(e.target)) return;
     // AltGr reports Ctrl+Alt on Windows, and some layouts need it for [ and ].
     if ((e.ctrlKey || e.altKey || e.metaKey) && !e.getModifierState?.('AltGraph')) return;
     let side: ShellSide | null = null;

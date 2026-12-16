@@ -39,11 +39,12 @@ const PX_PER_BEAT = 28;
 /** Before a grid exists notes are placed at 120 BPM from the first note. */
 const FALLBACK_BEAT_MS = 500;
 
-export function drawAnalyzerRoll(canvas: HTMLCanvasElement, st: RollView) {
+/** False when the canvas has no size (it sits in a hidden tab): nothing was drawn, so the caller draws again later. */
+export function drawAnalyzerRoll(canvas: HTMLCanvasElement, st: RollView): boolean {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth;
   const hgt = canvas.clientHeight;
-  if (!w || !hgt) return;
+  if (!w || !hgt) return false;
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(hgt * dpr)) {
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(hgt * dpr);
@@ -168,4 +169,5 @@ export function drawAnalyzerRoll(canvas: HTMLCanvasElement, st: RollView) {
     g.fillStyle = col.accent;
     g.fillRect(Math.round(x(nowB)), 0, 2, hgt);
   }
+  return true;
 }

@@ -24,7 +24,14 @@ function faulty(): Buffer {
 test('opens a file, fixes a problem, transposes, undoes, redoes and exports', async ({ page }) => {
   await page.goto('/toolbox/');
   await expect(page).toHaveTitle('Toolbox · Miditools');
-  await expect(page.getByRole('heading', { name: 'Open a MIDI file to inspect it.' })).toBeVisible();
+  // The start card (ui-conventions §3.8): Core's state card, three numbered steps, one primary button, the drop line under it.
+  const start = page.getByRole('region', { name: 'Open a MIDI file to inspect it.' });
+  await expect(start).toBeVisible();
+  await expect(start.getByRole('listitem')).toHaveCount(3);
+  await expect(start.getByRole('list')).toHaveCSS('list-style-type', 'decimal');
+  await expect(start.getByRole('button')).toHaveText(['Open files…']);
+  await expect(start.getByRole('button', { name: 'Open files…' })).toHaveClass(/primary/);
+  await expect(start.locator('p').last()).toHaveText('You can also drop a .mid file anywhere on this page.');
   // The shared app bar: the tool switcher is the page's h1.
   await expect(page.getByRole('heading', { level: 1 }).getByRole('button', { name: 'Toolbox', exact: true })).toHaveAttribute('aria-haspopup', 'menu');
   await expect(page.locator('#status')).toContainText('No file');
@@ -37,11 +44,18 @@ test('opens a file, fixes a problem, transposes, undoes, redoes and exports', as
   // Six note-ons (one a duplicate, one never released) on the track after the tempo track.
   await expect(page.locator('#status')).toContainText('faulty.mid · 6 notes · 2 tracks');
   await expect(page.locator('#status .mt-shell-key')).toHaveText(['Space play', 'Home start', 'B A/B', 'L loop']);
-  // ui-conventions §2.3: tool controls, spacer, Undo and Redo, then the export group.
+  // ui-conventions §2.3: transport, position, tool controls (Play to, Target device), spacer, Undo and Redo, export.
   const order = await page.locator('.mt-shell-toolbar').evaluate((bar) =>
-    [...bar.children].map((el) => el.matches('.spacer') ? '|' : el.matches('.sep') ? '/' : el.querySelector('select') || el.matches('select') ? 'device' : (el.textContent ?? '').trim()));
-  expect(order.slice(0, 5)).toEqual(['device', '|', 'Undo', 'Redo', '/']);
+    [...bar.children].map((el) => el.matches('.spacer') ? '|' : el.matches('.sep') ? '/' : el.getAttribute('role') === 'group' ? el.getAttribute('aria-label') : el.querySelector('select') || el.matches('select') ? 'select' : (el.textContent ?? '').trim()));
+  expect(order.slice(0, 10)).toEqual(['Transport', '/', 'Position and playback', '/', 'select', 'select', '|', 'Undo', 'Redo', '/']);
   expect(order.at(-1)).toBe('Export');
+  // §3.4: icon buttons in the order To start, Play, Stop, Loop, each naming its key; then the A/B segment.
+  const transport = page.locator('.mt-shell-toolbar').getByRole('group', { name: 'Transport' });
+  await expect(transport.locator('.tbtn')).toHaveCount(4);
+  const titles = await transport.locator('.tbtn').evaluateAll((bs) => bs.map((b) => [b.getAttribute('aria-label'), b.getAttribute('title')?.split(':')[0].split('.')[0]]));
+  expect(titles).toEqual([['To start', 'To start (Home)'], ['Play', 'Play / stop (Space)'], ['Stop', 'Stop (Esc)'], ['Loop', 'Loop (L)']]);
+  await expect(transport.getByRole('group', { name: 'Before and after' }).getByRole('button')).toHaveText(['A', 'B']);
+  await expect(page.getByRole('main').getByRole('button', { name: 'Play' })).toHaveCount(0);
   const summary = page.getByRole('region', { name: 'Summary' });
   await expect(summary.getByLabel('Notes', { exact: true })).toHaveText(/^\d+$/);
   await expect(page.locator('.mt-roll canvas')).toBeVisible();
@@ -100,6 +114,9 @@ test('saves two steps as a recipe and runs it as a batch on two files, with a fa
   await expect(page.locator('#status-message')).toContainText('Opened second.mid');
 
   await page.getByRole('button', { name: 'Batch…' }).click();
+  // No roll here, so the transport rests (§3.4); it played in the file view.
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Loop' })).toBeDisabled();
   const batch = page.getByRole('region', { name: 'Batch' });
   await expect(page.locator('#status .mt-shell-key')).toHaveCount(0); // Space and the other keys do nothing here
   await batch.getByLabel('Recipe').selectOption({ label: 'Fix and lift' });
@@ -250,7 +267,51 @@ test('edits notes by hand in the piano roll, undoes, plays and switches A/B', as
   await expect(page.getByRole('button', { name: 'A: original' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'B: edited' }).click();
   await expect(state).toHaveText('Playing edited');
+  // Space on the focused B button would press B (§5.4); from the roll it is play / stop.
+  await page.locator('.mt-roll-scroll').focus();
   await page.keyboard.press('Space');
+  await expect(state).toHaveText('Stopped');
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeDisabled();
+  // Esc stops too (§3.4), and so does the Stop button.
+  await page.keyboard.press('Space');
+  await expect(state).toHaveText(/^Playing/);
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  // §5.1: the first Esc clears the selection in the roll, the next one stops.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('status', { name: 'Selection' })).not.toContainText('selected:');
+  await expect(state).toHaveText(/^Playing/);
+  await page.keyboard.press('Escape');
+  await expect(state).toHaveText('Stopped');
+  await page.keyboard.press('Space');
+  await expect(state).toHaveText(/^Playing/);
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(state).toHaveText('Stopped');
+  // A press keeps its focus: the buttons are updated, not rebuilt.
+  const play = page.getByRole('button', { name: 'Play', exact: true });
+  await play.click();
+  await expect(state).toHaveText(/^Playing/);
+  await expect(play).toBeFocused();
+  // Space on a focused transport button is play / stop, once.
+  await page.keyboard.press('Space');
+  await expect(state).toHaveText('Stopped');
+  await expect(play).toBeFocused();
+  // Space on another button presses that button (§5.4): A is chosen, nothing starts.
+  await page.getByRole('button', { name: 'A: original' }).focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'A: original' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(state).toHaveText('Stopped');
+  // Esc during a drag in the roll cancels the drag and leaves playback running.
+  await play.click();
+  await expect(state).toHaveText(/^Playing/);
+  const n = await noteAt(page, 2);
+  await page.mouse.move(n.x, n.y);
+  await page.mouse.down();
+  await page.mouse.move(n.x + 40, n.y, { steps: 4 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(steps.getByRole('listitem')).toHaveCount(2);
+  await expect(state).toHaveText(/^Playing/);
+  await page.getByRole('button', { name: 'Stop' }).click();
   await expect(state).toHaveText('Stopped');
 
   await page.getByRole('tab', { name: 'Event list' }).click();
@@ -467,9 +528,27 @@ test('a damaged file opens as far as possible and says what was skipped', async 
   // Cut inside the second track: its length still claims the full track.
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'cut.mid', mimeType: 'audio/midi', buffer: whole.subarray(0, whole.length - 12) });
   await expect(page.locator('#status-message')).toContainText('Opened cut.mid as far as possible');
-  const notice = page.getByRole('note').filter({ hasText: 'Damaged or non-standard file' });
-  await expect(notice).toBeVisible();
-  await expect(notice.getByRole('listitem').first()).not.toBeEmpty();
+  // Core's notice bar: the work goes on, so it is a notice of kind problem, naming what was skipped.
+  const notice = page.locator('#notice .mt-notice');
+  await expect(notice).toHaveAttribute('data-notice-id', 'damaged-file');
+  await expect(notice).toHaveAttribute('data-kind', 'problem');
+  await expect(notice).toContainText('Damaged or non-standard file.');
+  await expect(notice).toContainText('skipped: see Skipped when opening, under Problems.');
+  const skipped = page.getByRole('region', { name: 'Problems' }).getByRole('region', { name: 'Skipped when opening' });
+  await expect(skipped.getByRole('listitem').first()).not.toBeEmpty();
+  // A sound file has no such state, so the notice goes; back on the damaged file it returns.
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'whole.mid', mimeType: 'audio/midi', buffer: whole });
+  await expect(page.locator('#notice .mt-notice')).toHaveCount(0);
+  const files = page.locator('#files');
+  await files.getByRole('button', { name: /^cut/ }).click();
+  await expect(notice).toHaveAttribute('data-notice-id', 'damaged-file');
+  // Dismissed, it stays away for this file, also after showing another file and coming back.
+  await notice.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(page.locator('#notice .mt-notice')).toHaveCount(0);
+  await files.getByRole('button', { name: /^whole/ }).click();
+  await files.getByRole('button', { name: /^cut/ }).click();
+  await expect(page.locator('#status')).toContainText('cut.mid');
+  await expect(page.locator('#notice .mt-notice')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Summary' }).getByLabel('Notes', { exact: true })).toHaveText(/^\d+$/);
 });
 
@@ -515,17 +594,17 @@ function eightBars(): Buffer {
 test('playhead and loop on the ruler, back to the start, and a track extracted from the Summary', async ({ page }) => {
   await page.goto('/toolbox/');
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'eight.mid', mimeType: 'audio/midi', buffer: eightBars() });
-  const pos = page.getByLabel('Position');
-  await expect(pos).toHaveText('1:1:0');
+  const pos = page.getByLabel('Position (bar:beat)');
+  await expect(pos).toHaveText('1:1');
   const roll = page.locator('.mt-roll-scroll');
   const box = (await roll.boundingBox())!;
   const rulerY = box.y + 10;
 
   // A click on the ruler moves the playhead; To start brings it back.
   await page.mouse.click(box.x + 132 + 200, rulerY);
-  await expect(pos).not.toHaveText('1:1:0');
+  await expect(pos).not.toHaveText('1:1');
   await page.getByRole('button', { name: 'To start' }).click();
-  await expect(pos).toHaveText('1:1:0');
+  await expect(pos).toHaveText('1:1');
 
   // A drag along the ruler sets a loop of whole bars.
   await page.mouse.move(box.x + 132 + 5, rulerY);
@@ -648,4 +727,24 @@ test('the status bar names a file with the extension it was opened with', async 
   await page.goto('/toolbox/');
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'song.midi', mimeType: 'audio/midi', buffer: faulty() });
   await expect(page.locator('#status')).toContainText('song.midi · 6 notes · 2 tracks');
+});
+
+test('a result without notes shows no key hints, and the page has one h1', async ({ page }) => {
+  await page.goto('/toolbox/');
+  // ui-conventions §2.2: the tool name in the app bar is the page's only h1.
+  await expect(page.locator('h1')).toHaveCount(1);
+  // Format 0, one track holding only a tempo (120 BPM) and the end of the track.
+  const noNotes = Buffer.from([
+    0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xe0,
+    0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, 11, 0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20, 0x00, 0xff, 0x2f, 0x00,
+  ]);
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'tempo-only.mid', mimeType: 'audio/midi', buffer: noNotes });
+  await expect(page.getByRole('heading', { name: 'No notes' })).toBeVisible();
+  await expect(page.locator('#status .mt-shell-key')).toHaveCount(0);
+  await expect(page.locator('h1')).toHaveCount(1);
+  // B has no hint here, so it does nothing: no switch to the edited file.
+  await page.locator('body').press('b');
+  await expect(page.locator('#status-message')).not.toContainText('Hearing');
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
+  await expect(page.locator('#status .mt-shell-key')).toHaveCount(4);
 });

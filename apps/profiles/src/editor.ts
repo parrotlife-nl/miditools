@@ -89,6 +89,8 @@ export interface EditorOptions {
   /** Stores the device and returns it as stored; rejects when storage fails. */
   save(d: MyDevice): Promise<MyDevice>;
   cancelHref: string;
+  /** The status bar message: saving and saved (ui-conventions §3.7). A refused save stays in the editor. */
+  say: (text: string) => void;
   /** Ids of the built-in profiles, with their names: a My device may share one, but is warned. */
   builtInIds?: ReadonlyMap<string, string>;
 }
@@ -270,17 +272,20 @@ export class DeviceEditor {
     const all = problems.length ? problems : deviceProblems(device, isVocabularyVoice);
     this.showProblems(all);
     if (all.length) {
+      // An earlier "Saved." no longer holds; the refusal itself stands next to the form.
+      this.opts.say('');
       this.said.textContent = `Not saved: ${all.length === 1 ? '1 problem' : `${all.length} problems`} to fix.`;
       (this.summary.querySelector('a') as HTMLElement | null)?.focus();
       return all;
     }
     this.saving = true;
-    this.said.textContent = 'Saving…';
+    this.said.textContent = '';
+    this.opts.say('');
     try {
       this.device = await this.opts.save(device);
       this.dirty = false;
       this.leave.replaceChildren();
-      this.said.textContent = 'Saved.';
+      this.opts.say('Saved.');
     } catch (e) {
       this.said.textContent = `Not saved: ${e instanceof Error ? e.message : String(e)}`;
     } finally {
@@ -358,7 +363,7 @@ export class DeviceEditor {
     this.summary.replaceChildren(
       ...(list.length
         ? [
-            h('h2', {}, list.length === 1 ? '1 problem to fix before saving' : `${list.length} problems to fix before saving`),
+            h('h3', {}, list.length === 1 ? '1 problem to fix before saving' : `${list.length} problems to fix before saving`),
             h('ul', { class: 'problems' }, ...list.map((p, n) => h('li', {}, loose.includes(p) ? this.say(p) : h('a', { href: `#problem-${n}`, onclick: (e: Event) => (e.preventDefault(), this.focusProblem(n)) }, this.say(p))))),
           ]
         : []),
@@ -427,7 +432,7 @@ export class DeviceEditor {
     this.holders.clear();
     this.holder('engine.note_range', rangeProblems, new Map<string, HTMLElement | HTMLElement[]>([['', [low, high]], ['0', low], ['1', high]]));
     const sec = (key: string, title: string, ...body: (HTMLElement | null)[]) =>
-      h('section', { class: 'esec', 'aria-labelledby': `e-${key}-h` }, h('h2', { id: `e-${key}-h` }, title), this.holder(key, h('p', { class: 'field-problems' })), ...body);
+      h('section', { class: 'esec', 'aria-labelledby': `e-${key}-h` }, h('h3', { id: `e-${key}-h` }, title), this.holder(key, h('p', { class: 'field-problems' })), ...body);
     this.renderControls();
     this.renderTriggers();
     this.renderVoices();
@@ -521,7 +526,7 @@ export class DeviceEditor {
         h(
           'table',
           { class: 'grid edit', 'aria-label': what },
-          h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, '#'), ...cols.map((c) => h('th', { scope: 'col', title: c }, LABEL[c])), h('th', { scope: 'col' }, h('span', { class: 'sr' }, 'Remove')), h('th', { scope: 'col' }, 'Problems'))),
+          h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, '#'), ...cols.map((c) => h('th', { scope: 'col', title: c }, LABEL[c])), h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'Remove')), h('th', { scope: 'col' }, 'Problems'))),
           h(
             'tbody',
             {},
@@ -584,7 +589,7 @@ export class DeviceEditor {
       h(
         'table',
         { class: 'grid edit', 'aria-label': 'Voices' },
-        h('thead', {}, h('tr', {}, ...['Voice id', 'Name', 'Note row', 'Note', 'Controls'].map((c) => h('th', { scope: 'col' }, c)), h('th', { scope: 'col' }, h('span', { class: 'sr' }, 'Remove')), h('th', { scope: 'col' }, 'Problems'))),
+        h('thead', {}, h('tr', {}, ...['Voice id', 'Name', 'Note row', 'Note', 'Controls'].map((c) => h('th', { scope: 'col' }, c)), h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'Remove')), h('th', { scope: 'col' }, 'Problems'))),
         h(
           'tbody',
           {},
@@ -643,7 +648,7 @@ export class DeviceEditor {
       h(
         'table',
         { class: 'grid edit', 'aria-label': 'Sources' },
-        h('thead', {}, h('tr', {}, ...['About', 'Detail', 'Source', 'Status'].map((c) => h('th', { scope: 'col' }, c)), h('th', { scope: 'col' }, h('span', { class: 'sr' }, 'Remove')), h('th', { scope: 'col' }, 'Problems'))),
+        h('thead', {}, h('tr', {}, ...['About', 'Detail', 'Source', 'Status'].map((c) => h('th', { scope: 'col' }, c)), h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'Remove')), h('th', { scope: 'col' }, 'Problems'))),
         h(
           'tbody',
           {},

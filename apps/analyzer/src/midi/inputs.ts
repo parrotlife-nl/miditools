@@ -41,8 +41,6 @@ export class Inputs {
   private selected = new Map<string, Selection>();
   onMessage: InputListener = () => {};
   onChange: () => void = () => {};
-  /** A selected port was unplugged (name). */
-  onUnplugged: (name: string) => void = () => {};
 
   constructor() {
     this.hub.add(this.demo);
@@ -140,7 +138,6 @@ export class Inputs {
         sel.off?.();
         sel.off = null;
         sel.port = null;
-        this.onUnplugged(sel.name);
       } else if (!sel.port) {
         const back = this.find(id);
         if (back) this.attach(id, sel, back);

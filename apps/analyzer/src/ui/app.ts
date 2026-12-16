@@ -4,7 +4,25 @@
  * cards; the roll keeps its own note list from the raw events and redraws on animation frames.
  */
 import { clearNamespace, measureTimestampResolution } from '@miditools/core';
-import { h, ICON, mountAppShell, mountShelf, type AppShell, type ShellKey, type ShelfView } from '@miditools/ui';
+import {
+  clockLostNotice,
+  h,
+  ICON,
+  mountAppShell,
+  mountShelf,
+  noMidiDevicesCard,
+  noticeBar,
+  nothingComingInNotice,
+  refusedNotice,
+  stateCard,
+  unpluggedNotice,
+  type AppShell,
+  type Notice,
+  type ShellKey,
+  type ShelfView,
+  type StateButton,
+  type StateCard,
+} from '@miditools/ui';
 import { emptySnapshot, fileToInputs, type EngineInput, type EngineOptions, type FromWorker, type Snapshot, type WindowSize } from '../engine';
 import { DEMO, Inputs } from '../midi/inputs';
 import { createAnalysis, type Analysis } from './analysis';
@@ -19,7 +37,7 @@ import { sameLink, type Link } from './link';
 import { markerLabel, Markers, NOTE_MAX, type Marker } from './markers';
 import { persistDashboard, type DashboardSaver } from './store';
 import { drawAnalyzerRoll, type RollNote } from './roll';
-import { hasNotes, idleText, noNotesNotice } from './states';
+import { hasNotes, idleText, noNotesNotice, startCard } from './states';
 import { SessionAutosave } from '../project/autosave';
 import { parseSession, sessionText, type SessionState } from '../project/session';
 
@@ -45,12 +63,6 @@ const CLOCK_LOST_MS = 600;
 const ROLL_NOTES = 4000;
 /** Largest project file opened; a dense 60-minute take is a few tens of MB as JSON. */
 const PROJECT_MAX_BYTES = 100e6;
-
-function deniedHelp(error: string): string {
-  if (/site permission add-on/i.test(error))
-    return 'Firefox found no MIDI device, so it did not offer access. Connect and switch on your device, quit Firefox completely, start it again and try again. Or use Chrome or Edge.';
-  return 'Allow MIDI devices for this site: click the icon left of the address bar, then press Use MIDI devices again. In Firefox, the add-on asks first.';
-}
 
 export class App {
   inputs = new Inputs();
@@ -115,6 +127,7 @@ export class App {
   shell!: AppShell;
 
   el = {
+    dash: h('div', { id: 'dash-scroll' }),
     handle: h('div', { id: 'roll-handle', role: 'separator', tabindex: '0', 'aria-orientation': 'horizontal', 'aria-label': 'Piano roll height', title: 'Drag (or use ↑/↓) to change the piano roll height' }),
     rollWrap: h('section', { id: 'rollwrap', 'aria-label': 'Piano roll' }),
     roll: h('canvas', { id: 'roll', role: 'img', 'aria-label': 'Piano roll: one lane per voice, chord names above the bars' }) as HTMLCanvasElement,
@@ -148,7 +161,8 @@ export class App {
       right: { title: 'Card library', id: 'library' },
     });
     rollWrap.append(roll);
-    this.shell.main.append(h('div', { id: 'dash-scroll' }, this.dashboard.el), handle, rollWrap, this.dashboard.live, file);
+    this.el.dash.append(this.dashboard.el);
+    this.shell.main.append(this.el.dash, handle, rollWrap, this.dashboard.live, file);
     this.shell.right!.append(this.library.el);
     // The last card was removed from the keyboard: focus goes to the library, which must be in view to take it.
     this.dashboard.focusLibrary = () => {
@@ -165,7 +179,6 @@ export class App {
     });
     this.inputs.onMessage = (port, t, bytes) => this.onMidi(port, t, bytes);
     this.inputs.onChange = () => this.renderBar();
-    this.inputs.onUnplugged = (name) => this.flash(`${name} was unplugged. The other inputs keep running; it rejoins when you plug it back in.`, true);
     this.analysis.onMessage = (m) => this.onAnalysis(m);
     document.addEventListener('keydown', (e) => this.onKey(e));
     // A focused button or summary activates on Space keyup; Space belongs to play/stop, so cancel that (Enter still works).
@@ -360,7 +373,7 @@ export class App {
         );
       else if (st === 'unsupported') list.append(h('p', { class: 'lbl' }, 'This browser has no Web MIDI; only the demo sequencer is offered.'));
       else if (st === 'denied')
-        list.append(h('p', { class: 'lbl' }, h('strong', { class: 'warnword' }, 'MIDI access was refused')), h('p', { class: 'lbl' }, deniedHelp(this.inputs.error)), ask('Ask again'));
+        list.append(h('p', { class: 'lbl' }, h('strong', { class: 'warnword' }, 'MIDI access was refused')), h('p', { class: 'lbl' }, this.refused().text), ask('Ask again'));
       if (focused) ((focused.id && list.querySelector<HTMLElement>(`#${CSS.escape(focused.id)}`)) || list.querySelector<HTMLElement>('button') || list.querySelector<HTMLElement>('input') || b.inputsSummary).focus();
     }
     const selected = ports.filter((p) => p.selected);
@@ -428,90 +441,114 @@ export class App {
 
   // ------------------------------------------------------------------ designed states
 
-  private noticeSig = '';
+  /** The start card in the dashboard's place while nothing was played or opened (ui-conventions §3.8). */
+  readonly startCard: StateCard = stateCard(startCard(this.startButtons()));
+  /** When each showing state began: the newest one is the notice (ui-conventions §3.7, one notice at a time). */
+  private noticeSince = new Map<string, number>();
+  private noticeSeq = 0;
+  /** States whose notice the user dismissed: it stays away until the state ends, whatever shows meanwhile. */
+  private dismissedNotices = new Set<string>();
 
-  private renderNotice() {
+  private startButtons(): StateButton[] {
+    return [
+      { label: 'Try the demo sequencer', onClick: () => void this.tryDemo() },
+      { label: 'Open a MIDI file…', onClick: () => this.el.file.click() },
+    ];
+  }
+
+  /** The shared refusal (ui-conventions §3.2): the notice and, until the MIDI popover, the Inputs list. */
+  private refused(): Notice {
+    return refusedNotice({ error: this.inputs.error, request: () => this.inputs.request().then((s) => (this.renderBar(), s)) });
+  }
+
+  /** The states the work goes on through, in the order they win when they begin together (last wins). */
+  private activeNotices(): Notice[] {
     const st = this.inputs.status;
     const now = performance.now();
-    const parts: { key: string; node: () => HTMLElement }[] = [];
-    const unplugged = this.inputs.unplugged();
-    const source = this.snap.clock.port ?? [...this.lastClock.keys()][0] ?? null;
-    const action = (label: string, fn: () => void) => {
-      const b = h('button', { class: 'btn small' }, label);
-      b.addEventListener('click', fn);
-      return b;
-    };
-    if (st === 'unsupported')
-      parts.push({
-        key: 'unsupported',
-        node: () => h('p', {}, h('strong', {}, 'This browser has no Web MIDI. '), 'Live analysis of your gear needs Chrome, Edge or Firefox on a computer (Safari, iPhone and iPad do not offer it). The demo sequencer and MIDI files work here.'),
+    const out: Notice[] = [];
+    if (this.layoutNotice)
+      out.push({
+        id: 'layout',
+        kind: 'problem',
+        state: 'Saved dashboard not loaded.',
+        text: this.layoutNotice,
+        onDismiss: () => {
+          this.layoutNotice = null;
+          this.renderNotice();
+        },
       });
-    else if (st === 'denied')
-      parts.push({ key: 'denied', node: () => h('p', {}, h('strong', { class: 'warnword' }, 'MIDI access was refused. '), deniedHelp(this.inputs.error), ' ', action('Ask again', () => void this.inputs.request().then(() => this.renderBar()))) });
-    for (const p of unplugged)
-      parts.push({ key: `gone:${p.id}`, node: () => h('p', {}, h('strong', { class: 'warnword' }, `${p.name} is unplugged. `), 'The other inputs keep running; it rejoins when you plug it back in.') });
-    if (this.clockLost(source))
-      parts.push({ key: 'clocklost', node: () => h('p', {}, h('strong', { class: 'warnword' }, 'Clock lost. '), `No MIDI clock from ${this.portName(source!)} for a moment. Tempo is estimated from the notes until it comes back.`) });
-    if (this.transport === 'recording' && now - Math.max(this.lastMessage, this.startedAt) > SILENCE_MS)
-      parts.push({ key: 'silent', node: () => h('p', {}, h('strong', {}, 'Nothing coming in. '), 'No MIDI from the selected inputs. Check the cable, that the device sends MIDI out, and its MIDI channel settings.') });
-    if (this.transport === 'idle' && st === 'ready' && this.inputs.devices().length === 0 && !this.source)
-      parts.push({ key: 'nodevices', node: () => h('p', {}, h('strong', {}, 'No MIDI devices found. '), 'Plug one in (it appears under Inputs), try the demo sequencer, or open a MIDI file.') });
-    if (this.fileWithoutNotes())
-      parts.push({
-        key: 'nonotes',
-        node: () => noNotesNotice(this.file!.name),
-      });
-    if (this.transport === 'idle' && !this.source)
-      parts.push({
-        key: 'welcome',
-        node: () =>
-          h(
-            'p',
-            {},
-            h('strong', {}, 'Nothing playing yet. '),
-            'Pick an input under Inputs and press Record (',
-            h('kbd', {}, 'R'),
-            '), or open a MIDI file. ',
-            action('Try the demo sequencer', () => void this.tryDemo()),
-            ' ',
-            action('Open a MIDI file…', () => this.el.file.click()),
-          ),
-      });
+    // The Inputs list says it too; the notice keeps the refusal in view once the list is closed.
+    if (st === 'denied') out.push(this.refused());
+    if (this.fileWithoutNotes()) out.push(noNotesNotice(this.file!.name));
     const v = this.viewing;
     if (v)
-      parts.push({
-        key: `marker:${v.id}`,
-        node: () =>
-          h(
-            'p',
-            { class: 'marker-view' },
-            h('strong', {}, `${markerLabel(v)}. `),
-            v.note ? `“${v.note}”. ` : '',
-            'The dashboard shows the analysis as it was at this marker. ',
-            action('Back to live', () => this.closeMarker()),
-          ),
+      out.push({
+        id: 'marker',
+        kind: 'info',
+        state: `${markerLabel(v)}.`,
+        text: `${v.note ? `“${v.note}”. ` : ''}The dashboard shows the analysis as it was at this marker.`,
+        actions: [{ label: 'Back to live', onClick: () => this.closeMarker() }],
       });
-    if (this.layoutNotice)
-      parts.push({
-        key: 'layout',
-        node: () =>
-          h(
-            'p',
-            {},
-            this.layoutNotice!,
-            ' ',
-            action('Dismiss', () => {
-              this.layoutNotice = null;
-              this.renderNotice();
-            }),
-          ),
-      });
-    const sig = parts.map((p) => p.key).join('|');
-    if (sig === this.noticeSig) return;
-    this.noticeSig = sig;
-    // An empty slot takes no space by itself.
-    this.shell.notice.replaceChildren(...parts.map((p) => p.node()));
+    // One state per port: a second unplugged input is news of its own.
+    for (const gone of this.inputs.unplugged())
+      out.push({ ...unpluggedNotice(gone.name, 'The other inputs keep running; it rejoins when you plug it back in.'), id: `unplugged:${gone.name}` });
+    if (this.transport === 'recording' && now - Math.max(this.lastMessage, this.startedAt) > SILENCE_MS) out.push(nothingComingInNotice());
+    const source = this.snap.clock.port ?? [...this.lastClock.keys()][0] ?? null;
+    if (this.clockLost(source)) {
+      const name = this.inputs.ports().find((p) => p.id === source)?.name ?? this.portName(source!);
+      out.push(clockLostNotice(name, 'Tempo is estimated from the notes until it comes back.'));
+    }
+    return out;
   }
+
+  private renderNotice() {
+    const bar = noticeBar(this.shell.notice);
+    const active = this.activeNotices().map((n) => ({
+      ...n,
+      onDismiss: () => {
+        this.dismissedNotices.add(n.id);
+        n.onDismiss?.();
+        this.renderNotice();
+      },
+    }));
+    for (const id of [...this.noticeSince.keys()]) {
+      if (active.some((n) => n.id === id)) continue;
+      this.noticeSince.delete(id);
+      this.dismissedNotices.delete(id);
+      // The state ended: its notice goes, and a later return of it is news again even if it was dismissed.
+      bar.clear(id);
+      if (id === 'clock-lost' && this.transport === 'recording') this.flash('Clock back.');
+    }
+    for (const n of active) if (!this.noticeSince.has(n.id)) this.noticeSince.set(n.id, ++this.noticeSeq);
+    // The newest state the user has not dismissed; dismissing it shows the one before, if that still holds.
+    const newest = active
+      .filter((n) => !this.dismissedNotices.has(n.id))
+      .reduce<Notice | null>((a, n) => (!a || this.noticeSince.get(n.id)! > this.noticeSince.get(a.id)! ? n : a), null);
+    if (newest) bar.show(newest);
+    this.renderStartCard();
+  }
+
+  private renderStartCard() {
+    const show = this.transport === 'idle' && !this.source;
+    const card = this.startCard;
+    if (!show) return card.el.remove();
+    const st = this.inputs.status;
+    const buttons = this.startButtons();
+    // Granted with no device: the shared no-devices card (ui-conventions §3.7), one card at a time.
+    card.update(st === 'ready' && this.inputs.devices().length === 0 ? { ...noMidiDevicesCard(buttons), id: 'start-card' } : startCard(buttons));
+    if (!card.card.contains(this.ownDevice)) card.card.append(this.ownDevice);
+    if (card.el.parentElement !== this.el.dash) this.el.dash.prepend(card.el);
+  }
+
+  /** The start card's third way in (ui-conventions §3.8): opens the Inputs list, where the devices are picked. */
+  private ownDevice = (() => {
+    const b = h('button', { type: 'button', class: 'start-link' }, 'Use your own device');
+    b.addEventListener('click', () => {
+      this.bar.inputs.open = true;
+      this.bar.inputsList.querySelector<HTMLElement>('button, input')?.focus();
+    });
+    return b;
+  })();
 
   private async tryDemo() {
     await this.inputs.setSelected(DEMO, true);
@@ -1010,10 +1047,10 @@ export class App {
   }
 
   private drawRoll() {
-    this.rollDirty = false;
     // At a marker the roll stands at the marker's moment, with the grid and chords of its stored analysis.
     const s = this.viewing?.snapshot ?? this.snap;
-    drawAnalyzerRoll(this.el.roll, {
+    // A roll in a hidden tab has no size and draws nothing; it stays dirty until it is shown.
+    this.rollDirty = !drawAnalyzerRoll(this.el.roll, {
       notes: this.notes.length > ROLL_NOTES ? this.notes.slice(-ROLL_NOTES) : this.notes,
       lanes: this.voices.map((v) => ({ voice: v.voice, name: this.voiceName(v.voice), drums: v.drums })),
       now: this.viewing ? this.viewing.t : this.transport === 'idle' ? this.frozenNow : performance.now(),

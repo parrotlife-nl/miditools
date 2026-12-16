@@ -136,7 +136,7 @@ apps/profiles/           the tool
 
 ## 10. UI and design
 
-Per *Core and conventions* §7. Facts always show their source and verification status; untested community data is clearly marked; anything that sends to a device uses the accent colour. Browsing works in Safari (no Web MIDI needed); testing on a device needs Chrome, Edge or Firefox.
+Per *Core and conventions* §7. Facts always show their source and verification status; untested community data is clearly marked; anything that writes to a device (stores or deletes something on it) uses the accent colour; sending a note, a CC or a request does not. Browsing works in Safari (no Web MIDI needed); testing on a device needs Chrome, Edge or Firefox.
 
 ## 11. Risks
 

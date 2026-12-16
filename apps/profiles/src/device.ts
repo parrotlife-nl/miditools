@@ -12,11 +12,11 @@ import { controlSpec, melodicTestNote, triggerNote } from './tester';
 type Child = Node | string | null | undefined | false;
 
 export function statusBadge(s: VerificationStatus): HTMLElement {
-  return h('span', { class: `status${isWeakStatus(s) ? ' weak' : ''}`, 'data-status': s }, STATUS_LABEL[s]);
+  return h('span', { class: `status ${isWeakStatus(s) ? 'chip' : 'badge'}`, 'data-status': s }, STATUS_LABEL[s]);
 }
 
 /** The chip for facts, or a device, that no source speaks about. */
-export const noSourceBadge = (): HTMLElement => h('span', { class: 'status weak', 'data-status': 'none' }, 'No source given');
+export const noSourceBadge = (): HTMLElement => h('span', { class: 'status chip', 'data-status': 'none' }, 'No source given');
 
 export const STATUS_LEGEND = 'Checked on hardware: someone played it on the device. From documentation: taken from the maker’s manual. Community data: from MIDI Guide, not checked yet.';
 
@@ -133,7 +133,7 @@ function section(p: DeviceProfile, s: ProfileSection, body: () => Child | Child[
   return h(
     'section',
     { class: `sec${has ? '' : ' missing'}`, id: sectionId(s), 'aria-labelledby': `${sectionId(s)}-h` },
-    h('h2', { id: `${sectionId(s)}-h`, tabindex: -1 }, SECTION_TITLE[s]),
+    h('h3', { id: `${sectionId(s)}-h`, tabindex: -1 }, SECTION_TITLE[s]),
     provenanceLine(p, s, mine),
     has ? body() : h('p', { class: 'empty-sec' }, MISSING[s]),
   );
@@ -161,7 +161,7 @@ function table(head: string[], rows: Child[][], label: string, test = false): HT
 
 /** A button that plays one note on the device. */
 function playButton(test: TestHooks, note: number, label: string): HTMLElement {
-  return h('button', { class: 'btn send', type: 'button', 'aria-label': `Play ${label}`, onclick: () => test.play(note, label) }, 'Play');
+  return h('button', { class: 'btn', type: 'button', 'aria-label': `Play ${label}`, onclick: () => test.play(note, label) }, 'Play');
 }
 
 /** A slider over a CC or NRPN row's range that sends as it moves, with its value next to it. */
@@ -236,7 +236,7 @@ function controls(p: DeviceProfile, test?: TestHooks): HTMLElement {
       return h(
         'div',
         { class: 'group', role: 'group', 'aria-label': title },
-        h('h3', {}, title, g.by === 'voice' ? h('span', { class: 'dim' }, ' · voice') : g.by === 'none' ? null : h('span', { class: 'dim' }, ' · section')),
+        h('h4', {}, title, g.by === 'voice' ? h('span', { class: 'dim' }, ' · voice') : g.by === 'none' ? null : h('span', { class: 'dim' }, ' · section')),
         table(
           ['Parameter', 'Message', 'Range', 'Voices', 'Notes', ...(test ? ['Test'] : [])],
           g.rows.map(({ row, voices }) => [
@@ -263,7 +263,7 @@ function triggers(p: DeviceProfile, test?: TestHooks): HTMLElement {
       h(
         'div',
         { class: 'group', role: 'group', 'aria-label': g.title ?? 'Note rows' },
-        g.title ? h('h3', {}, g.title) : null,
+        g.title ? h('h4', {}, g.title) : null,
         table(
           ['Sound', 'Note', 'Channel', 'Comments', ...(test ? ['Test'] : [])],
           g.rows.map((t) => {
@@ -320,7 +320,7 @@ function engine(p: DeviceProfile): HTMLElement {
       ? h(
           'div',
           { class: 'group', role: 'group', 'aria-label': ENGINE_LABEL.cc_types },
-          h('h3', {}, ENGINE_LABEL.cc_types),
+          h('h4', {}, ENGINE_LABEL.cc_types),
           table(
             ['Control', 'Type'],
             types.map(([ref, t]) => [
@@ -392,14 +392,14 @@ function storage(p: DeviceProfile): HTMLElement {
       return h(
         'div',
         { class: 'group', role: 'group', 'aria-label': title },
-        h('h3', {}, title),
+        h('h4', {}, title),
         facts([
           [ROUTE_LABEL_FIELD.items, r.items.join(', ')],
           [ROUTE_LABEL_FIELD.level, r.level === 'keep' ? 'Keep' : 'Read'],
         ]),
         r.notes?.length ? h('ul', { class: 'notes' }, ...r.notes.map(noteItem)) : null,
         recipes.length
-          ? h('div', { class: 'recipes' }, ...recipes.map(([t, el]) => h('div', { class: 'recipe', role: 'group', 'aria-label': `${RECIPE_HEADING}: ${t}` }, h('h4', {}, `${RECIPE_HEADING}: ${t}`), el)))
+          ? h('div', { class: 'recipes' }, ...recipes.map(([t, el]) => h('div', { class: 'recipe', role: 'group', 'aria-label': `${RECIPE_HEADING}: ${t}` }, h('h5', {}, `${RECIPE_HEADING}: ${t}`), el)))
           : h('p', { class: 'empty-sec' }, 'No storage recipes on this route yet.'),
       );
     }),
@@ -407,11 +407,11 @@ function storage(p: DeviceProfile): HTMLElement {
       ? h(
           'div',
           { class: 'group', role: 'group', 'aria-label': STORAGE_LABEL.item_types },
-          h('h3', {}, STORAGE_LABEL.item_types),
+          h('h4', {}, STORAGE_LABEL.item_types),
           table(['Item', 'Banks', 'Slots', 'Slot naming'], s.item_types.map((t) => [t.type, t.banks?.join(', ') ?? '—', t.slots !== undefined ? num(t.slots) : '—', t.slot_naming ?? '—']), STORAGE_LABEL.item_types),
         )
       : h('p', { class: 'empty-sec' }, 'No item types (banks, slots) listed yet.'),
-    s.checklist?.length ? h('div', { class: 'group' }, h('h3', {}, STORAGE_LABEL.checklist), h('ol', { class: 'notes' }, ...s.checklist.map((c) => h('li', {}, c)))) : null,
+    s.checklist?.length ? h('div', { class: 'group' }, h('h4', {}, STORAGE_LABEL.checklist), h('ol', { class: 'notes' }, ...s.checklist.map((c) => h('li', {}, c)))) : null,
   );
 }
 
@@ -442,7 +442,7 @@ function sources(p: DeviceProfile, mine?: MinePage): HTMLElement {
   return h(
     'section',
     { class: 'sec', id: sectionId('sources'), 'aria-labelledby': `${sectionId('sources')}-h` },
-    h('h2', { id: `${sectionId('sources')}-h`, tabindex: -1 }, 'Sources'),
+    h('h3', { id: `${sectionId('sources')}-h`, tabindex: -1 }, 'Sources'),
     h(
       'div',
       { class: 'legend' },
@@ -455,7 +455,7 @@ function sources(p: DeviceProfile, mine?: MinePage): HTMLElement {
     h(
       'div',
       { class: 'group' },
-      h('h3', {}, 'Built from'),
+      h('h4', {}, 'Built from'),
       facts([
         ...(mine ? [['My device', `${mine.started}. Kept in this browser only.`] as [string, Child]] : []),
         [
@@ -475,7 +475,7 @@ function sources(p: DeviceProfile, mine?: MinePage): HTMLElement {
       ? h(
           'div',
           { class: 'group' },
-          h('h3', {}, 'Licence'),
+          h('h4', {}, 'Licence'),
           h('ul', { class: 'notes' }, ...p.attribution.map((a) => h('li', {}, `${a.work}, ${a.creator}, `, h('a', { href: a.licence_url, rel: 'noopener' }, a.licence)))),
         )
       : null,
@@ -486,7 +486,7 @@ function notes(p: DeviceProfile): HTMLElement {
   return h(
     'section',
     { class: 'sec', id: sectionId('notes'), 'aria-labelledby': `${sectionId('notes')}-h` },
-    h('h2', { id: `${sectionId('notes')}-h`, tabindex: -1 }, NOTES_TITLE),
+    h('h3', { id: `${sectionId('notes')}-h`, tabindex: -1 }, NOTES_TITLE),
     p.notes.length ? h('ul', { class: 'notes' }, ...p.notes.map(noteItem)) : h('p', { class: 'empty-sec' }, 'No notes.'),
   );
 }
@@ -538,7 +538,7 @@ export function devicePage(p: DeviceProfile, parts: DevicePageParts = {}): HTMLE
     h(
       'header',
       { class: 'dhead' },
-      h('h1', {}, deviceName(p.manufacturer, p.model)),
+      h('h2', {}, deviceName(p.manufacturer, p.model)),
       mine ? h('span', { class: 'chip mine' }, 'My device') : null,
       p.engine?.device_type ? h('span', { class: 'dim' }, TYPE_LABEL[p.engine.device_type]) : null,
       mine ? h('a', { class: 'btn', href: mine.editHref }, 'Edit') : null,

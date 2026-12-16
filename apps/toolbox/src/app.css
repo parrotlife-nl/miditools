@@ -18,8 +18,6 @@ h3 { font-size: var(--fs-label); font-weight: 600; text-transform: uppercase; le
 .filelist { list-style: none; margin: var(--s3) 0 0; padding: 0; }
 .file { width: 100%; display: flex; justify-content: space-between; gap: var(--s2); background: none; border: 1px solid transparent; border-radius: var(--r); padding: var(--s1) var(--s2); cursor: pointer; text-align: left; }
 .file:hover { background: var(--frame-2); }
-/* base.css gives .btn a display, which beats the hidden attribute; the operation filter hides buttons with it. */
-.btn[hidden] { display: none; }
 /* An open step editor looks like a pressed button; it is a disclosure, so aria-expanded, not aria-pressed. */
 .btn[aria-expanded='true'] { background: var(--line); border-color: var(--text); }
 .file.on { border-color: var(--line); background: var(--frame-2); }
@@ -72,23 +70,20 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
 .problems .ptext { flex: 1; min-width: 0; }
 .problems .ptext p { margin: 2px 0 0; }
 .problems .count { color: var(--text-dim); }
-.notice { border: 1px solid var(--line); border-left: 2px solid var(--text-dim); padding: var(--s2) var(--s3); font-size: var(--fs-label); flex-shrink: 0; }
-.notice ul { margin: var(--s1) 0 0; padding-left: var(--s4); }
-.notice.err { border-left-color: var(--accent); }
 .outputs { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); flex-shrink: 0; }
 /* editor: tabs, transport, editable roll, event list */
 .edtabs { display: flex; align-items: center; gap: var(--s1); flex-wrap: wrap; flex-shrink: 0; border-bottom: 1px solid var(--line); }
 .tab { background: none; border: 1px solid transparent; border-bottom: 0; border-radius: var(--r) var(--r) 0 0; padding: var(--s1) var(--s3); cursor: pointer; color: var(--text-dim); min-height: 28px; }
 .tab.on { color: var(--text); border-color: var(--line); background: var(--frame-1); }
-.transport { display: flex; align-items: center; gap: var(--s1); flex-wrap: wrap; padding-bottom: var(--s1); }
-.transport .ab { display: inline-flex; gap: 2px; margin-left: var(--s2); }
-.transport .pos { min-width: 72px; text-align: right; margin-left: var(--s2); }
-.transport .state { margin: 0 0 0 var(--s2); min-width: 96px; }
-.transport .output { display: inline-flex; align-items: center; gap: var(--s1); flex-wrap: wrap; margin-left: var(--s2); }
+.transport, .position, .playto { display: inline-flex; align-items: center; gap: var(--s1); }
+.transport .ab { margin-left: var(--s1); }
+.position .pos { font-size: var(--fs-big); font-family: var(--font-num); min-width: 3.5em; }
+.position .state { margin: 0; min-width: 96px; }
+.playto .output { display: inline-flex; align-items: center; gap: var(--s1); flex-wrap: wrap; margin-left: var(--s2); }
 /* Port names arrive after first paint (and some systems always have one, e.g. Linux's Midi Through): a fixed width
    keeps the transport row, and so the roll below it, from moving. */
-.transport .output > select { width: 12em; }
-.transport .outch { display: inline-flex; align-items: center; gap: 4px; }
+.playto .output > select { width: 12em; }
+.playto .outch { display: inline-flex; align-items: center; gap: 4px; }
 .mt-shell-toolbar .target { display: inline-flex; align-items: center; gap: var(--s1); }
 /* Fixed size: the device names load after first paint, and a growing picker would wrap its label and move the page. */
 .mt-shell-toolbar .target .lbl { white-space: nowrap; }
@@ -116,15 +111,9 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
   /* One column: what needs fixing comes before the facts. */
   #inspector .problems { order: -1; }
 }
-.empty { margin: auto; max-width: 440px; text-align: center; padding: var(--s6) var(--s4); }
-.empty p { color: var(--text); margin: 0 0 var(--s3); }
-.empty p.dim { color: var(--text-dim); }
-.empty ol { text-align: left; margin: 0 0 var(--s3); padding-left: var(--s4); }
-.empty ol li { margin: 0 0 var(--s1); }
 
 /* recipes and batch: states of the centre area, plus the list on the left */
 .row { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin-top: var(--s2); }
-.recipes .notice { margin: var(--s2) 0; }
 .pane { flex: 1; min-height: 0; overflow-y: auto; background: var(--frame-1); border: 1px solid var(--line); padding: var(--s3) var(--s4); display: flex; flex-direction: column; gap: var(--s2); }
 .pane > * { flex-shrink: 0; }
 .phead { display: flex; align-items: baseline; gap: var(--s3); }
@@ -159,3 +148,8 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
 #files .storage { margin-top: var(--s4); }
 #files .storage > summary { cursor: pointer; color: var(--text-dim); font-size: var(--fs-label); }
 #files .storage .mt-storage-title { display: none; } /* the summary line already says it */
+
+/* ui-conventions §3.8: the start card's steps are numbered; Core's card lists checks unnumbered. */
+#start-card .mt-state-checks { list-style: decimal; }
+#start-card .drop-line { margin-top: var(--s3); }
+.report .failed { color: var(--accent); margin: var(--s2) 0; }

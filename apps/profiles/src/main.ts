@@ -1,5 +1,6 @@
-// Tokens first, then Profiles' own styles on top of them.
+// Tokens first, then the shared base controls, then Profiles' own styles on top of them.
 import '@miditools/ui';
+import '@miditools/ui/base.css';
 import './app.css';
 import { App } from './app';
 

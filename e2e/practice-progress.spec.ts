@@ -59,7 +59,7 @@ test('two takes give progress with two points and the line; exported, cleared an
   await page.keyboard.press('Space');
   await expect(panel.locator('#take-score')).toHaveText('100');
 
-  await page.getByRole('button', { name: 'Progress', exact: true }).click();
+  await page.getByRole('link', { name: 'Progress', exact: true }).click();
   const line = 'Up from 70 to 100 at 100%; timing tight, no longer late.';
   await expect(page.locator('#progress-chart .pc-point')).toHaveCount(2);
   await expect(page.locator('#progress-line')).toHaveText(line);
@@ -71,7 +71,7 @@ test('two takes give progress with two points and the line; exported, cleared an
   // Kept in this browser: after a reload the same file shows the same progress.
   await page.reload();
   await page.locator('#file').setInputFiles(`${FIX}/scale-late.mid`);
-  await page.getByRole('button', { name: 'Progress', exact: true }).click();
+  await page.getByRole('link', { name: 'Progress', exact: true }).click();
   await expect(page.locator('#progress-chart .pc-point')).toHaveCount(2);
   await expect(page.locator('#progress-line')).toHaveText(line);
 

@@ -152,7 +152,7 @@ export class CardView {
     const { profile, picked } = this.card;
     const route = profile?.storage?.routes?.find((r) => r.type === 'files');
     const before = shownNotes([...(profile?.storage?.checklist ?? []), ...(route?.notes ?? [])]);
-    const head = [h('a', { class: 'back', href: '#/' }, '← Devices'), h('h1', {}, `${this.model} · ${picked.name}`)];
+    const head = [h('a', { class: 'back', href: '#/' }, '← Devices'), h('h2', {}, `${this.model} · ${picked.name}`)];
     const layout = profile ? layoutText(this.check, profile.model, picked.name) : { title: '', lines: [], button: 'Back up this folder' };
     this.backUpBtn.textContent = layout.button;
     this.el.replaceChildren(
@@ -160,7 +160,7 @@ export class CardView {
       h('p', { class: 'dim' }, `${filesText(picked.files.map((f) => f.file))} in the folder you picked.`),
       ...(picked.failed.length ? [h('p', { class: 'dim' }, notReadText(picked.failed))] : []),
       profile ? state(layout.title, layout.lines) : h('p', { class: 'dim' }, 'Every file in the folder is kept as it is, at Keep level: copied byte for byte, nothing read from inside it.'),
-      ...(before.length ? [h('section', { class: 'checklist' }, h('h2', {}, 'Before you start'), h('ul', {}, before.map((c) => h('li', {}, c))))] : []),
+      ...(before.length ? [h('section', { class: 'checklist' }, h('h3', {}, 'Before you start'), h('ul', {}, before.map((c) => h('li', {}, c))))] : []),
       h('p', { class: 'dim' }, NO_CARD_WRITES),
       h('div', { class: 'actions' }, this.backUpBtn, this.stopBtn),
       this.progress,
@@ -254,7 +254,7 @@ export class CardView {
   }
 
   private focusResult(): void {
-    const heading = this.result.querySelector('h2');
+    const heading = this.result.querySelector('h3');
     heading?.setAttribute('tabindex', '-1');
     (heading ?? this.result).focus();
   }

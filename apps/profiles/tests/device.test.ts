@@ -63,7 +63,7 @@ describe('device page', () => {
   test('a missing section stays on the page and says what is missing', () => {
     const page = devicePage(profile());
     const timing = page.querySelector('#sec-timing')!;
-    expect(timing.querySelector('h2')!.textContent).toBe('Timing');
+    expect(timing.querySelector('h3')!.textContent).toBe('Timing');
     expect(timing.querySelector('.empty-sec')!.textContent).toBe('No timing hints yet: how to make it follow clock and send its notes out is not written down.');
   });
 
@@ -273,7 +273,7 @@ describe('the list: one status chip per device and its legend', () => {
   // Hand-made index entries; only `verification` matters to the chip.
   const chip = (verification?: VerificationStatus[]) => {
     const el = listStatusChip(verification ? { verification } : {});
-    return [el.textContent, el.dataset.status, el.classList.contains('weak')];
+    return [el.textContent, el.dataset.status, el.classList.contains('chip')];
   };
 
   test('each status alone gives its own chip', () => {

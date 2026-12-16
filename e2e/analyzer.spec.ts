@@ -243,6 +243,8 @@ test.describe('dashboard', () => {
     await page.mouse.move(x + key!.x - tempo!.x, y, { steps: 10 });
     await page.mouse.up();
     expect((await place(page, 'tempo')).slice(0, 2)).toEqual([4, 0]);
+    // The start card above the dashboard can push the corner below the roll: bring it into view first.
+    await card(page, 'tempo').locator('.card-resize').scrollIntoViewIfNeeded();
     const grip = await card(page, 'tempo').locator('.card-resize').boundingBox();
     await page.mouse.move(grip!.x + 8, grip!.y + 8);
     await page.mouse.down();
@@ -273,11 +275,47 @@ test('only Use MIDI devices asks for MIDI permission; opening Inputs and the dem
   await page.keyboard.press('Enter');
   await expect(list).toContainText('MIDI access was refused');
   await expect(list.getByRole('button', { name: 'Ask again' })).toBeFocused();
-  // The notice says what to do, not the browser's own error text.
-  await expect(page.locator('#notice')).toContainText('click the icon left of the address bar');
+  // The shared refused notice, with its own Ask again; never the browser's own error text.
+  const notice = page.locator('#notice .mt-notice');
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toHaveAttribute('data-notice-id', 'midi-refused');
+  await expect(notice.getByRole('button', { name: 'Ask again' })).toBeVisible();
   await expect(page.locator('#notice')).not.toContainText('NotAllowedError');
   await expect(list.getByRole('button', { name: 'Ask again' })).toBeEnabled();
   // The demo kept running throughout.
+  await expect(page.getByLabel('Demo sequencer (simulated)')).toBeChecked();
+});
+
+test('a fresh page shows the start card; it goes once something plays or a file opens', async ({ page }) => {
+  await page.goto('/analyzer/');
+  const card = page.getByRole('region', { name: 'Play something, see what it is.' });
+  await expect(card).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Try the demo sequencer' })).toHaveClass(/primary/);
+  await expect(card.getByRole('button', { name: 'Open a MIDI file…' })).toBeVisible();
+  // The start card is the only state shown: no notice with it.
+  await expect(page.locator('#notice .mt-notice')).toHaveCount(0);
+
+  // Use your own device opens the Inputs list.
+  await card.getByRole('button', { name: 'Use your own device' }).click();
+  await expect(page.getByRole('group', { name: 'MIDI inputs' })).toBeVisible();
+  await page.locator('summary', { hasText: 'Inputs' }).click();
+
+  // Open a MIDI file… opens the file picker; the opened file takes the card's place.
+  const chooser = page.waitForEvent('filechooser');
+  await card.getByRole('button', { name: 'Open a MIDI file…' }).click();
+  await (await chooser).setFiles({ name: 'progression.mid', mimeType: 'audio/midi', buffer: Buffer.from(progression()) });
+  await expect(page.locator('#status-message')).toContainText('Opened progression.mid');
+  await expect(card).toHaveCount(0);
+  await expect(readout(page, 'key')).not.toHaveText('–');
+});
+
+test('the start card\'s Try the demo sequencer records the demo, and the card goes', async ({ page }) => {
+  await page.goto('/analyzer/');
+  const card = page.getByRole('region', { name: 'Play something, see what it is.' });
+  await card.getByRole('button', { name: 'Try the demo sequencer' }).click();
+  await expect(page.getByRole('button', { name: 'Record' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(card).toHaveCount(0);
+  await page.locator('summary', { hasText: 'Inputs' }).click();
   await expect(page.getByLabel('Demo sequencer (simulated)')).toBeChecked();
 });
 
@@ -460,6 +498,45 @@ test('save the session as a project, reload, open it: the markers and the layout
   await expect(readout(page, 'tempo')).toHaveText(/^11[12]\.\d BPM$/);
   await expect(readout(page, 'key')).not.toHaveText('–');
   await expect(readout(page, 'chord')).not.toHaveText('–');
+});
+
+test('below 1100px the roll draws a file opened while the Card library tab was in front', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  // Count the roll's draws: each one starts by filling its background.
+  await page.addInitScript(() => {
+    const w = window as unknown as { rollDraws: number };
+    w.rollDraws = 0;
+    const fill = CanvasRenderingContext2D.prototype.fillRect;
+    CanvasRenderingContext2D.prototype.fillRect = function (this: CanvasRenderingContext2D, ...a: Parameters<typeof fill>) {
+      if (this.canvas.id === 'roll' && a[0] === 0 && a[1] === 0) w.rollDraws++;
+      return fill.apply(this, a);
+    };
+  });
+  await page.goto('/analyzer/');
+  const tabs = page.getByRole('tablist', { name: 'Panels' });
+  await tabs.getByRole('tab', { name: 'Card library' }).click();
+  await page.locator('input[type=file]').setInputFiles({ name: 'progression.mid', mimeType: 'audio/midi', buffer: Buffer.from(progression()) });
+  await expect(page.locator('#status-message')).toContainText('Opened progression.mid');
+  await page.evaluate(() => ((window as unknown as { rollDraws: number }).rollDraws = 0));
+  await tabs.getByRole('tab', { name: 'Dashboard' }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { rollDraws: number }).rollDraws)).toBeGreaterThan(0);
+});
+
+test('removing the last card from the keyboard opens the collapsed Card library and focuses it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/analyzer/');
+  await page.getByRole('complementary', { name: 'Card library' }).getByRole('button', { name: 'Live', exact: true }).click();
+  await expect(page.locator('.card')).toHaveCount(3);
+  await page.locator('body').click({ position: { x: 5, y: 400 } });
+  await page.keyboard.press(']');
+  await expect(page.locator('#library')).toHaveAttribute('data-collapsed', '');
+  for (const title of ['Tempo', 'Key', 'Chord now']) {
+    await page.getByRole('button', { name: `Remove ${title}` }).focus();
+    await page.keyboard.press('Enter');
+  }
+  await expect(page.locator('.card')).toHaveCount(0);
+  await expect(page.locator('#library')).not.toHaveAttribute('data-collapsed');
+  expect(await page.evaluate(() => !!document.activeElement?.closest('#library'))).toBe(true);
 });
 
 type ShellHook = { status(): { text: string; error: boolean }; collapsed(side: 'left' | 'right'): boolean };

@@ -58,7 +58,7 @@ test('open a pack, filter, pick an exercise and play the demo take to a score', 
   // The bass plays, the drums back it; Notes and timing at the start tempo (the file is written at it: 100 %).
   await expect(page.getByRole('group', { name: 'Bass' }).getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('group', { name: 'Drums' }).getByRole('button', { name: 'Backing', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByLabel('Mode')).toHaveValue('notes');
+  await expect(page.locator('#mode-notes')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#tempo')).toHaveValue('100');
   await expect(page.locator('#partbar')).toContainText('100 BPM');
 
@@ -109,7 +109,7 @@ test('a timing drill opens in Groove mode with the pads part on the drum channel
   await page.getByLabel('Tag').selectOption('pads');
   await expect(page.locator('#pack-exercises caption')).toHaveText('5 exercises');
   await page.getByRole('button', { name: 'Off-beat 8ths: only the "and" (pads)' }).click();
-  await expect(page.getByLabel('Mode')).toHaveValue('timing');
+  await expect(page.locator('#mode-timing')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#partbar')).toContainText('16 notes');
 });
 
@@ -165,7 +165,7 @@ test('a file opened while an exercise still loads stays open, with its own mode 
   release();
   await opened(page);
   await expect(page.locator('.ptitle')).toHaveText('scale-late.mid');
-  await expect(page.getByLabel('Mode')).toHaveValue('notes');
+  await expect(page.locator('#mode-notes')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#tempo')).toHaveValue('60');
 });
 
@@ -182,7 +182,7 @@ test('of two exercises chosen in turn, the later one stays open', async ({ page 
   release();
   await opened(page);
   await expect(page.locator('.ptitle')).toHaveText('D major scale');
-  await expect(page.getByLabel('Mode')).toHaveValue('notes');
+  await expect(page.locator('#mode-notes')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('Done closes the panel and gives the keyboard back to Open pack', async ({ page }) => {

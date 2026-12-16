@@ -197,6 +197,67 @@ test('keys follow the shared map: K metronome, Esc closes then deselects, Space 
   await expect(play).toHaveAttribute('aria-pressed', 'false');
 });
 
+test('? shows the key map: shared keys under Everywhere, Score keys under Score, titles and status hints from the same map', async ({ page }) => {
+  type Row = { column: string; keys: string[]; action: string };
+  type Hook = { miditools: { keys: { test: { rows(): Row[]; list(): { id: string; keys: string[] }[] } } } };
+  const rows = () => page.evaluate(() => (window as unknown as Hook).miditools.keys.test.rows());
+  await page.goto('/score/');
+  // Idle without a score: record and the metronome, then the overlay's own hint.
+  await expect(page.locator('#status .mt-shell-key')).toHaveText(['R record', 'K metronome', '? keys']);
+  const metronome = page.getByRole('button', { name: 'Metronome' });
+  await expect(metronome).toHaveAttribute('title', 'Metronome: clicks while recording and playing (K)');
+  await expect(metronome).toHaveAttribute('aria-keyshortcuts', 'K');
+  await expect(page.getByRole('button', { name: 'Record' })).toHaveAttribute('title', 'Record (R)');
+  await expect(page.getByRole('button', { name: 'Undo' })).toHaveAttribute('title', 'Undo (Ctrl+Z)');
+
+  const overlay = page.getByRole('dialog', { name: 'Keys' });
+  await page.keyboard.press('?');
+  await expect(overlay).toBeVisible();
+  await expect(overlay.getByRole('heading', { name: 'Everywhere' })).toBeVisible();
+  await expect(overlay.getByRole('heading', { name: 'Score' })).toBeVisible();
+  const all = await rows();
+  // §5.1's keys in its order (their words are the shared map's), with Score's own words where it refines them.
+  expect(all.filter((r) => r.column === 'Everywhere').map((r) => r.keys)).toEqual([
+    ['Space'], ['R'], ['Esc'], ['L'], ['K'], ['Home'], ['Ctrl+Z'], ['Ctrl+Shift+Z', 'Ctrl+Y'], ['?'], ['[', ']'],
+    ['←', '→'], ['↑'], ['↓'], ['Delete', 'Backspace'],
+  ]);
+  expect(all.filter((r) => r.column === 'Everywhere').slice(10).map((r) => r.action)).toEqual(['Select note', 'Semitone up', 'Semitone down', 'Turn into a rest']);
+  // No M: Score has no markers (ui-conventions §5.1).
+  expect(all.some((r) => r.keys.includes('M'))).toBe(false);
+  expect(all.filter((r) => r.column === 'Score')).toEqual([
+    ['Ctrl+↑', 'Octave up'], ['Ctrl+↓', 'Octave down'], ['Alt+↑ Alt+↓', 'Staff'],
+    ['1', '16th'], ['2', '8th'], ['3', 'Quarter'], ['4', 'Half'], ['5', 'Whole'],
+    ['.', 'Dot'], ['T', 'Tie'], ['J', 'Respell'], ['N', 'Enter note'],
+    ['A', 'Accent'], ['S', 'Staccato'], ['W', 'Trill'], ['G', 'Ghost'], ['V', 'Voice'],
+  ].map(([keys, action]) => ({ column: 'Score', keys: keys.split(' '), action })));
+  // The overlay shows the same rows: one <kbd> per key; five durations on 1–5, nothing on 6.
+  await expect(overlay.locator('kbd')).toHaveCount(all.reduce((n, r) => n + r.keys.length, 0));
+  await expect(overlay.locator('kbd', { hasText: /^6$/ })).toHaveCount(0);
+  await expect(overlay.locator('kbd', { hasText: /^5$/ })).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(overlay).toBeHidden();
+
+  // With a score: play, record, select and undo; the selected note's buttons carry their keys.
+  await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
+  await expectNotation(page);
+  await expect(page.locator('#status .mt-shell-key')).toHaveText(['Space play', 'R record', '←/→ select note', 'Ctrl+Z undo', '? keys']);
+  await page.locator('#score g.note').first().dispatchEvent('click');
+  const inspector = page.locator('#inspector');
+  await expect(inspector.getByRole('button', { name: 'Whole' })).toHaveAttribute('title', 'Whole (5)');
+  const down = inspector.getByRole('button', { name: '↓', exact: true });
+  await expect(down).toHaveAttribute('title', 'Semitone down (↓)');
+  await expect(down).toHaveAttribute('aria-keyshortcuts', 'ArrowDown');
+  await expect(inspector.getByRole('button', { name: 'Delete' })).toHaveAttribute('title', 'Make it a rest (Delete)');
+
+  // The keys act through the map: 6 is no duration, 5 makes the selected note whole.
+  const whole = inspector.getByRole('button', { name: 'Whole' });
+  await expect(whole).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('6');
+  await expect(whole).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('5');
+  await expect(whole).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('L toggles the loop and Home goes back to bar 1', async ({ page }) => {
   await page.goto('/score/');
   await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
