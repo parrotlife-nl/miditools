@@ -136,7 +136,7 @@ test.describe('ui app shell', () => {
   for (const kind of ['empty', 'hidden'] as const) {
     test(`a notice slot holding only an ${kind} element takes no space`, async ({ page }) => {
       await mount(page, { width: 1280, height: 680 }, { notice: kind });
-      expect((await box(page, '#notice')) ?? null).toBeNull();
+      expect((await box(page, '#notice'))!.height).toBe(0);
       expect((await box(page, '#main')).height).toBe(565);
     });
   }
