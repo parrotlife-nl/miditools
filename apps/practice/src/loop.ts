@@ -28,7 +28,6 @@ export function barAt(x: number, left: number, width: number, count: number): nu
 }
 
 export type StripKey = 'ArrowLeft' | 'ArrowRight' | 'Home' | 'End';
-export const STRIP_KEYS: readonly string[] = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
 
 /**
  * A key on the focused strip: the arrows move one bar, Home and End to the first and last; with Shift the range grows

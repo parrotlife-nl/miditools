@@ -54,8 +54,16 @@ export interface MidiChipSelection {
   inputs: MidiInputPort[];
   /** The picked output, when connected. */
   output: MidiOutputPort | null;
-  /** The full name of a picked port that is unplugged (for the tool's notice), else null. */
-  unplugged: string | null;
+  /**
+   * A picked port that is unplugged (its full name for the tool's notice, and which picker it was in), else null. The
+   * chip and a notice name one port: with an input and the output both gone, the input is named.
+   */
+  unplugged: MidiChipUnplugged | null;
+}
+
+export interface MidiChipUnplugged {
+  name: string;
+  direction: 'input' | 'output';
 }
 
 /** One entry in a port list, as shown. */
@@ -100,6 +108,13 @@ export interface MidiChip {
   /** The popover's Setup part (§3.2 #3): the tool fills it; it takes no space while empty. */
   readonly setup: HTMLElement;
   selection(): MidiChipSelection;
+  /**
+   * Opens the popover, for a tool's own way in: Record with no input, §3.8's `Use your own device`. It never asks for
+   * MIDI permission; focus goes into the popover and back to the chip when it closes.
+   */
+  open(): void;
+  /** Closes the popover, focus back on the chip. */
+  close(): void;
   /**
    * Picks ports by id or by name (Core §4.1: devices are recognised by name) without a user action, such as a setup's
    * remembered ports. A port the hub doesn't list yet is picked as soon as it appears (after a grant, a plug-in).
@@ -265,7 +280,12 @@ export function midiChip(slot: HTMLElement, hub: MidiChipHub, options: MidiChipO
     const inputs = mode === 'all' ? ins.filter((p) => p.kind === 'hardware' && live(p)) : picked.inputs.map((r) => ins.find((p) => p.id === r.id)).filter(live) as MidiInputPort[];
     const out = picked.output ? outs.find((p) => p.id === picked.output!.id) : undefined;
     const output = live(out) ? (out as MidiOutputPort) : null;
-    const gone = [...picked.inputs.filter((r) => !live(ins.find((p) => p.id === r.id))), ...(picked.output && !output ? [picked.output] : [])][0];
+    const goneIn = picked.inputs.find((r) => !live(ins.find((p) => p.id === r.id)));
+    const gone: MidiChipUnplugged | undefined = goneIn
+      ? { name: goneIn.name, direction: 'input' }
+      : picked.output && !output
+        ? { name: picked.output.name, direction: 'output' }
+        : undefined;
     const label = inputs.length > 1 ? `${inputs.length} inputs` : inputs.length ? shortName(inputs[0]!.name) : output ? shortName(output.name) : null;
     let state: MidiChipState;
     // §3.2's table, top row first: a demo in use doesn't hide a refusal or a missing Web MIDI.
@@ -275,7 +295,7 @@ export function midiChip(slot: HTMLElement, hub: MidiChipHub, options: MidiChipO
     else if (hub.status === 'unsupported') state = 'unsupported';
     else if (!label) state = 'none';
     else state = hub.status === 'ready' ? 'connected' : 'demo';
-    return { state, inputs, output, unplugged: gone ? gone.name : null, label: gone ? shortName(gone.name) : label };
+    return { state, inputs, output, unplugged: gone ?? null, label: gone ? shortName(gone.name) : label };
   }
 
   const CHIP_TEXT: Record<MidiChipState, (label: string) => string> = {
@@ -468,6 +488,8 @@ export function midiChip(slot: HTMLElement, hub: MidiChipHub, options: MidiChipO
       }
       update();
     },
+    open: () => popover.open(),
+    close: () => popover.close(true),
     setBusy(b) {
       busy = b;
       update();
