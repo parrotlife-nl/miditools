@@ -9,13 +9,7 @@ h2 { font-size: var(--fs-title); font-weight: 600; margin: 0 0 var(--s2); }
 h3 { font-size: var(--fs-label); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); margin: var(--s5) 0 var(--s2); }
 p { margin: 0 0 var(--s2); }
 
-#app { display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: 220px minmax(0, 1fr) 340px; height: 100vh; }
-
-/* top bar */
-.top { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); background: var(--frame-1); border-bottom: 1px solid var(--line); min-height: 52px; flex-wrap: wrap; }
-.brand { color: var(--text-dim); text-decoration: none; font-size: var(--fs-label); }
-.brand:hover { color: var(--text); }
-.tool { font-size: var(--fs-title); font-weight: 600; margin: 0; }
+/* tool bar */
 .field { display: flex; align-items: center; gap: var(--s2); }
 .field label, .lbl { font-size: var(--fs-label); color: var(--text-dim); }
 /* Start and Stop: the one primary action of the run panel, a size up from the shared button. */
@@ -26,10 +20,10 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
 select { max-width: 200px; }
 select:disabled, input:disabled { opacity: 0.5; }
 .setup-name { width: 130px; }
-.top select { max-width: 170px; }
+.mt-shell-toolbar select { max-width: 170px; }
 
 /* test list */
-#tests { background: var(--frame-1); border-right: 1px solid var(--line); overflow-y: auto; padding: var(--s3) 0; }
+#tests-body { padding: var(--s2) 0; }
 .testlist { list-style: none; margin: 0; padding: 0; }
 .testbtn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; background: none; border: none; border-left: 2px solid transparent; padding: var(--s2) var(--s3); cursor: pointer; }
 .testbtn:hover:not(:disabled) { background: var(--frame-2); }
@@ -42,10 +36,8 @@ select:disabled, input:disabled { opacity: 0.5; }
 .testlist li:first-child { border-bottom: 1px solid var(--line); padding-bottom: var(--s2); margin-bottom: var(--s2); }
 
 /* run panel */
-#panel { overflow-y: auto; padding: var(--s5); }
+#panel { padding: var(--s5); }
 #panel > * { max-width: 720px; }
-#panel.wide { grid-column: 2 / -1; }
-#report[hidden] { display: none; }
 .question { margin-bottom: var(--s4); }
 .wiring { margin: 0; }
 .wiring-svg { display: block; width: 100%; max-width: 520px; height: auto; }
@@ -81,7 +73,7 @@ progress::-moz-progress-bar { background: var(--text-dim); }
 .notice.warn { border-color: var(--accent); }
 
 /* report card */
-#report { background: var(--frame-1); border-left: 1px solid var(--line); overflow-y: auto; padding: var(--s4); }
+#report-body { padding: var(--s4); }
 .report h2 { color: var(--text-dim); font-size: var(--fs-label); text-transform: uppercase; letter-spacing: 0.06em; }
 .verdict { margin: var(--s1) 0 0; }
 .verdict.precision span { white-space: pre; }
@@ -107,11 +99,7 @@ table.kv-table th { color: var(--text-dim); width: 50%; }
 .meta dd { margin: 0; overflow-wrap: anywhere; }
 .btnrow { display: flex; gap: var(--s2); margin-top: var(--s3); }
 
-#status { grid-column: 1 / -1; display: flex; gap: var(--s4); align-items: center; padding: var(--s1) var(--s3); background: var(--frame-1); border-top: 1px solid var(--line); font-size: var(--fs-label); color: var(--text-dim); min-height: 26px; }
-#status .msg { color: var(--text); }
-#status a { color: var(--text-dim); }
-
-/* export menu (top bar) */
+/* export menu (tool bar) */
 .menu { position: relative; }
 .menu > summary { list-style: none; display: inline-flex; align-items: center; }
 .menu > summary::-webkit-details-marker { display: none; }
@@ -150,19 +138,17 @@ table.compare-table th[scope='row'] { color: var(--text-dim); }
 :root.printing { --frame-0: var(--paper); --frame-1: var(--paper); --frame-2: var(--paper); --text: var(--ink); --text-dim: var(--ink); --line: var(--ink); }
 @media print {
   html, body { height: auto; background: var(--paper); color: var(--ink); }
-  #top, #tests, #status, .noprint, .details summary { display: none !important; }
-  #app { display: block; height: auto; }
-  #panel, #report { overflow: visible; border: none; padding: 0; background: var(--paper); }
-  :root[data-print='report'] #panel { display: none; }
-  :root[data-print='compare'] #report { display: none; }
+  .mt-shell-appbar, .mt-shell-toolbar, .mt-shell-notice, .mt-shell-tabs, .mt-shell-panel-head, .mt-shell-strip, #tests, #status, .noprint, .details summary { display: none !important; }
+  .mt-shell, .mt-shell-body, .mt-shell-col { display: block; height: auto; }
+  #panel, #report, #report-body { overflow: visible; border: none; padding: 0; width: auto; background: var(--paper); }
+  :root[data-print='report'] [data-col='main'] { display: none; }
+  :root[data-print='compare'] [data-col='right'] { display: none; }
+  /* What is printed shows even from a narrow window's other tab or a collapsed panel (the shell's rules hide those). */
+  :root[data-print='report'] [data-col='right'], :root[data-print='report'] #report-body, :root[data-print='compare'] [data-col='main'] { display: block !important; }
   .details { display: block; }
   .chart { break-inside: avoid; }
 }
 
-@media (max-width: 1000px) {
-  #app { grid-template-columns: 180px minmax(0, 1fr); grid-template-rows: auto auto auto auto; height: auto; min-height: 100vh; }
-  #report { grid-column: 1 / -1; border-left: none; border-top: 1px solid var(--line); }
-}
 .device-hint p { margin: var(--s2) 0 var(--s1); }
 .device-hint ul { margin: 0 0 var(--s2); padding-left: 1.2em; }
 .setup-desc { display: flex; flex-direction: column; align-items: stretch; gap: var(--s1); margin: var(--s3) 0; }
