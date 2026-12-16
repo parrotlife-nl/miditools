@@ -409,7 +409,7 @@ export const clockLostNotice = (port: string, meanwhile: string): Notice => ({
   id: 'clock-lost',
   kind: 'problem',
   state: 'Clock lost.',
-  text: `No MIDI clock from ${port}. ${meanwhile}`,
+  text: `No MIDI clock from ${port} for half a second. ${meanwhile}`,
 });
 
 export const nothingComingInNotice = (): Notice => ({

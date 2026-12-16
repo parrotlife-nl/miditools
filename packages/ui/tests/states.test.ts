@@ -400,7 +400,7 @@ describe('designed states (ui-conventions §3.7, §3.2)', () => {
 
   it('Clock lost, Nothing coming in, Storage nearly full, Device unplugged', () => {
     expect(clockLostNotice('Digitakt', 'Still recording at the last tempo.')).toEqual({
-      id: 'clock-lost', kind: 'problem', state: 'Clock lost.', text: 'No MIDI clock from Digitakt. Still recording at the last tempo.',
+      id: 'clock-lost', kind: 'problem', state: 'Clock lost.', text: 'No MIDI clock from Digitakt for half a second. Still recording at the last tempo.',
     });
     expect(nothingComingInNotice()).toEqual({
       id: 'nothing-coming-in', kind: 'problem', state: 'Nothing coming in.', text: 'Check the cable, that the device sends MIDI out, and its MIDI channel.',
