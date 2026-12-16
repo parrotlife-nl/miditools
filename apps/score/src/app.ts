@@ -61,11 +61,13 @@ import {
   exportReminderBanner,
   h,
   loadingLine,
+  midiChip,
   mountAppShell,
   mountShelf,
   mountStorageView,
   noticeBar,
   putOnShelfButton,
+  refusedNotice,
   registerKeys,
   select,
   showNotice,
@@ -73,6 +75,8 @@ import {
   unpluggedNotice,
   type AppShell,
   type ExportReminderBanner,
+  type MidiChip,
+  type MidiChipSelection,
   type KeyDef,
   type Keys,
   type LiveNote,
@@ -115,17 +119,11 @@ const parseMeter = (s: string): Meter => {
   const [c, u] = s.split('/').map(Number);
   return { count: c, unit: u };
 };
-const ALLOW = '__allow';
-
-/** What to do after the browser refused MIDI access, by its error. */
-function deniedHelp(error: string): string {
-  if (/site permission add-on/i.test(error))
-    // Firefox refuses without a prompt when it sees no MIDI device: it only offers the add-on with a device present.
-    return 'Firefox found no MIDI device, so it did not offer access. Connect and switch on your device, close other programs ' +
-      'that use it, quit Firefox completely and start it again, then try again. Or use Chrome or Edge.';
-  return `MIDI access was refused${error ? ` (${error})` : ''}. Firefox: open the menu → Add-ons and themes → Site permissions, ` +
-    'remove the entry for this site if there is one, reload and try again. Chrome/Edge: click the icon left of the address and allow MIDI.';
-}
+/** The picked input and output are kept by port name (Core §4.1: devices are recognised by name, ids change). */
+const INPUT_KEY = 'miditools.score.input';
+const OUTPUT_KEY = 'miditools.score.output';
+/** The MIDI popover's line under the no-Web-MIDI text: what Score still does without it (ui-conventions §3.2). */
+const WORKS_WITHOUT_MIDI = 'You can still open a MIDI file here, edit it and export PDF, MIDI or MusicXML.';
 const meterStr = (m: Meter) => `${m.count}/${m.unit}`;
 
 interface Recording {
@@ -205,6 +203,12 @@ export class App {
 
   /** The frame: tool bar, Voices (left), the score (main), Selection and its other views (right), status bar. */
   shell!: AppShell;
+  /** The MIDI chip in the app bar: permission, the input Score records from and the playback output. */
+  chip!: MidiChip;
+  /** The picked input is unplugged: its name, for the status bar and to keep the clock-lost notice away. */
+  private unpluggedInput: string | null = null;
+  /** Record was pressed with no input: a refusal now concerns a take (ui-conventions §3.7). */
+  private takeWaitsForMidi = false;
   /** Score's keys (ui-conventions §5): run, titles, status-bar hints and the `?` overlay; tests read `keys.test`. */
   keys!: Keys;
   /** Record, play, stop and loop: kept across renders, so Space on one of them stays play / stop (§5.4). */
@@ -229,6 +233,7 @@ export class App {
       tool: 'score',
       main: { name: 'Score' },
       toolbar: true,
+      midi: true,
       left: { title: 'Voices', id: 'channels' },
       right: { title: SIDE_TITLES.inspect, id: 'inspector' },
       help: () => this.keys.toggleOverlay(),
@@ -241,12 +246,16 @@ export class App {
       if (f) void this.openFile(f);
       file.value = '';
     });
-    this.hub.onStatusChange(() => this.renderAll());
-    this.hub.onStateChange(() => this.renderAll());
-    this.input.onChange = () => this.renderAll();
-    // A take goes on through an unplugged input (its listener stays), so the notice says how to get notes in again.
-    this.input.onUnplugged = (name) => showNotice(this.shell.notice, unpluggedNotice(name, 'Plug it back in or pick another input.'));
-    this.input.onUnpluggedEnd = () => noticeBar(this.shell.notice).clear('unplugged');
+    this.chip = midiChip(this.shell.midi!, this.hub, {
+      inputs: 'one',
+      output: true,
+      worksWithoutMidi: WORKS_WITHOUT_MIDI,
+      onChange: (sel) => this.onMidiChange(sel),
+    });
+    const savedInput = localStorage.getItem(INPUT_KEY);
+    const savedOutput = localStorage.getItem(OUTPUT_KEY);
+    // A saved port not plugged in yet stays pending in the chip and is picked once it appears.
+    if (savedInput || savedOutput) this.chip.setSelection({ ...(savedInput ? { inputs: [savedInput] } : {}), output: savedOutput });
     this.setupDrop();
     mountShelf(this.el.shelf, { onOpen: (entry, data) => this.openMidi(data, entry.name) });
     this.profiles
@@ -276,7 +285,6 @@ export class App {
       }
       this.flash(`Restored your last session (${new Date(saved.created).toLocaleString()}).`);
     }
-    await this.hub.requestIfGranted();
     this.renderAll();
     const loading = loadingLine(this.engraverLoading, 'Loading the engraver…');
     loadEngraver()
@@ -414,9 +422,10 @@ export class App {
     if (this.transport === 'recording' || this.transport === 'countin') return this.stopRecording();
     if (this.transport === 'playing') this.stopPlayback();
     if (!this.input.currentId) {
-      // Never fall back to the demo silently: ask for MIDI access, or say what is missing.
-      if (this.hub.status === 'idle' || this.hub.status === 'denied') void this.requestMidi();
-      else this.flash('Pick a MIDI input first (the input list at the top).', true);
+      // Never fall back to the demo and never ask silently: the MIDI popover opens, and it asks on the user's press.
+      if (this.hub.status === 'denied') showNotice(this.shell.notice, refusedNotice(this.hub));
+      else this.takeWaitsForMidi = true;
+      this.chip.open();
       return;
     }
     if ((this.raw || this.score) && !confirm('Start a new take? The current recording and score will be replaced (download the project first to keep it).')) return;
@@ -1208,7 +1217,7 @@ export class App {
         // Shown again on every tick: the same notice changes nothing, and one the user dismissed stays away. An
         // unplugged input explains the silence better: its notice stays, and Clock back. still follows the replug.
         const port = this.hub.input(this.input.currentId);
-        if (port && port.state !== 'disconnected') showNotice(this.shell.notice, clockLostNotice(port.name, 'Still recording at the last tempo.'));
+        if (port && !this.unpluggedInput) showNotice(this.shell.notice, clockLostNotice(port.name, 'Still recording at the last tempo.'));
         this.clockLost = true;
       } else if (this.clockLost) {
         this.endClockLost();
@@ -1285,18 +1294,37 @@ export class App {
   }
 
   // ------------------------------------------------------------------ messages
-  /** Ask the browser for MIDI access (from a click or key press, so Firefox can show its add-on prompt). */
-  async requestMidi() {
-    this.flash('Asking for MIDI access… Firefox first shows a prompt to add a “site permission add-on”: accept it.');
-    const st = await this.hub.request();
-    if (st === 'ready') {
-      const real = this.input.hardware();
-      if (real.length === 1) {
-        this.input.select(real[0].id);
-        this.flash(`MIDI access allowed. Input: ${real[0].name}.`);
-      } else if (real.length) this.flash(`MIDI access allowed. ${real.length} inputs found: pick yours in the input list at the top.`);
-      else this.flash('MIDI access allowed, but no MIDI device was found. Plug one in: it appears in the input list.', true);
-    } else if (st === 'denied') this.flash(deniedHelp(this.hub.error), true);
+  /** The MIDI chip changed: the permission, the picked ports, an unplug or a replug. */
+  private onMidiChange(sel: MidiChipSelection) {
+    const input = sel.inputs[0];
+    // An unplugged input reads as no input in use; Score keeps listening to it, so a take goes on once it is back.
+    const gone = sel.unplugged?.direction === 'input' && !input && !!this.input.currentId ? sel.unplugged.name : null;
+    if (gone) {
+      if (this.unpluggedInput !== gone) showNotice(this.shell.notice, unpluggedNotice(gone, 'Plug it back in or pick another input.'));
+      this.unpluggedInput = gone;
+    } else {
+      if (this.unpluggedInput) noticeBar(this.shell.notice).clear('unplugged');
+      this.unpluggedInput = null;
+      const id = input?.id ?? '';
+      if (id !== this.input.currentId) {
+        this.input.select(id);
+        this.clockMon.times = [];
+        // Kept by name for the next visit; an unplug or a saved port still pending keeps what was saved.
+        if (input) localStorage.setItem(INPUT_KEY, input.name);
+        else localStorage.removeItem(INPUT_KEY);
+      }
+    }
+    if (input) this.takeWaitsForMidi = false;
+    if (sel.output) localStorage.setItem(OUTPUT_KEY, sel.output.name);
+    // No output in use: unplugged keeps the saved name for the replug; Choose… forgets it.
+    else if (sel.unplugged?.direction !== 'output') localStorage.removeItem(OUTPUT_KEY);
+    // While the picked output is unplugged, playback uses the built-in sounds.
+    this.outputId = sel.output?.id ?? '';
+    if (sel.state === 'refused' && this.takeWaitsForMidi) {
+      this.takeWaitsForMidi = false;
+      showNotice(this.shell.notice, refusedNotice(this.hub));
+    } else if (sel.state !== 'refused') noticeBar(this.shell.notice).clear('midi-refused');
+    this.renderAll();
   }
 
   private endClockLost() {
@@ -1344,33 +1372,6 @@ export class App {
     });
     loopBtn.innerHTML = ICON.loop;
     this.transportGroup.replaceChildren(recBtn, playBtn, stopBtn, loopBtn);
-    const inputs = this.hub.inputs();
-    const st = this.hub.status;
-    const access: [string, string][] =
-      st === 'idle' ? [[ALLOW, 'Allow MIDI access…']]
-      : st === 'requesting' ? [[ALLOW, 'Waiting for permission…']]
-      : st === 'denied' ? [[ALLOW, 'MIDI access blocked: try again…']]
-      : [];
-    const inputSel = select(
-      [['', st === 'ready' ? 'Choose input…' : 'MIDI input…'], ...access, ...inputs.map((i) => [i.id, i.name] as [string, string])],
-      this.input.currentId,
-      (v) => {
-        if (v === ALLOW) {
-          inputSel.value = this.input.currentId;
-          void this.requestMidi();
-          return;
-        }
-        this.input.select(v);
-        this.clockMon.times = [];
-      },
-      { 'aria-label': 'MIDI input', title: 'MIDI input' },
-    );
-    const outSel = select(
-      [['', 'Built-in sounds'], ...this.hub.outputs().map((o) => [o.id, `→ ${o.name}`] as [string, string])],
-      this.outputId,
-      (v) => (this.outputId = v),
-      { 'aria-label': 'Playback output', title: 'Playback: built-in sounds or a MIDI output port' },
-    );
     const bpm = h('input', {
       type: 'number',
       class: 'bpm num',
@@ -1397,8 +1398,6 @@ export class App {
       h('div', { class: 'tgroup' }, h('span', { class: 'clock' }, 'No clock'), h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'BPM'), bpm), tap, meter),
       metronomeBtn,
       h('label', { class: 'field', title: 'Bars of clicks before recording without clock' }, h('span', { class: 'lbl' }, 'Count-in'), select(COUNT_IN_OPTIONS, String(this.countInBars), (v) => (this.countInBars = Number(v)))),
-      h('div', { class: 'sep' }),
-      h('div', { class: 'tgroup' }, inputSel, outSel),
       h('div', { class: 'spacer' }),
       h('div', { class: 'tgroup' },
         undoBtn,
@@ -2013,31 +2012,10 @@ export class App {
   }
 
   private renderSetup(sheet: (...c: (Node | string | false | null)[]) => void) {
-    const st = this.hub.status;
-    if (st === 'unsupported') {
-      sheet(
-        h('p', { class: 'big' }, 'This browser has no MIDI access.'),
-        h('p', {}, 'Live recording needs Chrome, Edge or Firefox on a desktop computer. Safari and iPhone/iPad do not offer Web MIDI.'),
-        h('p', {}, 'You can still open a MIDI file here, edit it and export PDF, MIDI or MusicXML.'),
-        h('div', { class: 'btnrow' }, h('button', { class: 'btn primary', onclick: () => this.el.file.click() }, 'Open a MIDI file…')),
-      );
-      return;
-    }
-    const inputs = this.input.hardware();
+    // Permission, refusal and a missing Web MIDI are the chip's to show (ui-conventions §3.2): step 1 points there.
     const steps = h('div', { class: 'steps' });
     const step = (n: string, ...c: (Node | string | false)[]) => steps.append(h('span', { class: 'n' }, n), h('div', {}, ...c));
-    if (st === 'idle' || st === 'requesting') {
-      step('1', h('p', {}, 'Connect your sequencer, drum machine or keyboard by USB or a MIDI interface, then allow MIDI access.'),
-        h('p', { class: 'lbl' }, 'Firefox first asks to install a small “site permission add-on”: that is how Firefox grants MIDI access. It is safe to accept.'),
-        h('button', { class: 'btn primary', disabled: st === 'requesting', onclick: () => void this.requestMidi() }, st === 'requesting' ? 'Waiting for permission…' : 'Allow MIDI access'));
-    } else if (st === 'denied') {
-      step('1', h('p', { class: 'warn' }, deniedHelp(this.hub.error)),
-        h('button', { class: 'btn primary', onclick: () => void this.requestMidi() }, 'Try again'));
-    } else {
-      step('1', inputs.length
-        ? h('p', {}, `Pick your device in the input list at the top (${inputs.length} found).`)
-        : h('p', {}, 'No MIDI devices found. Plug one in (it appears in the input list automatically), or try the demo sequencer.'));
-    }
+    step('1', h('p', {}, 'Connect your sequencer, drum machine or keyboard by USB or a MIDI interface, then pick it as Input under MIDI at the top right.'));
     step('2', h('p', {}, 'Timing: if your device sends MIDI clock, tempo and bar 1 come from it (the clock indicator at the top shows it). Without clock, set BPM and time signature; the count-in (one bar unless you pick another) plays before recording.'));
     step('3', h('p', {}, 'Press ', h('kbd', {}, 'R'), ' or the record button, or just start your sequencer. Press ', h('kbd', {}, 'Esc'), ' or stop your sequencer to finish.'));
     sheet(
@@ -2045,7 +2023,7 @@ export class App {
       steps,
       h('div', { class: 'btnrow' },
         h('button', { class: 'btn', onclick: () => {
-          this.input.select(this.input.demo.id);
+          this.chip.setSelection({ inputs: [this.input.demo.id] });
           this.record();
         } }, 'Try the demo sequencer'),
         h('button', { class: 'btn', onclick: () => this.el.file.click() }, 'Open a MIDI file…'),
@@ -2055,7 +2033,8 @@ export class App {
   }
 
   renderStatus() {
-    const dev = this.input.currentId ? this.hub.input(this.input.currentId)?.name ?? 'disconnected' : 'no input';
+    // An unplugged input reads as the popover lists it (ui-conventions §3.2).
+    const dev = this.chip.selection().inputs[0]?.name ?? (this.unpluggedInput ? `${this.unpluggedInput} (unplugged)` : 'no input');
     const s = this.score;
     this.shell.setContext([
       `Input: ${dev}`,
