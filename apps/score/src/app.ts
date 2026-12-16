@@ -1195,9 +1195,10 @@ export class App {
         return;
       }
       if (rec.clock && rec.clockTimes.length && now - rec.clockTimes[rec.clockTimes.length - 1] > 500) {
-        // Shown again on every tick: the same notice changes nothing, and one the user dismissed stays away.
-        const port = this.hub.input(this.input.currentId)?.name || 'MIDI device';
-        showNotice(this.shell.notice, clockLostNotice(port, 'Still recording at the last tempo.'));
+        // Shown again on every tick: the same notice changes nothing, and one the user dismissed stays away. An
+        // unplugged input explains the silence better: its notice stays, and Clock back. still follows the replug.
+        const port = this.hub.input(this.input.currentId);
+        if (port && port.state !== 'disconnected') showNotice(this.shell.notice, clockLostNotice(port.name, 'Still recording at the last tempo.'));
         this.clockLost = true;
       } else if (this.clockLost) {
         this.endClockLost();
