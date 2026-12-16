@@ -24,7 +24,13 @@ function field(o: RunOutcome, derived: Record<string, unknown>, path: string): u
 
 const EXPECTED = import.meta.glob<ExpectedFile>('./cases/*.expected.json', { eager: true, import: 'default' });
 
-describe('simulated cases', () => {
+/**
+ * Each test runs whole simulated cases on a virtual clock: up to 8.5 s alone, 30–39 s while other sessions' runs load
+ * the machine (past vitest's 30 s default). Two minutes fits that work.
+ */
+const CASE_TIMEOUT_MS = 120_000;
+
+describe('simulated cases', { timeout: CASE_TIMEOUT_MS }, () => {
   test('every expected file has a case', () => {
     expect(Object.keys(EXPECTED).sort()).toEqual(CASES.map((c) => `./cases/${c.name}.expected.json`).sort());
   });
