@@ -52,6 +52,8 @@ select { max-width: 220px; }
 /* score area */
 #score { padding: var(--s5); display: flex; flex-direction: column; align-items: flex-start; gap: var(--s5); min-height: 100%; width: max-content; min-width: 100%; }
 #score > * { margin-left: auto; margin-right: auto; flex-shrink: 0; }
+/* A state card fills the area's height, so its own auto margins centre it both ways (DESIGN.md, State card). */
+#score > .mt-state-host { flex-grow: 1; }
 .page { background: var(--paper); color: var(--ink); box-shadow: var(--paper-shadow); }
 .page svg { display: block; width: 100%; height: auto; }
 .scrollview { background: var(--paper); color: var(--ink); box-shadow: var(--paper-shadow); padding: var(--s3); align-self: flex-start; }

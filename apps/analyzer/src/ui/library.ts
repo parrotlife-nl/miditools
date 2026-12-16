@@ -1,5 +1,5 @@
 /**
- * The card library bar (proposal §5, §10), on the right of the dashboard and collapsible: the layout control
+ * The card library (proposal §5, §10), the shell's right panel, which collapses it: the layout control
  * (starting layouts, saved layouts) and every card that is not on the dashboard. Click or Enter adds a card at the
  * first free spot; dragging it onto the grid puts it where it is dropped. The list is built from the card catalog,
  * so new cards appear here without changes.
@@ -12,9 +12,8 @@ import { STARTING } from './layout';
 const sizeHint = (m: CardModule) => `${m.min.w === m.max.w ? m.min.w : `${m.min.w}–${m.max.w}`} × ${m.min.h === m.max.h ? m.min.h : `${m.min.h}–${m.max.h}`}`;
 
 export class Library {
-  el = h('aside', { id: 'library', 'aria-label': 'Card library' });
-  private toggle = h('button', { class: 'btn small lib-toggle', id: 'library-toggle', 'aria-expanded': 'true', 'aria-controls': 'library-panel', title: 'Show or hide the card library' });
-  private panel = h('div', { id: 'library-panel', class: 'lib-panel' });
+  /** The panel's content; the panel itself (title, collapse) is the app shell's. */
+  el = h('div', { class: 'lib-panel' });
   private list = h('ul', { class: 'lib-list', 'aria-label': 'Cards not on the dashboard' });
   private savedPick = h('select', { 'aria-label': 'Saved layouts', id: 'saved-layouts' }) as HTMLSelectElement;
   private openBtn = h('button', { class: 'btn small', title: 'Show the saved layout picked on the left' }, 'Open');
@@ -22,10 +21,8 @@ export class Library {
   private nameIn = h('input', { type: 'text', class: 'lib-name', 'aria-label': 'Layout name', placeholder: 'Layout name', maxlength: '40' }) as HTMLInputElement;
   private saveBtn = h('button', { class: 'btn small', title: 'Save the current dashboard under this name' }, 'Save');
   private sig = '';
-  open = true;
 
   constructor(private dash: Dashboard) {
-    this.toggle.addEventListener('click', () => this.setOpen(!this.open));
     const starts = STARTING.map((s) => {
       const b = h('button', { type: 'button', title: s.explain }, s.id === 'reset' ? 'Reset ★' : s.label);
       b.addEventListener('click', () => dash.applyStarting(s.id));
@@ -52,30 +49,24 @@ export class Library {
         save();
       }
     });
-    this.panel.append(
+    this.el.append(
       h(
         'section',
         { class: 'lib-sec', 'aria-labelledby': 'lib-layouts' },
-        h('h2', { id: 'lib-layouts' }, 'Layout'),
+        h('h3', { id: 'lib-layouts' }, 'Layout'),
         h('div', { class: 'seg', role: 'group', 'aria-label': 'Starting layouts' }, ...starts),
         h('div', { class: 'lib-row' }, this.savedPick, this.openBtn, this.deleteBtn),
         h('div', { class: 'lib-row' }, this.nameIn, this.saveBtn),
       ),
-      h('section', { class: 'lib-sec', 'aria-labelledby': 'lib-cards' }, h('h2', { id: 'lib-cards' }, 'Cards'), h('p', { class: 'lbl' }, 'Click to add, or drag onto the dashboard.'), this.list),
+      h('section', { class: 'lib-sec', 'aria-labelledby': 'lib-cards' }, h('h3', { id: 'lib-cards' }, 'Cards'), h('p', { class: 'lbl' }, 'Click to add, or drag onto the dashboard.'), this.list),
     );
-    this.el.append(this.toggle, this.panel);
     dash.onRender = () => this.render();
-    this.setOpen(true);
     this.render();
   }
 
-  setOpen(open: boolean) {
-    this.open = open;
-    this.el.classList.toggle('closed', !open);
-    this.panel.hidden = !open;
-    this.toggle.setAttribute('aria-expanded', String(open));
-    this.toggle.textContent = open ? 'Cards ›' : '‹ Cards';
-    this.toggle.setAttribute('aria-label', open ? 'Hide the card library' : 'Show the card library');
+  /** Focus the first card to add, or the first layout button when every card is on the dashboard. */
+  focus() {
+    (this.list.querySelector<HTMLElement>('button') ?? this.el.querySelector<HTMLElement>('button'))?.focus();
   }
 
   render() {

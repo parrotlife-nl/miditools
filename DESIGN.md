@@ -114,6 +114,7 @@ All in `packages/ui`, built from the tokens above. Behaviour and wording: [`docs
 | State card | `.mt-state` | Centred in the main area, both ways (from the top, scrolling, when taller than the area), max width 560px, `--frame-1`, solid 1px `--line` border in every state (a problem shows in the words, never in the border), `--r`; heading `--fs-title`, at most two buttons |
 | Notice bar | `.mt-notice` | One line, `--notice-h` high, under the tool bar, `--frame-1`, 3px left border: `--accent` for a problem, `--data` for information; `Dismiss` is a `.btn.small` |
 | Popover | | `--frame-1`, 1px `--line` border, `--r`, max width 360px; one open at a time |
+| Shortcut overlay | | A non-modal dialog named `Keys` under the app bar on the right: popover look, max width 640px, two columns (`Everywhere`, the tool's name) that stack in a narrow window; counts as the one open popover |
 | Keys | `kbd` | `--font-num`, 1px `--line` border, `--r`, padding 0 `--s1` |
 | Focus ring | `:focus-visible` | `outline: 2px solid var(--focus); outline-offset: 1px`; inside scroll areas offset `-2px` |
 | Drop target | | Dashed 2px `--focus` outline round the main area while a file is dragged over the page |

@@ -62,7 +62,7 @@ test('open a pack, filter, pick an exercise and play the demo take to a score', 
   await expect(page.locator('#tempo')).toHaveValue('100');
   await expect(page.locator('#partbar')).toContainText('100 BPM');
 
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
   await page.locator('#main').click();
   await page.keyboard.press('Space');
   const panel = page.getByRole('complementary', { name: 'Take' });

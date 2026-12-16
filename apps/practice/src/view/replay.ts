@@ -19,9 +19,10 @@ export interface ReplayInput {
 
 /** Pixels per ms along time; 10 s of music is 1500 px. */
 const PX_PER_MS = 0.15;
-const ROW_H = 10;
-const LABEL_W = 56;
-const RULER_H = 16;
+// Rows fit a label in --fs-label (12px; ui-conventions §4: no text under 12px, canvas text included).
+const ROW_H = 14;
+const LABEL_W = 64;
+const RULER_H = 18;
 /** An expected note is drawn this long: the part's own lengths are not kept with the take. */
 const EXPECTED_MS = 120;
 /** Room before the take's first note. */
@@ -57,22 +58,23 @@ export function drawReplay(canvas: HTMLCanvasElement, r: ReplayInput) {
     data: css(canvas, '--data'),
     accent: css(canvas, '--accent'),
     num: css(canvas, '--font-num'),
+    size: css(canvas, '--fs-label'),
   };
   const x = (t: number) => LABEL_W + (t - t0) * PX_PER_MS;
   const rowOf = new Map(rows.map((k, i) => [k, i]));
   const y = (k: number) => RULER_H + (rowOf.get(k) ?? 0) * ROW_H;
   g.fillStyle = c.bg;
   g.fillRect(0, 0, width, height);
-  g.font = `10px ${c.num}`;
+  g.font = `${c.size} ${c.num}`;
   for (const b of r.bars) {
     g.fillStyle = c.line;
     g.fillRect(Math.round(x(b.ms)), 0, 1, height);
     g.fillStyle = c.dim;
-    g.fillText(String(b.bar), x(b.ms) + 3, 11);
+    g.fillText(String(b.bar), x(b.ms) + 3, 13);
   }
   rows.forEach((k, i) => {
     g.fillStyle = c.dim;
-    g.fillText(r.nameOf(k).slice(0, 8), 2, RULER_H + i * ROW_H + ROW_H - 2);
+    g.fillText(r.nameOf(k).slice(0, 8), 2, RULER_H + i * ROW_H + ROW_H - 3);
   });
   // Expected underneath: an outline; a missed one in the accent with a cross.
   for (const n of r.notes) {

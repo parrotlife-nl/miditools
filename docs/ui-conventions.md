@@ -436,7 +436,7 @@ Effort: **S** under a day, **M** one to three days, **L** more. Priority: **P1**
 | 3 | The tokens `DESIGN.md` adds (§6) in `tokens.css`; base CSS in `base.css` inside `@layer mt-base`: focus ring, `.btn` family, `.seg`, `.chip`, `.badge`, `.verdict`, `kbd`. A tool imports `base.css` in its switch PR, so nothing changes in a tool before it switches; after the last switch `packages/ui` imports it for all | S | P1 |
 | 4 | State card and notice bar (`stateCard`, `showNotice`) | S | P1 |
 | 5 | Shortcut overlay and a key registry each tool fills (`registerKeys`), which also feeds titles, `aria-keyshortcuts` and the status-bar hints | M | P2 |
-| 6 | Open popover (file, shelf, reopen) and Export menu (`openMenu`, `exportMenu`), page-wide drop target (`acceptDrop`) | M | P2 |
+| 6 | Open popover (file, shelf, reopen), Export menu and the `⚙` settings popover (`openMenu`, `exportMenu`, `settingsPopover`, all on one exported popover helper), page-wide drop target (`acceptDrop`) | M | P2 |
 | 7 | Rename the simulated ports that live in `packages/core/src/simulated` to §3.6 names: `Player (simulated)` → `Demo player (simulated)`, `Receiver (simulated)` → `Demo receiver (simulated)` (the other tools' simulated ports live in their own folders and are their own §8 items) | S | P1 |
 | 8 | Start page: groups, what-you-need tags, Core §2 one-liners in full (Librarian’s and Profiles’ rows differ today), app bar (§3.1) | S | P1 |
 | 9 | Canvas text reads `--fs-label` in `pianoroll.ts` and `roll/editable.ts` (11px today; Toolbox’s roll text comes from here) | S | P3 |
