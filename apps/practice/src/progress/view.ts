@@ -133,7 +133,7 @@ export function progressSection(history: PieceHistory | null, full: readonly Ful
       ...kept.map((t) => {
         const n = number.get(t.id) ?? 0;
         const sum = takes.find((x) => x.id === t.id);
-        const cell = h('span', { class: 'kept-actions' }, h('button', { class: 'btn small-btn', type: 'button', onclick: () => act.replay(t) }, 'Replay'));
+        const cell = h('span', { class: 'kept-actions' }, h('button', { class: 'btn small', type: 'button', onclick: () => act.replay(t) }, 'Replay'));
         act.exports(t, takeName(n, t), cell);
         return h('li', { 'data-take': t.id }, h('span', { class: 'kept-name' }, takeName(n, t)), h('span', { class: 'dim small num' }, `${t.tempoPct}% · ${score(sum?.score ?? null)} · ${when(t.date)}`), cell);
       }),
