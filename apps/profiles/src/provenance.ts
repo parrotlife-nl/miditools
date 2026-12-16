@@ -3,7 +3,7 @@
  * or the built-in General MIDI profile, and the verification status its sources give. A resolved profile keeps its
  * layers' sources, each naming the profile paths it speaks about (`about`); a source belongs to every section its paths start with.
  */
-import { EXTENSIONS_ATTRIBUTION, GENERAL_MIDI_ID, profileIdFor } from '@miditools/core';
+import { EXTENSIONS_ATTRIBUTION, GENERAL_MIDI_ID, MIDITOOLS_REPOSITORY, profileIdFor } from '@miditools/core';
 import type { DeviceProfile, ProfileSource, VerificationStatus } from '@miditools/core';
 import { pathName } from './names';
 
@@ -26,10 +26,6 @@ export function sourceText(source: string): { text: string; file?: string } {
   const m = /^(.*\S)\s+\((profiles\/[^\s()]+)\)$/.exec(source);
   return m ? { text: m[1], file: m[2] } : { text: source };
 }
-
-// Local until @miditools/core exports it under this name and shape (asked of Core); then this copy goes.
-/** The Miditools repository on GitHub and its default branch. The build knows no commit for the profile data, so files link to the branch. */
-export const MIDITOOLS_REPOSITORY = { url: 'https://github.com/parrotlife-nl/miditools', branch: 'main' } as const;
 
 /** A file in the Miditools repository (`profiles/midi-guide/source.json`) on GitHub. */
 export const repositoryFileUrl = (file: string): string =>
