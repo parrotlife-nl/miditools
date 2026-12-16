@@ -21,8 +21,21 @@ test('the page loads with its designed states', async ({ page }) => {
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(URL);
   await expect(page).toHaveTitle('Practice · Miditools');
-  // No file yet: the main view says what to do; Play is disabled.
-  await expect(page.locator('#view-state')).toContainText('Open a part to practise');
+  // No file yet: the start card says what to do (ui-conventions §3.8); Play is disabled.
+  const start = (await page.evaluate(() => (window as unknown as { __practice: { startCard(): unknown } }).__practice.startCard())) as {
+    heading: string;
+    checks: string[];
+    buttons: { label: string; primary: boolean }[];
+  };
+  expect(start.heading).toBe('Open a part to practise.');
+  expect(start.checks).toHaveLength(3);
+  expect(start.checks[0]).toContain('drop one anywhere on this page');
+  expect(start.buttons.map((b) => [b.label, b.primary])).toEqual([
+    ['Try a demo exercise', true],
+    ['Open a MIDI file…', false],
+  ]);
+  await expect(page.locator('#start').getByRole('heading', { name: 'Open a part to practise.' })).toBeVisible();
+  await expect(page.locator('#start').getByRole('listitem')).toHaveCount(3);
   await expect(page.locator('#play')).toBeDisabled();
   // No latency calibration stored: the warning shows in the top bar.
   await expect(page.locator('#calibration')).toHaveText('Not calibrated');
@@ -98,6 +111,23 @@ test('a take of scale-late through the simulated player gives the fixture’s sc
     await page.screenshot({ path: `${SHOTS}/practice-after-take.png` });
   }
   expect(errors).toEqual([]);
+});
+
+test('the start card: the demo exercise opens with the demo player; Open a MIDI file… opens the file chooser', async ({ page }) => {
+  await page.goto(URL);
+  const card = page.locator('#start');
+  // Open a MIDI file…: the file chooser.
+  const chooser = page.waitForEvent('filechooser');
+  await card.getByRole('button', { name: 'Open a MIDI file…' }).click();
+  await chooser;
+  // Try a demo exercise: the first exercise of the first pack (Drums), its drum part to play, the demo player as input.
+  await card.getByRole('button', { name: 'Try a demo exercise' }).click();
+  await expect(page.locator('.ptitle')).toHaveText('Four on the floor: kick and off-beat hat');
+  await expect(card).toBeHidden();
+  await expect(page.getByLabel('Input', { exact: true })).toHaveValue(/sim-player/);
+  await expect(page.locator('#mode-notes')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#play')).toBeEnabled();
+  await expect(page.locator('#play')).toBeFocused();
 });
 
 test('a part without notes on the chosen track, and Enter restarting a take', async ({ page }) => {
