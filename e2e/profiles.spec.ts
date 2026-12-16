@@ -326,15 +326,18 @@ test('the MIDI chip: browsing never asks; refused shows in the chip and a notice
   await expect(page.locator('#sec-test [role="status"] h4')).toHaveCount(0);
 
   // Ask again asks again, from the notice and from the popover.
+  await page.keyboard.press('Escape');
+  await expect(pop).toBeHidden();
   await notice.getByRole('button', { name: 'Ask again' }).click();
   await expect.poll(asks).toBe(2);
   await expect(chip).toHaveAccessibleName('MIDI: MIDI refused');
-  if (!(await pop.isVisible())) await chip.click();
+  await chip.click();
   await pop.getByRole('button', { name: 'Ask again' }).click();
   await expect.poll(asks).toBe(3);
   await expect(chip).toHaveAccessibleName('MIDI: MIDI refused');
   // The simulated device still plays while MIDI is refused.
   await page.keyboard.press('Escape');
+  await expect(pop).toBeHidden();
   await page.getByRole('button', { name: 'Play Bass (C4)' }).click();
   await expect.poll(async () => (await received(page)).some((m) => /^9[0-9A-F] 3C 64$/.test(m))).toBe(true);
 
