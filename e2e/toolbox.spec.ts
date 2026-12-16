@@ -24,7 +24,14 @@ function faulty(): Buffer {
 test('opens a file, fixes a problem, transposes, undoes, redoes and exports', async ({ page }) => {
   await page.goto('/toolbox/');
   await expect(page).toHaveTitle('Toolbox · Miditools');
-  await expect(page.getByRole('heading', { name: 'Open a MIDI file to inspect it.' })).toBeVisible();
+  // The start card (ui-conventions §3.8): Core's state card, three numbered steps, one primary button, the drop line under it.
+  const start = page.getByRole('region', { name: 'Open a MIDI file to inspect it.' });
+  await expect(start).toBeVisible();
+  await expect(start.getByRole('listitem')).toHaveCount(3);
+  await expect(start.getByRole('list')).toHaveCSS('list-style-type', 'decimal');
+  await expect(start.getByRole('button')).toHaveText(['Open files…']);
+  await expect(start.getByRole('button', { name: 'Open files…' })).toHaveClass(/primary/);
+  await expect(start.locator('p').last()).toHaveText('You can also drop a .mid file anywhere on this page.');
   // The shared app bar: the tool switcher is the page's h1.
   await expect(page.getByRole('heading', { level: 1 }).getByRole('button', { name: 'Toolbox', exact: true })).toHaveAttribute('aria-haspopup', 'menu');
   await expect(page.locator('#status')).toContainText('No file');
@@ -467,9 +474,27 @@ test('a damaged file opens as far as possible and says what was skipped', async 
   // Cut inside the second track: its length still claims the full track.
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'cut.mid', mimeType: 'audio/midi', buffer: whole.subarray(0, whole.length - 12) });
   await expect(page.locator('#status-message')).toContainText('Opened cut.mid as far as possible');
-  const notice = page.getByRole('note').filter({ hasText: 'Damaged or non-standard file' });
-  await expect(notice).toBeVisible();
-  await expect(notice.getByRole('listitem').first()).not.toBeEmpty();
+  // Core's notice bar: the work goes on, so it is a notice of kind problem, naming what was skipped.
+  const notice = page.locator('#notice .mt-notice');
+  await expect(notice).toHaveAttribute('data-notice-id', 'damaged-file');
+  await expect(notice).toHaveAttribute('data-kind', 'problem');
+  await expect(notice).toContainText('Damaged or non-standard file.');
+  await expect(notice).toContainText('skipped: see Skipped when opening, under Problems.');
+  const skipped = page.getByRole('region', { name: 'Problems' }).getByRole('region', { name: 'Skipped when opening' });
+  await expect(skipped.getByRole('listitem').first()).not.toBeEmpty();
+  // A sound file has no such state, so the notice goes; back on the damaged file it returns.
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'whole.mid', mimeType: 'audio/midi', buffer: whole });
+  await expect(page.locator('#notice .mt-notice')).toHaveCount(0);
+  const files = page.locator('#files');
+  await files.getByRole('button', { name: /^cut/ }).click();
+  await expect(notice).toHaveAttribute('data-notice-id', 'damaged-file');
+  // Dismissed, it stays away for this file, also after showing another file and coming back.
+  await notice.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(page.locator('#notice .mt-notice')).toHaveCount(0);
+  await files.getByRole('button', { name: /^whole/ }).click();
+  await files.getByRole('button', { name: /^cut/ }).click();
+  await expect(page.locator('#status')).toContainText('cut.mid');
+  await expect(page.locator('#notice .mt-notice')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Summary' }).getByLabel('Notes', { exact: true })).toHaveText(/^\d+$/);
 });
 
@@ -663,6 +688,9 @@ test('a result without notes shows no key hints, and the page has one h1', async
   await expect(page.getByRole('heading', { name: 'No notes' })).toBeVisible();
   await expect(page.locator('#status .mt-shell-key')).toHaveCount(0);
   await expect(page.locator('h1')).toHaveCount(1);
+  // B has no hint here, so it does nothing: no switch to the edited file.
+  await page.locator('body').press('b');
+  await expect(page.locator('#status-message')).not.toContainText('Hearing');
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
   await expect(page.locator('#status .mt-shell-key')).toHaveCount(4);
 });

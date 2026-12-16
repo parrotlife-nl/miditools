@@ -70,9 +70,6 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
 .problems .ptext { flex: 1; min-width: 0; }
 .problems .ptext p { margin: 2px 0 0; }
 .problems .count { color: var(--text-dim); }
-.notice { border: 1px solid var(--line); border-left: 2px solid var(--text-dim); padding: var(--s2) var(--s3); font-size: var(--fs-label); flex-shrink: 0; }
-.notice ul { margin: var(--s1) 0 0; padding-left: var(--s4); }
-.notice.err { border-left-color: var(--accent); }
 .outputs { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); flex-shrink: 0; }
 /* editor: tabs, transport, editable roll, event list */
 .edtabs { display: flex; align-items: center; gap: var(--s1); flex-wrap: wrap; flex-shrink: 0; border-bottom: 1px solid var(--line); }
@@ -114,15 +111,9 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
   /* One column: what needs fixing comes before the facts. */
   #inspector .problems { order: -1; }
 }
-.empty { margin: auto; max-width: 440px; text-align: center; padding: var(--s6) var(--s4); }
-.empty p { color: var(--text); margin: 0 0 var(--s3); }
-.empty p.dim { color: var(--text-dim); }
-.empty ol { text-align: left; margin: 0 0 var(--s3); padding-left: var(--s4); }
-.empty ol li { margin: 0 0 var(--s1); }
 
 /* recipes and batch: states of the centre area, plus the list on the left */
 .row { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin-top: var(--s2); }
-.recipes .notice { margin: var(--s2) 0; }
 .pane { flex: 1; min-height: 0; overflow-y: auto; background: var(--frame-1); border: 1px solid var(--line); padding: var(--s3) var(--s4); display: flex; flex-direction: column; gap: var(--s2); }
 .pane > * { flex-shrink: 0; }
 .phead { display: flex; align-items: baseline; gap: var(--s3); }
@@ -157,3 +148,8 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
 #files .storage { margin-top: var(--s4); }
 #files .storage > summary { cursor: pointer; color: var(--text-dim); font-size: var(--fs-label); }
 #files .storage .mt-storage-title { display: none; } /* the summary line already says it */
+
+/* ui-conventions §3.8: the start card's steps are numbered; Core's card lists checks unnumbered. */
+#start-card .mt-state-checks { list-style: decimal; }
+#start-card .drop-line { margin-top: var(--s3); }
+.report .failed { color: var(--accent); margin: var(--s2) 0; }
