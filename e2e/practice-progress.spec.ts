@@ -20,7 +20,7 @@ test('calibrate: a simulated player hearing the clicks 23 ms late gives "calibra
   await expect(page.locator('#calibration')).toHaveText('Not calibrated');
   // The player's own error per tap, in turn: its median is 0, so the median offset is the delay.
   await page.evaluate(() => (window as unknown as { __practice: Hook }).__practice.useTapper(23, [3, -1, 0, -9, 6, -4, 1, 10, -2, 0, -6, 4, -1, 8, -3, 2]));
-  await expect(page.getByLabel('Input', { exact: true })).toHaveValue(/tapper/);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __practice: { inputId(): string } }).__practice.inputId())).toMatch(/tapper/);
 
   await page.getByRole('button', { name: 'Calibrate', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Latency calibration' })).toBeVisible();
@@ -46,7 +46,7 @@ test('two takes give progress with two points and the line; exported, cleared an
   await page.goto(URL);
   await page.locator('#file').setInputFiles(`${FIX}/scale-late.mid`);
   await expect(page.locator('.ptitle')).toHaveText('scale-late.mid');
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
+  await page.evaluate((n) => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort(n, 'input'), 'Demo player (simulated)');
   const panel = page.getByRole('complementary', { name: 'Take' });
 
   // Take 1: every note 30 ms late (70, late); take 2: every note on time (100).

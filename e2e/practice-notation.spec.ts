@@ -60,7 +60,7 @@ test('a take of scale-late on the score: all 16 Close with late ticks, re-colour
   const want = JSON.parse(readFileSync(`${FIX}/scale-late.expected.json`, 'utf8')).expect;
   await page.goto(URL);
   await open(page, 'scale-late.mid');
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
+  await page.evaluate((n) => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort(n, 'input'), 'Demo player (simulated)');
   await useTake(page, 'scale-late.take.mid');
   await page.locator('#main').click();
   await page.keyboard.press('v');
@@ -99,7 +99,7 @@ test('drums get a drum staff; the take shows its miss and its wrong note', async
   const want = JSON.parse(readFileSync(`${FIX}/drum-groove-flams-crosstalk.expected.json`, 'utf8')).expect;
   await page.goto(URL);
   await open(page, 'drum-groove-flams-crosstalk.mid');
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
+  await page.evaluate((n) => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort(n, 'input'), 'Demo player (simulated)');
   await useTake(page, 'drum-groove-flams-crosstalk.take.mid');
   await page.locator('#main').click();
   await page.keyboard.press('v');

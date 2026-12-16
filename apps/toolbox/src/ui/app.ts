@@ -3,7 +3,7 @@
  * The centre area shows the current file, a recipe being edited, or the Batch view (see recipes.ts).
  */
 import { download, readMidiFile, Scheduler, writeMidiFile, type ShelfDevice, type ShelfPut } from '@miditools/core';
-import { EditableRoll, ICON, barRange, bbt, h, registerKeys, type KeyDef, type Keys, mountAppShell, mountShelf, mountStorageView, noticeBar, putOnShelfButton, rollBars, showNotice, stateCard, type AppShell, type Notice, type RollBar, type RollEdit, type RollMerge, type RollNote, type StateCard } from '@miditools/ui';
+import { EditableRoll, ICON, barRange, bbt, h, midiChip, registerKeys, type MidiChip, type KeyDef, type Keys, mountAppShell, mountShelf, mountStorageView, noticeBar, putOnShelfButton, rollBars, showNotice, stateCard, type AppShell, type Notice, type RollBar, type RollEdit, type RollMerge, type RollNote, type StateCard } from '@miditools/ui';
 import { isEditStep, type Edit, type EditStep } from '../edit';
 import { History } from '../history';
 import { findProblems } from '../inspect/problems';
@@ -119,7 +119,6 @@ export class App {
     // Tool bar groups 1, 2 and the player's output in 4 (ui-conventions §2.3, §3.4); made once, filled by renderTransport.
     transport: h('div', { class: 'transport', role: 'group', 'aria-label': 'Transport' }),
     position: h('div', { class: 'position', role: 'group', 'aria-label': 'Position and playback' }),
-    playTo: h('div', { class: 'playto' }),
     preview: h('p', { class: 'preview', role: 'status', 'aria-live': 'polite', 'aria-label': 'Preview' }),
     // Mounted once and moved into the Files panel on every render, so they keep their state and listeners.
     shelf: h('div', { 'aria-label': 'Shared shelf' }),
@@ -141,9 +140,23 @@ export class App {
       tool: 'toolbox',
       main: { name: 'Editor' },
       toolbar: true,
+      midi: true,
       left: { title: 'Files', id: 'files' },
       right: { title: 'Operations', id: 'side' },
       help: () => this.keys.toggleOverlay(),
+    });
+    // ui-conventions §3.2: where playback goes is picked in the MIDI chip; Toolbox listens to no input.
+    this.chip = midiChip(this.shell.midi!, this.output.hub, {
+      inputs: 'none',
+      output: true,
+      worksWithoutMidi: 'Files open, change and play with the built-in sound here.',
+      onChange: (sel) => {
+        this.output.portId = sel.output?.id ?? '';
+        this.output.received = 0;
+        const shown = this.view?.shown;
+        if (shown) this.player.output = this.output.out(shown.file);
+        this.renderTransport();
+      },
     });
     this.keys = registerKeys({ tool: 'toolbox', shell: this.shell, transport: this.tb.group, start: () => this.showStart(), keys: this.keyDefs() });
     // Outside the regions, which are re-rendered with replaceChildren.
@@ -609,7 +622,6 @@ export class App {
       h('span', { class: 'sep' }),
       this.el.position,
       h('span', { class: 'sep' }),
-      this.el.playTo,
       devices.pickerEl(),
       h('span', { class: 'spacer' }),
       this.undoBtn,
@@ -715,6 +727,7 @@ export class App {
   private undoBtn = h('button', { class: 'btn', type: 'button', onclick: () => this.undo() }, 'Undo') as HTMLButtonElement;
   private redoBtn = h('button', { class: 'btn', type: 'button', onclick: () => this.redo() }, 'Redo') as HTMLButtonElement;
   private keys!: Keys;
+  private chip!: MidiChip;
   /** Getting started was asked for: the start card shows although files are open. */
   private startShown = false;
   private startAt = '';
@@ -763,13 +776,17 @@ export class App {
     if (t.pos.textContent !== pos) t.pos.textContent = pos;
     const state = p.playing ? `Playing ${p.which === 'a' ? 'original' : 'edited'}${p.output ? ` to ${p.output.port.name}` : ''}` : 'Stopped';
     if (t.state.textContent !== state) t.state.textContent = state;
-    // The output picker is rebuilt (its ports and channels change); a control that had focus gets it back.
-    const focused = this.el.playTo.contains(document.activeElement) ? document.activeElement?.getAttribute('aria-label') : null;
-    this.el.playTo.replaceChildren(this.output.el(v?.shown?.file ?? null, () => {
-      if (v?.shown) this.player.output = this.output.out(v.shown.file);
-      this.renderTransport();
-    }));
-    if (focused) this.el.playTo.querySelector<HTMLElement>(`[aria-label="${CSS.escape(focused)}"]`)?.focus();
+    // The channel pickers in the chip's popover are rebuilt (tracks and output change); a picker that had focus gets it back.
+    const setup = this.chip?.setup;
+    if (setup) {
+      const focused = setup.contains(document.activeElement) ? document.activeElement?.getAttribute('aria-label') : null;
+      const part = this.output.setupEl(v?.shown?.file ?? null, () => {
+        if (v?.shown) this.player.output = this.output.out(v.shown.file);
+        this.renderTransport();
+      });
+      setup.replaceChildren(...(part.childElementCount ? [part] : [])); // empty, the Setup part takes no space
+      if (focused) setup.querySelector<HTMLElement>(`[aria-label="${CSS.escape(focused)}"]`)?.focus();
+    }
     this.renderKeys();
   }
 
