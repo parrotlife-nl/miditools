@@ -146,7 +146,10 @@ test('while recording: nothing coming in, then clock lost; Clock back. goes to t
   const a = await app();
   const bar = noticeBar(a.shell.notice);
   midi(a, 'idle');
-  const now = performance.now();
+  // The test's own clock: a fresh process can be under 4 s old, where now - 4000 would be before time began.
+  let now = 100_000;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  onTestFinished(() => void vi.restoreAllMocks());
   a.transport = 'recording';
   a.startedAt = now - 4000;
   a.lastMessage = 0;
@@ -161,7 +164,8 @@ test('while recording: nothing coming in, then clock lost; Clock back. goes to t
   expect(bar.current()).toBe('clock-lost');
   expect(bar.test.read()!.text).toMatch(/ Tempo is estimated from the notes until it comes back\.$/);
 
-  a.lastClock.set('demo', performance.now());
+  now += 10;
+  a.lastClock.set('demo', now);
   a.renderBar();
   expect(bar.current()).toBeNull();
   expect(a.shell.test.status().text).toBe('Clock back.');
