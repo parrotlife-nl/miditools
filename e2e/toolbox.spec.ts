@@ -499,10 +499,17 @@ test('target device: a TR-8S problem is fixed, drums are mapped with the table, 
   await expect(chip).toContainText('Silent device');
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Playback state' })).toHaveText('Playing edited to Silent device (simulated)');
-  await chip.click();
-  await expect(popover.getByRole('status', { name: 'MIDI out' })).toHaveText(/^[1-9]\d* MIDI messages received$/);
-  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await chip.click();
+  const count = popover.getByRole('status', { name: 'MIDI out' });
+  await expect(count).toHaveText(/^[1-9]\d* MIDI messages received$/);
+  // A change of the chip's state that keeps the output (asking for MIDI here) keeps the count.
+  const received = await count.textContent();
+  await popover.getByRole('button', { name: 'Use MIDI devices' }).click();
+  // The permission part changes (Asking…, Ask again, or granted), so the chip's state did.
+  await expect(popover.getByRole('button', { name: 'Use MIDI devices', exact: true })).toHaveCount(0);
+  await expect(count).toHaveText(received!);
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('status', { name: 'Playback state' })).toHaveText('Stopped');
 });
 
