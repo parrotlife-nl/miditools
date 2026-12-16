@@ -54,6 +54,8 @@ describe('report card per simulated case', () => {
       } else {
         expect(j).not.toBeNull();
         expect(card.el.querySelector('.verdict-word')?.textContent).toBe(verdictHeadline(j!).word);
+        // The shared verdict component colours only loose, keyed on this attribute.
+        expect(card.el.querySelector('.verdict')?.getAttribute('data-verdict')).toBe(j!.verdict);
         expect(card.el.querySelector('.verdict-reason')?.textContent).toBe(j!.reason);
       }
       expect(samplesOf(run.result)).toBeGreaterThan(0);

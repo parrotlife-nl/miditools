@@ -286,7 +286,7 @@ describe('a card backup made by #275 with a case clash among the files not read'
     button('Delete it…').click();
     expect(lib.textContent).toContain('Delete this backup? It can’t be undone.');
     expect(await storeKeys('librarian')).toEqual(['meta:broken', 'meta:old275', 'raw:old275']);
-    button('Keep it').click();
+    button('Keep').click();
     button('Delete it…').click();
     button('Delete for good').click();
     for (let i = 0; i < 50 && !rerendered; i++) await new Promise((r) => setTimeout(r, 0));

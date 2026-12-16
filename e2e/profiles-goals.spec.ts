@@ -153,11 +153,26 @@ test('goal 1: browse the whole index, then read the largest profile (Deluge) sec
   // Sections and where the facts come from.
   for (const h of ['Identity', 'Voices', 'CCs and NRPNs', 'Note map', 'Engine', 'Storage', 'Timing', 'Sources', 'Notes', 'Contribute'])
     await expect(page.getByRole('heading', { level: 2, name: h, exact: true })).toBeVisible();
-  const ext = JSON.parse(readFileSync('profiles/extensions/Synthstrom/Deluge.mtdevice', 'utf8')) as { sources: { source: string; status: string }[] };
+  // The Deluge's sources as the page shows them: the repository file a source names goes into its cell's title.
+  const expected: { text: string; title: string | null; status: string }[] = [
+    { text: 'MIDI Guide', title: 'profiles/midi-guide/source.json', status: 'Community data, not checked' },
+    { text: 'Librarian proposal §7.2', title: null, status: 'Untested' },
+    {
+      text: "Synthstrom, The Official Guidebook, Deluge OS 4.1.0 (OLED edition), https://synthstrom-audible-deluge.s3.us-east-2.amazonaws.com/Deluge-Guidebook-4p1-OLED.pdf, read 2026-12-12: PDF p. 18 'File Structure' (KITS, SONGS, SYNTHS), PDF p. 30 saving a synth or kit preset (SYNT171A.XML, KIT000A.XML), PDF p. 157 moving a song (SONG100.XML and folder SONG100)",
+      title: null,
+      status: 'From documentation',
+    },
+  ];
   const sources = page.getByRole('table', { name: 'Sources' });
-  await expect(sources.locator('tbody tr')).toHaveCount(ext.sources.length);
-  const label: Record<string, string> = { hardware: 'Checked on hardware', documentation: 'From documentation', community: 'Community data, not checked', untested: 'Untested' };
-  for (const s of ext.sources) await expect(sources.getByRole('row').filter({ hasText: s.source })).toContainText(label[s.status]);
+  await expect(sources.locator('tbody tr')).toHaveCount(expected.length);
+  for (const e of expected) {
+    const row = sources.locator('tbody tr').filter({ has: page.getByRole('cell', { name: e.text, exact: true }) });
+    await expect(row).toHaveCount(1);
+    await expect(row.getByRole('cell').nth(2)).toHaveText(e.status);
+    const src = row.getByRole('cell').nth(1).locator('.src');
+    if (e.title) await expect(src).toHaveAttribute('title', e.title);
+    else await expect(src).not.toHaveAttribute('title');
+  }
   const pin = JSON.parse(readFileSync(`${GUIDE}/source.json`, 'utf8')) as { commit: string };
   await expect(page.getByRole('link', { name: `Synthstrom/Deluge.csv @ ${pin.commit.slice(0, 7)}` })).toBeVisible();
   // The Deluge has no voices and no note rows: those sections say so rather than stay empty.

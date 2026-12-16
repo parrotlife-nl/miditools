@@ -248,13 +248,13 @@ export function reportCard(run: Run, actions: ReportActions): { el: HTMLElement;
     // The self-test's result is the precision floor; its own-clock part is judged like any clock, shown below it.
     const r = run.result;
     head.push(
-      h('p', { class: 'verdict-word v-precision num' }, ...(r.output ? [h('span', {}, `in  ${floorText(r.input.floorMs)}`), h('span', {}, `out ${floorText(r.output.floorMs)}`)] : [floorText(r.input.floorMs)])),
+      h('div', { class: 'verdict verdict-word precision num' }, ...(r.output ? [h('span', {}, `in  ${floorText(r.input.floorMs)}`), h('span', {}, `out ${floorText(r.output.floorMs)}`)] : [floorText(r.input.floorMs)])),
       h('p', { class: 'verdict-reason' }, r.output ? 'Precision floor of this setup, per direction. Every verdict is judged against it.' : 'Input precision floor of this setup. Connect a loopback to also measure output precision.'),
     );
     if (j) {
       const hl = verdictHeadline(j);
       head.push(
-        h('p', { class: `subverdict v-${j.verdict}` }, h('span', { class: 'dim' }, 'Timing’s own clock: '), hl.word, hl.qualifier ? ` (${hl.qualifier})` : ''),
+        h('p', { class: 'subverdict', 'data-verdict': j.verdict }, h('span', { class: 'dim' }, 'Timing’s own clock: '), hl.word, hl.qualifier ? ` (${hl.qualifier})` : ''),
         h('p', { class: 'dim small' }, j.reason),
         j.advice ? h('p', { class: 'advice' }, j.advice) : null,
       );
@@ -262,8 +262,12 @@ export function reportCard(run: Run, actions: ReportActions): { el: HTMLElement;
   } else if (j) {
     const hl = verdictHeadline(j);
     head.push(
-      h('p', { class: `verdict-word v-${j.verdict}` }, hl.word),
-      hl.qualifier ? h('p', { class: 'verdict-qualifier' }, `(${hl.qualifier})`) : null,
+      h(
+        'div',
+        { class: 'verdict', 'data-verdict': j.verdict },
+        h('span', { class: 'verdict-word' }, hl.word),
+        hl.qualifier ? h('span', { class: 'stat' }, `(${hl.qualifier})`) : null,
+      ),
       h('p', { class: 'verdict-reason' }, j.reason),
       h('p', { class: 'dim small' }, VERDICT_EXPLANATIONS[j.verdict]),
       j.advice ? h('p', { class: 'advice' }, j.advice) : null,
