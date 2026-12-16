@@ -27,17 +27,13 @@ export function sourceText(source: string): { text: string; file?: string } {
   return m ? { text: m[1], file: m[2] } : { text: source };
 }
 
-/**
- * The Miditools repository and branch, from the extensions credit: the one place the app names its repository. The
- * build knows no commit for the profile data, so a repository file links to that branch.
- */
-const REPOSITORY = /^(https:\/\/github\.com\/[^/]+\/[^/]+)\/tree\/([^/]+)\/profiles$/.exec(EXTENSIONS_ATTRIBUTION.source);
+// Local until @miditools/core exports it under this name and shape (asked of Core); then this copy goes.
+/** The Miditools repository on GitHub and its default branch. The build knows no commit for the profile data, so files link to the branch. */
+export const MIDITOOLS_REPOSITORY = { url: 'https://github.com/parrotlife-nl/miditools', branch: 'main' } as const;
 
 /** A file in the Miditools repository (`profiles/midi-guide/source.json`) on GitHub. */
-export function repositoryFileUrl(file: string): string {
-  if (!REPOSITORY) throw new Error(`The extensions credit names no GitHub repository folder: ${EXTENSIONS_ATTRIBUTION.source}`);
-  return `${REPOSITORY[1]}/blob/${REPOSITORY[2]}/${file.split('/').map(encodeURIComponent).join('/')}`;
-}
+export const repositoryFileUrl = (file: string): string =>
+  `${MIDITOOLS_REPOSITORY.url}/blob/${MIDITOOLS_REPOSITORY.branch}/${file.split('/').map(encodeURIComponent).join('/')}`;
 
 /** The profile's sources that speak about `section`. */
 export function profileSectionSources(p: DeviceProfile, section: ProfileSection): ProfileSource[] {

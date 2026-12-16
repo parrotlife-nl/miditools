@@ -60,6 +60,7 @@ test('browse, search, open a device and read where its facts come from', async (
     'href',
     'https://github.com/parrotlife-nl/miditools/blob/main/profiles/midi-guide/source.json',
   );
+  await expect(guideRow.getByRole('link')).toHaveAttribute('title', 'profiles/midi-guide/source.json');
   await expect(page.locator('#sec-engine .srcs')).toContainText('Engine: clock sync; Timing — MIDAS, checked on the unit');
   // The TR-8S extension has no identity reply yet: the page says so instead of leaving it out.
   await expect(page.locator('#sec-identity')).toContainText('Not known');
@@ -104,6 +105,31 @@ test('the device page opens with its verification summary; Test on the device an
   await expect(page).toHaveURL(/\/profiles\/#\/device\/tb3$/);
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'SysEx sandbox' }).click();
   await expect(page.locator('#sec-sandbox-h')).toBeFocused();
+});
+
+test('a focused source link in the summary keeps its whole focus ring inside its line, which cuts long sources short', async ({ page }) => {
+  await page.goto('/profiles/#/device/tr8s');
+  const src = page.getByRole('region', { name: 'Verification summary' }).locator('li[data-section="controls"] .vsum-src');
+  const link = src.getByRole('link', { name: 'MIDI Guide, file profiles/midi-guide/source.json', exact: true });
+  // Reached by the keyboard, so :focus-visible applies.
+  await link.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(link).toBeFocused();
+  const ring = await link.evaluate((a) => {
+    const cs = getComputedStyle(a);
+    return { style: cs.outlineStyle, width: parseFloat(cs.outlineWidth), offset: parseFloat(cs.outlineOffset) };
+  });
+  expect(ring.style).not.toBe('none');
+  expect(ring.width).toBeGreaterThan(0);
+  const box = (await link.boundingBox())!;
+  const clip = (await src.boundingBox())!;
+  // The ring is drawn width + offset outside the link's box on every side.
+  const out = ring.width + ring.offset;
+  expect(box.x - out).toBeGreaterThanOrEqual(clip.x - 0.5);
+  expect(box.y - out).toBeGreaterThanOrEqual(clip.y - 0.5);
+  expect(box.x + box.width + out).toBeLessThanOrEqual(clip.x + clip.width + 0.5);
+  expect(box.y + box.height + out).toBeLessThanOrEqual(clip.y + clip.height + 0.5);
 });
 
 test('on a narrow window a summary line wraps and its source keeps room on its own line', async ({ page }) => {

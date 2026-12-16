@@ -28,10 +28,10 @@ export function listStatusChip(e: Pick<ProfileIndexEntry, 'verification'>): HTML
 
 /**
  * A source's text; when it names a repository file, the text links to that file on GitHub and its accessible name says
- * the file, so keyboard, touch and screen readers reach it too.
+ * the file, so keyboard, touch and screen readers reach it too; its title shows the file to a mouse.
  */
 function sourceSpan({ text, file }: { text: string; file?: string }): HTMLElement {
-  return file ? h('a', { class: 'src', href: repositoryFileUrl(file), rel: 'noopener', 'aria-label': `${text}, file ${file}` }, text) : h('span', { class: 'src' }, text);
+  return file ? h('a', { class: 'src', href: repositoryFileUrl(file), rel: 'noopener', 'aria-label': `${text}, file ${file}`, title: file }, text) : h('span', { class: 'src' }, text);
 }
 
 /** Sources as shown, each once: the same text naming different files is shown once per file. */

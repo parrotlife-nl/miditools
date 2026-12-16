@@ -87,15 +87,15 @@ describe('device page', () => {
       ['Identity: SysEx model id', 'Acme Box Two manual, p. 4', 'From documentation'],
     ]);
     const URL = 'https://github.com/parrotlife-nl/miditools/blob/main/profiles/midi-guide/source.json';
-    const link = (a: Element | null) => a && [a.tagName, a.textContent, a.getAttribute('href'), a.getAttribute('rel'), a.getAttribute('aria-label')];
+    const link = (a: Element | null) => a && [a.tagName, a.textContent, a.getAttribute('href'), a.getAttribute('rel'), a.getAttribute('aria-label'), a.getAttribute('title')];
     const cells = [...page.querySelectorAll('#sec-sources table tbody tr td:nth-child(2)')];
-    expect(link(cells[0].querySelector('a'))).toEqual(['A', 'MIDI Guide', URL, 'noopener', 'MIDI Guide, file profiles/midi-guide/source.json']);
+    expect(link(cells[0].querySelector('a'))).toEqual(['A', 'MIDI Guide', URL, 'noopener', 'MIDI Guide, file profiles/midi-guide/source.json', 'profiles/midi-guide/source.json']);
     // A source naming no repository file is plain text.
     expect(cells[1].querySelector('a')).toBeNull();
     // The line under a section heading and the summary link the same way.
     expect(page.querySelector('#sec-engine .srcs li')!.textContent).toBe('CCs and NRPNs; Engine: polyphony — MIDI Guide Community data, not checked');
-    expect(link(page.querySelector('#sec-engine .srcs a'))).toEqual(['A', 'MIDI Guide', URL, 'noopener', 'MIDI Guide, file profiles/midi-guide/source.json']);
-    expect(link(page.querySelector('.vsum li[data-section="engine"] .vsum-src a'))).toEqual(['A', 'MIDI Guide', URL, 'noopener', 'MIDI Guide, file profiles/midi-guide/source.json']);
+    expect(link(page.querySelector('#sec-engine .srcs a'))).toEqual(['A', 'MIDI Guide', URL, 'noopener', 'MIDI Guide, file profiles/midi-guide/source.json', 'profiles/midi-guide/source.json']);
+    expect(link(page.querySelector('.vsum li[data-section="engine"] .vsum-src a'))).toEqual(['A', 'MIDI Guide', URL, 'noopener', 'MIDI Guide, file profiles/midi-guide/source.json', 'profiles/midi-guide/source.json']);
   });
 
   test('the Sources table’s About shows a source’s detail in brackets, as the line under a section heading does', () => {
