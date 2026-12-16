@@ -48,7 +48,7 @@ test('open a pack, filter, pick an exercise and play the demo take to a score', 
   await expect(page.locator('#pack-exercises caption')).toHaveText('5 exercises');
   await page.getByLabel('Difficulty').selectOption('2');
   await expect(page.locator('#pack-exercises tbody tr')).toHaveCount(2);
-  await page.getByLabel('Key').selectOption({ label: 'A' });
+  await page.getByLabel('Key', { exact: true }).selectOption({ label: 'A' });
   // House and disco are difficulty 2 basslines in A (minor and Dorian).
   await expect(page.locator('#pack-exercises tbody tr')).toHaveCount(2);
   await page.getByRole('button', { name: 'House bass: off-beat 8ths' }).click();
