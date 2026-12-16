@@ -127,6 +127,39 @@ describe('tool switcher', () => {
     expect(document.activeElement).toBe(btn);
   });
 
+  it('keeps Space, letters and + from reaching the page while it is open (Practice started a take behind it)', () => {
+    const s = full();
+    const page: string[] = [];
+    const onPage = (e: KeyboardEvent) => void page.push(e.key);
+    document.addEventListener('keydown', onPage);
+    try {
+      host.querySelector<HTMLButtonElement>('.mt-shell-switch')!.click();
+      for (const k of [' ', 'r', '+', '[']) expect(key(k, {}, document.activeElement!).defaultPrevented).toBe(true);
+      expect(page).toEqual([]);
+      expect(s.test.menuOpen()).toBe(true);
+      expect(s.test.collapsed('left')).toBe(false);
+    } finally {
+      document.removeEventListener('keydown', onPage);
+    }
+  });
+
+  it('leaves [ and ? alone while focus is in an open dialog (the MIDI popover)', () => {
+    const help = vi.fn();
+    const s = full({ help });
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    const inside = document.createElement('button');
+    dialog.append(inside);
+    s.midi!.append(dialog);
+    key('[', {}, inside);
+    key('?', { shiftKey: true }, inside);
+    expect(s.test.collapsed('left')).toBe(false);
+    expect(help).not.toHaveBeenCalled();
+    dialog.hidden = true;
+    key('[', {}, inside);
+    expect(s.test.collapsed('left')).toBe(true);
+  });
+
   it('opens on click and closes when focus leaves it', () => {
     const s = mount();
     const btn = host.querySelector<HTMLButtonElement>('.mt-shell-switch')!;
