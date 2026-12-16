@@ -44,11 +44,18 @@ test('opens a file, fixes a problem, transposes, undoes, redoes and exports', as
   // Six note-ons (one a duplicate, one never released) on the track after the tempo track.
   await expect(page.locator('#status')).toContainText('faulty.mid · 6 notes · 2 tracks');
   await expect(page.locator('#status .mt-shell-key')).toHaveText(['Space play', 'Home start', 'B A/B', 'L loop']);
-  // ui-conventions §2.3: tool controls, spacer, Undo and Redo, then the export group.
+  // ui-conventions §2.3: transport, position, tool controls (Play to, Target device), spacer, Undo and Redo, export.
   const order = await page.locator('.mt-shell-toolbar').evaluate((bar) =>
-    [...bar.children].map((el) => el.matches('.spacer') ? '|' : el.matches('.sep') ? '/' : el.querySelector('select') || el.matches('select') ? 'device' : (el.textContent ?? '').trim()));
-  expect(order.slice(0, 5)).toEqual(['device', '|', 'Undo', 'Redo', '/']);
+    [...bar.children].map((el) => el.matches('.spacer') ? '|' : el.matches('.sep') ? '/' : el.getAttribute('role') === 'group' ? el.getAttribute('aria-label') : el.querySelector('select') || el.matches('select') ? 'select' : (el.textContent ?? '').trim()));
+  expect(order.slice(0, 10)).toEqual(['Transport', '/', 'Position and playback', '/', 'select', 'select', '|', 'Undo', 'Redo', '/']);
   expect(order.at(-1)).toBe('Export');
+  // §3.4: icon buttons in the order To start, Play, Stop, Loop, each naming its key; then the A/B segment.
+  const transport = page.locator('.mt-shell-toolbar').getByRole('group', { name: 'Transport' });
+  await expect(transport.locator('.tbtn')).toHaveCount(4);
+  const titles = await transport.locator('.tbtn').evaluateAll((bs) => bs.map((b) => [b.getAttribute('aria-label'), b.getAttribute('title')?.split(':')[0].split('.')[0]]));
+  expect(titles).toEqual([['To start', 'To start (Home)'], ['Play', 'Play / stop (Space)'], ['Stop', 'Stop (Esc)'], ['Loop', 'Loop (L)']]);
+  await expect(transport.getByRole('group', { name: 'Before and after' }).getByRole('button')).toHaveText(['A', 'B']);
+  await expect(page.getByRole('main').getByRole('button', { name: 'Play' })).toHaveCount(0);
   const summary = page.getByRole('region', { name: 'Summary' });
   await expect(summary.getByLabel('Notes', { exact: true })).toHaveText(/^\d+$/);
   await expect(page.locator('.mt-roll canvas')).toBeVisible();
@@ -258,6 +265,17 @@ test('edits notes by hand in the piano roll, undoes, plays and switches A/B', as
   await page.getByRole('button', { name: 'B: edited' }).click();
   await expect(state).toHaveText('Playing edited');
   await page.keyboard.press('Space');
+  await expect(state).toHaveText('Stopped');
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeDisabled();
+  // Esc stops too (§3.4), and so does the Stop button.
+  await page.keyboard.press('Space');
+  await expect(state).toHaveText(/^Playing/);
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(state).toHaveText('Stopped');
+  await page.keyboard.press('Space');
+  await expect(state).toHaveText(/^Playing/);
+  await page.getByRole('button', { name: 'Stop' }).click();
   await expect(state).toHaveText('Stopped');
 
   await page.getByRole('tab', { name: 'Event list' }).click();
@@ -540,17 +558,17 @@ function eightBars(): Buffer {
 test('playhead and loop on the ruler, back to the start, and a track extracted from the Summary', async ({ page }) => {
   await page.goto('/toolbox/');
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'eight.mid', mimeType: 'audio/midi', buffer: eightBars() });
-  const pos = page.getByLabel('Position');
-  await expect(pos).toHaveText('1:1:0');
+  const pos = page.getByLabel('Position (bar:beat)');
+  await expect(pos).toHaveText('1:1');
   const roll = page.locator('.mt-roll-scroll');
   const box = (await roll.boundingBox())!;
   const rulerY = box.y + 10;
 
   // A click on the ruler moves the playhead; To start brings it back.
   await page.mouse.click(box.x + 132 + 200, rulerY);
-  await expect(pos).not.toHaveText('1:1:0');
+  await expect(pos).not.toHaveText('1:1');
   await page.getByRole('button', { name: 'To start' }).click();
-  await expect(pos).toHaveText('1:1:0');
+  await expect(pos).toHaveText('1:1');
 
   // A drag along the ruler sets a loop of whole bars.
   await page.mouse.move(box.x + 132 + 5, rulerY);
