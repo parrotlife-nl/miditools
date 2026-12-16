@@ -48,7 +48,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--text-dim); mar
 /* Several notices and a wrapped tool bar never squeeze it away: the main area scrolls instead. */
 #stage { position: relative; overflow: hidden; flex: 1; min-height: 200px; }
 #falling { display: block; position: absolute; inset: 0; }
-#view-state { position: absolute; left: 50%; top: 35%; transform: translate(-50%, -50%); max-width: 460px; padding: var(--s4) var(--s5); background: var(--frame-1); border: 1px solid var(--line); }
+#view-state { position: absolute; left: 50%; top: 35%; transform: translate(-50%, -50%); max-width: 520px; padding: var(--s4) var(--s5); background: var(--frame-1); border: 1px solid var(--line); }
 .look { position: absolute; right: var(--s3); top: var(--s2); display: flex; align-items: center; gap: var(--s2); background: var(--frame-1); padding: var(--s1) var(--s2); border: 1px solid var(--line); border-radius: var(--r); }
 .look input { width: 100px; accent-color: var(--text-dim); }
 /* the grade marks drawn on the canvas (view/falling.ts GRADE_MARK), so grades never rest on colour alone */
@@ -177,3 +177,7 @@ table.data thead th { color: var(--text-dim); font-weight: 400; }
 .pack-open { background: none; border: 0; padding: 0; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
 .pack-open:hover { text-decoration: underline; }
 .pack-open:disabled { color: var(--text-dim); cursor: default; text-decoration: none; }
+
+/* The start card (ui-conventions §3.8). */
+#view-state .steps { margin: var(--s3) 0; padding-left: var(--s5); }
+#view-state .steps li { margin: var(--s1) 0; }

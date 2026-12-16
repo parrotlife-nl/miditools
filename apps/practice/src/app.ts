@@ -1023,6 +1023,44 @@ export class App {
     if (focused) document.getElementById(focused)?.focus();
   }
 
+  /**
+   * The start card (ui-conventions §3.8): what you get, three steps naming the controls, the zero-setup start first,
+   * then the ways in from a file. It shows until there is a part (or the grid) to play.
+   */
+  private startCard(): Node[] {
+    const b = (t: string) => h('strong', {}, t);
+    const disabled = this.transport.running;
+    return [
+      h('h2', {}, 'Open a part to practise.'),
+      h(
+        'ol',
+        { class: 'steps' },
+        h('li', {}, 'Open a part: ', b('Open file…'), ' for a MIDI file, ', b('Open pack…'), ' for an exercise. Or choose ', b('Groove'), ' to play against the grid with no file.'),
+        h('li', {}, 'In the part bar, set the track you play to ', b('Play'), '; the other tracks play along as ', b('Backing'), '.'),
+        h('li', {}, 'Press ', b('Play'), ' (', h('kbd', {}, 'Space'), ') and play along: each take’s score shows in the ', b('Take'), ' panel.'),
+      ),
+      h(
+        'div',
+        { class: 'actions' },
+        h('button', { class: 'btn primary', type: 'button', id: 'try-demo', disabled, onclick: () => this.tryDemo() }, 'Try a demo exercise'),
+        h('button', { class: 'btn', type: 'button', id: 'start-open', disabled, onclick: () => this.els.file.click() }, 'Open a MIDI file…'),
+        h('button', { class: 'btn', type: 'button', id: 'start-packs', disabled, onclick: () => this.togglePacks() }, 'Exercise packs…'),
+      ),
+      h('p', { class: 'small dim' }, 'You can also drop a .mid file anywhere on this page.'),
+    ];
+  }
+
+  /** The zero-setup start: the first exercise of the first pack, played by the demo player. */
+  private tryDemo() {
+    this.packs ??= loadPacks(bundledPacks());
+    const first = this.packs.packs[0];
+    const exercise = first?.pack.exercises[0];
+    if (!exercise) return;
+    this.inputId = this.player.id;
+    this.inputChosen = true;
+    this.exercisesOpening = Promise.all([this.exercisesOpening, this.openExercise({ pack: first, exercise })]);
+  }
+
   /** Toggles the Packs panel; opened, the keyboard goes to its first filter. */
   private togglePacks() {
     if (this.view === 'packs') {
@@ -2026,9 +2064,10 @@ export class App {
     let msg: [string, string] | null = null;
     if (this.song && !this.viewNotes.length)
       msg = ['No notes to play on the chosen track', 'Set a track with notes to Play in the part bar. Tracks set to Backing play along; muted ones stay silent.'];
-    else if (!this.song && !this.grid) msg = ['Open a part to practise', 'Open a MIDI file, or drop one here. Or choose the Groove mode to play against the grid.'];
-    this.els.state.replaceChildren(...(msg ? [h('h2', {}, msg[0]), h('p', { class: 'dim' }, msg[1])] : []));
-    this.els.state.hidden = !msg;
+    const start = !this.song && !this.grid;
+    if (start) this.els.state.replaceChildren(...this.startCard());
+    else this.els.state.replaceChildren(...(msg ? [h('h2', {}, msg[0]), h('p', { class: 'dim' }, msg[1])] : []));
+    this.els.state.hidden = !msg && !start;
     const look = h('input', { type: 'range', id: 'look-ahead', min: 1, max: 8, step: 0.5, value: this.lookAheadS });
     look.addEventListener('input', () => {
       this.lookAheadS = Number(look.value);
