@@ -277,6 +277,8 @@ test('every main page has one h1, the app bar’s tool name; the page’s own he
   await backups.getByRole('link', { name: 'Open' }).first().click();
   await onlyH1(/^Miditools Demo synth · /);
   await page.getByRole('navigation', { name: 'Librarian pages' }).getByRole('link', { name: 'Library' }).click();
+  // all() doesn't wait: the table is painted after the library is read, so both backup rows must be there first.
+  await expect(backups.getByRole('checkbox')).toHaveCount(2);
   for (const box of await backups.getByRole('checkbox').all()) await box.check();
   await page.getByRole('button', { name: 'Compare the two ticked backups' }).click();
   await onlyH1(/^Compare · /);
