@@ -67,7 +67,8 @@ export function floorText(v: number): string {
 export function floorBadge(f: SetupFloor | undefined): string {
   if (!f) return 'measuring…';
   if (f.outputMs === undefined) return floorText(f.inputMs);
-  return `in ${floorText(f.inputMs)} · out ${floorText(f.outputMs)}`;
+  // A comma, not ' · ', which separates the status bar's parts.
+  return `in ${floorText(f.inputMs)}, out ${floorText(f.outputMs)}`;
 }
 
 /** m:ss */

@@ -521,7 +521,7 @@ export class DeviceEditor {
         h(
           'table',
           { class: 'grid edit', 'aria-label': what },
-          h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, '#'), ...cols.map((c) => h('th', { scope: 'col', title: c }, LABEL[c])), h('th', { scope: 'col' }, h('span', { class: 'sr' }, 'Remove')), h('th', { scope: 'col' }, 'Problems'))),
+          h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, '#'), ...cols.map((c) => h('th', { scope: 'col', title: c }, LABEL[c])), h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'Remove')), h('th', { scope: 'col' }, 'Problems'))),
           h(
             'tbody',
             {},
@@ -584,7 +584,7 @@ export class DeviceEditor {
       h(
         'table',
         { class: 'grid edit', 'aria-label': 'Voices' },
-        h('thead', {}, h('tr', {}, ...['Voice id', 'Name', 'Note row', 'Note', 'Controls'].map((c) => h('th', { scope: 'col' }, c)), h('th', { scope: 'col' }, h('span', { class: 'sr' }, 'Remove')), h('th', { scope: 'col' }, 'Problems'))),
+        h('thead', {}, h('tr', {}, ...['Voice id', 'Name', 'Note row', 'Note', 'Controls'].map((c) => h('th', { scope: 'col' }, c)), h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'Remove')), h('th', { scope: 'col' }, 'Problems'))),
         h(
           'tbody',
           {},
@@ -643,7 +643,7 @@ export class DeviceEditor {
       h(
         'table',
         { class: 'grid edit', 'aria-label': 'Sources' },
-        h('thead', {}, h('tr', {}, ...['About', 'Detail', 'Source', 'Status'].map((c) => h('th', { scope: 'col' }, c)), h('th', { scope: 'col' }, h('span', { class: 'sr' }, 'Remove')), h('th', { scope: 'col' }, 'Problems'))),
+        h('thead', {}, h('tr', {}, ...['About', 'Detail', 'Source', 'Status'].map((c) => h('th', { scope: 'col' }, c)), h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'Remove')), h('th', { scope: 'col' }, 'Problems'))),
         h(
           'tbody',
           {},

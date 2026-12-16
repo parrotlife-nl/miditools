@@ -1,5 +1,6 @@
 /**
- * Timing: the page. Top bar (setup, ports, precision, export), test list, run panel and report card (Timing §5); the
+ * Timing: the page, in the shared app shell. Tool bar (setup, ports, export), test list, run panel and report card
+ * (Timing §5), and the precision floor in the status bar; the
  * centre also shows the run list with storage, and compare. Runners do the measuring (src/runners); this file wires
  * ports, settings, storage and files to them and draws the states.
  */
@@ -29,7 +30,7 @@ import {
   type SetupFloor,
   type TimerClock,
 } from '@miditools/core';
-import { h, select } from '@miditools/ui';
+import { h, mountAppShell, mountStorageView, select, type AppShell, type StorageView } from '@miditools/ui';
 import { plannedDuration, RUNNERS } from './runners/index';
 import type { Progress, RunHandle } from './runners/api';
 import { createSimulatedRig, SIMULATED_PORT_NAMES, type SimulatedRig } from './sim/rig';
@@ -41,7 +42,7 @@ import { Chart } from './ui/chart';
 import { clockTime, count, durationText, floorBadge, floorText, ms, testInfo, TESTS, VERDICT_WORDS } from './ui/format';
 import { canCompare, compareView, LETTERS, runLabels } from './ui/compare';
 import { reportCard } from './ui/report';
-import { compareProblem, runsView, type RunEntry, type StorageInfo } from './ui/runs';
+import { compareProblem, runsView, type RunEntry } from './ui/runs';
 import { DEVICE_HINTS, DEVICE_HINTS_NOTE, HIDDEN_STATE, PORT_STATES, RUN_STATES, type PortProblem, type StateMessage } from './ui/states';
 import { wiringDiagram } from './ui/wiring';
 import { DeviceHints, type DeviceHint } from './hints';
@@ -94,7 +95,11 @@ function needs(test: TestId, s: TestSettings): { input: boolean; output: boolean
 const isBusyError = (e: unknown) => e instanceof Error && (e.name === 'InvalidAccessError' || /busy|in use|already open|InvalidAccess/i.test(e.message));
 
 export class App {
-  private els!: { top: HTMLElement; tests: HTMLElement; panel: HTMLElement; report: HTMLElement; status: HTMLElement };
+  /** The frame: tool bar (setup, ports, Export), Tests (left), the chosen test (main), Report (right), status bar. */
+  shell!: AppShell;
+  private els!: { top: HTMLElement; tests: HTMLElement; panel: HTMLElement; report: HTMLElement };
+  /** The status-bar message last handed to the shell, so a redraw does not announce it again. */
+  private said = '';
 
   setups: Setup[] = [];
   setup!: Setup;
@@ -151,7 +156,9 @@ export class App {
   private picked = new Set<string>();
   private confirming: string | null = null;
   private olderThanDays = 30;
-  private storageInfo: StorageInfo = {};
+  /** The shared storage view (space used, delete all runs), mounted once so its inline confirmation survives redraws. */
+  private storageEl = h('div', { class: 'storage-shared' });
+  private storageView: StorageView | null = null;
   /** Counts local changes to the current setup, so a reload that read the list before one can tell it is stale. */
   private setupEdits = 0;
   /** Setup saves of this page still on their way to storage. */
@@ -185,14 +192,15 @@ export class App {
   }
 
   async init(root: HTMLElement): Promise<void> {
-    this.els = {
-      top: h('header', { id: 'top', class: 'top' }),
-      tests: h('nav', { id: 'tests', 'aria-label': 'Tests' }),
-      panel: h('main', { id: 'panel' }),
-      report: h('aside', { id: 'report', 'aria-label': 'Report' }),
-      status: h('footer', { id: 'status' }),
-    };
-    root.append(h('div', { id: 'app' }, this.els.top, this.els.tests, this.els.panel, this.els.report, this.els.status));
+    this.shell = mountAppShell(root, {
+      tool: 'timing',
+      main: { name: 'Test', id: 'panel' },
+      toolbar: true,
+      left: { title: 'Tests', id: 'tests' },
+      // A results panel with charts (ui-conventions §2.4).
+      right: { title: 'Report', id: 'report', wide: true },
+    });
+    this.els = { top: this.shell.toolbar!, tests: this.shell.left!, panel: this.shell.main, report: this.shell.right! };
 
     await this.loadStore();
     this.render();
@@ -214,7 +222,13 @@ export class App {
         this.running.live.hidden.replaceChildren(this.stateBox(HIDDEN_STATE, 'warn'));
       }
     });
-    window.addEventListener('resize', () => this.redrawCharts());
+    // Charts are drawn to their column's width, which changes without a window resize too (a panel hidden or shown,
+    // the narrow layout's tabs). jsdom, in unit tests, has no ResizeObserver.
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => this.redrawCharts());
+      ro.observe(this.shell.main);
+      ro.observe(this.els.report);
+    }
     // Printing: the report card or the comparison on white, without the frame (print stylesheet in app.css).
     window.addEventListener('beforeprint', () => {
       document.documentElement.dataset.print = this.view === 'compare' ? 'compare' : 'report';
@@ -437,18 +451,7 @@ export class App {
           ? null
           : h('button', { id: 'use-midi', class: 'btn', type: 'button', disabled: this.midiStatus === 'requesting', onclick: () => void this.useMidi() }, this.midiStatus === 'requesting' ? 'Asking…' : 'Use MIDI devices');
 
-    const f = this.setup.floor ?? this.floor;
-    const badge = h(
-      'span',
-      { id: 'precision', class: 'badge num', title: this.setup.floor ? 'Precision floor from this setup’s self-test' : 'Timestamp resolution of this browser; run the self-test for the full result' },
-      h('span', { class: 'lbl' }, 'Precision '),
-      floorBadge(f),
-    );
-
     this.els.top.replaceChildren(
-      h('a', { class: 'brand', href: '/' }, 'Miditools'),
-      h('h1', { class: 'tool' }, 'Timing'),
-      h('div', { class: 'sep' }),
       h('div', { class: 'field' }, h('label', { for: 'setup-pick' }, 'Setup'), setupSel, name, h('button', { id: 'setup-new', class: 'btn', type: 'button', disabled: !!this.running, onclick: () => void this.createSetup() }, 'New')),
       h('div', { class: 'sep' }),
       this.portSelect('port-in', 'input', this.inputs, need.inputB ? 'Input A' : 'Input'),
@@ -456,12 +459,25 @@ export class App {
       this.portSelect('port-out', 'output', this.outputs, 'Output'),
       midiBtn ?? '',
       h('div', { class: 'spacer' }),
-      badge,
       this.exportMenu(),
     );
+    this.renderFacts();
   }
 
-  /** Export in the top bar (Timing §5): what the centre or report card shows, plus import. */
+  /** The precision floor, as a fact at the right of the status bar (ui-conventions §2.6). */
+  private renderFacts(): void {
+    const f = this.setup.floor ?? this.floor;
+    this.shell.setFacts([
+      h(
+        'span',
+        { id: 'precision', title: this.setup.floor ? 'Precision floor from this setup’s self-test' : 'Timestamp resolution of this browser; run the self-test for the full result' },
+        'Floor ',
+        h('span', { class: 'num' }, floorBadge(f)),
+      ),
+    ]);
+  }
+
+  /** Export in the tool bar (Timing §5): what the centre or report card shows, plus import. */
   private exportMenu(): HTMLElement {
     const cmp = this.view === 'compare' && this.compared.length > 0;
     const run = this.reported;
@@ -647,26 +663,29 @@ export class App {
     this.entries = out;
   }
 
-  private async measureStorage(): Promise<void> {
-    const info: StorageInfo = {};
-    try {
-      const est = await navigator.storage?.estimate?.();
-      if (est) {
-        info.usage = est.usage;
-        info.quota = est.quota;
-      }
-    } catch {
-      // Not reported in this browser; the view says so.
-    }
-    if (!this.storageOff) {
-      try {
-        info.records = await store.recordBytes();
-      } catch {
-        info.records = undefined;
-      }
-    }
-    this.storageInfo = info;
-    if (this.view === 'runs') this.keepFocus(() => this.renderPanel());
+  /** The shared storage view, or null while nothing is saved here (its own line says so then). */
+  private sharedStorage(): HTMLElement | null {
+    if (this.storageOff) return null;
+    this.storageView ??= mountStorageView(this.storageEl, { ns: 'timing', onDeleted: () => void this.allRunsDeleted() });
+    return this.storageEl;
+  }
+
+  private measureStorage(): void {
+    void this.storageView?.refresh();
+  }
+
+  /** After the storage view deleted every Timing run: nothing shown may point at one any more. */
+  private async allRunsDeleted(): Promise<void> {
+    this.runIndex = [];
+    this.runCache.clear();
+    this.picked.clear();
+    this.shown = null;
+    this.compared = [];
+    this.confirming = null;
+    this.flash = null;
+    this.message = 'Deleted your Timing runs';
+    await this.loadEntries();
+    this.render();
   }
 
   /** Opens the run list, optionally filtered and with runs picked (Compare on a report card). */
@@ -682,8 +701,10 @@ export class App {
     this.renderTests();
     this.renderTop();
     this.renderPanel();
+    // Coming back from compare: the report panel shows its card again.
+    void this.renderReport();
     document.getElementById('runs-scope')?.focus();
-    void this.measureStorage();
+    this.measureStorage();
   }
 
   async compareRuns(ids: readonly string[]): Promise<void> {
@@ -736,7 +757,7 @@ export class App {
     this.message = `Deleted ${ids.length} run${ids.length === 1 ? '' : 's'}`;
     await this.loadEntries();
     this.render();
-    void this.measureStorage();
+    this.measureStorage();
   }
 
   private renderRuns(): HTMLElement {
@@ -748,8 +769,7 @@ export class App {
       selected: this.picked,
       confirming: this.confirming,
       olderThanDays: this.olderThanDays,
-      storage: this.storageInfo,
-      storageOff: this.storageOff,
+      storage: this.sharedStorage(),
     };
     const rerender = () => this.keepFocus(() => this.renderPanel());
     return runsView(state, {
@@ -881,7 +901,6 @@ export class App {
   renderTests(): void {
     const last = store.lastPerTest(this.runIndex);
     this.els.tests.replaceChildren(
-      h('h2', { class: 'sr-only' }, 'Tests'),
       h(
         'ul',
         { class: 'testlist' },
@@ -977,10 +996,6 @@ export class App {
 
   renderPanel(): void {
     if (this.running) return; // the live view updates itself
-    // Compare holds its own numbers per run; the report card of an earlier run beside or below it would read as part of the comparison.
-    const comparing = this.view === 'compare' && this.compared.length > 0;
-    this.els.report.hidden = comparing;
-    this.els.panel.classList.toggle('wide', comparing);
     const top: HTMLElement[] = [];
     if (this.notice) top.push(h('div', { class: 'notice', role: 'note' }, this.notice));
     if (this.flash) top.push(h('div', { class: `notice${this.flash.warn ? ' warn' : ''}`, role: 'status', id: 'flash' }, this.flash.text));
@@ -1159,6 +1174,8 @@ export class App {
   // ---------------------------------------------------------------- running
 
   private onKey(e: KeyboardEvent): void {
+    // The shell's own keys (the tool menu, the panel tabs) are done once it has prevented the default.
+    if (e.defaultPrevented) return;
     if (e.key !== ' ' || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target as HTMLElement | null;
     // Space keeps its own meaning in fields and on buttons (it presses the focused button).
@@ -1380,10 +1397,17 @@ export class App {
     this.reported = run;
     // The export menu depends on what the report card shows; only it is replaced, so focus elsewhere stays.
     this.els.top.querySelector('#export-menu')?.replaceWith(this.exportMenu());
+    // Compare holds its own numbers per run; the report card of an earlier run beside it would read as part of the
+    // comparison.
+    if (this.view === 'compare' && this.compared.length > 0) {
+      this.reportChart = null;
+      this.els.report.replaceChildren(h('p', { class: 'dim', id: 'report-comparing' }, 'The comparison has its own numbers, in the middle. The report card comes back when you leave it.'));
+      return;
+    }
     if (!run) {
       this.reportChart = null;
       this.els.report.replaceChildren(
-        h('section', { class: 'report empty', 'aria-label': 'Report card' }, h('h2', {}, 'Report'), h('p', { class: 'dim' }, `No ${testInfo(this.test).name.toLowerCase()} run for this setup yet. The report card appears here after a run.`)),
+        h('section', { class: 'report empty', 'aria-label': 'Report card' }, h('p', { class: 'dim' }, `No ${testInfo(this.test).name.toLowerCase()} run for this setup yet. The report card appears here after a run.`)),
       );
       return;
     }
@@ -1409,12 +1433,12 @@ export class App {
   }
 
   renderStatus(): void {
-    this.els.status.replaceChildren(
-      h('a', { href: '/' }, 'Miditools'),
-      h('span', { class: 'msg' }, this.message),
-      h('span', { class: 'spacer' }),
-      h('span', {}, this.hwInputs.length ? `${this.hwInputs.length} MIDI input${this.hwInputs.length > 1 ? 's' : ''}` : 'Simulated ports available'),
-      h('span', {}, h('kbd', {}, 'Space'), ' start / stop'),
-    );
+    const n = this.hwInputs.length;
+    this.shell.setContext([n ? [{ num: String(n) }, ` MIDI input${n > 1 ? 's' : ''}`] : 'Simulated ports available']);
+    if (this.message !== this.said) {
+      this.said = this.message;
+      this.shell.say(this.message);
+    }
+    this.shell.setKeys([['Space', this.running ? 'stop' : 'start']]);
   }
 }

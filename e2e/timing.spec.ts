@@ -7,8 +7,8 @@ test('the start page links to Timing', async ({ page }) => {
   await page.getByRole('link', { name: 'Timing' }).click();
   await expect(page).toHaveURL(/\/timing\/$/);
   await expect(page).toHaveTitle('Timing · Miditools');
-  // Timing links back to the start page.
-  await page.locator('#status').getByRole('link', { name: 'Miditools' }).click();
+  // Timing links back to the start page from the shared app bar.
+  await page.getByRole('banner').getByRole('link', { name: 'Miditools', exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
 });
 
@@ -72,7 +72,7 @@ test('self-test and clock stability on simulated ports', async ({ page }) => {
   await page.locator('#setup-description').fill('Scarlett 18i8, 1 m DIN cables, no hub');
   await page.locator('#setup-description').blur();
   // The save is async: reload only once it is done, or the reload can win the race.
-  await expect(page.locator('#status')).toContainText('Saved the description');
+  await expect(page.locator('#status-message')).toContainText('Saved the description');
 
   // Runs are kept per setup: after a reload the last verdict is still there.
   await page.reload();
@@ -134,10 +134,11 @@ test('round trips on two setups: compare and export the comparison', async ({ pa
   await expect(compare.locator('.compare-line')).toContainText(/Through the hub|My setup/);
   await expect(compare.locator('table.compare-table thead')).toContainText('A · My setup');
   await expect(compare.locator('table.compare-table thead')).toContainText('B · Through the hub');
-  // Compare stands alone: no report card of an earlier run next to or below it.
-  await expect(page.locator('#report')).toBeHidden();
+  // Compare stands alone: no report card of an earlier run beside it; the report panel says why.
+  await expect(page.locator('#report').getByRole('region', { name: 'Report card' })).toHaveCount(0);
+  await expect(page.locator('#report')).toContainText('The comparison has its own numbers');
 
-  // Export the comparison from the top bar.
+  // Export the comparison from the tool bar.
   await page.locator('#export-menu summary').click();
   const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#export-mtrun').click()]);
   expect(file.suggestedFilename()).toMatch(/^Timing Round-trip latency compare 2 runs .*\.mtrun$/);
@@ -150,6 +151,11 @@ test('round trips on two setups: compare and export the comparison', async ({ pa
   await expect(page.locator('#flash')).toContainText('Imported 2 runs (all already here)');
   await expect(compare.locator('table.compare-table thead')).toContainText('A · My setup');
   await expect(compare.locator('table.compare-table thead')).toContainText('B · Through the hub');
+
+  // Back to the runs: the report panel shows the setup's report card again, not the comparison's note.
+  await compare.getByRole('button', { name: 'Back to runs' }).click();
+  await expect(page.locator('#report').getByRole('region', { name: 'Report card' })).toContainText('Round-trip latency');
+  await expect(page.locator('#report')).not.toContainText('The comparison has its own numbers');
   expect(errors).toEqual([]);
 });
 
@@ -185,12 +191,12 @@ function pingRun(id: string, setupId: string, setupName: string, n: number) {
 const CREATED = '2026-12-15T10:00:00.000Z';
 
 // Import on a file built here, so it does not wait for live runs (each a few seconds on a loaded machine).
-test('a comparison imports, opens, and imports again after a delete without duplicates', async ({ page }) => {
+test('a comparison imports, opens, and imports again after a delete without duplicates; the storage view deletes all', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/timing/?simspeed=20');
-  // The page finishes starting (stored setups loaded, top bar drawn again) before the file input is used: a file set
-  // on the first top bar's input would be lost when it is replaced.
+  // The page finishes starting (stored setups loaded, tool bar drawn again) before the file input is used: a file set
+  // on the first tool bar's input would be lost when it is replaced.
   await expect(page.locator('#precision')).toContainText('±');
   const rows = page.locator('.runs-table tbody tr');
   const compare = page.getByRole('region', { name: 'Compare' });
@@ -221,7 +227,19 @@ test('a comparison imports, opens, and imports again after a delete without dupl
   await page.locator('#nav-runs').click();
   await page.locator('#runs-scope').selectOption('all');
   await expect(rows).toHaveCount(2);
-  await expect(page.getByRole('region', { name: 'Storage' })).toContainText('in 2 runs');
+
+  // The shared storage view (Core's wording) deletes all of Timing's runs after asking once more; Timing's own list
+  // and status bar follow.
+  const storage = page.getByRole('region', { name: 'Storage' });
+  await expect(storage).toContainText('Delete runs older than');
+  await storage.getByRole('button', { name: /Delete .*Timing/ }).click();
+  // It asks first: Keep takes focus and nothing is gone yet.
+  await expect(storage.getByRole('button', { name: /Keep .*Timing/ })).toBeFocused();
+  await expect(rows).toHaveCount(2);
+  await storage.getByRole('button', { name: /Delete .*Timing.* now/ }).click();
+  await expect(rows).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Runs' })).toContainText('No runs yet.');
+  await expect(page.locator('#status-message')).toContainText('Deleted your Timing runs');
   expect(errors).toEqual([]);
 });
 
@@ -229,8 +247,8 @@ test('a long imported run is analysed in the worker; another format version is r
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/timing/?simspeed=20');
-  // The page finishes starting (stored setups loaded, top bar drawn again) before the file input is used: a file set
-  // on the first top bar's input would be lost when it is replaced.
+  // The page finishes starting (stored setups loaded, tool bar drawn again) before the file input is used: a file set
+  // on the first tool bar's input would be lost when it is replaced.
   await expect(page.locator('#precision')).toContainText('±');
   const rows = page.locator('.runs-table tbody tr');
 
@@ -253,5 +271,74 @@ test('a long imported run is analysed in the worker; another format version is r
   // A file that is not an .mtrun is refused with a clear message.
   await page.locator('#import-file').setInputFiles({ name: 'other.mtrun', mimeType: 'application/json', buffer: Buffer.from('{"app":"miditools","kind":"timing-run","schemaVersion":9}') });
   await expect(page.locator('#flash')).toContainText('format version 9');
+  expect(errors).toEqual([]);
+});
+
+type ShellHook = {
+  status(): { text: string; error: boolean };
+  collapsed(side: 'left' | 'right'): boolean;
+  setCollapsed(side: 'left' | 'right', collapsed: boolean): void;
+};
+// The shell's supported test hook (packages/ui README, App shell, Tests), reached through Timing's window.miditools.
+type WithShell = { miditools: { shell: { test: ShellHook } } };
+
+test('Timing sits in the shared shell: tool switcher, [ and ] panels, Space still runs, status and floor', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/timing/?simspeed=20');
+  await expect(page.locator('#precision')).toContainText('±');
+  // App bar: Miditools / Timing, the switcher a menu that lists Timing as the current tool.
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Miditools', exact: true })).toHaveAttribute('href', '/');
+  const switcher = page.getByRole('button', { name: 'Timing', exact: true });
+  await switcher.click();
+  await expect(page.getByRole('menu', { name: 'Miditools tools' }).locator('[aria-current="page"]')).toContainText('Timing');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu', { name: 'Miditools tools' })).toBeHidden();
+
+  // The panels are Tests (left) and Report (right), with their headings; [ and ] hide them.
+  await expect(page.locator('#tests').getByRole('heading', { name: 'Tests', exact: true })).toBeVisible();
+  await expect(page.locator('#report').getByRole('heading', { name: 'Report', exact: true })).toBeVisible();
+  await page.locator('#panel').focus();
+  await page.keyboard.press('[');
+  await page.keyboard.press(']');
+  expect(await page.evaluate(() => {
+    const t = (window as unknown as WithShell).miditools.shell.test;
+    return [t.collapsed('left'), t.collapsed('right')];
+  })).toEqual([true, true]);
+  await page.keyboard.press('[');
+  await page.keyboard.press(']');
+  await expect(page.getByRole('button', { name: /Self-test/ })).toBeVisible();
+
+  // Space on the page still starts the run, and the status bar says what happened.
+  await page.getByRole('button', { name: 'Try the demo loopback' }).click();
+  await page.locator('#panel').focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('region', { name: 'Report card' }).locator('.verdict-word')).toContainText('±', { timeout: 45_000 });
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.status()))
+    .toEqual({ text: 'Self-test finished', error: false });
+
+  // A chart follows its column's width when that changes without a window resize: here the narrow layout's tab.
+  const chartFits = () =>
+    page.evaluate(() => {
+      const c = document.querySelector<HTMLCanvasElement>('#report canvas');
+      return !!c && c.clientWidth > 0 && c.width === Math.round(c.clientWidth * (window.devicePixelRatio || 1));
+    });
+  await expect.poll(chartFits).toBe(true);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.getByRole('tab', { name: 'Report' }).click();
+  await expect.poll(chartFits).toBe(true);
+
+  // Printing the report card works from any tab and with the report panel collapsed: only the card is printed.
+  await page.getByRole('tab', { name: 'Test', exact: true }).click();
+  await page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.setCollapsed('right', true));
+  await page.emulateMedia({ media: 'print' });
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+  await expect(page.getByRole('region', { name: 'Report card' })).toBeVisible();
+  await expect(page.locator('#panel')).toBeHidden();
+  await expect(page.locator('#tests')).toBeHidden();
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await page.emulateMedia({ media: 'screen' });
   expect(errors).toEqual([]);
 });

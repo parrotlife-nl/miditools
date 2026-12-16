@@ -462,6 +462,45 @@ test('save the session as a project, reload, open it: the markers and the layout
   await expect(readout(page, 'chord')).not.toHaveText('–');
 });
 
+test('below 1100px the roll draws a file opened while the Card library tab was in front', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  // Count the roll's draws: each one starts by filling its background.
+  await page.addInitScript(() => {
+    const w = window as unknown as { rollDraws: number };
+    w.rollDraws = 0;
+    const fill = CanvasRenderingContext2D.prototype.fillRect;
+    CanvasRenderingContext2D.prototype.fillRect = function (this: CanvasRenderingContext2D, ...a: Parameters<typeof fill>) {
+      if (this.canvas.id === 'roll' && a[0] === 0 && a[1] === 0) w.rollDraws++;
+      return fill.apply(this, a);
+    };
+  });
+  await page.goto('/analyzer/');
+  const tabs = page.getByRole('tablist', { name: 'Panels' });
+  await tabs.getByRole('tab', { name: 'Card library' }).click();
+  await page.locator('input[type=file]').setInputFiles({ name: 'progression.mid', mimeType: 'audio/midi', buffer: Buffer.from(progression()) });
+  await expect(page.locator('#status-message')).toContainText('Opened progression.mid');
+  await page.evaluate(() => ((window as unknown as { rollDraws: number }).rollDraws = 0));
+  await tabs.getByRole('tab', { name: 'Dashboard' }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { rollDraws: number }).rollDraws)).toBeGreaterThan(0);
+});
+
+test('removing the last card from the keyboard opens the collapsed Card library and focuses it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/analyzer/');
+  await page.getByRole('complementary', { name: 'Card library' }).getByRole('button', { name: 'Live', exact: true }).click();
+  await expect(page.locator('.card')).toHaveCount(3);
+  await page.locator('body').click({ position: { x: 5, y: 400 } });
+  await page.keyboard.press(']');
+  await expect(page.locator('#library')).toHaveAttribute('data-collapsed', '');
+  for (const title of ['Tempo', 'Key', 'Chord now']) {
+    await page.getByRole('button', { name: `Remove ${title}` }).focus();
+    await page.keyboard.press('Enter');
+  }
+  await expect(page.locator('.card')).toHaveCount(0);
+  await expect(page.locator('#library')).not.toHaveAttribute('data-collapsed');
+  expect(await page.evaluate(() => !!document.activeElement?.closest('#library'))).toBe(true);
+});
+
 type ShellHook = { status(): { text: string; error: boolean }; collapsed(side: 'left' | 'right'): boolean };
 // The shell's supported test hook (packages/ui README, App shell, Tests), reached through the Analyzer's window.miditools.
 type WithShell = { miditools: { shell: { test: ShellHook } } };
