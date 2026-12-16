@@ -222,10 +222,11 @@ test('a comparison imports, opens, and imports again after a delete without dupl
   // and status bar follow.
   const storage = page.getByRole('region', { name: 'Storage' });
   await expect(storage).toContainText('Delete runs older than');
-  const deleteAll = storage.getByRole('button', { name: /Delete .*Timing/ });
-  await deleteAll.click();
+  await storage.getByRole('button', { name: /Delete .*Timing/ }).click();
+  // It asks first: Keep takes focus and nothing is gone yet.
+  await expect(storage.getByRole('button', { name: /Keep .*Timing/ })).toBeFocused();
   await expect(rows).toHaveCount(2);
-  await deleteAll.click();
+  await storage.getByRole('button', { name: /Delete .*Timing.* now/ }).click();
   await expect(rows).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Runs' })).toContainText('No runs yet.');
   await expect(page.locator('#status')).toContainText('Deleted your Timing runs');
