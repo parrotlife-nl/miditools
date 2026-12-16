@@ -67,6 +67,9 @@ test('a take of scale-late through the simulated player gives the fixture’s sc
   // The overview strip has one bar per bar of the piece, coloured after the take.
   await expect(page.locator('.ov-bar.judged')).toHaveCount(2);
   await expect(page.locator('.ov-bar').first()).toHaveAttribute('aria-label', 'Bar 1: 70');
+  // No text under 12px (ui-conventions §4): the strip's bar numbers and the legend's miss mark.
+  await expect(page.locator('.ov-num').first()).toHaveCSS('font-size', '12px');
+  expect(await page.locator('.lg-missed').first().evaluate((e) => getComputedStyle(e, '::after').fontSize)).toBe('12px');
 
   // Strictness re-judges the same take: at Relaxed (×1.5) 30 ms is On (≤ 30), so the score is 100.
   await page.getByLabel('Strictness').selectOption('relaxed');

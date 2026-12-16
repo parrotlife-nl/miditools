@@ -157,10 +157,12 @@ describe('notes before the first bar', () => {
 
 test('the replay starts at the take’s first note, not at 0', () => {
   // A note 5000–5100 ms into the take: the canvas starts 100 ms before it and ends 120 ms (an expected note's width)
-  // after its start or at its end, whichever is later: 4900…5220 ms is 320 ms, 48 px, plus the 56 px labels and 24 px.
+  // after its start or at its end, whichever is later: 4900…5220 ms is 320 ms, 48 px, plus the 64 px labels and 24 px.
+  // Height: the 18 px bar ruler, one 14 px row (rows fit a 12 px label) and 4 px.
   const s = replaySize({ notes: [], extras: [], played: [{ key: 60, velocity: 100, t: 5000, end: 5100 }], bars: [{ bar: 1, tick: 0, ms: 0, count: 4, unit: 4 }], nameOf: String });
   expect(s.t0).toBe(4900);
-  expect(s.width).toBe(128);
+  expect(s.width).toBe(136);
+  expect(s.height).toBe(36);
 });
 
 describe('the tap test refuses what it can’t trust', () => {

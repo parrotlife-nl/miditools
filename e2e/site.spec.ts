@@ -16,7 +16,7 @@ test('the start page links to Analyzer', async ({ page }) => {
   await page.getByRole('link', { name: 'Analyzer' }).click();
   await expect(page).toHaveURL(/\/analyzer\/$/);
   await expect(page).toHaveTitle('Analyzer · Miditools');
-  await page.locator('#status').getByRole('link', { name: 'Miditools' }).click();
+  await page.getByRole('banner').getByRole('link', { name: 'Miditools', exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
 });
 
