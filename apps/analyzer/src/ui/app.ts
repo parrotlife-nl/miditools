@@ -64,12 +64,6 @@ const ROLL_NOTES = 4000;
 /** Largest project file opened; a dense 60-minute take is a few tens of MB as JSON. */
 const PROJECT_MAX_BYTES = 100e6;
 
-function deniedHelp(error: string): string {
-  if (/site permission add-on/i.test(error))
-    return 'Firefox found no MIDI device, so it did not offer access. Connect and switch on your device, quit Firefox completely, start it again and try again. Or use Chrome or Edge.';
-  return 'Allow MIDI devices for this site: click the icon left of the address bar, then press Use MIDI devices again. In Firefox, the add-on asks first.';
-}
-
 export class App {
   inputs = new Inputs();
   analysis: Analysis = createAnalysis();
@@ -379,7 +373,7 @@ export class App {
         );
       else if (st === 'unsupported') list.append(h('p', { class: 'lbl' }, 'This browser has no Web MIDI; only the demo sequencer is offered.'));
       else if (st === 'denied')
-        list.append(h('p', { class: 'lbl' }, h('strong', { class: 'warnword' }, 'MIDI access was refused')), h('p', { class: 'lbl' }, deniedHelp(this.inputs.error)), ask('Ask again'));
+        list.append(h('p', { class: 'lbl' }, h('strong', { class: 'warnword' }, 'MIDI access was refused')), h('p', { class: 'lbl' }, this.refused().text), ask('Ask again'));
       if (focused) ((focused.id && list.querySelector<HTMLElement>(`#${CSS.escape(focused.id)}`)) || list.querySelector<HTMLElement>('button') || list.querySelector<HTMLElement>('input') || b.inputsSummary).focus();
     }
     const selected = ports.filter((p) => p.selected);
@@ -452,12 +446,19 @@ export class App {
   /** When each showing state began: the newest one is the notice (ui-conventions §3.7, one notice at a time). */
   private noticeSince = new Map<string, number>();
   private noticeSeq = 0;
+  /** States whose notice the user dismissed: it stays away until the state ends, whatever shows meanwhile. */
+  private dismissedNotices = new Set<string>();
 
   private startButtons(): StateButton[] {
     return [
       { label: 'Try the demo sequencer', onClick: () => void this.tryDemo() },
       { label: 'Open a MIDI file…', onClick: () => this.el.file.click() },
     ];
+  }
+
+  /** The shared refusal (ui-conventions §3.2): the notice and, until the MIDI popover, the Inputs list. */
+  private refused(): Notice {
+    return refusedNotice({ error: this.inputs.error, request: () => this.inputs.request().then((s) => (this.renderBar(), s)) });
   }
 
   /** The states the work goes on through, in the order they win when they begin together (last wins). */
@@ -477,7 +478,7 @@ export class App {
         },
       });
     // The Inputs list says it too; the notice keeps the refusal in view once the list is closed.
-    if (st === 'denied') out.push(refusedNotice({ error: this.inputs.error, request: () => this.inputs.request().then((s) => (this.renderBar(), s)) }));
+    if (st === 'denied') out.push(this.refused());
     if (this.fileWithoutNotes()) out.push(noNotesNotice(this.file!.name));
     const v = this.viewing;
     if (v)
@@ -488,8 +489,9 @@ export class App {
         text: `${v.note ? `“${v.note}”. ` : ''}The dashboard shows the analysis as it was at this marker.`,
         actions: [{ label: 'Back to live', onClick: () => this.closeMarker() }],
       });
-    const gone = this.inputs.unplugged()[0];
-    if (gone) out.push(unpluggedNotice(gone.name, 'The other inputs keep running; it rejoins when you plug it back in.'));
+    // One state per port: a second unplugged input is news of its own.
+    for (const gone of this.inputs.unplugged())
+      out.push({ ...unpluggedNotice(gone.name, 'The other inputs keep running; it rejoins when you plug it back in.'), id: `unplugged:${gone.name}` });
     if (this.transport === 'recording' && now - Math.max(this.lastMessage, this.startedAt) > SILENCE_MS) out.push(nothingComingInNotice());
     const source = this.snap.clock.port ?? [...this.lastClock.keys()][0] ?? null;
     if (this.clockLost(source)) {
@@ -501,17 +503,27 @@ export class App {
 
   private renderNotice() {
     const bar = noticeBar(this.shell.notice);
-    const active = this.activeNotices();
+    const active = this.activeNotices().map((n) => ({
+      ...n,
+      onDismiss: () => {
+        this.dismissedNotices.add(n.id);
+        n.onDismiss?.();
+        this.renderNotice();
+      },
+    }));
     for (const id of [...this.noticeSince.keys()]) {
       if (active.some((n) => n.id === id)) continue;
       this.noticeSince.delete(id);
+      this.dismissedNotices.delete(id);
       // The state ended: its notice goes, and a later return of it is news again even if it was dismissed.
       bar.clear(id);
       if (id === 'clock-lost' && this.transport === 'recording') this.flash('Clock back.');
     }
     for (const n of active) if (!this.noticeSince.has(n.id)) this.noticeSince.set(n.id, ++this.noticeSeq);
-    const newest = active.reduce<Notice | null>((a, n) => (!a || this.noticeSince.get(n.id)! > this.noticeSince.get(a.id)! ? n : a), null);
-    // A notice the user dismissed stays away while it is the newest; an older one shows again only once it ends.
+    // The newest state the user has not dismissed; dismissing it shows the one before, if that still holds.
+    const newest = active
+      .filter((n) => !this.dismissedNotices.has(n.id))
+      .reduce<Notice | null>((a, n) => (!a || this.noticeSince.get(n.id)! > this.noticeSince.get(a.id)! ? n : a), null);
     if (newest) bar.show(newest);
     this.renderStartCard();
   }

@@ -2,7 +2,10 @@
 /** The start card and the notices, as the App derives them from its state (ui-conventions §3.7, §3.8). */
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { writeMidiFile } from '@miditools/core';
-import { mountAppShell, noMidiDevicesCard, noticeBar, type AppShell, type StateCard } from '@miditools/ui';
+import { mountAppShell, noMidiDevicesCard, noticeBar, refusedNotice, type AppShell, type StateCard } from '@miditools/ui';
+
+// The refusal's id is packages/ui's; the unplugged ids are the Analyzer's own, one per port.
+const REFUSED = refusedNotice({ error: '', request: async () => 'idle' }).id;
 
 type TestApp = {
   shell: AppShell;
@@ -85,18 +88,18 @@ test('one notice: the newest state wins, an ended one gives way to the one befor
   const bar = noticeBar(a.shell.notice);
   midi(a, 'denied');
   a.renderBar();
-  expect(bar.current()).toBe('midi-refused');
+  expect(bar.current()).toBe(REFUSED);
   expect(bar.test.read()!.actions).toEqual(['Ask again']);
 
   midi(a, 'denied', [{ name: 'MicroFreak' }]);
   a.renderBar();
-  expect(bar.current()).toBe('unplugged');
+  expect(bar.current()).toBe('unplugged:MicroFreak');
   expect(bar.test.read()!.text).toBe('The other inputs keep running; it rejoins when you plug it back in.');
   expect(a.shell.notice.querySelectorAll('.mt-notice')).toHaveLength(1);
 
   midi(a, 'denied');
   a.renderBar();
-  expect(bar.current()).toBe('midi-refused');
+  expect(bar.current()).toBe(REFUSED);
 
   bar.test.dismiss();
   a.renderBar();
@@ -106,7 +109,37 @@ test('one notice: the newest state wins, an ended one gives way to the one befor
   a.renderBar();
   midi(a, 'denied');
   a.renderBar();
-  expect(bar.current()).toBe('midi-refused');
+  expect(bar.current()).toBe(REFUSED);
+});
+
+test('a second unplugged input is announced too; dismissing the newest shows the one before', async () => {
+  const a = await app();
+  const bar = noticeBar(a.shell.notice);
+  midi(a, 'ready', [{ name: 'MicroFreak' }]);
+  a.renderBar();
+  expect(bar.current()).toBe('unplugged:MicroFreak');
+  midi(a, 'ready', [{ name: 'MicroFreak' }, { name: 'Digitone' }]);
+  a.renderBar();
+  expect(bar.current()).toBe('unplugged:Digitone');
+  bar.test.dismiss();
+  a.renderBar();
+  expect(bar.current()).toBe('unplugged:MicroFreak');
+});
+
+test('a dismissed refusal stays away while it lasts, also after another notice came and went', async () => {
+  const a = await app();
+  const bar = noticeBar(a.shell.notice);
+  midi(a, 'denied');
+  a.renderBar();
+  bar.test.dismiss();
+  a.renderBar();
+  expect(bar.current()).toBeNull();
+  midi(a, 'denied', [{ name: 'MicroFreak' }]);
+  a.renderBar();
+  expect(bar.current()).toBe('unplugged:MicroFreak');
+  midi(a, 'denied');
+  a.renderBar();
+  expect(bar.current()).toBeNull();
 });
 
 test('while recording: nothing coming in, then clock lost; Clock back. goes to the status bar', async () => {
