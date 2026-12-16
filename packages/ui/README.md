@@ -142,7 +142,8 @@ chip.dispose();                      // removes the chip and its hub and documen
   silently.
 - Click, Enter or Space opens it and focuses it; Escape closes it (before the tool's own Escape) with focus back on
   the chip; a press outside or focus leaving by keyboard closes it. One popover is open at a time. Escape in a text
-  field, textarea or contenteditable inside it is the field's (ui-conventions §5.4); the next one closes it.
+  field, textarea or contenteditable inside it is the field's (ui-conventions §5.4); the next one closes it. That
+  first Escape also reaches the tool's own Escape handler, so the tool ignores keys typed in fields, as the shell does.
 - `onChange` fires on every change of the state or the ports in use, whatever caused it (a pick, `setSelection`, an
   unplug or replug, a permission answer); not on mount (read `selection()`).
 - `refusedNotice(hub)` gives the notice for a refusal while a take waited for MIDI (ui-conventions §3.7), in
