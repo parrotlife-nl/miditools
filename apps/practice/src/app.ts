@@ -149,9 +149,6 @@ export class App {
   private metronome = true;
   private sendClock = false;
   private inputId = '';
-  private inputChosen = false;
-  /** The input the page picked itself (the demo player, then the first MIDI device), not you. */
-  private autoInput = '';
   private outputId = BROWSER;
   private lookAheadS = 3;
   private latencyMs: number | null = null;
@@ -291,7 +288,6 @@ export class App {
         if (this.tapper) this.hub.remove(this.tapper.input);
         this.tapper = createTapper({ clock: this.clock, audioDelayMs, offset: offsets ? { kind: 'list', values: offsets } : 0 });
         this.hub.add(this.tapper.input);
-        this.inputChosen = true;
         this.chip.setSelection({ inputs: [this.tapper.input.id] });
         this.render();
         this.renderPanel();
@@ -378,8 +374,7 @@ export class App {
       onChange: (sel) => this.onMidiChange(sel),
     });
     this.chip.setup.append(h('p', { class: 'small dim' }, 'With no output chosen, Practice plays through the browser’s sound.'));
-    // Until you pick an input, the demo player plays; the first MIDI device takes over once MIDI is allowed.
-    this.autoInput = this.player.id;
+    // Until you pick an input, the demo player plays (§3.2: not asked yet, demo in use).
     this.chip.setSelection({ inputs: [this.player.id] });
     this.shell.root.addEventListener('dragover', (ev) => {
       if (ev.dataTransfer?.types.includes('Files')) ev.preventDefault();
@@ -1095,7 +1090,6 @@ export class App {
   private tryDemo() {
     const demo = this.demoExercise();
     if (!demo) return;
-    this.inputChosen = true;
     this.chip.setSelection({ inputs: [this.player.id] });
     this.exercisesOpening = Promise.all([this.exercisesOpening, this.openExercise(demo)]);
   }
@@ -1957,22 +1951,11 @@ export class App {
   }
 
   /**
-   * The chip's ports (ui-conventions §3.2): the input judged and the output played to. Until you pick an input, the
-   * first MIDI device takes over from the demo player once it is there; an unplugged input reads as none, and the
-   * chip picks it again when it comes back.
+   * The chip's ports (ui-conventions §3.2): the input judged and the output played to. The demo player plays until
+   * you pick an input; an unplugged input reads as none, and the chip picks it again when it comes back.
    */
   private onMidiChange(sel: MidiChipSelection) {
     const input = sel.inputs[0] ?? null;
-    if (!this.inputChosen && !sel.unplugged) {
-      const device = this.hub.inputs().find((p) => p.kind === 'hardware' && p.state === 'connected');
-      if (device && input?.id === this.autoInput) {
-        if (device.id !== input?.id) {
-          this.autoInput = device.id;
-          this.chip.setSelection({ inputs: [device.id] });
-          return;
-        }
-      } else if (input && input.id !== this.autoInput) this.inputChosen = true;
-    }
     const id = input?.id ?? '';
     // Another input chosen: the unplugged one's notice has done its work.
     if (input && id !== this.inputId && this.problem?.kind === 'unplugged') this.problem = null;
