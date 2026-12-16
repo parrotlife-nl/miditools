@@ -46,7 +46,7 @@ test('two takes give progress with two points and the line; exported, cleared an
   await page.goto(URL);
   await page.locator('#file').setInputFiles(`${FIX}/scale-late.mid`);
   await expect(page.locator('.ptitle')).toHaveText('scale-late.mid');
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
   const panel = page.getByRole('complementary', { name: 'Take' });
 
   // Take 1: every note 30 ms late (70, late); take 2: every note on time (100).

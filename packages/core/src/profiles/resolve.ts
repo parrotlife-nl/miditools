@@ -5,6 +5,7 @@
 import { parseMidiGuideControls, parseMidiGuideTriggers } from './csv';
 import { locatedSchemaProblems, ProfileError, sourcePathProblems, validateFile, type ProfileProblem } from './schema';
 import { storageRecipeProblems } from './storage';
+import { MIDITOOLS_REPOSITORY } from '../repository';
 import type { Attribution, DeviceExtension, DeviceProfile, ProfileIndex, MidiGuidePin, ProfileControl, ProfileSource, ProfileTrigger, ResolvedVoice, RowOrigin, UpstreamTodo } from './types';
 
 export const PROFILE_SCHEMA_VERSION = 1;
@@ -61,7 +62,7 @@ export const EXTENSIONS_ATTRIBUTION: Attribution = {
   work: 'Miditools device extensions',
   creator: 'Miditools contributors',
   ...BY_SA,
-  source: 'https://github.com/parrotlife-nl/miditools/tree/main/profiles',
+  source: `${MIDITOOLS_REPOSITORY.url}/tree/${MIDITOOLS_REPOSITORY.branch}/profiles`,
   changes: 'Resolved into one file per device.',
 };
 

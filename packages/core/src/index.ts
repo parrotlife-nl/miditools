@@ -36,5 +36,7 @@ export * from './verdicts/index';
 export * from './precision/index';
 // Setups: ports, devices and what was measured on them (§4.3).
 export * from './setup/index';
+// The repository, for credits and links to its files.
+export * from './repository';
 // Device profiles and the music vocabulary (foundation F4).
 export * from './profiles/index';

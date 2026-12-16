@@ -20,7 +20,7 @@ The tokens load with the package. The base rules don't, because they would resty
 - it adds `import '@miditools/ui/base.css';` next to its `@miditools/ui` import;
 - it deletes its own copies of these rules.
 
-The rules sit in `@layer mt-base`, so any rule of a tool's own wins over them, whatever its order or specificity. Inside a scroll area, give the scroll container `mt-scroll` so the focus ring draws inside, where it isn't clipped. `e2e/ui-base.spec.ts` checks the computed look against DESIGN.md.
+The rules sit in `@layer mt-base`, so any rule of a tool's own wins over them, whatever its order or specificity. One exception: `[hidden] { display: none !important }`, so the `hidden` attribute always hides, even an element a tool's own rule gives a display. `.btn` works on a link too, without an underline. Inside a scroll area, give the scroll container `mt-scroll` so the focus ring draws inside, where it isn't clipped. `e2e/ui-base.spec.ts` checks the computed look against DESIGN.md.
 
 ## App shell (`src/shell.ts`)
 
@@ -89,6 +89,88 @@ shell.dispose();                                   // removes the shell and its 
   each panel is its `id` (default `mt-shell-left` / `mt-shell-right`) with `data-collapsed` when collapsed, and its
   buttons are found by role and name (`Hide Voices`, `Show Voices`). `e2e/ui-shell.spec.ts` checks the geometry.
 - The shell has two `role="status"` regions, the notice (`#notice`) and the message (`#status-message`), so `getByRole('status')` without a name is ambiguous: use those ids.
+
+## MIDI chip and popover (`src/midichip.ts`)
+
+The MIDI chip in the app bar and the MIDI popover it opens (ui-conventions §3.2, §8.0 #2; DESIGN.md, Chip and
+Popover). It works over a `MidiHub`, shows the permission state, offers the ports the tool asks for and tells the
+tool what is in use.
+
+```ts
+import { midiChip, refusedNotice } from '@miditools/ui';
+
+const chip = midiChip(shell.midi!, hub, {
+  inputs: 'one',                     // 'one' (select), 'several' (checkboxes), 'all' (no picker), 'none' (tool's own)
+  output: true,                      // an Output select, for tools that send
+  labels: { input: 'Input for replies' },          // defaults: Input, Inputs (several), Output
+  sysexWhy: 'Librarian reads what is stored in your devices with SysEx, the messages devices use for their memory.',
+  worksWithoutMidi: 'The demo sequencer and MIDI files work here.',
+  onChange: ({ state, inputs, output, unplugged }) => listen(inputs, output),
+});
+chip.setup.append(setupSelect);      // the popover's Setup part; takes no space while empty
+chip.setSelection({ inputs: ['MicroFreak'], output: null }); // a setup's remembered ports, by name or id
+chip.setBusy(true);                  // during a run, backup or restore the pickers are disabled
+chip.selection();                    // { state, inputs, output, unplugged } now
+showNotice(shell.notice, refusedNotice(hub)); // a take was waiting for MIDI
+chip.dispose();                      // removes the chip and its hub and document listeners
+```
+
+- The chip is a `button.chip` with `aria-haspopup="dialog"` and the accessible name `MIDI: <text>`. Its text and dot
+  follow §3.2: `No MIDI device`, `● Demo sequencer` (a port in use before access is granted), `Asking for MIDI…`,
+  `● <input name>` or `● 2 inputs`, `MIDI refused` (`--accent` dot), `No Web MIDI here`, `<name> unplugged`
+  (`--accent` dot). Simulated ports show their short name (`(simulated)` dropped); with no input in use, the
+  picked output is named.
+- The state that wins is the first that holds, in §3.2's table order: unplugged, asking, refused, no Web MIDI,
+  connected (granted and a port in use), demo (not asked yet and a port in use), `No MIDI device` (also granted with
+  nothing in use). A demo in use doesn't hide a refusal; the popover still offers it and `selection()` still has it.
+- `inputs: 'all'` counts connected hardware inputs only: the simulated ports a tool always lists are offered, not in
+  use, so Librarian reads `No MIDI device` until a device is connected after the grant.
+- `setSelection` takes ids or names (Core §4.1: devices are recognised by name). A port the hub doesn't list yet stays
+  pending and is picked once it appears (after `requestIfGranted` or a grant, or when plugged in); a user's pick
+  drops what is pending.
+- The popover (`role="dialog"`, `MIDI devices`): the pickers, then the permission part, then Setup. Pickers start
+  with `Choose…` and list ports in two groups, `MIDI devices` and `Simulated (no hardware)`; a picked port that
+  is unplugged stays as `<name> (unplugged)` and is picked again by name when it comes back.
+- Permission part: `Connect your devices` with `Use MIDI devices` (`Asking…` while open); `MIDI access was refused`
+  with `Ask again` and the refused line, or Firefox's no-device line when the browser's error names its site
+  permission add-on; `Web MIDI is not available in this browser` with `worksWithoutMidi`; once granted, only the
+  no-devices line when no hardware port is connected. A SysEx hub adds `sysexWhy` and `, and asks again for SysEx`
+  (a SysEx hub without `sysexWhy` throws). The browser's error text is never shown. While asking, the button is
+  `aria-disabled` rather than `disabled`, so focus stays on it.
+- Only `Use MIDI devices` and `Ask again` call `hub.request()`. Picking a port (a simulated one included) and opening
+  the popover never ask. On mount the chip calls `hub.requestIfGranted()`, so a page granted before connects
+  silently.
+- Click, Enter or Space opens it and focuses it; Escape closes it (before the tool's own Escape) with focus back on
+  the chip; a press outside or focus leaving by keyboard closes it. One popover is open at a time. Escape in a text
+  field, textarea or contenteditable inside it is the field's (ui-conventions §5.4); the next one closes it. That
+  first Escape also reaches the tool's own Escape handler, so the tool ignores keys typed in fields, as the shell does.
+- `onChange` fires on every change of the state or the ports in use, whatever caused it (a pick, `setSelection`, an
+  unplug or replug, a permission answer); not on mount (read `selection()`).
+- `refusedNotice(hub)` gives the notice for a refusal while a take waited for MIDI (ui-conventions §3.7), in
+  a `Notice` for `showNotice`: `{ id: 'midi-refused', kind: 'problem', state: 'MIDI access was refused.', text, actions }`,
+  `text` one short line (the notice bar holds one): `Allow MIDI devices for this site with the icon left of the
+  address bar, then press Ask again.`, or for Firefox's no-device refusal `Firefox found no MIDI device: connect it,
+  restart Firefox, then press Ask again.`; `actions` one `Ask again` that calls `hub.request()`. The popover keeps
+  §3.2's full lines, ending `then press Ask again. In Firefox, the add-on asks first.`
+- Not covered from the tools' lists, because §3.2 decides otherwise: Librarian's second SysEx line (`Nothing is sent to
+  a device until you start a backup…`; §3.2 allows one line saying why); Profiles' `None` as the first option of
+  `Input for replies` (every picker starts with `Choose…`); Librarian's `● 2 devices` (the chip says `● 2 inputs`,
+  §3.2's wording).
+
+### Tests
+
+- `chip.test`: `state()`, `chipText()` (without the dot), `dot()` (`'data'`, `'accent'` or null), `panel()`
+  (`idle`, `asking`, `refused`, `refused-firefox`, `unsupported`, `no-devices`, `ready`), `heading()`, `lines()`,
+  `button()`, `isOpen()`, `open()`, `close()`, `options(direction)` (`{ group, label, picked }`), `pick(name |
+  null, direction?)` by full port name, as the user would, and `useMidi()` (presses the permission button).
+- `FakeMidiHub` is for tests only; a tool never ships it. It drives the permission answer by hand: `request()` stays `requesting` until `grant()` or
+  `refuse(error)`; `device(name, direction)` adds a hardware port (listed once granted), `add`/`remove` a simulated
+  one, `unplug`/`plugIn` a port; `requests` counts real requests, `silentRequests` the `requestIfGranted()` calls,
+  `grantedBefore = true` makes `requestIfGranted()` grant at once, `listeners` the hub's listeners. Use
+  `new FakeMidiHub({ status: 'unsupported' })` for no Web MIDI and the error
+  `SecurityError: WebMIDI requires a site permission add-on to activate` for Firefox's no-device refusal.
+- Playwright: the chip is `getByRole('button', { name: /^MIDI: / })`, the popover `getByRole('dialog', { name:
+  'MIDI devices' })`, a select `getByLabel('Input', { exact: true })`. `e2e/ui-midichip.spec.ts` checks the look.
 
 ## State card and notice bar (`src/states.ts`)
 

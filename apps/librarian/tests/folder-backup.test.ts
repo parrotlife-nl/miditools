@@ -12,6 +12,10 @@ import { checkLayout, normalise } from '../src/layout';
 import { loadBackup, saveBackup } from '../src/library';
 import { readMtlib, writeMtlib, type BackupManifest, type ManifestFile } from '../src/mtlib';
 
+/** Tests that read hundreds of MiB or tens of thousands of entries take 5–10 s alone and past vitest's 30 s default while
+ * several verifies share the machine; two minutes fits their work. */
+const LOADED = 120_000;
+
 /** SHA-256("abc"), FIPS 180-2 appendix B.1; SHA-256 of nothing, FIPS 180-4 examples. */
 const SHA_ABC = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
 const SHA_EMPTY = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
@@ -695,7 +699,7 @@ describe('review fixes: size, wording, compare, Unicode, progress', () => {
     expect([over.end, over.files.length, reads.length]).toEqual(['too-big', 0, 0]);
     expect(folderRunSummary(over)).toEqual({ title: 'This folder is too large', lines: ['This folder holds 20000 files; the Librarian keeps card backups of up to 19999 files. Pick a smaller folder, e.g. the device’s backup folder.'], save: false });
     expect([folderLimitText(many(19999)), reads.length]).toEqual([null, 0]);
-  });
+  }, LOADED);
 
   test('a folder of 300 files backs up, saves and imports again with every file', async () => {
     const reads: string[] = [];
@@ -704,7 +708,7 @@ describe('review fixes: size, wording, compare, Unicode, progress', () => {
     expect([r.end, r.files.length, reads.length]).toEqual(['finished', 300, 300]);
     const back = await readMtlib(await writeMtlib(makeFolderBackup({ created: '2026-12-14T10:00:00.000Z', device: DEVICE, folder: 'CARD', result: r })));
     expect([back.manifest.files?.length, back.cards.size, back.manifest.files?.[299]?.path]).toEqual([300, 300, 'SAMPLES/S299.WAV']);
-  });
+  }, LOADED);
 
   test('19,999 files with paths of 1000 bytes: the room is worked out from the paths, past the 64 MiB a fixed room gave, and the .mtlib fits in it at the edge', async () => {
     const path = (i: number) => `${'D'.repeat(100)}/${'F'.repeat(890)}${String(i).padStart(5, '0')}.WAV`;
@@ -730,7 +734,7 @@ describe('review fixes: size, wording, compare, Unicode, progress', () => {
     expect(folderLimitText(tree)).toBeNull();
     Object.defineProperty(last, 'size', { value: max - each * 19998 + 1 });
     expect(folderLimitText(tree)).toMatch(/^This folder holds \d+ MB; a card backup of its files can hold up to \d+ MB\./);
-  });
+  }, LOADED);
 
 
   test('a save that fails names the cause: no room (needed and free MB), storage full, or what the browser said', () => {
