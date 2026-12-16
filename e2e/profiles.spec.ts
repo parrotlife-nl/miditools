@@ -487,6 +487,33 @@ test('keys: / focuses Search, Esc clears it, a second Esc leaves it; / types nor
   await expect(box).not.toBeChecked();
 });
 
+test('? opens the key overlay: the shell keys and Esc under Everywhere, / under Profiles; ? closes it again', async ({ page }) => {
+  type Row = { column: string; keys: string[]; action: string };
+  type Hook = { miditools: { keys: { test: { rows(): Row[]; isOpen(): boolean; hasStart(): boolean } } } };
+  await page.goto('/profiles/');
+  await expect(page.getByRole('table', { name: 'Devices' }).getByRole('link', { name: 'General MIDI Level 1' })).toBeVisible();
+  await page.locator('body').focus();
+  await page.keyboard.press('?');
+  const overlay = page.getByRole('dialog', { name: 'Keys' });
+  await expect(overlay).toBeVisible();
+  const rows = await page.evaluate(() => (window as unknown as Hook).miditools.keys.test.rows());
+  expect(rows).toEqual([
+    { column: 'Everywhere', keys: ['Esc'], action: 'Clear the search, again to leave it' },
+    { column: 'Everywhere', keys: ['?'], action: 'Show these keys' },
+    { column: 'Everywhere', keys: ['['], action: 'Hide / show the left panel' },
+    { column: 'Profiles', keys: ['/'], action: 'Search' },
+  ]);
+  // Profiles has no start card: the list is the start.
+  expect(await page.evaluate(() => (window as unknown as Hook).miditools.keys.test.hasStart())).toBe(false);
+  await page.keyboard.press('?');
+  await expect(overlay).toBeHidden();
+  // The app bar's ? button opens the same overlay.
+  await page.getByRole('button', { name: 'Keys and help' }).click();
+  await expect(overlay).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(overlay).toBeHidden();
+});
+
 test('the shared base look: a weak status is the shared chip, a strong one the shared badge, Start the primary button, Send a plain button', async ({ page }) => {
   // Expected values by hand from packages/ui/src/tokens.css and base.css: --frame-2 #2a2d31, --line #383c42, --text #e6e7e9,
   // --s1 4px, --font-num; .chip 20px high on --frame-2 without a border; .badge in --font-num with a 1px --line border and
@@ -528,6 +555,9 @@ test('the shared base look: a weak status is the shared chip, a strong one the s
 });
 
 type WithShell = { miditools: { shell: { test: { status(): { text: string; error: boolean }; collapsed(side: 'left' | 'right'): boolean; tab(): string | null } } } };
+/** Presses a key through the key registry's test hook, on the body; the id of the key that ran, or null. */
+const pressKey = (page: Page, chord: string) =>
+  page.evaluate((c) => (window as unknown as { miditools: { keys: { test: { press(c: string, t?: EventTarget): string | null } } } }).miditools.keys.test.press(c, document.body), chord);
 const shellStatus = (page: Page) => page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.status());
 
 test('every page has one h1, the app bar’s tool name; the page’s own heading is h2', async ({ page }) => {
@@ -563,8 +593,11 @@ test('the shared app shell: views, the Filters and Sections panel, and the statu
   await expect(status).toContainText('13 of 13 devices');
   // The repository's release version (package.json), the profile data version.
   await expect(status).toContainText('Profile data 0.2.0');
-  await expect(status).toContainText('/ search');
-  await expect(status).toContainText('[ filters');
+  expect(await pressKey(page, '/')).toBe('search');
+  await page.locator('body').focus();
+  // The list has one key of its own (/), so the hints are `? keys` alone (ui-conventions §2.6).
+  const hints = page.locator('#status .mt-shell-key');
+  await expect(hints).toHaveText(['? keys']);
 
   // [ hides the Filters panel; / opens it again to focus Search.
   const filters = page.getByRole('complementary', { name: 'Filters' });
@@ -581,13 +614,15 @@ test('the shared app shell: views, the Filters and Sections panel, and the statu
   // A device page is below the views: neither is current.
   await expect(views.locator('[aria-current]')).toHaveCount(0);
   await expect(status).toContainText('Roland TB-3');
-  await expect(status).toContainText('[ sections');
-  await expect(status).not.toContainText('/ search');
+  await expect(hints).toHaveText(['? keys']);
+  // / is the list's alone: on a device page no key runs.
+  expect(await pressKey(page, '/')).toBeNull();
 
   await views.getByRole('link', { name: 'My devices' }).click();
   await expect(views.getByRole('link', { name: 'My devices' })).toHaveAttribute('aria-current', 'page');
   await expect(status).toContainText('0 devices of your own');
   await expect(page.getByRole('complementary', { name: 'Back' })).toBeVisible();
+  await expect(hints).toHaveText(['? keys']);
 
   await page.goto('/profiles/#/device/nosuchdevice');
   await expect(status).toContainText('Unknown device');
