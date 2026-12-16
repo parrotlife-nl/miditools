@@ -2,8 +2,6 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--frame-0); color: var(--text); font: 400 var(--fs-body)/1.4 var(--font-ui); }
 button, input, select { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 .dim { color: var(--text-dim); }
 .lbl { font-size: var(--fs-label); color: var(--text-dim); margin: var(--s1) 0; }
 h1 { font-size: var(--fs-title); font-weight: 600; margin: 0; }
@@ -17,14 +15,6 @@ h3 { font-size: var(--fs-label); font-weight: 600; text-transform: uppercase; le
 /* top bar */
 #top { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); background: var(--frame-1); border-bottom: 1px solid var(--line); min-height: 48px; }
 .fname { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sep { width: 1px; align-self: stretch; background: var(--line); }
-.spacer { flex: 1; }
-.btn { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: var(--s1) var(--s3); cursor: pointer; min-height: 28px; white-space: nowrap; }
-.btn:hover:not(:disabled) { border-color: var(--text-dim); }
-.btn:disabled { opacity: 0.4; cursor: default; }
-.btn.primary { border-color: var(--text); }
-.btn.on { border-color: var(--text); background: var(--line); }
-.btn.small { min-height: 22px; padding: 0 var(--s2); font-size: var(--fs-label); }
 
 /* side panels */
 #files, #side { background: var(--frame-1); overflow-y: auto; overflow-x: hidden; padding: var(--s3); }
@@ -35,6 +25,10 @@ h3 { font-size: var(--fs-label); font-weight: 600; text-transform: uppercase; le
 .filelist { list-style: none; margin: var(--s3) 0 0; padding: 0; }
 .file { width: 100%; display: flex; justify-content: space-between; gap: var(--s2); background: none; border: 1px solid transparent; border-radius: var(--r); padding: var(--s1) var(--s2); cursor: pointer; text-align: left; }
 .file:hover { background: var(--frame-2); }
+/* base.css gives .btn a display, which beats the hidden attribute; the operation filter hides buttons with it. */
+.btn[hidden] { display: none; }
+/* An open step editor looks like a pressed button; it is a disclosure, so aria-expanded, not aria-pressed. */
+.btn[aria-expanded='true'] { background: var(--line); border-color: var(--text); }
 .file.on { border-color: var(--line); background: var(--frame-2); }
 .file .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file .lbl { margin: 0; }
@@ -147,7 +141,6 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
 #status .msg { color: var(--text); }
 #status .msg.err { color: var(--accent); }
 #status a { color: var(--text-dim); }
-kbd { font-family: var(--font-num); border: 1px solid var(--line); border-radius: var(--r); padding: 0 4px; color: var(--text); }
 
 /* recipes and batch: states of the centre area, plus the list on the left */
 .row { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin-top: var(--s2); }
@@ -187,5 +180,3 @@ kbd { font-family: var(--font-num); border: 1px solid var(--line); border-radius
 #files .storage { margin-top: var(--s4); }
 #files .storage > summary { cursor: pointer; color: var(--text-dim); font-size: var(--fs-label); }
 #files .storage .mt-storage-title { display: none; } /* the summary line already says it */
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.summary table.tracks td .btn.small { padding: 0 var(--s2); min-height: 22px; }
