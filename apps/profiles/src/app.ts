@@ -19,11 +19,11 @@ import { TestPanel } from './test-panel';
 const TITLE = 'Profiles · Miditools';
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** Left panel titles: the filters on the list, a device page's sections, and the way back on every other page. */
-type SideTitle = 'Filters' | 'Sections' | 'Pages';
+type SideTitle = 'Filters' | 'Sections' | 'Back';
 const SIDE_KEYS: Record<SideTitle, readonly ShellKey[]> = {
   Filters: [['/', 'search'], ['[', 'filters']],
   Sections: [['[', 'sections']],
-  Pages: [],
+  Back: [],
 };
 /** Text and number fields take `/` as typing (ui-conventions §5.4), as the shell's own keys do; these input types don't. */
 const NOT_TYPING = new Set(['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit']);
@@ -261,7 +261,7 @@ export class App {
 
   private loadingIndex(): boolean {
     if (this.index) return false;
-    this.side(this.route.page === 'browse' ? 'Filters' : 'Pages');
+    this.side(this.route.page === 'browse' ? 'Filters' : 'Back');
     this.context();
     if (this.indexError) {
       this.failed('Could not load the device list');
@@ -415,7 +415,7 @@ export class App {
     const back = h('a', { class: 'back', href: BROWSE_HREF }, '← All devices');
     if (!entry) {
       document.title = `Unknown device · ${TITLE}`;
-      this.side('Pages', back);
+      this.side('Back', back);
       this.context('Unknown device');
       this.main.replaceChildren(
         this.state_('No device with this id', [h('span', { class: 'num' }, id), 'The link may be old or mistyped. Find the device in the list, or use General MIDI.'], [h('a', { class: 'btn', href: BROWSE_HREF }, 'All devices'), h('a', { class: 'btn', href: deviceHref(GENERAL_MIDI_ID) }, 'Open General MIDI')]),
@@ -423,7 +423,7 @@ export class App {
       return;
     }
     document.title = `${entry.model} · ${TITLE}`;
-    this.side('Pages', back);
+    this.side('Back', back);
     this.context(deviceName(entry.manufacturer, entry.model));
     this.main.replaceChildren(this.state_(`Loading ${deviceName(entry.manufacturer, entry.model)}…`, []));
     let profile: DeviceProfile;
@@ -497,7 +497,7 @@ export class App {
     const ticket = this.ticket;
     document.title = `My devices · ${TITLE}`;
     this.list = null;
-    this.side('Pages', h('a', { class: 'back', href: BROWSE_HREF }, '← All devices'), h('p', { class: 'lbl' }, 'Your own devices, kept in this browser.'));
+    this.side('Back', h('a', { class: 'back', href: BROWSE_HREF }, '← All devices'), h('p', { class: 'lbl' }, 'Your own devices, kept in this browser.'));
     this.context();
     let list: MyDeviceList;
     try {
@@ -548,7 +548,7 @@ export class App {
   /** Loads one My device, or draws the state that says why not; null then. */
   private async loadMine(key: string, ticket: number): Promise<MyDevice | null> {
     this.list = null;
-    this.side('Pages', h('a', { class: 'back', href: MINE_HREF }, '← My devices'));
+    this.side('Back', h('a', { class: 'back', href: MINE_HREF }, '← My devices'));
     this.context();
     let d: MyDevice | undefined;
     try {
@@ -605,7 +605,7 @@ export class App {
     if (!d) return;
     document.title = `Edit ${d.label} · ${TITLE}`;
     this.context(`Editing ${d.label}`);
-    this.side('Pages', h('a', { class: 'back', href: mineHref(key) }, '← The device page'), h('a', { class: 'back', href: MINE_HREF }, '← My devices'));
+    this.side('Back', h('a', { class: 'back', href: mineHref(key) }, '← The device page'), h('a', { class: 'back', href: MINE_HREF }, '← My devices'));
     let stored = d;
     const editor = new DeviceEditor(d, {
       save: async (next) => (stored = await saveEdit(stored, next)),
