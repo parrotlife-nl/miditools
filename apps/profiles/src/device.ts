@@ -3,7 +3,8 @@ import { drumVoices, GENERAL_MIDI_ID } from '@miditools/core';
 import type { DeviceProfile, FileStorageRecipe, MidiGuideControl, MidiGuidePin, ProfileEngine, ProfileIndexEntry, StorageRoute, SysexStorageRecipe, VerificationStatus } from '@miditools/core';
 import { h, noteName as pitchName } from '@miditools/ui';
 import { controlAddress, deviceName, controlGroups, controlRange, hexBytes, isWeakStatus, STATUS_LABEL, triggerGroups, triggerNotes, TYPE_LABEL } from './model';
-import { ORIGIN_LABEL, overallStatus, sectionHasData, sectionProvenance, sourceAbout, verificationSummary, type ProfileSection } from './provenance';
+import { ENGINE_LABEL, IDENTITY_LABEL, NOTES_TITLE, RECIPE_HEADING, ROUTE_HEADING, ROUTE_LABEL_FIELD, SECTION_TITLE, SEQUENCER_LABEL, STORAGE_LABEL, TIMING_LABEL } from './names';
+import { ORIGIN_LABEL, overallStatus, sectionHasData, sectionProvenance, sourceAbout, sourceText, verificationSummary, type ProfileSection } from './provenance';
 import type { RowsOrigin } from './mine';
 import type { TestHooks } from './test-panel';
 import { controlSpec, melodicTestNote, triggerNote } from './tester';
@@ -23,6 +24,12 @@ export const STATUS_LEGEND = 'Checked on hardware: someone played it on the devi
 export function listStatusChip(e: Pick<ProfileIndexEntry, 'verification'>): HTMLElement {
   const s = overallStatus(e.verification ?? []);
   return s ? statusBadge(s) : noSourceBadge();
+}
+
+/** A source's text; the repository file it names goes into the title. */
+function sourceSpan(source: string): HTMLElement {
+  const { text, file } = sourceText(source);
+  return h('span', { class: 'src', title: file ?? null }, text);
 }
 
 /**
@@ -47,23 +54,11 @@ export function provenanceLine(p: DeviceProfile, section: ProfileSection, mine =
       ? h(
           'ul',
           { class: 'srcs', 'aria-label': 'Sources for this section' },
-          ...pv.sources.map((x) => h('li', {}, h('span', { class: 'about' }, sourceAbout(x)), ': ', x.source, ' ', statusBadge(x.status))),
+          ...pv.sources.map((x) => h('li', {}, h('span', { class: 'about' }, sourceAbout(x)), ': ', sourceSpan(x.source), ' ', statusBadge(x.status))),
         )
       : null,
   );
 }
-
-const SECTION_TITLE: Record<ProfileSection, string> = {
-  identity: 'Identity',
-  voices: 'Voices',
-  controls: 'CCs and NRPNs',
-  triggers: 'Note map',
-  programs: 'Programs',
-  engine: 'Engine',
-  sequencer: 'Sequencer',
-  storage: 'Storage',
-  timing: 'Timing',
-};
 
 /** What a section says when the profile has nothing for it: what is missing, never an empty box. */
 const MISSING: Record<ProfileSection, string> = {
@@ -110,14 +105,14 @@ export function verificationSummaryPanel(p: DeviceProfile, mine = false): HTMLEl
       'ul',
       { class: 'vsum-list', 'aria-label': 'Sections and their sources' },
       ...s.sections.map((l) => {
-        const text = l.sources.length ? [...new Set(l.sources.map((x) => x.source))].join('; ') : ORIGIN_LABEL[l.origin];
+        const text: Child[] = l.sources.length ? [...new Set(l.sources.map((x) => x.source))].flatMap((x, i) => [i ? '; ' : null, sourceSpan(x)]) : [ORIGIN_LABEL[l.origin]];
         const chips = l.origin === 'none' ? [] : l.statuses.length ? l.statuses.map(statusBadge) : [noSourceBadge()];
         return h(
           'li',
           { 'data-section': l.section },
           h('button', { class: 'link', type: 'button', onclick: () => focusSection(l.section) }, SECTION_TITLE[l.section]),
           ...chips,
-          h('span', { class: `vsum-src${l.origin === 'none' ? ' dim' : ''}` }, text),
+          h('span', { class: `vsum-src${l.origin === 'none' ? ' dim' : ''}` }, ...text),
         );
       }),
     ),
@@ -188,13 +183,13 @@ function controlSlider(test: TestHooks, row: MidiGuideControl): Child {
 function identity(p: DeviceProfile): HTMLElement {
   const id = p.identity;
   return facts([
-    ['Maker', id.manufacturer],
-    ['Model', id.model],
+    [IDENTITY_LABEL.manufacturer, id.manufacturer],
+    [IDENTITY_LABEL.model, id.model],
     ['Profile id', num(p.id)],
-    ['SysEx maker id', id.sysex_manufacturer_id ? num(hexBytes(id.sysex_manufacturer_id)) : undefined],
-    ['SysEx model id', id.sysex_model_id ? num(hexBytes(id.sysex_model_id)) : undefined],
-    ['Identity Reply', id.identity_reply ? num(id.identity_reply) : undefined],
-    ['Firmware', id.firmware],
+    [IDENTITY_LABEL.sysex_manufacturer_id, id.sysex_manufacturer_id ? num(hexBytes(id.sysex_manufacturer_id)) : undefined],
+    [IDENTITY_LABEL.sysex_model_id, id.sysex_model_id ? num(hexBytes(id.sysex_model_id)) : undefined],
+    [IDENTITY_LABEL.identity_reply, id.identity_reply ? num(id.identity_reply) : undefined],
+    [IDENTITY_LABEL.firmware, id.firmware],
   ]);
 }
 
@@ -302,21 +297,21 @@ function engine(p: DeviceProfile): HTMLElement {
     'div',
     {},
     facts([
-      ['Type', e.device_type ? TYPE_LABEL[e.device_type] : undefined],
-      ['Pitch', e.pitch_mode === 'fixed' ? 'Fixed (each note is a sound)' : e.pitch_mode === 'melodic' ? 'Melodic' : undefined],
-      ['Polyphony', e.polyphony !== undefined ? num(e.polyphony) : undefined],
-      ['Multitimbral parts', e.multitimbral_parts !== undefined ? num(e.multitimbral_parts) : undefined],
-      ['Note range', e.note_range ? range(e.note_range) : undefined],
+      [ENGINE_LABEL.device_type, e.device_type ? TYPE_LABEL[e.device_type] : undefined],
+      [ENGINE_LABEL.pitch_mode, e.pitch_mode === 'fixed' ? 'Fixed (each note is a sound)' : e.pitch_mode === 'melodic' ? 'Melodic' : undefined],
+      [ENGINE_LABEL.polyphony, e.polyphony !== undefined ? num(e.polyphony) : undefined],
+      [ENGINE_LABEL.multitimbral_parts, e.multitimbral_parts !== undefined ? num(e.multitimbral_parts) : undefined],
+      [ENGINE_LABEL.note_range, e.note_range ? range(e.note_range) : undefined],
       ...(e.registers ? Object.entries(e.registers).map(([k, r]) => [`Register ${k}${e.default_register === k ? ' (default)' : ''}`, r ? range(r) : undefined] as [string, Child]) : []),
-      ['Clock sync', e.clock_sync !== undefined ? CLOCK(e.clock_sync) : undefined],
-      ['Accent velocity', e.accent_velocity !== undefined ? num(e.accent_velocity) : undefined],
-      ['Velocity', e.velocity_response ? VELOCITY[e.velocity_response] : undefined],
+      [ENGINE_LABEL.clock_sync, e.clock_sync !== undefined ? CLOCK(e.clock_sync) : undefined],
+      [ENGINE_LABEL.accent_velocity, e.accent_velocity !== undefined ? num(e.accent_velocity) : undefined],
+      [ENGINE_LABEL.velocity_response, e.velocity_response ? VELOCITY[e.velocity_response] : undefined],
     ]),
     types.length
       ? h(
           'div',
-          { class: 'group', role: 'group', 'aria-label': 'CC types' },
-          h('h3', {}, 'CC types'),
+          { class: 'group', role: 'group', 'aria-label': ENGINE_LABEL.cc_types },
+          h('h3', {}, ENGINE_LABEL.cc_types),
           table(
             ['Control', 'Type'],
             types.map(([ref, t]) => [
@@ -329,7 +324,7 @@ function engine(p: DeviceProfile): HTMLElement {
                     ? 'On/off'
                     : 'Level',
             ]),
-            'CC types',
+            ENGINE_LABEL.cc_types,
           ),
         )
       : null,
@@ -339,10 +334,10 @@ function engine(p: DeviceProfile): HTMLElement {
 function sequencer(p: DeviceProfile): HTMLElement {
   const s = p.sequencer!;
   return facts([
-    ['Pattern length', s.pattern_steps ? num(`${s.pattern_steps[0]}–${s.pattern_steps[1]} steps`) : undefined],
-    ['Step resolutions', s.step_resolutions?.map((r) => RESOLUTION[r] ?? r).join(', ')],
-    ['Patterns', s.patterns !== undefined ? num(s.patterns) : undefined],
-    ['Tracks', s.tracks !== undefined ? num(s.tracks) : undefined],
+    [SEQUENCER_LABEL.pattern_steps, s.pattern_steps ? num(`${s.pattern_steps[0]}–${s.pattern_steps[1]} steps`) : undefined],
+    [SEQUENCER_LABEL.step_resolutions, s.step_resolutions?.map((r) => RESOLUTION[r] ?? r).join(', ')],
+    [SEQUENCER_LABEL.patterns, s.patterns !== undefined ? num(s.patterns) : undefined],
+    [SEQUENCER_LABEL.tracks, s.tracks !== undefined ? num(s.tracks) : undefined],
   ]);
 }
 
@@ -384,30 +379,30 @@ function storage(p: DeviceProfile): HTMLElement {
         ...Object.entries(r.sysex_storage_recipes ?? {}).map(([t, x]) => [t, sysexRecipe(x!)] as [string, HTMLElement]),
         ...Object.entries(r.file_storage_recipes ?? {}).map(([t, x]) => [t, fileRecipe(x!)] as [string, HTMLElement]),
       ];
-      const title = `Route ${i + 1}: ${ROUTE_LABEL[r.type]}`;
+      const title = `${ROUTE_HEADING} ${i + 1}: ${ROUTE_LABEL[r.type]}`;
       return h(
         'div',
         { class: 'group', role: 'group', 'aria-label': title },
         h('h3', {}, title),
         facts([
-          ['Items', r.items.join(', ')],
-          ['Level', r.level === 'keep' ? 'Keep' : 'Read'],
+          [ROUTE_LABEL_FIELD.items, r.items.join(', ')],
+          [ROUTE_LABEL_FIELD.level, r.level === 'keep' ? 'Keep' : 'Read'],
         ]),
         r.notes?.length ? h('ul', { class: 'notes' }, ...r.notes.map(noteItem)) : null,
         recipes.length
-          ? h('div', { class: 'recipes' }, ...recipes.map(([t, el]) => h('div', { class: 'recipe', role: 'group', 'aria-label': `Storage recipe: ${t}` }, h('h4', {}, `Storage recipe: ${t}`), el)))
+          ? h('div', { class: 'recipes' }, ...recipes.map(([t, el]) => h('div', { class: 'recipe', role: 'group', 'aria-label': `${RECIPE_HEADING}: ${t}` }, h('h4', {}, `${RECIPE_HEADING}: ${t}`), el)))
           : h('p', { class: 'empty-sec' }, 'No storage recipes on this route yet.'),
       );
     }),
     s.item_types?.length
       ? h(
           'div',
-          { class: 'group', role: 'group', 'aria-label': 'Item types' },
-          h('h3', {}, 'Item types'),
-          table(['Item', 'Banks', 'Slots', 'Slot naming'], s.item_types.map((t) => [t.type, t.banks?.join(', ') ?? '—', t.slots !== undefined ? num(t.slots) : '—', t.slot_naming ?? '—']), 'Item types'),
+          { class: 'group', role: 'group', 'aria-label': STORAGE_LABEL.item_types },
+          h('h3', {}, STORAGE_LABEL.item_types),
+          table(['Item', 'Banks', 'Slots', 'Slot naming'], s.item_types.map((t) => [t.type, t.banks?.join(', ') ?? '—', t.slots !== undefined ? num(t.slots) : '—', t.slot_naming ?? '—']), STORAGE_LABEL.item_types),
         )
       : h('p', { class: 'empty-sec' }, 'No item types (banks, slots) listed yet.'),
-    s.checklist?.length ? h('div', { class: 'group' }, h('h3', {}, 'Before you start'), h('ol', { class: 'notes' }, ...s.checklist.map((c) => h('li', {}, c)))) : null,
+    s.checklist?.length ? h('div', { class: 'group' }, h('h3', {}, STORAGE_LABEL.checklist), h('ol', { class: 'notes' }, ...s.checklist.map((c) => h('li', {}, c)))) : null,
   );
 }
 
@@ -417,9 +412,9 @@ function timing(p: DeviceProfile): HTMLElement {
     'div',
     {},
     facts([
-      ['Follow clock', t.follow_clock],
-      ['Send notes', t.send_notes],
-      ['Ports', t.ports],
+      [TIMING_LABEL.follow_clock, t.follow_clock],
+      [TIMING_LABEL.send_notes, t.send_notes],
+      [TIMING_LABEL.ports, t.ports],
     ]),
     t.hints?.length ? h('ul', { class: 'notes' }, ...t.hints.map((x) => h('li', {}, x))) : null,
   );
@@ -446,7 +441,7 @@ function sources(p: DeviceProfile, mine?: MinePage): HTMLElement {
       h('p', {}, 'Untested: nobody has checked it against a manual or the device yet. The overall status at the top is the least checked of these three; untested facts are marked where they stand and don’t set it.'),
     ),
     p.sources.length
-      ? table(['About', 'Source', 'Status'], p.sources.map((s) => [sourceAbout(s), s.source, statusBadge(s.status)]), 'Sources')
+      ? table(['About', 'Source', 'Status'], p.sources.map((s) => [sourceAbout(s), sourceSpan(s.source), statusBadge(s.status)]), 'Sources')
       : h('p', { class: 'empty-sec' }, 'No sources listed: treat every fact on this page as untested.'),
     h(
       'div',
@@ -482,7 +477,7 @@ function notes(p: DeviceProfile): HTMLElement {
   return h(
     'section',
     { class: 'sec', id: sectionId('notes'), 'aria-labelledby': `${sectionId('notes')}-h` },
-    h('h2', { id: `${sectionId('notes')}-h`, tabindex: -1 }, 'Notes'),
+    h('h2', { id: `${sectionId('notes')}-h`, tabindex: -1 }, NOTES_TITLE),
     p.notes.length ? h('ul', { class: 'notes' }, ...p.notes.map(noteItem)) : h('p', { class: 'empty-sec' }, 'No notes.'),
   );
 }
@@ -556,7 +551,7 @@ export function devicePage(p: DeviceProfile, parts: DevicePageParts = {}): HTMLE
 export const SECTION_NAV: [ProfileSection | 'sources' | 'notes' | 'test' | 'sandbox' | 'contribute', string][] = [
   ...DEVICE_SECTIONS.map((s) => [s, SECTION_TITLE[s]] as [ProfileSection, string]),
   ['sources', 'Sources'],
-  ['notes', 'Notes'],
+  ['notes', NOTES_TITLE],
   ['test', 'Test on the device'],
   ['sandbox', 'SysEx sandbox'],
   ['contribute', 'Contribute'],
