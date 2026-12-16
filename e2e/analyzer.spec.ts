@@ -102,6 +102,33 @@ test('opens a MIDI file, shows the whole-file result, and plays it through the a
   await expect(play).toHaveAttribute('aria-pressed', 'false');
 });
 
+test('the piano roll and the circle draw their labels at --fs-label', async ({ page }) => {
+  // Record the font of every text the roll canvas draws.
+  await page.addInitScript(() => {
+    const fonts: string[] = [];
+    (window as unknown as { rollFonts: string[] }).rollFonts = fonts;
+    const fill = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (this: CanvasRenderingContext2D, ...a: Parameters<typeof fill>) {
+      if (this.canvas.id === 'roll') fonts.push(this.font);
+      return fill.apply(this, a);
+    };
+  });
+  await page.goto('/analyzer/');
+  // A label size other than the default shows the token is read, not a number that happens to match.
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty('--fs-label', '15px');
+    // Only what is drawn from now on counts; the first draw at load used the default.
+    (window as unknown as { rollFonts: string[] }).rollFonts.length = 0;
+  });
+  await page.locator('input[type=file]').setInputFiles({ name: 'progression.mid', mimeType: 'audio/midi', buffer: Buffer.from(progression()) });
+  await expect(page.locator('#status')).toContainText('Opened progression.mid');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { rollFonts: string[] }).rollFonts.length)).toBeGreaterThan(0);
+  const sizes = await page.evaluate(() => [...new Set((window as unknown as { rollFonts: string[] }).rollFonts.map((f) => f.match(/(\d+(?:\.\d+)?)px/)?.[1]))]);
+  expect(sizes).toEqual(['15']);
+  const circle = page.locator('#card-notes .circle .lbl').first();
+  await expect(circle).toHaveCSS('font-size', '15px');
+});
+
 const card = (page: Page, id: string) => page.locator(`#card-${id}`);
 const place = (page: Page, id: string) =>
   card(page, id).evaluate((el) => [el.dataset.x, el.dataset.y, el.dataset.w, el.dataset.h].map(Number));
