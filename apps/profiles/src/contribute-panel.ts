@@ -6,6 +6,8 @@ import { chartText, contributionFiles, contributionNames, contributionZip, missi
 import { sectionId } from './device';
 
 export interface ContributeOptions {
+  /** The status bar message: an export happened and needs nothing (ui-conventions §3.7). */
+  say: (text: string) => void;
   /** Called after every export (My devices: the export reminder's bookkeeping). */
   onExport?: () => void;
   /** A built-in device: start a My device from it, to change it before contributing. */
@@ -32,7 +34,7 @@ const sharedUpstreamTodo = onceUntilFailure(() => loadUpstreamTodo());
  * Contribute works without it.
  */
 function notInGuide(load: () => Promise<UpstreamTodo>): HTMLElement {
-  const heading = h('h3', { tabindex: -1 }, NOT_IN_GUIDE);
+  const heading = h('h4', { tabindex: -1 }, NOT_IN_GUIDE);
   const body = h('div', {});
   // One status line stays in the page and only its text changes, so a screen reader announces each new failure,
   // also when a retry fails again.
@@ -85,15 +87,17 @@ function notInGuide(load: () => Promise<UpstreamTodo>): HTMLElement {
 
 const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
-export function contributePanel(p: DeviceProfile, ext: DeviceExtension, opts: ContributeOptions = {}): HTMLElement {
+export function contributePanel(p: DeviceProfile, ext: DeviceExtension, opts: ContributeOptions): HTMLElement {
   const now = opts.now ?? (() => new Date());
   const save = opts.save ?? download;
   const names = contributionNames(p);
   const said = h('p', { class: 'msg', role: 'status' });
   const csv = controlsCsvOf(p);
   const trig = triggersCsvOf(p);
+  // A failure stays here, next to the button to try again; a done export is the status bar's.
   const done = (what: string) => {
-    said.textContent = what;
+    said.textContent = '';
+    opts.say(what);
     opts.onExport?.();
   };
   const fail = (e: unknown) => {
@@ -112,7 +116,7 @@ export function contributePanel(p: DeviceProfile, ext: DeviceExtension, opts: Co
   return h(
     'section',
     { class: 'sec contribute', id: sectionId('contribute'), 'aria-labelledby': `${sectionId('contribute')}-h` },
-    h('h2', { id: `${sectionId('contribute')}-h`, tabindex: -1 }, 'Contribute'),
+    h('h3', { id: `${sectionId('contribute')}-h`, tabindex: -1 }, 'Contribute'),
     h('p', { class: 'dim' }, 'CC and note rows as MIDI Guide CSV, for a pull request or an email to MIDI Guide; the extension as a .mtdevice file, for a pull request to Miditools.'),
     opts.onCopy ? h('p', {}, h('button', { type: 'button', class: 'btn', onclick: () => opts.onCopy!() }, 'Change it in My devices'), ' ', h('span', { class: 'dim' }, 'Makes your own copy to edit before you export.')) : null,
     h(
@@ -150,7 +154,7 @@ export function contributePanel(p: DeviceProfile, ext: DeviceExtension, opts: Co
     h(
       'div',
       { class: 'group' },
-      h('h3', {}, 'Attribution'),
+      h('h4', {}, 'Attribution'),
       p.attribution.length
         ? h('div', {}, h('p', { class: 'dim' }, 'The data is shared under the licences below: keep this attribution with the files you share.'), h('pre', { class: 'attribution', 'aria-label': 'Attribution' }, attributionText(p.attribution)))
         : h('p', { class: 'dim', 'aria-label': 'Attribution' }, 'Nothing to credit: the data is your own, or from General MIDI (CC0).'),
@@ -158,7 +162,7 @@ export function contributePanel(p: DeviceProfile, ext: DeviceExtension, opts: Co
     h(
       'div',
       { class: 'group' },
-      h('h3', {}, 'What’s missing'),
+      h('h4', {}, 'What’s missing'),
       missing.length
         ? h('ul', { class: 'notes missing-list', 'aria-label': 'What’s missing' }, ...missing.map((m) => h('li', { 'data-missing': m.id }, m.text)))
         : h('p', { class: 'dim' }, 'Nothing on the checklist is missing.'),
@@ -166,7 +170,7 @@ export function contributePanel(p: DeviceProfile, ext: DeviceExtension, opts: Co
     h(
       'div',
       { class: 'group' },
-      h('h3', {}, 'Known upstream corrections'),
+      h('h4', {}, 'Known upstream corrections'),
       upstream.length
         ? h('ul', { class: 'notes', 'aria-label': 'Known upstream corrections' }, ...upstream.map((t) => h('li', {}, todoText(t.text), h('span', { class: 'dim' }, ` (${t.where})`))))
         : h('p', { class: 'dim' }, 'None: no line of this profile is marked TODO(upstream):.'),

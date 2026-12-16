@@ -63,7 +63,7 @@ describe('device page', () => {
   test('a missing section stays on the page and says what is missing', () => {
     const page = devicePage(profile());
     const timing = page.querySelector('#sec-timing')!;
-    expect(timing.querySelector('h2')!.textContent).toBe('Timing');
+    expect(timing.querySelector('h3')!.textContent).toBe('Timing');
     expect(timing.querySelector('.empty-sec')!.textContent).toBe('No timing hints yet: how to make it follow clock and send its notes out is not written down.');
   });
 
