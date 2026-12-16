@@ -80,13 +80,13 @@ function scoreKeys(ran: string[], controls: Record<string, HTMLElement> = {}, st
   ];
 }
 
-const ESC = 'Close the open popover or panel view; else clear the selection; else stop';
+const ESC = 'Close, clear the selection or stop';
 
 describe('registerKeys', () => {
-  it('carries the shared map of §5.1', () => {
-    expect(SHARED_KEYS.map((s) => [s.id, s.keys, s.action])).toEqual([
+  it('carries the shared map of §5.1, with short labels in the user’s words', () => {
+    expect(SHARED_KEYS.map((s) => [s.id, s.keys, s.label])).toEqual([
       ['play', ['Space'], 'Play / stop'],
-      ['record', ['R'], 'Record (start; again to stop)'],
+      ['record', ['R'], 'Record / stop'],
       ['escape', ['Escape'], ESC],
       ['marker', ['M'], 'Drop a marker'],
       ['loop', ['L'], 'Loop on / off'],
@@ -94,10 +94,10 @@ describe('registerKeys', () => {
       ['home', ['Home'], 'Back to the start'],
       ['undo', ['Mod+Z'], 'Undo'],
       ['redo', ['Mod+Shift+Z', 'Ctrl+Y'], 'Redo'],
-      ['open', ['Mod+O'], 'Open… popover'],
-      ['help', ['?'], 'Shortcut overlay'],
-      ['panels', ['[', ']'], 'Hide / show left / right panel'],
-      ['arrows', ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'], 'Move the selection or change the selected value'],
+      ['open', ['Mod+O'], 'Open a file'],
+      ['help', ['?'], 'Show these keys'],
+      ['panels', ['[', ']'], 'Hide / show the left / right panel'],
+      ['arrows', ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'], 'Move the selection or change the value'],
       ['delete', ['Delete', 'Backspace'], 'Delete the selection'],
     ]);
   });
@@ -251,15 +251,15 @@ describe('registerKeys', () => {
     k.test.open();
     expect(k.test.rows()).toEqual([
       { column: 'Everywhere', keys: ['Space'], action: 'Play / stop' },
-      { column: 'Everywhere', keys: ['R'], action: 'Record (start; again to stop)' },
+      { column: 'Everywhere', keys: ['R'], action: 'Record / stop' },
       { column: 'Everywhere', keys: ['Esc'], action: ESC },
       { column: 'Everywhere', keys: ['L'], action: 'Loop on / off' },
       { column: 'Everywhere', keys: ['K'], action: 'Metronome on / off' },
       { column: 'Everywhere', keys: ['Home'], action: 'Back to the start' },
       { column: 'Everywhere', keys: ['Ctrl+Z'], action: 'Undo' },
       { column: 'Everywhere', keys: ['Ctrl+Shift+Z', 'Ctrl+Y'], action: 'Redo' },
-      { column: 'Everywhere', keys: ['?'], action: 'Shortcut overlay' },
-      { column: 'Everywhere', keys: ['[', ']'], action: 'Hide / show left / right panel' },
+      { column: 'Everywhere', keys: ['?'], action: 'Show these keys' },
+      { column: 'Everywhere', keys: ['[', ']'], action: 'Hide / show the left / right panel' },
       { column: 'Everywhere', keys: ['←', '→'], action: 'Select note' },
       { column: 'Everywhere', keys: ['↑', '↓'], action: 'Semitone' },
       { column: 'Everywhere', keys: ['Delete', 'Backspace'], action: 'Turn into a rest' },
@@ -373,8 +373,8 @@ describe('registerKeys', () => {
     playing = true;
     k.hints(['play', 'metronome']);
     expect(read()).toEqual(['Space stop', 'K metronome', '? keys']);
-    expect(() => k.hints(['play', 'record', 'select', 'undo', 'metronome'])).toThrow(/at most 4/);
-    expect(() => k.hints(['tie'])).toThrow(/no hint word/);
+    expect(() => k.hints(['play', 'record', 'select', 'undo', 'metronome'])).toThrow(/2–4 hints/);
+    expect(() => k.hints(['play', 'tie'])).toThrow(/no hint word/);
     k.dispose();
     expect(read()).toEqual(['? keys']);
   });
@@ -390,6 +390,163 @@ describe('registerKeys', () => {
     expect(k.test.press('5', document.body)).toBe(null);
     expect(k.test.press('M', document.body)).toBe(null);
     expect(k.test.list().find((x) => x.id === 'octave')).toEqual({ id: 'octave', keys: ['Ctrl+↑', 'Ctrl+↓'], label: 'Octave', column: 'Score' });
+  });
+
+  it('review 1: Ctrl+Shift+Z never runs undo; Ctrl+Shift+letter runs only its own chord', () => {
+    const ran: string[] = [];
+    const k = reg({
+      keys: [
+        { id: 'undo', shared: 'undo', run: () => void ran.push('undo') },
+        { id: 'dup', key: 'Mod+Shift+D', label: 'Duplicate', run: () => void ran.push('dup') },
+      ],
+    });
+    expect(k.test.press('Mod+Shift+Z', document.body)).toBe(null);
+    expect(ev('Z', { altKey: true, shiftKey: true }).defaultPrevented).toBe(false);
+    expect(k.test.press('Mod+Shift+D', document.body)).toBe('dup');
+    expect(k.test.press('Mod+D', document.body)).toBe(null);
+    expect(k.test.press('Shift+D', document.body)).toBe(null);
+    expect(ran).toEqual(['dup']);
+  });
+
+  it('review 2: in a field or a dialog, Ctrl/Cmd chords run except the text-editing ones', () => {
+    const ran: string[] = [];
+    reg({ keys: [...scoreKeys(ran), { id: 'open', shared: 'open', run: () => void ran.push('open') }] });
+    const text = Object.assign(document.createElement('input'), { type: 'text' });
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    const inside = button({}, 'Port');
+    dialog.append(inside);
+    document.body.append(text, dialog);
+    for (const t of [text, inside]) {
+      expect(ev('o', { ctrlKey: true }, t).defaultPrevented).toBe(true);
+      expect(ev('o', { metaKey: true }, t).defaultPrevented).toBe(true);
+      for (const [k, m] of [['z', { ctrlKey: true }], ['Z', { ctrlKey: true, shiftKey: true }], ['y', { ctrlKey: true }], ['ArrowUp', { ctrlKey: true }], ['r', {}], [' ', {}]] as const) {
+        expect(ev(k, m, t).defaultPrevented).toBe(false);
+      }
+      // AltGr types a character: no Ctrl.
+      const altGr = new KeyboardEvent('keydown', { key: '.', ctrlKey: true, altKey: true, bubbles: true, cancelable: true });
+      Object.defineProperty(altGr, 'getModifierState', { value: (m: string) => m === 'AltGraph' });
+      t.dispatchEvent(altGr);
+      expect(altGr.defaultPrevented).toBe(false);
+    }
+    expect(ran).toEqual(['open', 'open', 'open', 'open']);
+  });
+
+  it('review 3: links a control after registration, with its own title, and puts back what was there', () => {
+    const k = reg({ keys: scoreKeys([]) });
+    const loop = button({ title: 'Loop' }, 'Loop');
+    const off = k.link('loop', loop, 'Loop bars 3–4 (L or click to clear)');
+    expect(loop.title).toBe('Loop bars 3–4 (L or click to clear)');
+    expect(loop.getAttribute('aria-keyshortcuts')).toBe('L');
+    // Linked again with new state: the chord is added once, and the first original stays.
+    const off2 = k.link('loop', loop, 'Loop bars 1–2');
+    expect(loop.title).toBe('Loop bars 1–2 (L)');
+    off();
+    expect(loop.title).toBe('Loop bars 1–2 (L)');
+    off2();
+    expect(loop.title).toBe('Loop');
+    expect(loop.hasAttribute('aria-keyshortcuts')).toBe(false);
+    // An element with no name gets the key's short label.
+    const icon = document.createElement('button');
+    document.body.append(icon);
+    k.link('record', icon);
+    expect(icon.title).toBe('Record / stop (R)');
+    expect(() => k.link('nope', icon)).toThrow(/no key nope/);
+  });
+
+  it('review 3: Space on a re-rendered, linked play button plays', () => {
+    const ran: string[] = [];
+    const k = reg({ keys: scoreKeys(ran) });
+    const play = button({ 'aria-label': 'Play' });
+    k.link('play', play);
+    expect(ev(' ', {}, play).defaultPrevented).toBe(true);
+    expect(ran).toEqual(['play']);
+  });
+
+  it('review 4: a Space that runs nothing lets its keyup through', () => {
+    const transport = document.createElement('div');
+    const stop = button({ 'aria-label': 'Stop' });
+    transport.append(stop);
+    document.body.append(transport);
+    const field = Object.assign(document.createElement('input'), { type: 'text' });
+    document.body.append(field);
+    reg({ keys: scoreKeys([]), transport });
+    ev(' ', {}, stop);
+    // Focus moved away before the keyup came: the next Space, typed in a field, keeps its keyup.
+    ev(' ', {}, field);
+    const up = new KeyboardEvent('keyup', { key: ' ', bubbles: true, cancelable: true });
+    field.dispatchEvent(up);
+    expect(up.defaultPrevented).toBe(false);
+  });
+
+  it('review 5: Shift+Space plays', () => {
+    const k = reg({ keys: scoreKeys([]) });
+    expect(k.test.press('Shift+Space', document.body)).toBe('play');
+  });
+
+  it('review 6: Space stays with a switch, radio or option; an open native dialog keeps its keys', () => {
+    const ran: string[] = [];
+    reg({ keys: scoreKeys(ran) });
+    for (const role of ['switch', 'radio', 'option']) expect(ev(' ', {}, button({ role })).defaultPrevented).toBe(false);
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('open', '');
+    const inside = button({}, 'OK');
+    dialog.append(inside);
+    document.body.append(dialog);
+    expect(ev('r', {}, inside).defaultPrevented).toBe(false);
+    dialog.removeAttribute('open');
+    expect(ev('r', {}, inside).defaultPrevented).toBe(true);
+    expect(ran).toEqual(['record']);
+  });
+
+  it('review 7: hints take none, to clear, or 2–4', () => {
+    const shell = shellFor();
+    const k = reg({ keys: scoreKeys([]), shell });
+    const read = () => [...shell.root.querySelectorAll('.mt-shell-key')].map((x) => x.textContent);
+    k.hints(['play', 'record']);
+    k.hints([]);
+    expect(read()).toEqual(['? keys']);
+    expect(() => k.hints(['play'])).toThrow(/2–4 hints/);
+  });
+
+  it('review 8: Esc is always in Everywhere', () => {
+    const k = reg({ keys: [{ id: 'tie', key: 'T', label: 'Tie', run: () => {} }] });
+    k.test.open();
+    expect(k.test.rows()).toEqual([
+      { column: 'Everywhere', keys: ['Esc'], action: 'Close the open popover' },
+      { column: 'Score', keys: ['T'], action: 'Tie' },
+    ]);
+  });
+
+  it('review 9: Enter on a focused button presses it; elsewhere it runs the tool’s Enter (§5.4)', () => {
+    const ran: string[] = [];
+    const k = registerKeys({ tool: 'practice', keys: [{ id: 'restart', key: 'Enter', label: 'Restart the take', run: () => void ran.push('restart') }] });
+    live.push(k);
+    const b = button({}, 'Slower');
+    expect(ev('Enter', {}, b).defaultPrevented).toBe(false);
+    expect(ran).toEqual([]);
+    expect(ev('Enter').defaultPrevented).toBe(true);
+    expect(ran).toEqual(['restart']);
+  });
+
+  it('PM B: the overlay is the one open popover, both ways', () => {
+    const k = reg({ keys: scoreKeys([]) });
+    const pb = button({}, 'Export');
+    const panel = Object.assign(document.createElement('div'), { id: 'p3' });
+    const box = document.createElement('div');
+    box.append(pb, panel);
+    document.body.append(box);
+    const pop = attachPopover(pb, panel, box);
+    live.push(pop);
+    pop.open();
+    k.openOverlay();
+    expect(pop.isOpen()).toBe(false);
+    // Focus left the overlay without moving to an element (the window lost it), so only the one-open rule closes it.
+    (document.activeElement as HTMLElement).blur();
+    expect(k.test.isOpen()).toBe(true);
+    pop.open();
+    expect(k.test.isOpen()).toBe(false);
+    expect(pop.isOpen()).toBe(true);
   });
 
   it('removes its listeners, its overlay and its hints on dispose', () => {

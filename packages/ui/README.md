@@ -115,27 +115,37 @@ keys = registerKeys({
     { id: 'tie', key: 'T', label: 'Tie', when: () => !!selection, run: tie, controls: [tieBtn] },
   ],
 });
-keys.hints(['play', 'record', 'select', 'undo']);   // 2–4 ids for the current state; "? keys" follows
+keys.hints(['play', 'record', 'select', 'undo']);   // 2–4 ids for the current state, [] clears; "? keys" follows
+const unlink = keys.link('loop', loopBtn, 'Loop bars 3–4'); // a re-rendered control; title "Loop bars 3–4 (L)"
 keys.dispose();                                     // listeners, overlay, hints, titles and aria-keyshortcuts
 ```
 
-- `SHARED_KEYS` is §5.1's map. A key there is registered with `shared: '<id>'` (its words default to §5.1's action;
-  `label` refines them, as Score's `Turn into a rest`); any other use of a reserved chord, or two keys on one chord,
-  throws at registration. `help` (`?`) and `panels` (`[`, `]`) are the shell's and can't be registered.
+- `SHARED_KEYS` is §5.1's map with a short label in the user's words for each (`Record / stop`, `Open a file`,
+  `Close, clear the selection or stop`). A key there is registered with `shared: '<id>'`; `label` refines its words
+  (Score's `Turn into a rest`, Timing's run). Any other use of a reserved chord, or two keys on one chord, throws at
+  registration. `help` (`?`) and `panels` (`[`, `]`) are the shell's and can't be registered.
 - Chords: `R`, `Space`, `Escape`, `ArrowUp`, `?`, `Alt+ArrowUp`, `Shift+ArrowLeft`, `Mod+Z` (Ctrl, or Cmd on a Mac),
-  `Ctrl+Y`. Ctrl, Alt and Meta must match exactly (AltGr counts as none); a letter also runs with Shift held unless
-  its Shift chord is registered; `?` and `+` carry their own Shift.
-- Ignored in text and number fields, textareas, contenteditable, and while focus is in an open `role="menu"` or
-  `role="dialog"`. Space and Enter keep their meaning on buttons, checkboxes, selects, summaries and links, except on
-  `transport` buttons and on a key's own `controls`; arrows, Home and End stay with a select, radio or slider.
+  `Ctrl+Y`. Ctrl, Alt and Meta must match exactly (AltGr counts as none). With no Ctrl, Cmd or Alt held, a letter,
+  digit or Space also runs with Shift unless its Shift chord is registered (`Shift+Space` plays); `?` and `+` carry
+  their own Shift.
+- In text and number fields, textareas, contenteditable, and while focus is in an open menu or dialog (`role="menu"`,
+  `role="dialog"`, `<dialog open>`), keys without Ctrl or Cmd are the field's, and so are the text-editing chords
+  (Ctrl/Cmd with Z, Y, A, C, V, X, the arrows, Home, End, Backspace, Delete). Other Ctrl/Cmd chords, such as
+  Ctrl/Cmd+O, still run, so the browser's own dialog doesn't open.
+- Space and Enter keep their meaning on buttons, checkboxes, selects, summaries, links and the button-like roles
+  (switch, radio, option, tab, menu item), except on `transport` buttons and on a key's own linked controls, where
+  Space runs the key. Arrows, Home and End stay with a select, radio or slider.
 - Escape: an open popover takes it first (capture phase), then the overlay, then the tool's `escape` key.
 - A held key runs once unless `repeat`; the press is still taken. While `when()` is false the press goes on.
-- `controls`: title `<aria-label or text> (<first chord>)` (`Record (R)`, `Undo (Ctrl+Z)`) and `aria-keyshortcuts`
-  with every chord (`Control+Z Meta+Z`).
-- Overlay: a `role="dialog"` named `Keys`, under the app bar at the right, two columns, `Everywhere` (§5.1 keys the
-  tool registered, plus the shell's `?` and panels, in §5.1 order) and the tool's name (its own keys, in registration
-  order), each key a `<kbd>`. Focus moves into it; Escape, `?`, `Close`, a press outside or focus leaving close it,
-  and focus goes back where it was. Opening it closes an open popover.
+- `controls` and `link(id, el, title?)`: the title is `title`, or the control's `aria-label` or text, or the key's
+  label, with the first chord added once (`Record (R)`, `Undo (Ctrl+Z)`; `Loop bars 3–4 (L or click to clear)` is
+  kept as it is), and `aria-keyshortcuts` has every chord (`Control+Z Meta+Z`). Unlink and dispose put back what was
+  there before the first link.
+- Overlay: a `role="dialog"` named `Keys`, a popover's look at most 640px wide, under the app bar at the right, two
+  columns that stack when the window is narrow: `Everywhere` (§5.1 keys the tool registered, Esc always, plus the
+  shell's `?` and panels, in §5.1 order) and the tool's name (its own keys, in registration order), each key a
+  `<kbd>`. Focus moves into it; Escape, `?`, `Close`, a press outside or focus leaving close it, and focus goes back
+  where it was. It counts as the page's one open popover: opening it closes a popover, and opening a popover closes it.
 
 ### Tests
 

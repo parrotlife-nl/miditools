@@ -20,6 +20,8 @@ export function typing(t: EventTarget | null): boolean {
  */
 export function inPopup(t: EventTarget | null): boolean {
   if (!(t instanceof Element)) return false;
-  const box = t.closest('[role="menu"], [role="dialog"]');
-  return !!box && !box.closest('[hidden]');
+  const box = t.closest('[role="menu"], [role="dialog"], dialog');
+  if (!box) return false;
+  // A native dialog shows only while open; the others hide with the hidden attribute.
+  return box.tagName === 'DIALOG' ? box.hasAttribute('open') : !box.closest('[hidden]');
 }

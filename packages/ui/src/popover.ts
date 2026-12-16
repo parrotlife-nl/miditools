@@ -26,12 +26,19 @@ function textField(t: EventTarget | null): boolean {
   return t instanceof HTMLTextAreaElement;
 }
 
-/** The one open popover on the page. */
-let current: PopoverHandle | null = null;
+/** Whatever counts as the page's one open popover: a popover, or the shortcut overlay. */
+interface Slot {
+  close(refocus: boolean): void;
+}
+let current: Slot | null = null;
 
-/** Closes the open popover, if any: the shortcut overlay keeps the one-at-a-time rule without being a popover. */
-export function closeOpenPopover(): void {
-  current?.close(false);
+/** Takes the one-open slot, closing whatever held it: the shortcut overlay counts as a popover without being one. */
+export function claimPopover(slot: Slot): void {
+  if (current && current !== slot) current.close(false);
+  current = slot;
+}
+export function releasePopover(slot: Slot): void {
+  if (current === slot) current = null;
 }
 
 /**
@@ -76,8 +83,7 @@ export function attachPopover(button: HTMLButtonElement, panel: HTMLElement, box
     isOpen,
     open() {
       if (isOpen()) return;
-      if (current && current !== handle) current.close(false);
-      current = handle;
+      claimPopover(handle);
       opts.onOpen?.();
       panel.hidden = false;
       button.setAttribute('aria-expanded', 'true');
@@ -93,7 +99,7 @@ export function attachPopover(button: HTMLButtonElement, panel: HTMLElement, box
       document.removeEventListener('keydown', onKey, true);
       document.removeEventListener('pointerdown', onPointer, true);
       box.removeEventListener('focusout', onFocusOut);
-      if (current === handle) current = null;
+      releasePopover(handle);
       if (refocus) button.focus();
     },
     dispose() {

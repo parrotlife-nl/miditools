@@ -8,7 +8,7 @@
  */
 import { h } from './dom';
 import { inPopup, typing } from './keytarget';
-import { closeOpenPopover } from './popover';
+import { claimPopover, releasePopover } from './popover';
 import { TOOLS, type AppShell, type ShellKey, type ToolId } from './shell';
 import './keys.css';
 
@@ -19,26 +19,26 @@ export interface SharedKey {
   id: SharedKeyId | 'help' | 'panels';
   /** Chords, written as `registerKeys` takes them. */
   keys: readonly string[];
-  /** §5.1's action, as the overlay shows it. */
-  action: string;
+  /** What the overlay says, in the user's words (§7); §5.1's Action column describes the key for us. */
+  label: string;
 }
 
 /** ui-conventions §5.1, in its order: reserved site-wide, no tool reassigns these. */
 export const SHARED_KEYS: readonly SharedKey[] = [
-  { id: 'play', keys: ['Space'], action: 'Play / stop' },
-  { id: 'record', keys: ['R'], action: 'Record (start; again to stop)' },
-  { id: 'escape', keys: ['Escape'], action: 'Close the open popover or panel view; else clear the selection; else stop' },
-  { id: 'marker', keys: ['M'], action: 'Drop a marker' },
-  { id: 'loop', keys: ['L'], action: 'Loop on / off' },
-  { id: 'metronome', keys: ['K'], action: 'Metronome on / off' },
-  { id: 'home', keys: ['Home'], action: 'Back to the start' },
-  { id: 'undo', keys: ['Mod+Z'], action: 'Undo' },
-  { id: 'redo', keys: ['Mod+Shift+Z', 'Ctrl+Y'], action: 'Redo' },
-  { id: 'open', keys: ['Mod+O'], action: 'Open… popover' },
-  { id: 'help', keys: ['?'], action: 'Shortcut overlay' },
-  { id: 'panels', keys: ['[', ']'], action: 'Hide / show left / right panel' },
-  { id: 'arrows', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'], action: 'Move the selection or change the selected value' },
-  { id: 'delete', keys: ['Delete', 'Backspace'], action: 'Delete the selection' },
+  { id: 'play', keys: ['Space'], label: 'Play / stop' },
+  { id: 'record', keys: ['R'], label: 'Record / stop' },
+  { id: 'escape', keys: ['Escape'], label: 'Close, clear the selection or stop' },
+  { id: 'marker', keys: ['M'], label: 'Drop a marker' },
+  { id: 'loop', keys: ['L'], label: 'Loop on / off' },
+  { id: 'metronome', keys: ['K'], label: 'Metronome on / off' },
+  { id: 'home', keys: ['Home'], label: 'Back to the start' },
+  { id: 'undo', keys: ['Mod+Z'], label: 'Undo' },
+  { id: 'redo', keys: ['Mod+Shift+Z', 'Ctrl+Y'], label: 'Redo' },
+  { id: 'open', keys: ['Mod+O'], label: 'Open a file' },
+  { id: 'help', keys: ['?'], label: 'Show these keys' },
+  { id: 'panels', keys: ['[', ']'], label: 'Hide / show the left / right panel' },
+  { id: 'arrows', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'], label: 'Move the selection or change the value' },
+  { id: 'delete', keys: ['Delete', 'Backspace'], label: 'Delete the selection' },
 ];
 
 export interface KeyDef {
@@ -51,7 +51,7 @@ export interface KeyDef {
    * Required for a tool key; for a shared one, a subset of its keys (default: all of them).
    */
   key?: string | readonly string[];
-  /** The overlay's words (§7: sentence case). Required for a tool key; a shared key defaults to §5.1's action. */
+  /** The overlay's words (§7: sentence case). Required for a tool key; a shared key defaults to SHARED_KEYS' label. */
   label?: string;
   /** Runs the key. `key` is the chord that matched, as registered. */
   run: (e: KeyboardEvent, key: string) => void;
@@ -103,8 +103,13 @@ export interface Keys {
   toggleOverlay(): void;
   openOverlay(): void;
   closeOverlay(): void;
-  /** The status-bar hints (§2.6): 2–4 registered key ids for the current state; `? keys` follows from the shell. */
+  /** The status-bar hints (§2.6): 2–4 registered key ids for the current state, or none to clear them. */
   hints(ids: readonly string[]): void;
+  /**
+   * Links a control to a key after registration (a control the tool re-renders): its title becomes `title`, or its
+   * name, with the key added once, and it gets `aria-keyshortcuts`. The returned function puts back what was there.
+   */
+  link(id: string, el: HTMLElement, title?: string): () => void;
   readonly test: KeysTestHook;
   /** Removes the listeners, the overlay, the hints, and the titles and `aria-keyshortcuts` it set. */
   dispose(): void;
@@ -175,8 +180,11 @@ interface Entry {
   shared: SharedKey | null;
 }
 
+/** Keys that, with Ctrl or Cmd, edit text in a field (undo, redo, select, copy, move by word): the field's own. */
+const EDITING = new Set(['Z', 'Y', 'A', 'C', 'V', 'X', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Backspace', 'Delete']);
+
 /** Controls whose own Space and Enter mean press, tick or open (§5.4). */
-const NATIVE = 'button, select, summary, input, a[href], [role="button"], [role="checkbox"], [role="tab"], [role="menuitem"]';
+const NATIVE = 'button, select, summary, input, a[href], [role="button"], [role="checkbox"], [role="tab"], [role="menuitem"], [role="switch"], [role="radio"], [role="option"]';
 
 export function registerKeys(opts: KeysOptions): Keys {
   const info = TOOLS.find((t) => t.id === opts.tool);
@@ -199,26 +207,46 @@ export function registerKeys(opts: KeysOptions): Keys {
       for (const r of reserved) {
         if (r.s === shared) continue;
         const hit = r.chords.find((rc) => overlap(c, rc));
-        if (hit) throw new Error(`registerKeys: ${def.id} can't use ${c.text}: ${show(hit)} is reserved for “${r.s.action}” (ui-conventions §5.1)`);
+        if (hit) throw new Error(`registerKeys: ${def.id} can't use ${c.text}: ${show(hit)} is reserved for “${r.s.label}” (ui-conventions §5.1)`);
       }
       for (const e of entries) {
         if (e.chords.some((ec) => overlap(c, ec))) throw new Error(`registerKeys: ${def.id} and ${e.def.id} both use ${c.text}`);
       }
     }
     if (!shared && !def.label) throw new Error(`registerKeys: ${def.id} needs a label`);
-    entries.push({ def, chords, label: def.label ?? shared!.action, shared: shared ?? null });
+    entries.push({ def, chords, label: def.label ?? shared!.label, shared: shared ?? null });
   }
 
-  // Titles and aria-keyshortcuts on linked controls; what was there before comes back on dispose.
-  const before: { el: HTMLElement; title: string | null; aria: string | null }[] = [];
-  for (const e of entries) {
-    for (const el of e.def.controls ?? []) {
-      before.push({ el, title: el.getAttribute('title'), aria: el.getAttribute('aria-keyshortcuts') });
-      const name = el.getAttribute('aria-label') ?? (el.textContent?.trim() || e.label);
-      el.title = `${name} (${show(e.chords[0]!)})`;
-      el.setAttribute('aria-keyshortcuts', e.chords.flatMap(aria).join(' '));
-    }
+  // Titles and aria-keyshortcuts on linked controls. Each element keeps what it had before its first link, which
+  // comes back on unlink and dispose.
+  interface Link { entry: Entry; title: string | null; aria: string | null; token: object }
+  const links = new Map<HTMLElement, Link>();
+  function link(id: string, el: HTMLElement, title?: string): () => void {
+    const entry = entries.find((x) => x.def.id === id);
+    if (!entry) throw new Error(`registerKeys: no key ${id}`);
+    const old = links.get(el);
+    const token = {};
+    links.set(el, { entry, title: old ? old.title : el.getAttribute('title'), aria: old ? old.aria : el.getAttribute('aria-keyshortcuts'), token });
+    const chord = show(entry.chords[0]!);
+    // A link's own text keeps its state (`Loop bars 3–4 (L or click to clear)`); the chord is added once.
+    const text = title ?? (el.getAttribute('aria-label') || el.textContent?.trim() || entry.label);
+    el.title = text.includes(`(${chord}`) ? text : `${text} (${chord})`;
+    el.setAttribute('aria-keyshortcuts', entry.chords.flatMap(aria).join(' '));
+    return () => {
+      // A later link of the same element replaced this one: that one restores.
+      if (links.get(el)?.token === token) unlink(el);
+    };
   }
+  function unlink(el: HTMLElement) {
+    const l = links.get(el);
+    if (!l) return;
+    links.delete(el);
+    if (l.title === null) el.removeAttribute('title');
+    else el.setAttribute('title', l.title);
+    if (l.aria === null) el.removeAttribute('aria-keyshortcuts');
+    else el.setAttribute('aria-keyshortcuts', l.aria);
+  }
+  for (const e of entries) for (const el of e.def.controls ?? []) link(e.def.id, el);
 
   function find(ev: KeyboardEvent): [Entry, Chord] | null {
     const altGr = !!ev.getModifierState?.('AltGraph');
@@ -228,9 +256,10 @@ export function registerKeys(opts: KeysOptions): Keys {
     const key = ev.key.length === 1 ? ev.key.toUpperCase() : ev.key;
     const matches = (c: Chord, anyShift: boolean) => c.key === key && c.alt === alt && c.ctrlMeta.includes(ctrlMeta) && (anyShift || c.shift === ev.shiftKey);
     for (const e of entries) for (const c of e.chords) if (matches(c, shiftFree(c))) return [e, c];
-    // A held Shift with a letter or digit still means the key (Score's R records with Caps or Shift), unless the
-    // tool registered the Shift chord itself, which the loop above found first.
-    if (ev.shiftKey && key.length === 1 && key !== ' ') {
+    // A held Shift with a letter, digit or Space still means the key (Score's R records with Caps or Shift, Shift+Space
+    // plays), unless the tool registered the Shift chord itself, which the loop above found first. Not with Ctrl, Cmd
+    // or Alt: Ctrl+Shift+Z is redo, never undo.
+    if (ev.shiftKey && key.length === 1 && !ctrlMeta && !alt) {
       for (const e of entries) for (const c of e.chords) if (!c.shift && matches(c, true)) return [e, c];
     }
     return null;
@@ -239,13 +268,21 @@ export function registerKeys(opts: KeysOptions): Keys {
   let lastRan: string | null = null;
   let swallowSpaceUp = false;
   function onKey(ev: KeyboardEvent) {
+    // Only a Space that runs a key holds back its keyup; any other Space keydown lets the next keyup through.
+    if (ev.key === ' ') swallowSpaceUp = false;
     // A popover took Escape in the capture phase, or the shell or a control already handled the key.
-    if (ev.defaultPrevented || typing(ev.target) || inPopup(ev.target)) return;
+    if (ev.defaultPrevented) return;
+    // A text field, an open menu or a dialog keeps single keys and the text-editing chords; other Ctrl/Cmd chords
+    // (Ctrl/Cmd+O) still run, so the browser's own dialog doesn't open.
+    const field = typing(ev.target) || inPopup(ev.target);
+    // AltGr reports Ctrl+Alt on Windows: it types a character, so it counts as no Ctrl.
+    if (field && !((ev.ctrlKey && !ev.getModifierState?.('AltGraph')) || ev.metaKey)) return;
     const found = find(ev);
     if (!found) return;
     const [e, c] = found;
+    if (field && EDITING.has(c.key)) return;
     const t = ev.target instanceof Element ? ev.target : null;
-    const linked = !!t && (e.def.controls ?? []).some((el) => el === t || el.contains(t));
+    const linked = !!t && [...links].some(([el, l]) => l.entry === e && (el === t || el.contains(t)));
     if (t && !linked) {
       const transport = c.key === ' ' && !!opts.transport?.contains(t);
       if ((c.key === ' ' || c.key === 'Enter') && t.closest(NATIVE) && !transport) return;
@@ -274,7 +311,7 @@ export function registerKeys(opts: KeysOptions): Keys {
   let hinted = false;
   function hints(list: readonly string[]) {
     if (!opts.shell) throw new Error('registerKeys: hints need the shell');
-    if (list.length > 4) throw new Error('registerKeys: at most 4 hints (ui-conventions §2.6)');
+    if (list.length === 1 || list.length > 4) throw new Error('registerKeys: 2–4 hints, or none to clear them (ui-conventions §2.6)');
     const keys: ShellKey[] = list.map((id) => {
       const e = entries.find((x) => x.def.id === id);
       if (!e) throw new Error(`registerKeys: no key ${id}`);
@@ -309,14 +346,17 @@ export function registerKeys(opts: KeysOptions): Keys {
     const shell = opts.shell;
     for (const s of SHARED_KEYS) {
       if (s.id === 'help') {
-        if (shell?.root.querySelector('.mt-shell-help')) out.push({ column: 'Everywhere', keys: ['?'], action: s.action });
+        if (shell?.root.querySelector('.mt-shell-help')) out.push({ column: 'Everywhere', keys: ['?'], action: s.label });
       } else if (s.id === 'panels') {
         const l = !!shell?.left;
         const r = !!shell?.right;
-        if (l && r) out.push({ column: 'Everywhere', keys: ['[', ']'], action: s.action });
-        else if (l || r) out.push({ column: 'Everywhere', keys: [l ? '[' : ']'], action: `Hide / show ${l ? 'left' : 'right'} panel` });
+        if (l && r) out.push({ column: 'Everywhere', keys: ['[', ']'], action: s.label });
+        else if (l || r) out.push({ column: 'Everywhere', keys: [l ? '[' : ']'], action: `Hide / show the ${l ? 'left' : 'right'} panel` });
       } else {
-        for (const e of entries) if (e.shared === s) out.push({ column: 'Everywhere', keys: e.chords.map(show), action: e.label });
+        const mine = entries.filter((e) => e.shared === s);
+        // Every page's popovers close with Esc, whether or not the tool gives Esc more to do.
+        if (s.id === 'escape' && !mine.length) out.push({ column: 'Everywhere', keys: ['Esc'], action: 'Close the open popover' });
+        for (const e of mine) out.push({ column: 'Everywhere', keys: e.chords.map(show), action: e.label });
       }
     }
     for (const e of entries) if (!e.shared) out.push({ column: info!.name, keys: e.chords.map(show), action: e.label });
@@ -341,12 +381,14 @@ export function registerKeys(opts: KeysOptions): Keys {
     );
   }
 
+  // The overlay is the page's one open popover while it shows: opening it closes a popover, and the other way round.
+  const slot = { close: (refocus: boolean) => close(refocus) };
   const helpButton = () => opts.shell?.root.querySelector<HTMLElement>('.mt-shell-help') ?? null;
   let returnTo: HTMLElement | null = null;
   const isOpen = () => !overlay.hidden;
   function open() {
     if (isOpen()) return;
-    closeOpenPopover();
+    claimPopover(slot);
     returnTo = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     render();
     overlay.hidden = false;
@@ -357,6 +399,7 @@ export function registerKeys(opts: KeysOptions): Keys {
   }
   function close(refocus: boolean) {
     if (!isOpen()) return;
+    releasePopover(slot);
     // Focus inside would fall to the page once hidden.
     const had = refocus || overlay.contains(document.activeElement);
     overlay.hidden = true;
@@ -412,6 +455,7 @@ export function registerKeys(opts: KeysOptions): Keys {
     openOverlay: open,
     closeOverlay: () => close(true),
     hints,
+    link,
     test: {
       press,
       list: () => entries.map((e) => ({ id: e.def.id, keys: e.chords.map(show), label: e.label, column: e.shared ? 'Everywhere' : info.name })),
@@ -438,12 +482,7 @@ export function registerKeys(opts: KeysOptions): Keys {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('keyup', onKeyUp, true);
       overlay.remove();
-      for (const b of before) {
-        if (b.title === null) b.el.removeAttribute('title');
-        else b.el.setAttribute('title', b.title);
-        if (b.aria === null) b.el.removeAttribute('aria-keyshortcuts');
-        else b.el.setAttribute('aria-keyshortcuts', b.aria);
-      }
+      for (const el of [...links.keys()].reverse()) unlink(el);
       if (hinted) opts.shell?.setKeys([]);
     },
   };
