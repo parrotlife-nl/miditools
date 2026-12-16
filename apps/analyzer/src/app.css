@@ -6,10 +6,7 @@ input, select, button:not(.btn, .seg > button) { font: inherit; color: inherit; 
 .dim { color: var(--text-dim); }
 .warnword { color: var(--accent); }
 
-#app { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto auto; height: 100vh; }
-
-/* top bar */
-#topbar { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); background: var(--frame-1); border-bottom: 1px solid var(--line); min-height: 52px; flex-wrap: wrap; position: relative; z-index: 2; }
+/* tool bar (the shell's) */
 .tgroup { display: flex; align-items: center; gap: var(--s2); }
 .lbl { font-size: var(--fs-label); color: var(--text-dim); }
 .rec svg { fill: var(--accent); }
@@ -19,7 +16,7 @@ input, select, button:not(.btn, .seg > button) { font: inherit; color: inherit; 
 .clock.ok { color: var(--text); }
 .clock.lost { color: var(--accent); border-color: var(--accent); }
 select { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; max-width: 200px; }
-.floor { font-size: var(--fs-label); font-family: var(--font-num); }
+.floor { font-family: var(--font-num); }
 
 .inputs { position: relative; }
 .inputs > summary { list-style: none; }
@@ -43,14 +40,15 @@ select { background: var(--frame-2); border: 1px solid var(--line); border-radiu
 /* A visible label in front of a segmented control. */
 .segs { display: inline-flex; align-items: center; gap: var(--s2); }
 
-/* designed states */
-#notice { background: var(--frame-1); border-bottom: 1px solid var(--line); padding: var(--s2) var(--s3); }
+/* designed states: the shell's notice slot holds one line, and the Analyzer can show several notices at once. */
+#notice:not(:empty) { height: auto; padding: var(--s2) var(--s3); }
 #notice p { margin: 0; padding: var(--s1) 0; }
 #notice .btn { margin-left: var(--s1); }
 
 /* dashboard */
-#main { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 0; }
-#dash-scroll { overflow: auto; padding: var(--s3); min-height: 0; }
+/* The dashboard scrolls; the roll under it keeps its height. */
+#main { display: flex; flex-direction: column; }
+#dash-scroll { flex: 1; overflow: auto; padding: var(--s3); min-height: 0; }
 .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: 52px; gap: var(--s2); padding-bottom: 104px; position: relative; }
 .grid.empty::after { content: 'No cards on the dashboard. Add them from the card library on the right.'; grid-column: 1 / -1; color: var(--text-dim); padding: var(--s4) 0; }
 .card { background: var(--frame-1); border: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; position: relative; }
@@ -67,12 +65,9 @@ select { background: var(--frame-2); border: 1px solid var(--line); border-radiu
 .drag-chip { position: fixed; z-index: 10; pointer-events: none; background: var(--frame-2); border: 1px solid var(--text-dim); border-radius: var(--r); padding: var(--s1) var(--s2); font-size: var(--fs-label); }
 
 /* card library */
-#library { background: var(--frame-1); border-left: 1px solid var(--line); width: 248px; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
-#library.closed { width: auto; }
-.lib-toggle { margin: var(--s2); align-self: flex-start; }
-.lib-panel { display: flex; flex-direction: column; gap: var(--s4); padding: 0 var(--s3) var(--s3); }
+.lib-panel { display: flex; flex-direction: column; gap: var(--s4); padding: var(--s3); }
 .lib-sec { display: flex; flex-direction: column; gap: var(--s2); }
-.lib-sec h2 { font-size: var(--fs-title); font-weight: 600; margin: 0; }
+.lib-sec h3 { font-size: var(--fs-title); font-weight: 600; margin: 0; }
 .lib-sec p { margin: 0; }
 .lib-row { display: flex; gap: var(--s1); align-items: center; }
 .lib-row select { flex: 1; min-width: 0; }
@@ -191,16 +186,12 @@ table.data tbody th { color: var(--text); }
 .grid.past .card { border-style: dashed; border-color: var(--text-dim); }
 
 /* piano roll */
-#roll-handle { height: 8px; cursor: ns-resize; background: var(--frame-1); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); position: relative; }
+#roll-handle { flex: none; height: 8px; cursor: ns-resize; background: var(--frame-1); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); position: relative; }
 #roll-handle::after { content: ''; position: absolute; left: 50%; top: 2px; width: 32px; margin-left: -16px; height: 2px; border-top: 1px solid var(--text-dim); border-bottom: 1px solid var(--text-dim); }
-#rollwrap { min-height: 80px; background: var(--frame-0); }
+#rollwrap { flex: none; min-height: 80px; background: var(--frame-0); }
 #roll { width: 100%; height: 100%; display: block; }
 
-#status { display: flex; gap: var(--s4); align-items: center; padding: var(--s1) var(--s3); background: var(--frame-1); border-top: 1px solid var(--line); font-size: var(--fs-label); color: var(--text-dim); min-height: 26px; }
-#status .msg { color: var(--text); }
-#status .msg.err { color: var(--accent); }
-#status a { color: var(--text-dim); }
-/* Top-bar popovers (Export): a panel under the button, like Settings. */
+/* Tool-bar popovers (Export): a panel under the button, like Settings. */
 .pop { position: relative; }
 .pop-panel { position: absolute; top: calc(100% + var(--s1)); left: 0; width: 360px; max-width: calc(100vw - 2 * var(--s3)); max-height: 70vh; overflow: auto; background: var(--frame-1); border: 1px solid var(--line); padding: var(--s3); z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); }
 .pop-panel[hidden] { display: none; }

@@ -74,14 +74,14 @@ test('the demo input shows tempo from clock, a key and chords', async ({ page })
   await page.keyboard.press('m');
   await expect(page.getByRole('button', { name: 'Drop marker' })).toHaveText('Marker · 1');
   await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(page.locator('#status')).toContainText('Stopped.');
+  await expect(page.locator('#status-message')).toContainText('Stopped.');
   await expect(readout(page, 'tempo')).toHaveText(/^11[12]\.\d BPM$/);
 });
 
 test('opens a MIDI file, shows the whole-file result, and plays it through the analysis', async ({ page }) => {
   await page.goto('/analyzer/');
   await page.locator('input[type=file]').setInputFiles({ name: 'progression.mid', mimeType: 'audio/midi', buffer: Buffer.from(progression()) });
-  await expect(page.locator('#status')).toContainText('Opened progression.mid');
+  await expect(page.locator('#status-message')).toContainText('Opened progression.mid');
   // Instant whole-session result, no playback needed.
   await expect(readout(page, 'tempo')).toHaveText(/^(99\.\d|100\.\d) BPM$/);
   await expect(readout(page, 'key')).toHaveText(/C major/);
@@ -94,11 +94,11 @@ test('opens a MIDI file, shows the whole-file result, and plays it through the a
   await expect(page.getByLabel('Position (bar:beat)')).toHaveText(/^([2-9]|\d{2,}):[1-4]$/, { timeout: 15_000 });
   // Home plays the file again from its start (ui-conventions §5.1).
   await page.keyboard.press('Home');
-  await expect(page.locator('#status')).toContainText('Back to the start of progression.mid.');
+  await expect(page.locator('#status-message')).toContainText('Back to the start of progression.mid.');
   await expect(page.getByLabel('Position (bar:beat)')).toHaveText(/^(–:–|1:[1-4])$/);
   await expect(page.getByRole('button', { name: 'Stop' })).toBeEnabled();
   await page.keyboard.press(' ');
-  await expect(page.locator('#status')).toContainText('Stopped.');
+  await expect(page.locator('#status-message')).toContainText('Stopped.');
   await expect(play).toHaveAttribute('aria-pressed', 'false');
 });
 
@@ -121,7 +121,7 @@ test('the piano roll and the circle draw their labels at --fs-label', async ({ p
     (window as unknown as { rollFonts: string[] }).rollFonts.length = 0;
   });
   await page.locator('input[type=file]').setInputFiles({ name: 'progression.mid', mimeType: 'audio/midi', buffer: Buffer.from(progression()) });
-  await expect(page.locator('#status')).toContainText('Opened progression.mid');
+  await expect(page.locator('#status-message')).toContainText('Opened progression.mid');
   await expect.poll(() => page.evaluate(() => (window as unknown as { rollFonts: string[] }).rollFonts.length)).toBeGreaterThan(0);
   const sizes = await page.evaluate(() => [...new Set((window as unknown as { rollFonts: string[] }).rollFonts.map((f) => f.match(/(\d+(?:\.\d+)?)px/)?.[1]))]);
   expect(sizes).toEqual(['15']);
@@ -172,7 +172,7 @@ test.describe('dashboard', () => {
     await expect(card(page, 'tempo')).toBeFocused();
     // The shared keys still work while a card has focus: R asks for an input, and the card stays put.
     await page.keyboard.press('r');
-    await expect(page.locator('#status')).toContainText('Pick an input first');
+    await expect(page.locator('#status-message')).toContainText('Pick an input first');
     expect(await place(page, 'tempo')).toEqual([1, 0, 3, 4]);
     await card(page, 'chord').getByRole('button', { name: 'Numerals' }).click();
     await page.getByRole('button', { name: 'Remove Which notes?' }).click();
@@ -335,7 +335,7 @@ test.describe('cards beyond the ★ layout', () => {
     await page.getByRole('button', { name: 'Back to live' }).click();
     await expect(page.locator('#dashboard')).not.toHaveClass(/past/);
     await expect(page.locator('#notice')).not.toContainText('Marker 1');
-    await expect(page.locator('#status')).toContainText('Back to live.');
+    await expect(page.locator('#status-message')).toContainText('Back to live.');
     // A note typed but not saved is kept when the next marker is dropped.
     await page.keyboard.press('m');
     const note2 = page.getByLabel(/^Note for Marker 2 · bar \d+/);
@@ -382,7 +382,7 @@ test('export the demo session as a MIDI file, its event log and the analysis bar
   const json = JSON.parse(readFileSync((await bars.path())!, 'utf8'));
   expect(json).toMatchObject({ app: 'miditools', kind: 'analyzer-bars', schemaVersion: 1 });
   expect(json.bars.length).toBeGreaterThanOrEqual(2);
-  await expect(page.locator('#status')).toContainText(`Saved ${bars.suggestedFilename()}.`);
+  await expect(page.locator('#status-message')).toContainText(`Saved ${bars.suggestedFilename()}.`);
 });
 
 test('put the demo session on the shelf, open it from there, and save the dashboard as a PNG', async ({ page }) => {
@@ -390,7 +390,7 @@ test('put the demo session on the shelf, open it from there, and save the dashbo
   await recordDemo(page);
   await expect(page.getByLabel('Position (bar:beat)')).toHaveText(/^([3-9]|\d{2,}):[1-4]$/, { timeout: 20_000 });
   await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(page.locator('#status')).toContainText('Stopped.');
+  await expect(page.locator('#status-message')).toContainText('Stopped.');
 
   const exportBtn = page.getByRole('button', { name: 'Export', exact: true });
   await exportBtn.click();
@@ -398,10 +398,10 @@ test('put the demo session on the shelf, open it from there, and save the dashbo
   const [png] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Dashboard as PNG' }).click()]);
   expect(png.suggestedFilename()).toMatch(/^analyzer-\d{4}-\d\d-\d\d-\d{4}\.png$/);
   expect([...readFileSync((await png.path())!).subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  await expect(page.locator('#status')).toContainText(`Saved ${png.suggestedFilename()}`);
+  await expect(page.locator('#status-message')).toContainText(`Saved ${png.suggestedFilename()}`);
 
   await panel.getByRole('button', { name: 'Put take on shelf' }).click();
-  await expect(page.locator('#status')).toContainText(/"analyzer-\d{4}-\d\d-\d\d-\d{4}\.mid" is on the shelf\./);
+  await expect(page.locator('#status-message')).toContainText(/"analyzer-\d{4}-\d\d-\d\d-\d{4}\.mid" is on the shelf\./);
 
   // Opening the Open panel closes Export: one drop-down at a time.
   await page.getByRole('button', { name: 'Open…', exact: true }).click();
@@ -410,7 +410,7 @@ test('put the demo session on the shelf, open it from there, and save the dashbo
   const entry = open.getByRole('button', { name: /^Open analyzer-\d{4}-\d\d-\d\d-\d{4}\.mid$/ });
   await entry.click();
   await expect(open).toBeHidden();
-  await expect(page.locator('#status')).toContainText(/Opened analyzer-\d{4}-\d\d-\d\d-\d{4}\.mid/);
+  await expect(page.locator('#status-message')).toContainText(/Opened analyzer-\d{4}-\d\d-\d\d-\d{4}\.mid/);
   // The demo plays at 112 BPM in C; the file brings both back.
   await expect(readout(page, 'tempo')).toHaveText(/^11[12]\.\d BPM$/);
   await expect(readout(page, 'key')).not.toHaveText('–');
@@ -426,7 +426,7 @@ test('save the session as a project, reload, open it: the markers and the layout
   await note.fill('here');
   await note.press('Enter');
   await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(page.locator('#status')).toContainText('Stopped.');
+  await expect(page.locator('#status-message')).toContainText('Stopped.');
 
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Export' });
@@ -445,10 +445,82 @@ test('save the session as a project, reload, open it: the markers and the layout
   await expect(card(page, 'markers')).toHaveCount(0);
 
   await page.locator('input[type=file]').setInputFiles({ name: dl.suggestedFilename(), mimeType: 'application/json', buffer: Buffer.from(text) });
-  await expect(page.locator('#status')).toContainText(`Opened ${dl.suggestedFilename()} with 1 marker.`);
+  await expect(page.locator('#status-message')).toContainText(`Opened ${dl.suggestedFilename()} with 1 marker.`);
   await expect(page.getByRole('button', { name: 'Drop marker' })).toHaveText('Marker · 1');
   await expect(card(page, 'markers').locator('.mk-pin')).toHaveAttribute('aria-label', /^Marker 1 · bar \d+, here$/);
   await expect(readout(page, 'tempo')).toHaveText(/^11[12]\.\d BPM$/);
   await expect(readout(page, 'key')).not.toHaveText('–');
   await expect(readout(page, 'chord')).not.toHaveText('–');
+});
+
+type ShellHook = { status(): { text: string; error: boolean }; collapsed(side: 'left' | 'right'): boolean };
+// The shell's supported test hook (packages/ui README, App shell, Tests), reached through the Analyzer's window.miditools.
+type WithShell = { miditools: { shell: { test: ShellHook } } };
+const shellTest = (page: Page) => page.evaluate(() => {
+  const t = (window as unknown as WithShell).miditools.shell.test;
+  return { status: t.status(), right: t.collapsed('right') };
+});
+
+test('Analyzer sits in the shared shell: tool switcher, ] card library, error message, key hints by state', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/analyzer/');
+  // App bar: Miditools / Analyzer ▾ and the tagline (Core spec §2).
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Miditools', exact: true })).toHaveAttribute('href', '/');
+  const switcher = page.getByRole('button', { name: 'Analyzer', exact: true });
+  await expect(switcher).toHaveAttribute('aria-haspopup', 'menu');
+  await expect(page.getByRole('banner')).toContainText('Live analysis dashboard');
+  await switcher.click();
+  const menu = page.getByRole('menu', { name: 'Miditools tools' });
+  await expect(menu.locator('[aria-current="page"]')).toContainText('Analyzer');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+
+  // ] hides the card library (the right panel) and shows it again; there is no left panel, so [ changes nothing.
+  const library = page.getByRole('complementary', { name: 'Card library' });
+  await page.locator('#main').focus();
+  await page.keyboard.press(']');
+  await expect(page.locator('#library')).toHaveAttribute('data-collapsed', '');
+  await expect(page.getByRole('button', { name: 'Show Card library' })).toBeVisible();
+  expect((await shellTest(page)).right).toBe(true);
+  await page.keyboard.press('[');
+  await expect(page.locator('#library')).toHaveAttribute('data-collapsed', '');
+  await page.keyboard.press(']');
+  await expect(page.locator('#library')).not.toHaveAttribute('data-collapsed');
+  await expect(library.getByRole('button', { name: 'Add Chord progression' })).toBeVisible();
+
+  // Idle, nothing opened: R is the only key; the context says no input is picked; the floor is a fact.
+  const keys = page.locator('#status kbd');
+  await expect(keys).toHaveText(['R']);
+  await expect(page.locator('#status')).toContainText('R record');
+  await expect(page.locator('#status')).toContainText('Input: no input');
+  await expect(page.locator('#status')).toContainText(/Floor \d\.\d{2,3} ms/);
+
+  // R with no input picked is an error, shown as one in the status bar.
+  await page.keyboard.press('r');
+  const message = page.locator('#status-message');
+  await expect(message).toHaveText('Error: Pick an input first: open Inputs and tick one (the demo sequencer needs no hardware).');
+  await expect(message).toHaveAttribute('data-error', '');
+  expect((await shellTest(page)).status).toEqual({ text: 'Error: Pick an input first: open Inputs and tick one (the demo sequencer needs no hardware).', error: true });
+
+  // Recording: R stops, M drops a marker.
+  await page.getByLabel('Demo sequencer (simulated)').check();
+  await page.locator('summary', { hasText: 'Inputs' }).click();
+  await page.getByRole('button', { name: 'Record' }).click();
+  await expect(message).toHaveText('Listening. Press R or Stop to end the take.');
+  await expect(message).not.toHaveAttribute('data-error');
+  await expect(keys).toHaveText(['R', 'M']);
+  await expect(page.locator('#status')).toContainText('R stop');
+  await expect(page.locator('#status')).toContainText('Input: Demo sequencer (simulated)');
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(keys).toHaveText(['R']);
+
+  // A file opened: Space plays it; playing: Space stops, Home goes to the start, M drops a marker.
+  await page.locator('input[type=file]').setInputFiles({ name: 'progression.mid', mimeType: 'audio/midi', buffer: Buffer.from(progression()) });
+  await expect(keys).toHaveText(['Space', 'R']);
+  await expect(page.locator('#status')).toContainText('File: progression.mid');
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expect(keys).toHaveText(['Space', 'Home', 'M']);
+  await expect(page.locator('#status')).toContainText('Home to start');
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(keys).toHaveText(['Space', 'R']);
 });
