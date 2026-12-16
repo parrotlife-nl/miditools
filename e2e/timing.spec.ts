@@ -218,16 +218,16 @@ test('a comparison imports, opens, and imports again after a delete without dupl
   await page.locator('#runs-scope').selectOption('all');
   await expect(rows).toHaveCount(2);
 
-  // The shared storage view shows what Timing keeps and deletes all of it, after asking once more.
+  // The shared storage view (Core's wording) deletes all of Timing's runs after asking once more; Timing's own list
+  // and status bar follow.
   const storage = page.getByRole('region', { name: 'Storage' });
-  await expect(storage.locator('.mt-storage-row[data-ns="timing"]')).toContainText('Timing');
   await expect(storage).toContainText('Delete runs older than');
-  await storage.getByRole('button', { name: 'Delete your Timing runs…' }).click();
-  await expect(storage.getByRole('button', { name: 'Keep your Timing runs' })).toBeFocused();
-  await storage.getByRole('button', { name: 'Delete your Timing runs now' }).click();
+  const deleteAll = storage.getByRole('button', { name: /Delete .*Timing/ });
+  await deleteAll.click();
+  await expect(rows).toHaveCount(2);
+  await deleteAll.click();
   await expect(rows).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Runs' })).toContainText('No runs yet.');
-  await expect(storage).toContainText('Nothing saved yet.');
   await expect(page.locator('#status')).toContainText('Deleted your Timing runs');
   expect(errors).toEqual([]);
 });

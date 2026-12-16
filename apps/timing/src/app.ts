@@ -668,6 +668,7 @@ export class App {
     this.shown = null;
     this.compared = [];
     this.confirming = null;
+    this.flash = null;
     this.message = 'Deleted your Timing runs';
     await this.loadEntries();
     this.render();

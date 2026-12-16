@@ -89,7 +89,6 @@ export async function deleteRuns(setupId: string, ids: readonly string[]): Promi
 /** Whether a run is stored already (an import of a run that is here is skipped). */
 export const hasRun = async (id: string): Promise<boolean> => (await storeGet(NS, `run:${id}`)) !== undefined;
 
-/** Size of every record Timing keeps, in bytes (stored as JSON text): run indexes and runs. */
 export function newId(): string {
   return crypto.randomUUID();
 }
