@@ -302,6 +302,21 @@ test('the Progress link’s hash opens the page on Progress', async ({ page }) =
   expect(new globalThis.URL(page.url()).hash).toBe('');
 });
 
+test('a click on Progress puts #progress in the URL: a reload keeps Progress, Back returns to Practise', async ({ page }) => {
+  await page.goto(URL);
+  const progress = page.getByRole('link', { name: 'Progress', exact: true });
+  await progress.click();
+  await expect(page.locator('#panel')).toBeVisible();
+  expect(new globalThis.URL(page.url()).hash).toBe('#progress');
+  await page.reload();
+  await expect(page.locator('#panel')).toBeVisible();
+  await expect(progress).toHaveAttribute('aria-current', 'page');
+  await page.goBack();
+  await expect(page.locator('#panel')).toBeHidden();
+  await expect(page.getByRole('link', { name: 'Practise', exact: true })).toHaveAttribute('aria-current', 'page');
+  expect(new globalThis.URL(page.url()).hash).toBe('');
+});
+
 test('Progress follows #progress only: closed from inside it, the keyboard goes to its link; a hash typed during a take is undone; the skip link keeps it open', async ({ page }) => {
   await page.goto(URL);
   await open(page, 'scale-late.mid');

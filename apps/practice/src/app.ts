@@ -927,6 +927,8 @@ export class App {
     this.say = null;
     // Left through the page (Practise, a take, a file): the hash that opened Progress no longer says what shows.
     if (was === 'progress' && location.hash === PROGRESS_HASH) history.replaceState(history.state, '', location.pathname + location.search);
+    // Opened from the page: the URL says so, as its own history entry, so a reload keeps Progress and Back returns.
+    if (v === 'progress' && location.hash !== PROGRESS_HASH) history.pushState(history.state, '', PROGRESS_HASH);
     this.renderPanel();
     this.render();
     // The control that had the keyboard went with the panel: give it to the panel's own button, not the page.
