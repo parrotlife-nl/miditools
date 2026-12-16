@@ -6,6 +6,7 @@
 import { decodeStorageItem, fillStorageRequest, fillStorageWrite, formatBytes, SIMULATED_DEVICE_ID, StorageRecipeError } from '@miditools/core';
 import type { DeviceProfile, Scheduler, StorageItemCheck, StorageParams, SysexPorts, TimedSysex } from '@miditools/core';
 import { h } from '@miditools/ui';
+import { inSection, stateCard } from './state-card';
 import {
   checkOk,
   checkProblems,
@@ -137,7 +138,7 @@ function messageBlock(i: number, of: number, reply: TimedSysex, gap: number, bud
 }
 
 const NO_ANSWER_LINES = 'Nothing came back within a second. Check the input port, the cable back from the device, and that the device answers SysEx (some need it switched on in a menu).';
-const noAnswer = () => h('div', { class: 'answer', 'data-state': 'none' }, h('h4', {}, 'No answer'), h('p', { class: 'dim' }, NO_ANSWER_LINES));
+const noAnswer = () => h('div', { class: 'answer', 'data-state': 'none' }, h('h5', {}, 'No answer'), h('p', { class: 'dim' }, NO_ANSWER_LINES));
 
 /** One mode's answer: a one-line summary in a live region, and the details (hex tables) outside it. */
 class AnswerArea {
@@ -225,21 +226,21 @@ export class SandboxPanel {
     this.section = h(
       'section',
       { class: 'sec test sandbox', id: 'sec-sandbox', 'aria-labelledby': 'sec-sandbox-h' },
-      h('h2', { id: 'sec-sandbox-h', tabindex: -1 }, 'SysEx sandbox'),
+      h('h3', { id: 'sec-sandbox-h', tabindex: -1 }, 'SysEx sandbox'),
       h('p', { class: 'dim' }, 'Send a storage recipe’s dump request, or any SysEx message, and read the answer byte by byte. It uses the output and input chosen in Test on the device.'),
       this.portLine,
-      h('div', { class: 'group', role: 'group', 'aria-label': 'Read with a storage recipe' }, h('h3', {}, 'Read with a storage recipe'), ...this.recipePart()),
+      h('div', { class: 'group', role: 'group', 'aria-label': 'Read with a storage recipe' }, h('h4', {}, 'Read with a storage recipe'), ...this.recipePart()),
       h(
         'div',
         { class: 'group', role: 'group', 'aria-label': 'Raw SysEx' },
-        h('h3', {}, 'Raw SysEx'),
+        h('h4', {}, 'Raw SysEx'),
         h('div', { class: 'field wide' }, h('label', { for: 'sbx-raw' }, 'Messages to send (hex)'), this.rawInput),
         this.rawParse,
         h('p', { class: 'actions' }, this.sendBtn, this.sendStop),
         this.rawAnswer.summary,
         this.rawAnswer.detail,
       ),
-      h('div', { class: 'group', role: 'group', 'aria-label': 'Write mode' }, h('h3', {}, 'Write mode'), ...this.writePart()),
+      h('div', { class: 'group', role: 'group', 'aria-label': 'Write mode' }, h('h4', {}, 'Write mode'), ...this.writePart()),
     );
     this.drawRecipeFields();
     this.updateRequest();
@@ -270,7 +271,7 @@ export class SandboxPanel {
                   )
                 : null,
             )
-          : h('div', { class: 'midi-state', role: 'status' }, h('h3', {}, 'Choose the ports first'), h('p', { class: 'dim' }, 'Choose an output and an input for replies in Test on the device above; the sandbox sends and listens through them.')),
+          : inSection(stateCard({ heading: 'Choose the ports first', lines: ['Choose an output and an input for replies in Test on the device above; the sandbox sends and listens through them.'], level: 4 }).el),
       );
     }
     this.updateRequest();
@@ -346,12 +347,14 @@ export class SandboxPanel {
     if (!this.recipes.length) {
       const files = (this.p.storage?.routes ?? []).some((r) => r.type === 'files');
       return [
-        h(
-          'div',
-          { class: 'midi-state', role: 'status', id: 'sbx-no-recipes' },
-          h('h3', {}, 'No SysEx storage recipes for this device'),
-          h('p', { class: 'dim' }, files ? 'Its profile keeps items as files on a card or drive, which are not read over MIDI.' : 'Its profile doesn’t say how to request a dump over SysEx yet.'),
-          h('p', { class: 'dim' }, 'Raw SysEx below still sends any message and shows what comes back.'),
+        inSection(
+          stateCard({
+            heading: 'No SysEx storage recipes for this device',
+            lines: [files ? 'Its profile keeps items as files on a card or drive, which are not read over MIDI.' : 'Its profile doesn’t say how to request a dump over SysEx yet.', 'Raw SysEx below still sends any message and shows what comes back.'],
+            id: 'sbx-no-recipes',
+            // Under the section's h3 (#7, 08:08 UTC).
+            level: 4,
+          }).el,
         ),
       ];
     }
@@ -646,7 +649,7 @@ function rawAnswer(x: RawExchange, i: number, of: number, budget: Budget): HTMLE
     { class: 'answer', role: 'group', 'aria-label': of > 1 ? `Answer to message ${i + 1}` : 'Answer' },
     h('p', {}, h('span', { class: 'dim' }, 'Sent '), h('span', { class: 'num' }, formatBytes(x.sent))),
     x.replies.length
-      ? h('div', {}, h('h4', {}, plural(x.replies.length, 'reply', 'replies')), ...x.replies.map((r, j) => messageBlock(j, x.replies.length, r, gaps[j], budget)))
+      ? h('div', {}, h('h5', {}, plural(x.replies.length, 'reply', 'replies')), ...x.replies.map((r, j) => messageBlock(j, x.replies.length, r, gaps[j], budget)))
       : noAnswer(),
   );
 }

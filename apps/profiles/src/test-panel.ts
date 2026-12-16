@@ -5,7 +5,7 @@
  */
 import { formatBytes, ProfileError } from '@miditools/core';
 import type { DeviceProfile, MidiGuideControl, MidiHub, MidiPort, Scheduler, SysexDevice, SysexPorts } from '@miditools/core';
-import { h, noteName } from '@miditools/ui';
+import { h, noteName, noticeBar, showNotice, unpluggedNotice } from '@miditools/ui';
 import { defaultChannel, DeviceTester, melodicTestNote, simulatedDevice, type IdentityResult, type SentLine } from './tester';
 
 /** Lines kept in the Sent log, newest first. */
@@ -25,6 +25,8 @@ export interface TestPanelOptions {
   scheduler: Scheduler;
   /** Called after the ports in use or the channel change, for the SysEx sandbox. */
   onChange?: () => void;
+  /** The shell's notice slot: a chosen port that was unplugged (ui-conventions §3.7). */
+  notice: HTMLElement;
 }
 
 /** Said wherever MIDI access is asked for (Core spec §4.1). */
@@ -87,14 +89,14 @@ export class TestPanel implements TestHooks {
     this.section = h(
       'section',
       { class: 'sec test', id: 'sec-test', 'aria-labelledby': 'sec-test-h' },
-      h('h2', { id: 'sec-test-h', tabindex: -1 }, 'Test on the device'),
+      h('h3', { id: 'sec-test-h', tabindex: -1 }, 'Test on the device'),
       h('p', { class: 'dim' }, 'Play notes and move CCs on the device itself, to check this profile by ear. Choose an output, then use the Play buttons and sliders in the tables above.'),
       this.state,
       this.fields,
       this.hint,
       this.actions,
       this.result,
-      h('h3', {}, 'Sent'),
+      h('h4', {}, 'Sent'),
       this.sent,
     );
     this.renderSent();
@@ -135,6 +137,7 @@ export class TestPanel implements TestHooks {
     this.unsub = [];
     this.hub.remove(this.sim.output);
     this.hub.remove(this.sim.input);
+    if (this.saidUnplugged) noticeBar(this.options.notice).clear('unplugged');
   }
 
   private markPage(): void {
@@ -175,9 +178,24 @@ export class TestPanel implements TestHooks {
     ];
   }
 
+  /** A chosen port that is gone is a notice while it is gone (ui-conventions §3.7, Device unplugged). */
+  private sayUnplugged(): void {
+    const names = [...new Set(this.unplugged().map((c) => c.name))];
+    if (!names.length) {
+      if (this.saidUnplugged) noticeBar(this.options.notice).clear('unplugged');
+      this.saidUnplugged = false;
+      return;
+    }
+    const then = 'Plug it back in, or choose another port.';
+    showNotice(this.options.notice, names.length === 1 ? unpluggedNotice(names[0], then) : { ...unpluggedNotice(names[0], then), state: `${names.join(' and ')} were unplugged.`, text: 'Plug them back in, or choose other ports.' });
+    this.saidUnplugged = true;
+  }
+
+  private saidUnplugged = false;
+
   private stateBoxes(): HTMLElement[] {
     const box = (title: string, lines: string[], action?: HTMLElement) =>
-      h('div', { class: 'midi-state', role: 'status' }, h('h3', {}, title), ...lines.map((l) => h('p', { class: 'dim' }, l)), action ?? null);
+      h('div', { class: 'midi-state', role: 'status' }, h('h4', {}, title), ...lines.map((l) => h('p', { class: 'dim' }, l)), action ?? null);
     const ask = (label: string) => h('button', { id: 'test-ask', class: 'btn', type: 'button', onclick: () => void this.hub.request() }, label);
     const out: HTMLElement[] = [];
     const s = this.hub.status;
@@ -192,14 +210,6 @@ export class TestPanel implements TestHooks {
       out.push(box('MIDI access was refused', ['Allow MIDI and SysEx for this site in the browser’s site settings, then ask again.', ...PERMISSION_LINES, ...(this.hub.error ? [this.hub.error] : [])], ask('Ask again')));
     else if (s === 'requesting') out.push(box('Asking for MIDI access…', ['Answer the browser’s question to see your devices.', ...PERMISSION_LINES]));
     else if (s === 'idle') out.push(box('Connect your devices', ['The browser asks once before a page may use MIDI devices.', ...PERMISSION_LINES], ask('Use MIDI devices')));
-    const gone = this.unplugged();
-    if (gone.length)
-      out.push(
-        box(
-          'Device unplugged',
-          gone.map((c) => `${c.name} is no longer connected. Plug it back in, or choose another port.`),
-        ),
-      );
     return out;
   }
 
@@ -237,6 +247,8 @@ export class TestPanel implements TestHooks {
       this.drawFields();
       if (focused) document.getElementById(focused)?.focus();
     }
+    // Also after a pick of another port, which the drawn key leaves out.
+    this.sayUnplugged();
     const t = this.tester;
     this.hint.hidden = !!t;
     this.actions.hidden = !t;
@@ -279,7 +291,7 @@ export class TestPanel implements TestHooks {
       if (t !== this.tester) return;
       this.result.replaceChildren(
         e instanceof ProfileError
-          ? h('div', { class: 'id-reply' }, h('h3', {}, 'Profile problem'), h('p', {}, `The reply arrived, but this profile’s Identity Reply pattern can’t be read: ${e.message}`))
+          ? h('div', { class: 'id-reply' }, h('h4', {}, 'Profile problem'), h('p', {}, `The reply arrived, but this profile’s Identity Reply pattern can’t be read: ${e.message}`))
           : h('p', {}, `Could not send the Identity Request: ${e instanceof Error ? e.message : String(e)}`),
       );
       return;
@@ -298,11 +310,11 @@ function identityView(r: Exclude<IdentityResult, { state: 'cancelled' }>, patter
     return h(
       'div',
       { class: 'id-reply' },
-      h('h3', {}, 'No reply'),
+      h('h4', {}, 'No reply'),
       h('p', { class: 'dim' }, 'This profile gives no Identity Reply pattern or SysEx manufacturer id, so the demo device has nothing to answer with. A real device may still answer.'),
     );
   if (r.state === 'none')
-    return h('div', { class: 'id-reply' }, h('h3', {}, 'No reply'), h('p', { class: 'dim' }, 'Nothing answered within a second. Check the input port, the cable back from the device, and that the device answers SysEx.'));
+    return h('div', { class: 'id-reply' }, h('h4', {}, 'No reply'), h('p', { class: 'dim' }, 'Nothing answered within a second. Check the input port, the cable back from the device, and that the device answers SysEx.'));
   const verdict =
     r.match === null
       ? h('span', { class: 'status chip', 'data-match': 'unknown' }, 'This profile has no Identity Reply to compare with')
@@ -312,7 +324,7 @@ function identityView(r: Exclude<IdentityResult, { state: 'cancelled' }>, patter
   return h(
     'div',
     { class: 'id-reply' },
-    h('h3', {}, 'Identity Reply'),
+    h('h4', {}, 'Identity Reply'),
     simulated ? h('p', { class: 'dim' }, simulated) : null,
     h(
       'dl',

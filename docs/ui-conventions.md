@@ -351,7 +351,7 @@ Free for each tool, as long as they don’t clash with §5.1. Today’s keys fit
 
 | Tool | Keys |
 | --- | --- |
-| Score | ←/→ select note, ↑/↓ semitone, Ctrl+↑/↓ octave, Alt+↑/↓ staff, 1–6 duration, `.` dot, T tie, J respell, N enter note, A accent, S staccato, W trill, G ghost, V voice. M is marker, so the metronome is K (§5.1). |
+| Score | ←/→ select note, ↑/↓ semitone, Ctrl+↑/↓ octave, Alt+↑/↓ staff, 1–5 duration, `.` dot, T tie, J respell, N enter note, A accent, S staccato, W trill, G ghost, V voice. M is marker, so the metronome is K (§5.1). |
 | Analyzer | Arrows move a focused card, Shift+arrows resize it; ↑/↓ on the roll handle resize the roll |
 | Practice | Enter restart the take, + / - speed, W wait, V notation / falling notes; ←/→, Shift+←/→ on the overview strip select bars |
 | Toolbox | B before / after (A/B); `/` focuses the operation filter (*new*); shared roll keys (Ctrl+A/C/X/V/D, Alt+←/→ fine nudge, Ctrl+←/→ length, Alt+↑/↓ velocity) |

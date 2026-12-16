@@ -27,7 +27,6 @@ import {
   unzipFiles,
   updateSetup,
   zipFiles,
-  type MidiInputPort,
   type MidiOutputPort,
   type PlayerEvent,
   type Strictness,
@@ -35,7 +34,7 @@ import {
   type Tapper,
   type TimerClock,
 } from '@miditools/core';
-import { GrooveStrip, type GrooveStripOptions, ICON, exportReminderBanner, formatBytes, h, mountAppShell, mountShelf, mountStorageView, noteName, putOnShelfButton, select, stateCard, type AppShell, type StateCard, type StateCardContent, type StateCardReading, type ShelfView, type ShellKey, type ShellTestHook } from '@miditools/ui';
+import { GrooveStrip, type GrooveStripOptions, ICON, exportReminderBanner, formatBytes, h, mountAppShell, mountShelf, mountStorageView, noteName, midiChip, putOnShelfButton, registerKeys, type MidiChip, type MidiChipSelection, select, stateCard, type KeyDef, type Keys, type AppShell, type StateCard, type StateCardContent, type StateCardReading, type ShelfView, type ShellTestHook } from '@miditools/ui';
 import { TAP_CLICKS, TapTest, type TapResult } from './calibration/taptest';
 import { takeEvents } from './files';
 import { TEMPO_MAX_PCT, TEMPO_MIN_PCT, clampTempoPct, grooveSteps, nextTempoPct, type Key, type Subdivision, type TakeResult, type WaitResult } from './judge';
@@ -44,7 +43,7 @@ import { contentHash, gridKey, isWaitResult, judgeData, pieceKey, summarize, sum
 import { ProgressError, loadFullTakes, loadHistory, loadSettings, mergeAll, readAll, saveSettings, saveTake } from './progress/store';
 import { progressSection, takeName } from './progress/view';
 import { drawReplay } from './view/replay';
-import { STRIP_KEYS, barAt, rangeMs, rangeOf, rangeText, speedBpm, speedText, stripKey, stripPosition, type BarRange, type StripKey, type StripSelection } from './loop';
+import { barAt, rangeMs, rangeOf, rangeText, speedBpm, speedText, stripKey, stripPosition, type BarRange, type StripKey, type StripSelection } from './loop';
 import { demoTake } from './sim/demotake';
 import { bundledPacks } from './packs/bundled';
 import { exerciseSettings, loadPacks, type Exercise, type LoadedPacks } from './packs/pack';
@@ -116,6 +115,12 @@ export interface PracticeTestHook {
   latency(): number | null;
   /** Settles once every pack exercise chosen so far has finished opening (or given way to a later open). */
   exercisesOpened(): Promise<void>;
+  /** Picks a port in the MIDI chip by its full name, as you would; null picks Choose… (output: browser sound). */
+  pickPort(name: string | null, direction: 'input' | 'output'): void;
+  /** The id of the input judged, '' when none is in use. */
+  inputId(): string;
+  /** The MIDI chip's state and text (ui-conventions §3.2). */
+  chip(): { state: string; text: string; open: boolean };
   /** The start card as the shared state card reads it (ui-conventions §3.8), or null while it is not shown. */
   startCard(): StateCardReading | null;
   /**
@@ -144,7 +149,6 @@ export class App {
   private metronome = true;
   private sendClock = false;
   private inputId = '';
-  private inputChosen = false;
   private outputId = BROWSER;
   private lookAheadS = 3;
   private latencyMs: number | null = null;
@@ -206,6 +210,10 @@ export class App {
   /** The bundled packs, read when the Packs panel first opens. */
   private packs: LoadedPacks | null = null;
   private startCard: StateCard | null = null;
+  private keys!: Keys;
+  private chip!: MidiChip;
+  /** The transport buttons' own box, kept across renders: Space on any of them is play / stop (§5.4). */
+  private readonly transportEl = h('span', { class: 'transport' });
   private packFilter: PackFilter = NO_FILTER;
   private packMessage: string | null = null;
   /** Counts every open (file, drop, shelf, pack): an exercise still loading gives way to anything opened after it. */
@@ -280,13 +288,15 @@ export class App {
         if (this.tapper) this.hub.remove(this.tapper.input);
         this.tapper = createTapper({ clock: this.clock, audioDelayMs, offset: offsets ? { kind: 'list', values: offsets } : 0 });
         this.hub.add(this.tapper.input);
-        this.inputId = this.tapper.input.id;
-        this.inputChosen = true;
+        this.chip.setSelection({ inputs: [this.tapper.input.id] });
         this.render();
         this.renderPanel();
       },
       latency: () => this.latencyMs,
       exercisesOpened: () => this.exercisesOpening.then(() => undefined),
+      pickPort: (name, direction) => this.chip.test.pick(name, direction),
+      inputId: () => this.inputId,
+      chip: () => ({ state: this.chip.test.state(), text: this.chip.test.chipText(), open: this.chip.test.isOpen() }),
       startCard: () => (this.els.start.hidden ? null : this.startCard?.test.read() ?? null),
       groove: () => {
         const g = this.groove;
@@ -323,10 +333,10 @@ export class App {
       importFile.value = '';
     });
     const canvas = h('canvas', { id: 'falling', 'aria-label': 'Falling notes', role: 'img' });
-    this.shell = mountAppShell(root, { tool: 'practice', main: { name: 'Practice' }, toolbar: true, right: { title: 'Take', id: 'take', wide: true }, views: VIEWS });
+    this.shell = mountAppShell(root, { tool: 'practice', main: { name: 'Practice' }, toolbar: true, right: { title: 'Take', id: 'take', wide: true }, views: VIEWS, midi: true, help: () => this.keys.toggleOverlay() });
     this.navLinks();
     this.els = {
-      strip: h('div', { id: 'overview', tabindex: 0, role: 'group', 'aria-keyshortcuts': 'ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home End Escape' }),
+      strip: h('div', { id: 'overview', tabindex: 0, role: 'group', 'aria-keyshortcuts': 'ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home End Shift+Home Shift+End Escape' }),
       bars: h('div', { class: 'ov-bars' }),
       head: h('div', { class: 'ov-head', 'aria-hidden': 'true', hidden: true }),
       part: h('section', { id: 'partbar', 'aria-label': 'Part' }),
@@ -356,7 +366,16 @@ export class App {
       }
       this.render();
     });
-    document.addEventListener('keydown', (ev) => this.onKey(ev));
+    this.keys = registerKeys({ tool: 'practice', shell: this.shell, transport: this.transportEl, keys: this.keyDefs() });
+    this.chip = midiChip(this.shell.midi!, this.hub, {
+      inputs: 'one',
+      output: true,
+      worksWithoutMidi: 'You can still practise here with the demo player, from MIDI files and exercise packs.',
+      onChange: (sel) => this.onMidiChange(sel),
+    });
+    this.chip.setup.append(h('p', { class: 'small dim' }, 'With no output chosen, Practice plays through the browser’s sound.'));
+    // Until you pick an input, the demo player plays (§3.2: not asked yet, demo in use).
+    this.chip.setSelection({ inputs: [this.player.id] });
     this.shell.root.addEventListener('dragover', (ev) => {
       if (ev.dataTransfer?.types.includes('Files')) ev.preventDefault();
     });
@@ -373,7 +392,6 @@ export class App {
 
     this.render();
     if (location.hash === PROGRESS_HASH) this.showView('progress');
-    void this.hub.requestIfGranted();
     // Calibration lives in the shared setup: another tab (Timing, or Practice) may change it.
     onSetupChange(() => void this.loadSetup());
     await this.loadSetup();
@@ -583,8 +601,13 @@ export class App {
 
   play() {
     if (!this.canPlay() || this.tapTest) return;
-    if (this.view !== 'play') this.showView('play');
     const input = this.hub.input(this.inputId);
+    // No input in use (one was unplugged, or Choose… was picked): the MIDI popover opens, as Score's Record does.
+    if (!input || input.state !== 'connected') {
+      this.chip.open();
+      return;
+    }
+    if (this.view !== 'play') this.showView('play');
     const song = this.song;
     const expected = song ? partNotes(song, this.roles) : [];
     const grid = this.grid ? { subdivision: this.subdivision, bpm: (GRID_BPM * this.tempoPct) / 100 } : null;
@@ -846,77 +869,71 @@ export class App {
     return this.transport.running && !this.transport.setup?.loop;
   }
 
-  private onKey(e: KeyboardEvent) {
-    // The shell's own keys ([ and ], the tool menu) are done once it has prevented the default.
-    if (e.defaultPrevented) return;
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const t = e.target as HTMLElement | null;
-    // Esc stops a running take (ui-conventions §5.1), wherever the keyboard is, except where Esc has a meaning of
-    // its own: a field and the shell's menu (it closes it). The overview strip's Esc clears the chosen bars only
-    // while no take runs, so during one it stops the take there too.
-    if (e.key === 'Escape') {
-      if (!this.transport.running) return;
-      if (t?.closest?.('input, select, textarea, [contenteditable], [role="menu"]')) return;
-      e.preventDefault();
-      this.stop();
-      return;
-    }
-    // On the transport buttons Space is play / stop, as everywhere else (ui-conventions §5.4), not their own press.
-    if (e.code === 'Space' && t?.closest?.('.tbtn')) {
-      e.preventDefault();
-      // A held Space would start and stop takes over and over.
-      if (e.repeat) return;
-      if (this.transport.running) this.stop();
-      else this.play();
-      return;
-    }
-    // The shell's tool menu keeps its keys: its current item is a span, not a link.
-    if (t?.closest?.('[role="menu"]')) return;
-    // A field takes single keys as typing (ui-conventions §5.4).
-    if (typing(t)) return;
-    // Space and Enter keep their own meaning on controls (they press the focused button, tick the box, open the
-    // select); the other keys work there as anywhere (§5.4).
-    if ((e.code === 'Space' || e.key === 'Enter') && t?.closest?.('input, select, button, summary, a, label')) return;
-    // The overview strip and a slider have their own Home and arrow keys.
-    if (t instanceof Node && this.els.strip.contains(t) && (e.key === 'Home' || e.key === 'End' || e.key.startsWith('Arrow'))) return;
-    if (t instanceof HTMLInputElement && t.type === 'range' && (e.key === 'Home' || e.key === 'End')) return;
-    if (e.code === 'Space') {
-      e.preventDefault();
-      if (e.repeat) return;
-      if (this.transport.running) this.stop();
-      else this.play();
-    } else if (e.key === 'Enter') {
-      // Restart the take: the running one is dropped, not judged.
-      e.preventDefault();
-      if (this.transport.running) this.transport.abort('restart');
-      this.play();
-    } else if (e.key === '+' || e.key === '=' || e.key === '-' || e.key === '_') {
-      if (this.tempoLocked) return;
-      e.preventDefault();
-      this.setTempo(this.tempoPct + (e.key === '+' || e.key === '=' ? TEMPO_STEP_PCT : -TEMPO_STEP_PCT));
-    } else if (e.key === 'l' || e.key === 'L') {
-      if (this.transport.running) return;
-      e.preventDefault();
-      this.setLoop(!this.loopOn);
-    } else if (e.key === 'w' || e.key === 'W') {
-      if (this.transport.running) return;
-      e.preventDefault();
-      this.setWait(!this.wait);
-    } else if (e.key === 'k' || e.key === 'K') {
-      if (this.transport.running) return;
-      e.preventDefault();
-      this.metronome = !this.metronome;
-      this.render();
-    } else if (e.key === 'Home') {
-      // While a take runs, Enter restarts it.
-      if (this.transport.running) return;
-      e.preventDefault();
-      this.home();
-    } else if (e.key === 'v' || e.key === 'V') {
-      e.preventDefault();
-      this.setMainView(this.mainView === 'notation' ? 'falling' : 'notation');
-    }
-    // R and M are core's record and marker (Core spec §7).
+  /**
+   * Every key of Practice, in the overlay's order (ui-conventions §5.1, §5.2). registerKeys owns when a key runs: not
+   * while typing in a field or in an open menu or dialog; Space and Enter on a focused control stay the control's,
+   * except Space on the transport. The overview strip's keys act while it has the keyboard.
+   */
+  private keyDefs(): KeyDef[] {
+    const idle = () => !this.transport.running;
+    const onStrip = () => !!this.song && !this.transport.running && document.activeElement === this.els.strip;
+    const strip = (key: StripKey, shift: boolean) => {
+      this.loopSel = stripKey(this.loopSel, key, shift, this.barCount());
+      this.setLoop(true);
+    };
+    return [
+      { id: 'play', shared: 'play', run: () => (this.transport.running ? this.stop() : this.play()), hint: () => (this.transport.running ? 'stop' : 'play') },
+      {
+        id: 'escape',
+        shared: 'escape',
+        label: 'Stop, or clear the chosen bars',
+        when: () => this.transport.running || (onStrip() && !!this.loopSel),
+        run: () => {
+          if (this.transport.running) this.stop();
+          else {
+            this.loopSel = null;
+            this.setLoop(false);
+          }
+        },
+      },
+      { id: 'loop', shared: 'loop', when: idle, run: () => this.setLoop(!this.loopOn), hint: 'loop' },
+      {
+        id: 'metronome',
+        shared: 'metronome',
+        when: idle,
+        run: () => {
+          this.metronome = !this.metronome;
+          this.render();
+        },
+        hint: 'metronome',
+      },
+      // Home on the overview strip chooses bar 1; elsewhere the view goes back to where the next take starts.
+      { id: 'home', shared: 'home', when: idle, run: () => (onStrip() ? strip('Home', false) : this.home()) },
+      {
+        id: 'restart',
+        key: 'Enter',
+        label: 'Restart the take',
+        // The running take is dropped, not judged.
+        run: () => {
+          if (this.transport.running) this.transport.abort('restart');
+          this.play();
+        },
+        hint: 'restart',
+      },
+      {
+        id: 'speed',
+        key: ['+', '=', '-', '_'],
+        label: 'Speed up / down 5 %',
+        when: () => !this.tempoLocked,
+        repeat: true,
+        run: (_e, k) => this.setTempo(this.tempoPct + (k === '+' || k === '=' ? TEMPO_STEP_PCT : -TEMPO_STEP_PCT)),
+      },
+      { id: 'wait', key: 'W', label: 'Wait for me on / off', when: idle, run: () => this.setWait(!this.wait), hint: 'wait' },
+      { id: 'view', key: 'V', label: 'Notation / falling notes', run: () => this.setMainView(this.mainView === 'notation' ? 'falling' : 'notation') },
+      { id: 'bars', shared: 'arrows', key: ['ArrowLeft', 'ArrowRight'], label: 'Choose a bar (overview strip)', repeat: true, when: onStrip, run: (_e, k) => strip(k as StripKey, false) },
+      { id: 'bars-extend', key: ['Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+Home', 'Shift+End'], label: 'Choose more bars (overview strip)', repeat: true, when: onStrip, run: (_e, k) => strip(k.slice(6) as StripKey, true) },
+      { id: 'bars-end', key: 'End', label: 'Choose the last bar (overview strip)', when: onStrip, run: () => strip('End', false) },
+    ];
   }
 
   // ------------------------------------------------------------------ panels in the main area
@@ -1073,8 +1090,7 @@ export class App {
   private tryDemo() {
     const demo = this.demoExercise();
     if (!demo) return;
-    this.inputId = this.player.id;
-    this.inputChosen = true;
+    this.chip.setSelection({ inputs: [this.player.id] });
     this.exercisesOpening = Promise.all([this.exercisesOpening, this.openExercise(demo)]);
   }
 
@@ -1503,18 +1519,6 @@ export class App {
     };
     bars.addEventListener('pointerup', end);
     bars.addEventListener('pointercancel', end);
-    strip.addEventListener('keydown', (ev) => {
-      if (!this.song || this.transport.running || ev.ctrlKey || ev.metaKey || ev.altKey) return;
-      if (STRIP_KEYS.includes(ev.key)) {
-        ev.preventDefault();
-        this.loopSel = stripKey(this.loopSel, ev.key as StripKey, ev.shiftKey, this.barCount());
-        this.setLoop(true);
-      } else if (ev.key === 'Escape' && this.loopSel) {
-        ev.preventDefault();
-        this.loopSel = null;
-        this.setLoop(false);
-      }
-    });
   }
 
   /** The playhead on the strip, moved every frame of a take. */
@@ -1606,61 +1610,31 @@ export class App {
   private renderStatus() {
     const input = this.hub.input(this.inputId);
     this.shell.setContext([`Input: ${input?.name ?? 'none'}`, ...(this.song ? [[{ num: String(this.barCount()) }, ' bars'] as const] : [])]);
-    this.shell.setKeys(this.keyHints());
+    this.keys.hints(this.hintIds());
   }
 
-  /** Each key here does that in onKey in this state. */
-  private keyHints(): ShellKey[] {
-    if (this.transport.running) return [['Space', 'stop'], ['Enter', 'restart']];
+  /** The keys that matter now (ui-conventions §2.6): 2–4 of them, or none; each runs in this state. */
+  private hintIds(): string[] {
+    if (this.transport.running) return ['play', 'restart'];
     // As play() decides: nothing to play (no file and no grid, no notes on the track) or a tap test under way.
-    const play: ShellKey[] = this.canPlay() && !this.tapTest ? [['Space', 'play'], ['Enter', 'restart']] : [];
-    const loop: ShellKey[] = this.song ? [['L', 'loop']] : [];
+    const play = this.canPlay() && !this.tapTest ? ['play', 'restart'] : [];
+    const loop = this.song ? ['loop'] : [];
     // Wait mode is for Notes and timing only (setWait).
-    const wait: ShellKey[] = this.song && this.mode === 'notes' ? [['W', 'wait']] : [];
-    // At most four (ui-conventions §2.6): the metronome goes first when the others fill them.
-    const keys: ShellKey[] = [...play, ...loop, ...wait, ['K', 'metronome']];
-    return keys.slice(0, 4);
-  }
-
-  private inputs(): MidiInputPort[] {
-    return this.hub.inputs().filter((p) => p.state === 'connected');
+    const wait = this.song && this.mode === 'notes' ? ['wait'] : [];
+    // At most four: the metronome goes first when the others fill them; alone it is not worth a hint.
+    const ids = [...play, ...loop, ...wait, 'metronome'].slice(0, 4);
+    return ids.length < 2 ? [] : ids;
   }
 
   private renderTop() {
     const running = this.transport.running;
+    // The ports can't change under a take (ui-conventions §3.2).
+    this.chip.setBusy(running);
     const waitOn = !!this.song && this.wait && this.mode === 'notes';
     // Wait mode holds the timeline for as long as you take: there is no steady clock to send. Said as text, so the
     // reason reaches the keyboard and screen readers, not only a mouse hovering.
     const clockWhy = waitOn && this.outputId !== BROWSER ? h('span', { class: 'small dim', id: 'clock-why' }, 'No clock in wait mode: playback waits for you.') : null;
-    const hw = this.inputs().filter((p) => p.kind !== 'simulated');
-    if (!this.inputChosen || !this.hub.input(this.inputId)) this.inputId = (hw[0] ?? this.player).id;
-    const outputs = this.hub.outputs().filter((p) => p.state === 'connected');
-    if (this.outputId !== BROWSER && !this.hub.output(this.outputId)) this.outputId = BROWSER;
-    const status = this.hub.status;
     const field = (label: string, id: string, control: HTMLElement) => h('div', { class: 'field' }, h('label', { for: id }, label), control);
-    const inputSel = select(
-      this.inputs().map((p) => [p.id, p.name]),
-      this.inputId,
-      (v) => {
-        this.inputId = v;
-        this.inputChosen = true;
-        if (this.problem?.kind === 'unplugged') this.problem = null;
-        this.render();
-      },
-      { id: 'input', disabled: running },
-    );
-    const outputSel = select(
-      [[BROWSER, 'Browser sound'], ...outputs.map((p): [string, string] => [p.id, p.name])],
-      this.outputId,
-      (v) => {
-        this.outputId = v;
-        if (v === BROWSER) this.sendClock = false;
-        this.render();
-      },
-      { id: 'output', disabled: running },
-    );
-    const connect =
-      status === 'idle' || status === 'denied' ? h('button', { class: 'btn', type: 'button', id: 'connect', onclick: () => void this.hub.request() }, 'Use MIDI devices') : null;
     // The audio delay matters only when click and backing come through the browser's sound (§9.6).
     const calibrated =
       this.outputId !== BROWSER
@@ -1685,11 +1659,11 @@ export class App {
     );
     // ui-conventions §2.3's group order: transport · speed · practice aids · Practice's own · spacer · the rest.
     this.shell.toolbar!.replaceChildren(...nodes(
-      ...this.transportGroup(),
+      this.transportBox(),
       h('span', { class: 'sep' }),
       this.tempoField(),
       h('span', { class: 'sep' }),
-      h(
+      this.linked('metronome', h(
         'button',
         {
           class: 'btn',
@@ -1697,15 +1671,13 @@ export class App {
           id: 'metronome',
           'aria-pressed': String(this.metronome),
           disabled: running,
-          'aria-keyshortcuts': 'K',
-          title: 'Metronome (K)',
           onclick: () => {
             this.metronome = !this.metronome;
             this.render();
           },
         },
         'Metronome',
-      ),
+      ), 'Metronome'),
       field(
         'Count-in',
         'count-in',
@@ -1758,9 +1730,6 @@ export class App {
         'Calibrate',
       ),
       h('span', { class: 'sep' }),
-      field('Input', 'input', inputSel),
-      connect,
-      field('Output', 'output', outputSel),
       h(
         'label',
         { class: 'check', title: 'Send MIDI clock and Start/Stop on the output, so a drum machine or sequencer follows' },
@@ -1812,6 +1781,18 @@ export class App {
     ));
   }
 
+  /** Links a control to its key (title and aria-keyshortcuts, §4) and returns it, for building in place. */
+  private linked<T extends HTMLElement>(id: string, el: T, title: string): T {
+    this.keys.link(id, el, title);
+    return el;
+  }
+
+  /** The transport buttons in their own box, which stays across renders (registerKeys knows it). */
+  private transportBox(): HTMLElement {
+    this.transportEl.replaceChildren(...this.transportGroup().filter((x): x is HTMLElement => !!x));
+    return this.transportEl;
+  }
+
   /** Play, Stop and Loop as icon buttons (ui-conventions §3.4), then the looped bars as a readout. */
   private transportGroup(): (HTMLElement | null)[] {
     const running = this.transport.running;
@@ -1828,8 +1809,6 @@ export class App {
         'aria-label': 'Play',
         'aria-pressed': String(running),
         disabled: !running && !this.canPlay(),
-        title: 'Play / stop (Space)',
-        'aria-keyshortcuts': 'Space',
         onclick: () => (running ? this.stop() : this.play()),
       }),
       ICON.play,
@@ -1841,8 +1820,6 @@ export class App {
         id: 'stop',
         'aria-label': 'Stop',
         disabled: !running,
-        title: 'Stop (Esc)',
-        'aria-keyshortcuts': 'Escape',
         onclick: () => this.stop(),
       }),
       ICON.stop,
@@ -1855,12 +1832,13 @@ export class App {
         'aria-label': 'Loop',
         'aria-pressed': String(this.loopOn),
         disabled: running || !song,
-        title: 'Loop (L): the bars chosen on the overview strip, all bars when none are chosen',
-        'aria-keyshortcuts': 'L',
         onclick: () => this.setLoop(!this.loopOn),
       }),
       ICON.loop,
     );
+    this.keys.link('play', play, 'Play / stop');
+    this.keys.link('escape', stop, 'Stop');
+    this.keys.link('loop', loop, 'Loop (L): the bars chosen on the overview strip, all bars when none are chosen');
     const range = song && this.loopOn ? h('span', { class: 'small num', id: 'loop-range' }, rangeText(this.loopRange())) : null;
     return [play, stop, loop, range];
   }
@@ -1889,11 +1867,11 @@ export class App {
         label,
       );
     const viewButton = (v: MainView, label: string, title: string) =>
-      h('button', { type: 'button', id: `view-${v}`, 'aria-pressed': String(this.mainView === v), 'aria-keyshortcuts': 'V', title, onclick: () => this.setMainView(v) }, label);
+      this.linked('view', h('button', { type: 'button', id: `view-${v}`, 'aria-pressed': String(this.mainView === v), onclick: () => this.setMainView(v) }, label), title);
     const why = timing && song ? h('span', { class: 'small dim', id: 'wait-why' }, 'Wait needs Notes and timing: Groove mode judges only when you play.') : null;
     return [
       seg('Mode', {}, modeButton('notes', 'Notes and timing'), modeButton('timing', 'Groove')),
-      h(
+      this.linked('wait', h(
         'button',
         {
           class: 'btn',
@@ -1902,12 +1880,10 @@ export class App {
           'aria-pressed': String(this.wait && !timing),
           disabled: running || !song || timing,
           'aria-describedby': why ? 'wait-why' : undefined,
-          'aria-keyshortcuts': 'W',
-          title: 'Wait (W): playback stops at each chord until you play it; scores notes only',
           onclick: () => this.setWait(!this.wait),
         },
         'Wait',
-      ),
+      ), 'Wait (W): playback stops at each chord until you play it; scores notes only'),
       why,
       seg(
         'View',
@@ -1937,10 +1913,9 @@ export class App {
       step: TEMPO_STEP_PCT,
       value: this.tempoPct,
       disabled: this.tempoLocked,
-      'aria-keyshortcuts': '+ -',
       'aria-label': 'Speed (% of the file’s tempo)',
-      title: this.transport.running ? 'Applies from the next pass' : 'Speed of the whole take, as a share of the file’s tempo: backing, click and the notes you play. Grading windows stay in ms.',
     });
+    this.keys.link('speed', input, this.transport.running ? 'Applies from the next pass' : 'Speed of the whole take, as a share of the file’s tempo: backing, click and the notes you play. Grading windows stay in ms.');
     input.addEventListener('change', () => {
       const v = Number(input.value);
       if (Number.isFinite(v)) this.setTempo(v);
@@ -1975,10 +1950,23 @@ export class App {
     this.render();
   }
 
+  /**
+   * The chip's ports (ui-conventions §3.2): the input judged and the output played to. The demo player plays until
+   * you pick an input; an unplugged input reads as none, and the chip picks it again when it comes back.
+   */
+  private onMidiChange(sel: MidiChipSelection) {
+    const input = sel.inputs[0] ?? null;
+    const id = input?.id ?? '';
+    // Another input chosen: the unplugged one's notice has done its work.
+    if (input && id !== this.inputId && this.problem?.kind === 'unplugged') this.problem = null;
+    this.inputId = id;
+    this.outputId = sel.output?.id ?? BROWSER;
+    if (!sel.output) this.sendClock = false;
+    this.render();
+  }
+
   private renderNotice() {
     const lines: HTMLElement[] = [];
-    const status = this.hub.status;
-    const hw = this.inputs().filter((p) => p.kind !== 'simulated');
     if (this.problem?.kind === 'unplugged')
       lines.push(
         notice(
@@ -1992,19 +1980,6 @@ export class App {
     if (this.settingsProblem) lines.push(notice('Saved settings of this file can’t be read', `${this.settingsProblem} Until then, part choices and strictness are not saved for this file.`, true));
     if (this.viewProblem) lines.push(notice('The page could not be updated during the take', `${this.viewProblem} The take went on; reload the page if what it shows looks wrong.`, true));
     if (this.storageWarn) lines.push(notice(this.storageWarn.startsWith('All Miditools') ? 'Storage nearly full' : 'Take not saved', this.storageWarn, true));
-    if (status === 'unsupported')
-      lines.push(notice('Web MIDI is not available in this browser', 'Safari and iOS have no Web MIDI: open Practice in Chrome, Edge or Firefox to play from your own keyboard or pads. The simulated player works here.'));
-    else if (status === 'denied')
-      lines.push(
-        notice(
-          'MIDI permission was denied',
-          'Allow MIDI devices for this site (the icon left of the address bar), then press Use MIDI devices again. Firefox asks for its site-permission add-on first.',
-          true,
-        ),
-      );
-    else if (status === 'idle') lines.push(notice('No MIDI device connected yet', 'Press Use MIDI devices to play from your own keyboard or pads. The simulated player works without one.'));
-    else if (status === 'ready' && !hw.length)
-      lines.push(notice('No MIDI devices found', 'Check the USB cable and that the device is switched on; the list updates by itself. The simulated player works without hardware.'));
     this.shell.notice.replaceChildren(...lines);
   }
 
@@ -2321,15 +2296,6 @@ export class App {
 
 const nodes = (...xs: (Node | null)[]): Node[] => xs.filter((x): x is Node => x !== null);
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-/** Inputs whose single keys are not typing (ui-conventions §5.4: only text and number fields take them). */
-const NOT_TYPING = new Set(['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit']);
-function typing(t: EventTarget | null): boolean {
-  if (!(t instanceof HTMLElement)) return false;
-  if (t.isContentEditable) return true;
-  if (t instanceof HTMLInputElement) return !NOT_TYPING.has(t.type);
-  return t instanceof HTMLTextAreaElement;
-}
 
 function notice(title: string, text: string, warn = false): HTMLElement {
   return h('div', { class: warn ? 'note warn' : 'note' }, h('strong', {}, title), ' ', h('span', { class: 'dim' }, text));

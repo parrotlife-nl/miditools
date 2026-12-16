@@ -68,7 +68,7 @@ function page(p = profile()) {
   const clock = new VirtualClock();
   const scheduler = new Scheduler({ clock, ticks: clock.ticks() });
   let sandbox: SandboxPanel | null = null;
-  const test = new TestPanel(new MidiHub({ sysex: true }), p, { scheduler, onChange: () => sandbox?.portsChanged() });
+  const test = new TestPanel(new MidiHub({ sysex: true }), p, { scheduler, notice: document.createElement('div'), onChange: () => sandbox?.portsChanged() });
   sandbox = new SandboxPanel(p, { scheduler, ports: () => test.sysexPorts(), channel: () => test.midiChannel, defer: now });
   const el = devicePage(p, { test, sandbox });
   document.body.replaceChildren(el);
@@ -156,7 +156,7 @@ describe('SysEx sandbox', () => {
     const sandbox = alone({ output: dev.output, input: dev.input }, clock);
     sandbox.section.querySelector<HTMLButtonElement>('#sbx-read')!.click();
     await settle(clock);
-    expect(text(sandbox.section.querySelector('#sbx-recipe-answer [data-state="none"] h4'))).toBe('No answer');
+    expect(text(sandbox.section.querySelector('#sbx-recipe-answer [data-state="none"] h5'))).toBe('No answer');
     sandbox.dispose();
   });
 
@@ -201,7 +201,7 @@ describe('SysEx sandbox', () => {
 
   test('a device without SysEx recipes says so; raw mode is still there', () => {
     const { test, sandbox, sec } = page(profile(false));
-    expect(text(sec.querySelector('#sbx-no-recipes h3'))).toBe('No SysEx storage recipes for this device');
+    expect(text(sec.querySelector('#sbx-no-recipes h4.mt-state-heading'))).toBe('No SysEx storage recipes for this device');
     expect(text(sec.querySelector('#sbx-no-recipes'))).toContain('files on a card or drive');
     expect(sec.querySelector('#sbx-read')).toBeNull();
     expect(sec.querySelector<HTMLButtonElement>('#sbx-send')).not.toBeNull();
@@ -215,7 +215,7 @@ describe('SysEx sandbox', () => {
     let ports: SysexPorts | null = null;
     const sandbox = new SandboxPanel(profile(), { scheduler: new Scheduler({ clock, ticks: clock.ticks() }), ports: () => ports, channel: () => 1 });
     document.body.replaceChildren(sandbox.section);
-    expect(text(sandbox.section.querySelector('.sbx-ports h3'))).toBe('Choose the ports first');
+    expect(text(sandbox.section.querySelector('.sbx-ports section.mt-state h4'))).toBe('Choose the ports first');
     expect(sandbox.section.querySelector<HTMLButtonElement>('#sbx-read')!.disabled).toBe(true);
 
     ports = { output: dev.output, input: dev.input };

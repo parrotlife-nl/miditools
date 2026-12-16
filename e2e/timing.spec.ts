@@ -279,8 +279,9 @@ type ShellHook = {
   collapsed(side: 'left' | 'right'): boolean;
   setCollapsed(side: 'left' | 'right', collapsed: boolean): void;
 };
-// The shell's supported test hook (packages/ui README, App shell, Tests), reached through Timing's window.miditools.
-type WithShell = { miditools: { shell: { test: ShellHook } } };
+type KeysHook = { isOpen(): boolean; rows(): { column: string; keys: string[]; action: string }[] };
+// The shell's and the key registry's supported test hooks (packages/ui README), reached through Timing's window.miditools.
+type WithShell = { miditools: { shell: { test: ShellHook }; keys: { test: KeysHook } } };
 
 test('Timing sits in the shared shell: tool switcher, [ and ] panels, Space still runs, status and floor', async ({ page }) => {
   const errors: string[] = [];
@@ -312,12 +313,27 @@ test('Timing sits in the shared shell: tool switcher, [ and ] panels, Space stil
 
   // Space on the page still starts the run, and the status bar says what happened.
   await page.getByRole('button', { name: 'Try the demo loopback' }).click();
+  // Start carries its key, Space, from the key registry (ui-conventions §5.3).
+  await expect(page.locator('#start')).toHaveAttribute('aria-keyshortcuts', 'Space');
+  await expect(page.locator('#start')).toHaveAttribute('title', /Space/);
   await page.locator('#panel').focus();
   await page.keyboard.press('Space');
   await expect(page.getByRole('region', { name: 'Report card' }).locator('.verdict-word')).toContainText('±', { timeout: 45_000 });
   await expect
     .poll(() => page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.status()))
     .toEqual({ text: 'Self-test finished', error: false });
+
+  // ? opens the key overlay, which lists Timing's Space with its words; Esc closes it.
+  const keys = () => page.evaluate(() => {
+    const t = (window as unknown as WithShell).miditools.keys.test;
+    return { open: t.isOpen(), rows: t.rows() };
+  });
+  await page.locator('#panel').focus();
+  await page.keyboard.press('?');
+  await expect.poll(async () => (await keys()).open).toBe(true);
+  expect((await keys()).rows).toContainEqual(expect.objectContaining({ keys: ['Space'], action: 'Start / stop the test' }));
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await keys()).open).toBe(false);
 
   // A chart follows its column's width when that changes without a window resize: here the narrow layout's tab.
   const chartFits = () =>

@@ -37,17 +37,19 @@ test('opens a file, fixes a problem, transposes, undoes, redoes and exports', as
   await expect(page.locator('#status')).toContainText('No file');
   await expect(page.locator('#status')).toContainText('Works without Web MIDI');
   // Key hints only where the keys act: with a file shown in the file view.
-  await expect(page.locator('#status .mt-shell-key')).toHaveCount(0);
+  await expect(page.locator('#status .mt-shell-key')).toHaveText(['? keys']);
 
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
   await expect(page.locator('#status-message')).toContainText('Opened faulty.mid');
   // Six note-ons (one a duplicate, one never released) on the track after the tempo track.
   await expect(page.locator('#status')).toContainText('faulty.mid · 6 notes · 2 tracks');
-  await expect(page.locator('#status .mt-shell-key')).toHaveText(['Space play', 'Home start', 'B A/B', 'L loop']);
-  // ui-conventions §2.3: transport, position, tool controls (Play to, Target device), spacer, Undo and Redo, export.
+  await expect(page.locator('#status .mt-shell-key')).toHaveText(['Space play', 'Home start', 'B A/B', 'L loop', '? keys']);
+  // ui-conventions §2.3: transport, position, tool controls (Target device), spacer, Undo and Redo, export. Ports are in the MIDI chip (§3.2).
   const order = await page.locator('.mt-shell-toolbar').evaluate((bar) =>
     [...bar.children].map((el) => el.matches('.spacer') ? '|' : el.matches('.sep') ? '/' : el.getAttribute('role') === 'group' ? el.getAttribute('aria-label') : el.querySelector('select') || el.matches('select') ? 'select' : (el.textContent ?? '').trim()));
-  expect(order.slice(0, 10)).toEqual(['Transport', '/', 'Position and playback', '/', 'select', 'select', '|', 'Undo', 'Redo', '/']);
+  expect(order.slice(0, 9)).toEqual(['Transport', '/', 'Position and playback', '/', 'select', '|', 'Undo', 'Redo', '/']);
+  await expect(page.getByRole('button', { name: /^MIDI: / })).toHaveText(/No MIDI device/);
+  await expect(page.getByLabel('Play to')).toHaveCount(0);
   expect(order.at(-1)).toBe('Export');
   // §3.4: icon buttons in the order To start, Play, Stop, Loop, each naming its key; then the A/B segment.
   const transport = page.locator('.mt-shell-toolbar').getByRole('group', { name: 'Transport' });
@@ -118,7 +120,7 @@ test('saves two steps as a recipe and runs it as a batch on two files, with a fa
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Loop' })).toBeDisabled();
   const batch = page.getByRole('region', { name: 'Batch' });
-  await expect(page.locator('#status .mt-shell-key')).toHaveCount(0); // Space and the other keys do nothing here
+  await expect(page.locator('#status .mt-shell-key')).toHaveText(['? keys']); // Space and the other keys do nothing here
   await batch.getByLabel('Recipe').selectOption({ label: 'Fix and lift' });
   await page.getByLabel('Add files to the batch').setInputFiles({ name: 'broken.mid', mimeType: 'audio/midi', buffer: Buffer.from('not a midi file') });
   await expect(batch.getByRole('list', { name: 'Batch files' }).getByRole('listitem')).toHaveCount(3);
@@ -192,8 +194,6 @@ test('the page does not move when the device list and MIDI ports arrive', async 
   const before = await roll.boundingBox();
   release();
   await expect(page.getByLabel('Target device').locator('option', { hasText: 'TR-8S' })).toHaveCount(1);
-  // A MIDI port that shows up after first paint, as Linux Chrome's "Midi Through Port-0" does once MIDI access resolves.
-  await page.getByLabel('Play to').evaluate((el) => el.append(new Option('Midi Through Port-0 with a long name', 'late')));
   expect(await roll.boundingBox()).toEqual(before);
 });
 
@@ -488,12 +488,28 @@ test('target device: a TR-8S problem is fixed, drums are mapped with the table, 
   await expect(steps.getByRole('listitem')).toHaveCount(2);
   await expect(steps).toContainText('Map to device');
 
-  await page.getByLabel('Play to').selectOption({ label: 'Silent device (simulated)' });
-  await expect(page.getByLabel('Channel for Drums')).toHaveValue('10');
+  // The output is picked in the MIDI chip's popover (§3.2); its Setup part has a channel per track.
+  const chip = page.getByRole('button', { name: /^MIDI: / });
+  const popover = page.getByRole('dialog', { name: 'MIDI devices' });
+  await chip.click();
+  await popover.getByLabel('Output', { exact: true }).selectOption({ label: 'Silent device (simulated)' });
+  await expect(popover.getByLabel('Channel for Drums')).toHaveValue('10');
+  await page.keyboard.press('Escape');
+  await expect(popover).toBeHidden();
+  await expect(chip).toContainText('Silent device');
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Playback state' })).toHaveText('Playing edited to Silent device (simulated)');
-  await expect(page.getByRole('status', { name: 'MIDI out' })).toHaveText(/^[1-9]\d* MIDI messages received$/);
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await chip.click();
+  const count = popover.getByRole('status', { name: 'MIDI out' });
+  await expect(count).toHaveText(/^[1-9]\d* MIDI messages received$/);
+  // A change of the chip's state that keeps the output (asking for MIDI here) keeps the count.
+  const received = await count.textContent();
+  await popover.getByRole('button', { name: 'Use MIDI devices' }).click();
+  // The permission part changes (Asking…, Ask again, or granted), so the chip's state did.
+  await expect(popover.getByRole('button', { name: 'Use MIDI devices', exact: true })).toHaveCount(0);
+  await expect(count).toHaveText(received!);
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('status', { name: 'Playback state' })).toHaveText('Stopped');
 });
 
@@ -740,11 +756,78 @@ test('a result without notes shows no key hints, and the page has one h1', async
   ]);
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'tempo-only.mid', mimeType: 'audio/midi', buffer: noNotes });
   await expect(page.getByRole('heading', { name: 'No notes' })).toBeVisible();
-  await expect(page.locator('#status .mt-shell-key')).toHaveCount(0);
+  await expect(page.locator('#status .mt-shell-key')).toHaveText(['? keys']);
   await expect(page.locator('h1')).toHaveCount(1);
   // B has no hint here, so it does nothing: no switch to the edited file.
   await page.locator('body').press('b');
   await expect(page.locator('#status-message')).not.toContainText('Hearing');
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
-  await expect(page.locator('#status .mt-shell-key')).toHaveCount(4);
+  await expect(page.locator('#status .mt-shell-key')).toHaveCount(5);
+});
+
+test('the ? overlay lists Toolbox keys, and Getting started brings back the start card', async ({ page }) => {
+  await page.goto('/toolbox/');
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
+  await expect(page.locator('#status')).toContainText('faulty.mid');
+  await page.locator('body').press('?');
+  const overlay = page.getByRole('dialog', { name: 'Keys' });
+  await expect(overlay).toBeVisible();
+  // §5.1 keys Toolbox has, and §5.2's own (B, /, the roll's).
+  await expect(overlay).toContainText('Play / stop');
+  await expect(overlay).toContainText('Undo');
+  await expect(overlay).toContainText('Hear the original or the edited file (A/B)');
+  await expect(overlay).toContainText('Find an operation');
+  await expect(overlay).toContainText('Duplicate the selected notes');
+  await page.keyboard.press('Escape');
+  await expect(overlay).toBeHidden();
+  // Tooltips name the key (§5.3).
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toHaveAttribute('title', 'Undo (Ctrl+Z)');
+  await expect(page.getByRole('searchbox', { name: 'Find an operation' })).toHaveAttribute('aria-keyshortcuts', '/');
+  // Getting started (§3.8) shows the start card although a file is open; picking the file brings it back.
+  await page.locator('body').press('?');
+  await overlay.getByRole('button', { name: 'Getting started' }).click();
+  await expect(page.getByRole('region', { name: 'Open a MIDI file to inspect it.' })).toBeVisible();
+  await expect(page.locator('#status .mt-shell-key')).toHaveText(['? keys']);
+  await page.locator('#files').getByRole('button', { name: /^faulty/ }).click();
+  await expect(page.getByRole('region', { name: 'Open a MIDI file to inspect it.' })).toHaveCount(0);
+  await expect(page.locator('#status .mt-shell-key')).toHaveCount(5);
+});
+
+test('Getting started ends with any change, and Ctrl+O opens the file picker of the view', async ({ page }) => {
+  await page.goto('/toolbox/');
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
+  await expect(page.locator('#status')).toContainText('faulty.mid');
+  const start = page.getByRole('region', { name: 'Open a MIDI file to inspect it.' });
+  const steps = page.getByRole('list', { name: 'Steps' });
+  await page.getByRole('region', { name: 'Problems' }).getByRole('button', { name: /^Fix:/ }).first().click();
+  await expect(steps.getByRole('listitem')).toHaveCount(1);
+  // Playing when Getting started is asked for: playback stops, as its keys rest under the card.
+  const state = page.getByRole('status', { name: 'Playback state' });
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(state).toHaveText(/^Playing/);
+  await page.locator('body').press('?');
+  await page.getByRole('dialog', { name: 'Keys' }).getByRole('button', { name: 'Getting started' }).click();
+  await expect(start).toBeVisible();
+  await expect(state).toHaveText('Stopped');
+  // An undone step ends the card.
+  await page.locator('body').press('Control+z');
+  await expect(page.locator('#status-message')).toContainText('Undone:');
+  await expect(start).toHaveCount(0);
+  // So does a trip to Batch and back.
+  await page.locator('body').press('?');
+  await page.getByRole('dialog', { name: 'Keys' }).getByRole('button', { name: 'Getting started' }).click();
+  await expect(start).toBeVisible();
+  await page.getByRole('button', { name: 'Batch…' }).click();
+  await page.locator('#files').getByRole('button', { name: /^faulty/ }).click();
+  await expect(start).toHaveCount(0);
+  // Ctrl+O and the Open files button's title (§5.3).
+  await expect(page.locator('#files').getByRole('button', { name: 'Open files…' })).toHaveAttribute('title', 'Open files… (Ctrl+O)');
+  let chooser = page.waitForEvent('filechooser');
+  await page.locator('body').press('Control+o');
+  expect(await (await chooser).element().getAttribute('aria-label')).toBe('Open MIDI files');
+  // In the Batch view it adds files to the batch.
+  await page.getByRole('button', { name: 'Batch…' }).click();
+  chooser = page.waitForEvent('filechooser');
+  await page.locator('body').press('Control+o');
+  expect(await (await chooser).element().getAttribute('aria-label')).toBe('Add files to the batch');
 });

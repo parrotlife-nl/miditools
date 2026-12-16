@@ -39,6 +39,11 @@ export class RecipeUI {
   /** The "Pick a recipe" card, made once: its text never changes. */
   private pickCard?: StateCard;
 
+  /** Ctrl+O in the Batch view adds files to the batch (ui-conventions §5.1). */
+  pickBatchFiles() {
+    this.batchInput.click();
+  }
+
   /** A stopped batch is a problem while the Batch view stays usable (ui-conventions §3.7), so it is a notice. */
   batchNotice(): Notice | null {
     return this.host.centre === 'batch' && this.batch.error

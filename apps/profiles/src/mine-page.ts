@@ -6,13 +6,20 @@
  */
 import { GENERAL_MIDI_ID, unzipFiles } from '@miditools/core';
 import type { Attribution, DeviceProfile, NamedFile, ProfileIndex } from '@miditools/core';
-import { h } from '@miditools/ui';
+import { h, noticeBar, showNotice, type Notice } from '@miditools/ui';
 import { contributionFiles, contributionZip, type FetchText } from './contribute';
 import { CREDITS_FILE, fromBuiltIn, fromFiles, importNeeds, type ExtensionFrom, type ImportNeeds, fromGeneralMidi, fromSimilar, recordFile, resolveMyDevice, restoreRecords, type CsvFile, type ImportProblem, type MyDevice, type MyDeviceList, type RowsFrom, type StartOptions } from './mine';
 import { deviceName } from './model';
 import { mineEditHref, mineHref } from './route';
+import { stateCard } from './state-card';
 
 export type StartKind = 'copy' | 'gm' | 'similar' | 'csv' | 'files';
+
+/** A problem the work goes on through (ui-conventions §3.7): an export, a rename or a restore that failed. */
+const problem = (id: string, state: string, text: string): Notice => ({ id, kind: 'problem', state, text });
+
+/** `said` is saveAll's account: `1 of 3 devices restored; then saving failed: …`. */
+const notRestored = (said: string): Notice => problem('restore', 'Not every device was restored.', said.endsWith('.') ? said : `${said}.`);
 
 export const START_LABEL: Record<StartKind, string> = {
   copy: 'A device in the list (change it)',
@@ -23,12 +30,17 @@ export const START_LABEL: Record<StartKind, string> = {
 };
 
 /** What to focus after the list is drawn again. */
-export type MineFocus = { kind: 'heading'; said?: string } | { kind: 'rename'; key: string };
+/** `notRestored`: a restore that stopped midway, said in a notice once the list is drawn again (`1 of 3 devices restored; …`). */
+export type MineFocus = { kind: 'heading'; notRestored?: string } | { kind: 'rename'; key: string };
 
 export interface MinePageDeps {
   /** The device list; null while it loads or when it failed (the two list-based starts are then unavailable). */
   index: ProfileIndex | null;
   indexError: string | null;
+  /** The status bar message: what happened and needs nothing (ui-conventions §3.7). */
+  say(text: string): void;
+  /** The shell's notice slot: a problem the work goes on through (ui-conventions §3.7). */
+  notice: HTMLElement;
   profile(id: string): Promise<DeviceProfile>;
   /** Stores a new device. */
   save(d: MyDevice): Promise<MyDevice>;
@@ -84,9 +96,8 @@ export async function allDevicesZip(devices: readonly MyDevice[], now: Date, get
 }
 
 export function minePage(list: MyDeviceList, deps: MinePageDeps): MinePage {
-  const said = h('p', { class: 'msg', role: 'status' });
-  const heading = h('h1', { tabindex: -1 }, 'My devices');
-  const rows = list.devices.map((d) => deviceRow(d, deps, said));
+  const heading = h('h2', { tabindex: -1 }, 'My devices');
+  const rows = list.devices.map((d) => deviceRow(d, deps));
   const body: (HTMLElement | null)[] = [
     heading,
     h(
@@ -103,13 +114,14 @@ export function minePage(list: MyDeviceList, deps: MinePageDeps): MinePage {
       try {
         const { blob, skipped } = await allDevicesZip(list.devices, new Date(), deps.fetchText);
         deps.saveFile(blob, 'My devices.zip', 'application/zip');
-        if (skipped.length) said.textContent = `Saved My devices.zip without ${skipped.join(', ')}: open them to see what is wrong. The export reminder stays until every device is exported.`;
+        if (skipped.length) showNotice(deps.notice, problem('export', `Saved My devices.zip without ${skipped.join(', ')}.`, 'Open them to see what is wrong, then export again.'));
         else {
           await deps.exported();
-          said.textContent = 'Saved My devices.zip.';
+          noticeBar(deps.notice).clear('export');
+          deps.say('Saved My devices.zip.');
         }
       } catch (e) {
-        said.textContent = `Not exported: ${e instanceof Error ? e.message : String(e)}. Nothing was saved; try again.`;
+        showNotice(deps.notice, problem('export', 'Not exported.', `Nothing was saved (${e instanceof Error ? e.message : String(e)}), so press Export all (.zip) again.`));
       } finally {
         exportAll.disabled = false;
       }
@@ -125,21 +137,19 @@ export function minePage(list: MyDeviceList, deps: MinePageDeps): MinePage {
     );
   } else {
     body.push(
-      h(
-        'div',
-        { class: 'empty', role: 'status' },
-        h('h2', {}, 'No devices of your own yet'),
-        h('p', { class: 'dim' }, 'Start one below: change a device from the list, start from General MIDI, copy a similar device’s extension, import a MIDI Guide CSV file, or restore exported files.'),
-      ),
+      stateCard({
+        heading: 'No devices of your own yet',
+        lines: ['Start one below: change a device from the list, start from General MIDI, copy a similar device’s extension, import a MIDI Guide CSV file, or restore exported files.'],
+        level: 3,
+      }).el,
     );
   }
-  body.push(said);
   if (list.refused.length) {
     body.push(
       h(
         'section',
         { class: 'sec refused', 'aria-labelledby': 'refused-h' },
-        h('h2', { id: 'refused-h' }, 'Not opened'),
+        h('h3', { id: 'refused-h' }, 'Not opened'),
         h('p', { class: 'dim' }, 'Nothing is converted between versions, and this version can’t open these. Download a saved record to keep it exactly as it is stored, or delete it here.'),
         h(
           'ul',
@@ -170,7 +180,7 @@ export function minePage(list: MyDeviceList, deps: MinePageDeps): MinePage {
     indexChanged: start.indexChanged,
     focus(f) {
       const target = f.kind === 'rename' ? element.querySelector<HTMLElement>(`[data-rename="${CSS.escape(f.key)}"]`) : null;
-      if (f.kind === 'heading' && f.said) said.textContent = f.said;
+      if (f.kind === 'heading' && f.notRestored) showNotice(deps.notice, notRestored(f.notRestored));
       (target ?? heading).focus();
     },
   };
@@ -204,7 +214,7 @@ function confirmDelete(what: string, run: () => Promise<void>): HTMLElement {
   return wrap;
 }
 
-function deviceRow(d: MyDevice, deps: MinePageDeps, said: HTMLElement): HTMLElement {
+function deviceRow(d: MyDevice, deps: MinePageDeps): HTMLElement {
   const name = h('td', {}, h('a', { href: mineHref(d.key) }, d.label));
   const actions = h('td', { class: 'row-actions' });
   const showActions = () =>
@@ -215,7 +225,7 @@ function deviceRow(d: MyDevice, deps: MinePageDeps, said: HTMLElement): HTMLElem
       ' ',
       confirmDelete(d.label, async () => {
         await deps.remove(d.key);
-        said.textContent = `Deleted ${d.label}.`;
+        deps.say(`Deleted ${d.label}.`);
         deps.refresh({ kind: 'heading' });
       }),
     );
@@ -232,9 +242,10 @@ function deviceRow(d: MyDevice, deps: MinePageDeps, said: HTMLElement): HTMLElem
       e.preventDefault();
       try {
         await deps.rename(d.key, input.value);
+        noticeBar(deps.notice).clear('rename');
         deps.refresh({ kind: 'rename', key: d.key });
       } catch (err) {
-        said.textContent = `Not renamed: ${err instanceof Error ? err.message : String(err)}`;
+        showNotice(deps.notice, problem('rename', 'Not renamed.', err instanceof Error ? err.message : String(err)));
       }
     };
     actions.replaceChildren(form);
@@ -271,7 +282,6 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
   let index = deps.index;
   let indexError = deps.indexError;
   const problems = h('div', { class: 'import-problems' });
-  const said = h('p', { class: 'msg', role: 'status' });
   const deviceSel = h('select', { id: 'start-device' });
   const fillDevices = () => {
     const chosen = deviceSel.value;
@@ -375,8 +385,8 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
     problems.replaceChildren(
       h(
         'div',
-        { class: 'state-box', role: 'alert' },
-        h('h3', {}, title),
+        { role: 'alert' },
+        h('h4', {}, title),
         h('ul', { class: 'problems' }, ...list.map((p) => h('li', {}, p.file ? h('span', { class: 'num' }, `${p.file}: `) : null, p.message))),
         h('p', { class: 'dim' }, 'Nothing was saved. Fix what is listed and start again.'),
       ),
@@ -388,18 +398,21 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
     let entries = await exportedEntries;
     const restore = restoreRecords(entries, taken, () => deps.newStart().key);
     if (restore.devices.length || restore.problems.length) {
+      // A new restore: an earlier one that stopped partway no longer holds.
+      noticeBar(deps.notice).clear('restore');
       if (restore.problems.length) {
         showProblems(restore.problems, 'These devices can’t be restored');
         return null;
       }
       const r = await saveAll(restore.devices, deps.save);
       if (r.error !== null) {
-        // Devices saved before the failure are in the list now: draw it again and say there what happened.
-        if (r.done) deps.refresh({ kind: 'heading', said: `Not every device was restored: ${r.said}` });
-        else showProblems([{ file: null, message: r.said }], 'Not every device was restored');
+        // Devices saved before the failure are in the list now: draw it again first.
+        if (r.done) deps.refresh({ kind: 'heading', notRestored: r.said });
+        else showNotice(deps.notice, notRestored(r.said));
         return null;
       }
-      deps.refresh({ kind: 'heading', said: r.said });
+      deps.say(r.said);
+      deps.refresh({ kind: 'heading' });
       return 'restored';
     }
     // A contribution ZIP: its .mtdevice, CSVs and credits, without the text and licence files that travel with them.
@@ -414,7 +427,6 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
   const start = async (e: Event) => {
     e.preventDefault();
     problems.replaceChildren();
-    said.textContent = '';
     let device: MyDevice;
     try {
       if (kind === 'files') {
@@ -450,7 +462,7 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
   const element = h(
     'section',
     { class: 'sec start', 'aria-labelledby': 'start-h' },
-    h('h2', { id: 'start-h' }, 'Start a new device'),
+    h('h3', { id: 'start-h' }, 'Start a new device'),
     h(
       'form',
       { class: 'start-form', onsubmit: start },
@@ -467,7 +479,6 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
       h('p', { class: 'actions' }, h('button', { type: 'submit', class: 'btn primary' }, 'Start')),
     ),
     problems,
-    said,
   );
   return {
     element,

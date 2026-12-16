@@ -2,13 +2,15 @@
 /** The start card and the notices, as the App derives them from its state (ui-conventions §3.7, §3.8). */
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { writeMidiFile } from '@miditools/core';
-import { mountAppShell, noMidiDevicesCard, noticeBar, refusedNotice, type AppShell, type StateCard } from '@miditools/ui';
+import { mountAppShell, noMidiDevicesCard, noticeBar, refusedNotice, registerKeys, type AppShell, type KeyDef, type Keys, type StateCard } from '@miditools/ui';
 
 // The refusal's id is packages/ui's; the unplugged ids are the Analyzer's own, one per port.
 const REFUSED = refusedNotice({ error: '', request: async () => 'idle' }).id;
 
 type TestApp = {
   shell: AppShell;
+  keys: Keys;
+  keyDefs(): KeyDef[];
   startCard: StateCard;
   el: { dash: HTMLElement; file: HTMLInputElement };
   inputs: object;
@@ -28,7 +30,11 @@ async function app(): Promise<TestApp> {
   const a = new App() as unknown as TestApp;
   const shell = mountAppShell(document.createElement('div'), { tool: 'analyzer', main: { name: 'Dashboard' }, toolbar: true });
   a.shell = shell;
-  onTestFinished(() => shell.dispose());
+  a.keys = registerKeys({ tool: 'analyzer', shell, keys: a.keyDefs() });
+  onTestFinished(() => {
+    a.keys.dispose();
+    shell.dispose();
+  });
   return a;
 }
 

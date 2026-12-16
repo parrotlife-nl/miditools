@@ -574,10 +574,10 @@ test('Analyzer sits in the shared shell: tool switcher, ] card library, error me
   await expect(page.locator('#library')).not.toHaveAttribute('data-collapsed');
   await expect(library.getByRole('button', { name: 'Add Chord progression' })).toBeVisible();
 
-  // Idle, nothing opened: R is the only key; the context says no input is picked; the floor is a fact.
-  const keys = page.locator('#status kbd');
-  await expect(keys).toHaveText(['R']);
-  await expect(page.locator('#status')).toContainText('R record');
+  // Idle, nothing opened: only R acts, and a lone hint isn't shown (2–4), so just the overlay's; the context says no
+  // input is picked; the floor is a fact.
+  const hints = page.locator('#status .mt-shell-key');
+  await expect(hints).toHaveText(['? keys']);
   await expect(page.locator('#status')).toContainText('Input: no input');
   await expect(page.locator('#status')).toContainText(/Floor \d\.\d{2,3} ms/);
 
@@ -594,19 +594,59 @@ test('Analyzer sits in the shared shell: tool switcher, ] card library, error me
   await page.getByRole('button', { name: 'Record' }).click();
   await expect(message).toHaveText('Listening. Press R or Stop to end the take.');
   await expect(message).not.toHaveAttribute('data-error');
-  await expect(keys).toHaveText(['R', 'M']);
-  await expect(page.locator('#status')).toContainText('R stop');
+  await expect(hints).toHaveText(['R stop', 'M marker', '? keys']);
   await expect(page.locator('#status')).toContainText('Input: Demo sequencer (simulated)');
   await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(keys).toHaveText(['R']);
+  await expect(hints).toHaveText(['? keys']);
 
   // A file opened: Space plays it; playing: Space stops, Home goes to the start, M drops a marker.
   await page.locator('input[type=file]').setInputFiles({ name: 'progression.mid', mimeType: 'audio/midi', buffer: Buffer.from(progression()) });
-  await expect(keys).toHaveText(['Space', 'R']);
+  await expect(hints).toHaveText(['Space play', 'R record', '? keys']);
   await expect(page.locator('#status')).toContainText('File: progression.mid');
   await page.getByRole('button', { name: 'Play' }).click();
-  await expect(keys).toHaveText(['Space', 'Home', 'M']);
-  await expect(page.locator('#status')).toContainText('Home to start');
+  await expect(hints).toHaveText(['Space stop', 'Home to start', 'M marker', '? keys']);
   await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(keys).toHaveText(['Space', 'R']);
+  await expect(hints).toHaveText(['Space play', 'R record', '? keys']);
+});
+
+test('? lists the Analyzer keys; the transport and Marker buttons carry their keys; R in a text field is typed', async ({ page }) => {
+  type Row = { column: string; keys: string[]; action: string };
+  type Hook = { miditools: { keys: { test: { rows(): Row[] } } } };
+  await page.goto('/analyzer/');
+  const overlay = page.getByRole('dialog', { name: 'Keys' });
+  await page.locator('#main').focus();
+  await page.keyboard.press('?');
+  await expect(overlay).toBeVisible();
+  const rows = await page.evaluate(() => (window as unknown as Hook).miditools.keys.test.rows());
+  // §5.1's keys the Analyzer has, in §5.1's order: the shell's ? and only ] (no left panel) sit before the arrows.
+  expect(rows.filter((r) => r.column === 'Everywhere').map((r) => r.keys)).toEqual([
+    ['Space'], ['R'], ['Esc'], ['M'], ['Home'], ['?'], [']'], ['←', '→', '↑', '↓'],
+  ]);
+  expect(rows.find((r) => r.keys.includes('←'))!.action).toBe('Move the focused card; on the roll handle, resize the roll');
+  expect(rows.filter((r) => r.column === 'Analyzer')).toEqual([
+    { column: 'Analyzer', keys: ['Shift+←', 'Shift+→', 'Shift+↑', 'Shift+↓'], action: 'Resize the focused card' },
+  ]);
+  await expect(overlay.getByRole('heading', { name: 'Analyzer' })).toBeVisible();
+  await expect(overlay.locator('kbd', { hasText: /^M$/ })).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(overlay).toBeHidden();
+
+  const record = page.getByRole('button', { name: 'Record' });
+  await expect(record).toHaveAttribute('aria-keyshortcuts', 'R');
+  await expect(record).toHaveAttribute('title', 'Record: listen live and keep the take (R)');
+  await expect(page.getByRole('button', { name: 'Play' })).toHaveAttribute('title', 'Play the opened MIDI file through the analysis (Space)');
+  await expect(page.getByRole('button', { name: 'Stop' })).toHaveAttribute('title', 'Stop (Space)');
+  await expect(page.getByRole('button', { name: 'Drop marker' })).toHaveAttribute('aria-keyshortcuts', 'M');
+
+  // With an input picked R would record; typed in a text field it is a letter.
+  const inputs = page.locator('summary', { hasText: 'Inputs' });
+  await inputs.click();
+  await page.getByLabel('Demo sequencer (simulated)').check();
+  await inputs.click();
+  const name = page.getByRole('textbox', { name: 'Layout name' });
+  await name.click();
+  await page.keyboard.type('Rr');
+  await expect(name).toHaveValue('Rr');
+  await expect(record).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#status-message')).not.toContainText('Listening');
 });
