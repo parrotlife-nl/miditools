@@ -1,0 +1,56 @@
+/*
+ * Open…, Export and ⚙ popovers and the page-wide drop target (DESIGN.md, Popover and Drop target; ui-conventions
+ * §3.5). Every class is mt-menu-… or mt-drop-…; the buttons are base.css .btn, so this adds only what .btn hasn't.
+ */
+.mt-menu { position: relative; display: inline-flex; }
+.mt-menu [hidden], .mt-drop[hidden] { display: none; }
+
+.mt-menu-pop {
+  position: absolute; top: 100%; z-index: 3; box-sizing: border-box;
+  width: max-content; max-width: 360px; margin-top: var(--s1); padding: var(--s1); overflow: auto;
+  display: flex; flex-direction: column; gap: var(--s1);
+  font-size: var(--fs-body); color: var(--text); white-space: normal; text-align: left;
+  background: var(--frame-1); border: 1px solid var(--line); border-radius: var(--r);
+}
+.mt-menu-pop[data-align='right'] { right: 0; }
+.mt-menu-pop[data-align='left'] { left: 0; }
+.mt-menu-pop[data-kind='dialog'] { padding: var(--s3); gap: var(--s3); }
+
+/* Menu items: plain rows, highlighted on hover and focus like the tool switcher's. */
+.mt-menu-group { display: flex; flex-direction: column; }
+.mt-menu-item {
+  display: block; box-sizing: border-box; width: 100%; min-height: var(--control-h); padding: var(--s1) var(--s2);
+  font: inherit; color: var(--text); text-align: left; background: none; border: none; border-radius: var(--r); cursor: pointer;
+}
+.mt-menu-item:hover:not([aria-disabled='true']), .mt-menu-item:focus { background: var(--frame-2); }
+.mt-menu-item[aria-disabled='true'] { color: var(--text-dim); cursor: default; }
+.mt-menu-sep { height: 1px; margin: var(--s1) 0; background: var(--line); }
+.mt-menu-list { display: flex; flex-direction: column; }
+.mt-menu-note, .mt-menu-why { margin: 0; font-size: var(--fs-label); color: var(--text-dim); }
+.mt-menu-note { padding: 0 var(--s2) var(--s1); }
+
+.mt-menu-section { display: flex; flex-direction: column; gap: var(--s2); }
+.mt-menu-heading { margin: 0; font-size: var(--fs-label); font-weight: 600; color: var(--text-dim); }
+
+/* ⚙ rows: a label over its control (beside a checkbox), a reason line under it. */
+.mt-menu-field { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s1); }
+.mt-menu-check { display: flex; align-items: center; gap: var(--s2); }
+.mt-menu-field > .mt-menu-label { font-size: var(--fs-label); color: var(--text-dim); }
+.mt-menu-field select {
+  height: var(--control-h); max-width: 100%; font: inherit; color: var(--text);
+  background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r);
+}
+.mt-menu-action { align-self: flex-start; }
+
+/* max-height and the left edge are set on opening (popover.ts), so the panel stays inside the window. */
+
+/* Drop target: placed over the main area by drop.ts, never in the way of the pointer. */
+.mt-drop {
+  position: fixed; z-index: 4; box-sizing: border-box; pointer-events: none;
+  display: flex; align-items: center; justify-content: center;
+  outline: 2px dashed var(--focus); outline-offset: -2px;
+}
+.mt-drop-line {
+  margin: 0; padding: var(--s2) var(--s3); font-size: var(--fs-body); color: var(--text);
+  background: var(--frame-1); border: 1px solid var(--line); border-radius: var(--r);
+}
