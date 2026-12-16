@@ -437,6 +437,8 @@ export class App {
   }
 
   private setRole(id: string, role: Role) {
+    // Pressing the role a track already has keeps the judged take.
+    if (this.roles[id] === role) return;
     this.roles = { ...this.roles, [id]: role };
     this.last = null;
     this.partChanged();
@@ -1158,7 +1160,7 @@ export class App {
   private replaySection(t: FullTake): HTMLElement {
     const n = (this.history?.takes.findIndex((x) => x.id === t.id) ?? -1) + 1;
     const r = judgeData(t.data, t.strictness, t.drums);
-    const close = h('button', { class: 'btn small-btn', type: 'button', id: 'replay-close', onclick: () => ((this.replay = null), this.renderPanel()) }, 'Close replay');
+    const close = h('button', { class: 'btn small', type: 'button', id: 'replay-close', onclick: () => ((this.replay = null), this.renderPanel()) }, 'Close replay');
     const head = h('div', { class: 'replay-head' }, h('h3', {}, `Replay: ${takeName(n, t)}`), close);
     const canvas = h('canvas', { id: 'replay-canvas', role: 'img', 'aria-label': 'Your notes (filled) over the expected ones (outlined), joined by their offsets; the table below lists every note.' });
     if (isWaitResult(r)) {
@@ -1258,7 +1260,7 @@ export class App {
   private takeExports(t: FullTake, name: string, cell: HTMLElement) {
     const base = `${this.stem()} ${name.replace(/ · /g, ' ')}`;
     const r = () => judgeData(t.data, t.strictness, t.drums);
-    const btn = (label: string, aria: string, run: () => void) => h('button', { class: 'btn small-btn', type: 'button', 'aria-label': `${aria} of ${name}`, onclick: run }, label);
+    const btn = (label: string, aria: string, run: () => void) => h('button', { class: 'btn small', type: 'button', 'aria-label': `${aria} of ${name}`, onclick: run }, label);
     cell.append(
       btn('MIDI', 'MIDI file', () => void this.save(`${base}.mid`, takeMidi(t, this.pieceName()), 'audio/midi')),
       btn('CSV', 'Results as CSV', () => void this.save(`${base}.csv`, takeCsv(r(), t), 'text/csv')),
@@ -1819,15 +1821,14 @@ export class App {
     const rows = song.rows.map((r) =>
       h(
         'div',
-        { class: 'prow', role: 'radiogroup', 'aria-label': r.name, 'data-row': r.id },
+        { class: 'prow', 'data-row': r.id },
         h('span', { class: 'pname' }, r.name),
         h('span', { class: 'dim small num' }, r.drums ? `drums · ${r.notes} notes` : `ch ${r.channel + 1} · ${r.notes} notes`),
-        ...ROLES.map((role) =>
-          h(
-            'label',
-            { class: 'seg' },
-            h('input', { type: 'radio', id: `role-${r.id}-${role}`, name: `role-${r.id}`, value: role, checked: this.roles[r.id] === role, disabled: running, onchange: () => this.setRole(r.id, role) }),
-            ROLE_LABELS[role],
+        h(
+          'div',
+          { class: 'seg', role: 'group', 'aria-label': r.name },
+          ...ROLES.map((role) =>
+            h('button', { type: 'button', id: `role-${r.id}-${role}`, 'aria-pressed': String(this.roles[r.id] === role), disabled: running, onclick: () => this.setRole(r.id, role) }, ROLE_LABELS[role]),
           ),
         ),
       ),
@@ -1932,7 +1933,7 @@ export class App {
         ? h(
             'button',
             {
-              class: 'btn small-btn',
+              class: 'btn small',
               type: 'button',
               disabled: running,
               'aria-label': `Loop ${rangeText({ from: r.from - 1, to: r.to - 1 })}`,

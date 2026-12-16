@@ -45,7 +45,7 @@ describe('provenance line', () => {
     const el = provenanceLine(profile(), 'engine');
     expect(statuses(el)).toEqual(['Checked on hardware']);
     const items = [...el.querySelectorAll('.srcs li')].map((li) => li.textContent);
-    expect(items).toEqual(['engine.cc_types — VCO 1 wave positions: Checked by ear on the unit Checked on hardware']);
+    expect(items).toEqual(['Engine: CC types — VCO 1 wave positions — Checked by ear on the unit Checked on hardware']);
   });
 
   test('MIDI Guide rows are community data', () => {
@@ -70,6 +70,28 @@ describe('device page', () => {
   test('velocity response in words', () => {
     const engine = devicePage(profile()).querySelector('#sec-engine')!;
     expect(engine.textContent).toContain('Loudness');
+  });
+
+  test('the Sources table names sections as the page does; a source’s file goes into its title', () => {
+    const page = devicePage(
+      profile({
+        sources: [
+          { about: ['controls', 'engine.polyphony'], source: 'MIDI Guide (profiles/midi-guide/source.json)', status: 'community' },
+          { about: ['identity.sysex_model_id'], source: 'Acme Box Two manual, p. 4', status: 'documentation' },
+        ],
+      }),
+    );
+    const rows = [...page.querySelectorAll('#sec-sources table tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent));
+    expect(rows).toEqual([
+      ['CCs and NRPNs; Engine: polyphony', 'MIDI Guide', 'Community data, not checked'],
+      ['Identity: SysEx model id', 'Acme Box Two manual, p. 4', 'From documentation'],
+    ]);
+    const titles = [...page.querySelectorAll('#sec-sources table tbody tr td:nth-child(2) .src')].map((s) => s.getAttribute('title'));
+    expect(titles).toEqual(['profiles/midi-guide/source.json', null]);
+    // The line under a section heading and the summary use the same names and keep the file in the title too.
+    expect(page.querySelector('#sec-engine .srcs li')!.textContent).toBe('CCs and NRPNs; Engine: polyphony — MIDI Guide Community data, not checked');
+    expect(page.querySelector('#sec-engine .srcs .src')!.getAttribute('title')).toBe('profiles/midi-guide/source.json');
+    expect(page.querySelector('.vsum li[data-section="engine"] .vsum-src .src')!.getAttribute('title')).toBe('profiles/midi-guide/source.json');
   });
 
   test('the MIDI Guide link points at the device CSV at the pinned commit', () => {
@@ -122,6 +144,25 @@ describe('verification summary', () => {
       'Sequencer | Nothing yet',
       'Storage | Nothing yet',
       'Timing | Nothing yet',
+    ]);
+  });
+
+  test('a summary line shows each source once by its text and file; the same text naming another file is shown again', () => {
+    const p = profile({
+      sources: [
+        { about: ['engine.polyphony'], source: 'MIDI Guide (profiles/midi-guide/source.json)', status: 'documentation' },
+        { about: ['engine.note_range'], source: 'MIDI Guide (profiles/midi-guide/source.json)', status: 'documentation' },
+        // Written differently, shown the same: one entry.
+        { about: ['engine.device_type'], source: 'MIDI Guide  (profiles/midi-guide/source.json)', status: 'documentation' },
+        { about: ['engine.clock_sync'], source: 'MIDI Guide (profiles/midi-guide/other.json)', status: 'documentation' },
+        { about: ['engine.cc_types'], source: 'Checked by ear on the unit', status: 'hardware' },
+      ],
+    });
+    const src = [...verificationSummaryPanel(p).querySelectorAll('li[data-section="engine"] .vsum-src .src')].map((s) => [s.textContent, s.getAttribute('title')]);
+    expect(src).toEqual([
+      ['MIDI Guide', 'profiles/midi-guide/source.json'],
+      ['MIDI Guide', 'profiles/midi-guide/other.json'],
+      ['Checked by ear on the unit', null],
     ]);
   });
 
