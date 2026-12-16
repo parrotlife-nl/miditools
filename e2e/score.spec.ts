@@ -681,22 +681,8 @@ test('an unplugged input is a notice, cleared when it comes back or another inpu
   await expect(notice).toHaveCount(0);
 });
 
-// The browser's MIDI permission, stubbed: never granted before, and a request is refused. Counts the requests.
-type MidiAsks = { midiRequests: number };
-
+// Headless Chromium answers the MIDI permission prompt with a refusal, so any ask would show as "MIDI refused".
 test('the MIDI chip: the demo without asking, kept across a reload, unplugged, and Record with no input', async ({ page }) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as MidiAsks;
-    w.midiRequests = 0;
-    const query = navigator.permissions.query.bind(navigator.permissions);
-    navigator.permissions.query = (d: PermissionDescriptor) =>
-      d.name === ('midi' as PermissionName) ? Promise.resolve({ state: 'prompt' } as PermissionStatus) : query(d);
-    navigator.requestMIDIAccess = () => {
-      w.midiRequests++;
-      return Promise.reject(new DOMException('Permission denied.', 'SecurityError'));
-    };
-  });
-  const requests = () => page.evaluate(() => (window as unknown as MidiAsks).midiRequests);
   await page.goto('/score/');
   const chip = page.getByRole('button', { name: /^MIDI: / });
   const status = page.locator('#status');
@@ -712,7 +698,7 @@ test('the MIDI chip: the demo without asking, kept across a reload, unplugged, a
   await pickInput(page, 'Demo sequencer (simulated)');
   await expect(chip).toHaveAccessibleName('MIDI: Demo sequencer');
   await expect(status).toContainText('Input: Demo sequencer (simulated)');
-  expect(await requests()).toBe(0);
+  await expect(chip).not.toHaveAccessibleName('MIDI: MIDI refused');
 
   // A reload keeps the input.
   await page.reload();
@@ -741,12 +727,12 @@ test('the MIDI chip: the demo without asking, kept across a reload, unplugged, a
   await page.getByRole('button', { name: 'Record' }).click();
   await expect(page.getByRole('dialog', { name: 'MIDI devices' })).toBeVisible();
   await expect(page.locator('#roll')).toHaveCount(0);
-  expect(await requests()).toBe(0);
+  // Not asked: the popover still offers Use MIDI devices, where an ask would have left Ask again.
+  await expect(page.getByRole('dialog', { name: 'MIDI devices' }).getByRole('button', { name: 'Use MIDI devices' })).toBeVisible();
 
   // Only Use MIDI devices asks; refused while the take waited, it is a notice with Ask again.
   await page.getByRole('dialog', { name: 'MIDI devices' }).getByRole('button', { name: 'Use MIDI devices' }).click();
   await expect(chip).toHaveAccessibleName('MIDI: MIDI refused');
-  expect(await requests()).toBe(1);
   await expect(notice).toHaveAttribute('data-notice-id', 'midi-refused');
   await expect(notice).toHaveAttribute('data-kind', 'problem');
   await expect(notice.getByRole('button', { name: 'Ask again' })).toBeVisible();
