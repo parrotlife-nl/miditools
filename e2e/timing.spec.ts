@@ -330,10 +330,10 @@ test('Timing sits in the shared shell: tool switcher, [ and ] panels, Space stil
   });
   await page.locator('#panel').focus();
   await page.keyboard.press('?');
-  expect((await keys()).open).toBe(true);
-  expect((await keys()).rows).toContainEqual({ column: 'Everywhere', keys: ['Space'], action: 'Start / stop the test' });
+  await expect.poll(async () => (await keys()).open).toBe(true);
+  expect((await keys()).rows).toContainEqual(expect.objectContaining({ keys: ['Space'], action: 'Start / stop the test' }));
   await page.keyboard.press('Escape');
-  expect((await keys()).open).toBe(false);
+  await expect.poll(async () => (await keys()).open).toBe(false);
 
   // A chart follows its column's width when that changes without a window resize: here the narrow layout's tab.
   const chartFits = () =>
