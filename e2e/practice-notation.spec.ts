@@ -31,7 +31,7 @@ test('V switches between falling notes and notation of scale-late; the toggle sh
   const nt = page.locator('#notation');
   await expect(nt).toBeVisible();
   await expect(page.locator('#falling')).toBeHidden();
-  await expect(page.locator('#view-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#view-notation')).toHaveAttribute('aria-pressed', 'true');
   // B3 to C6: one treble staff; 16 written notes, none graded before a take; the cursor at the start.
   await expect(nt).toHaveAttribute('data-staff', 'single');
   await expect(nt.locator('svg.nt-score g.measure').first().locator(':scope > g.staff')).toHaveCount(1);
@@ -41,10 +41,16 @@ test('V switches between falling notes and notation of scale-late; the toggle sh
   await page.keyboard.press('V');
   await expect(page.locator('#falling')).toBeVisible();
   await expect(nt).toBeHidden();
-  await expect(page.locator('#view-toggle')).toHaveAttribute('aria-pressed', 'false');
-  // The toggle does the same as V.
-  await page.locator('#view-toggle').click();
+  await expect(page.locator('#view-notation')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#view-falling')).toHaveAttribute('aria-pressed', 'true');
+  // The View buttons do what V does.
+  await page.locator('#view-notation').click();
   await expect(nt).toBeVisible();
+  await expect(page.locator('#view-notation')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#view-falling')).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('#view-falling').click();
+  await expect(page.locator('#falling')).toBeVisible();
+  await expect(nt).toBeHidden();
   expect(errors).toEqual([]);
 });
 
@@ -54,7 +60,7 @@ test('a take of scale-late on the score: all 16 Close with late ticks, re-colour
   const want = JSON.parse(readFileSync(`${FIX}/scale-late.expected.json`, 'utf8')).expect;
   await page.goto(URL);
   await open(page, 'scale-late.mid');
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
   await useTake(page, 'scale-late.take.mid');
   await page.locator('#main').click();
   await page.keyboard.press('v');
@@ -93,7 +99,7 @@ test('drums get a drum staff; the take shows its miss and its wrong note', async
   const want = JSON.parse(readFileSync(`${FIX}/drum-groove-flams-crosstalk.expected.json`, 'utf8')).expect;
   await page.goto(URL);
   await open(page, 'drum-groove-flams-crosstalk.mid');
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
   await useTake(page, 'drum-groove-flams-crosstalk.take.mid');
   await page.locator('#main').click();
   await page.keyboard.press('v');
@@ -112,7 +118,7 @@ test('drums get a drum staff; the take shows its miss and its wrong note', async
 
   // Another file: its score carries no wrong-note heads from the take before.
   await open(page, 'scale-perfect.mid');
-  if ((await page.locator('#view-toggle').getAttribute('aria-pressed')) !== 'true') await page.locator('#view-toggle').click();
+  await page.locator('#view-notation').click();
   await expect(nt).toHaveAttribute('data-staff', 'single');
   await expect(nt.locator('.nt-mark')).toHaveCount(16);
   await expect(nt.locator('.nt-extra')).toHaveCount(0);
@@ -126,15 +132,15 @@ test('notation chosen during a take is written out when the take stops; falling 
   await expect(page.locator('.ptitle')).toHaveText('long-take.mid');
   await page.locator('#main').click();
   await page.keyboard.press('Space');
-  await expect(page.locator('#play')).toHaveText('Stop');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('v');
-  await expect(page.locator('#view-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#view-notation')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#notation-why')).toHaveText('The score is written out when you stop; falling notes show until then.');
   await expect(page.locator('#falling')).toBeVisible();
   await expect(page.locator('#notation')).toBeHidden();
   await expect(page.locator('#notation svg.nt-score')).toHaveCount(0);
   await page.keyboard.press('Space');
-  await expect(page.locator('#play')).toHaveText('Play');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#notation')).toBeVisible();
   await expect(page.locator('#notation .nt-mark')).toHaveCount(400);
   await expect(page.locator('#notation-why')).toBeHidden();
@@ -143,12 +149,12 @@ test('notation chosen during a take is written out when the take stops; falling 
 test('the view is remembered with the piece', async ({ page }) => {
   await page.goto(URL);
   await open(page, 'scale-perfect.mid');
-  await page.locator('#view-toggle').click();
+  await page.locator('#view-notation').click();
   await expect(page.locator('#notation')).toBeVisible();
   await page.goto(URL);
-  await expect(page.locator('#view-toggle')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#view-notation')).toHaveAttribute('aria-pressed', 'false');
   await open(page, 'scale-perfect.mid');
-  await expect(page.locator('#view-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#view-notation')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#notation')).toBeVisible();
 });
 
@@ -163,7 +169,7 @@ test('a part too large to write out falls back to falling notes and says why', a
   await expect(page.locator('#notation-why')).toHaveText('Notation can’t show this part. This part has 2001 notes; the notation view writes out parts of up to 2000. Falling notes show it instead.');
   await expect(page.locator('#falling')).toBeVisible();
   await expect(page.locator('#notation')).toBeHidden();
-  await expect(page.locator('#view-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#view-notation')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('during a take the cursor moves on and is kept a third from the left as the score scrolls', async ({ page }) => {
@@ -204,9 +210,9 @@ test('after a take the score stays scrolled where it ended; Home scrolls it back
   const start = await at();
   expect(start.left).toBe(0);
   await page.keyboard.press('Space');
-  await expect(page.locator('#play')).toHaveText('Stop');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'true');
   // The take plays to its end on its own.
-  await expect(page.locator('#play')).toHaveText('Play', { timeout: 15_000 });
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false', { timeout: 15_000 });
   const after = await at();
   expect(after.left).toBeGreaterThan(0);
   // The cursor is back at the start, but the score is still scrolled to the end until Home.

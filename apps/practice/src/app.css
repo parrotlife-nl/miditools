@@ -19,7 +19,6 @@ p { margin: 0 0 var(--s2); }
 .field { display: flex; align-items: center; gap: var(--s2); }
 .field label { font-size: var(--fs-label); color: var(--text-dim); }
 .check { display: flex; align-items: center; gap: var(--s1); font-size: var(--fs-label); color: var(--text-dim); }
-.btn.big { height: 32px; padding: 0 var(--s5); min-width: 80px; }
 select { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; max-width: 180px; }
 select:disabled, input:disabled { opacity: 0.5; }
 input[type='checkbox'], input[type='radio'] { accent-color: var(--text-dim); margin: 0; }
@@ -35,7 +34,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--text-dim); mar
 .ov-bar { flex: 1; position: relative; background: var(--frame-1); min-width: 2px; }
 .ov-bar.judged { background: color-mix(in srgb, var(--data), var(--text) calc((100% - var(--q) * 1%) * 0.7)); }
 .ov-bar[data-missed='yes']::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--accent); }
-.ov-num { position: absolute; left: 2px; top: 2px; font: 400 10px/1 var(--font-num); color: var(--text-dim); }
+.ov-num { position: absolute; left: 2px; top: 2px; font: 400 var(--fs-label)/1 var(--font-num); color: var(--text-dim); }
 .ov-bar.judged .ov-num { color: var(--frame-0); }
 
 /* part bar */
@@ -61,7 +60,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--text-dim); mar
 .lg-close::after { content: ''; position: absolute; left: 6px; bottom: 0; width: 2px; height: 8px; background: var(--frame-0); }
 .lg-off { border: 2px solid color-mix(in srgb, var(--data), var(--text) 70%); }
 .lg-missed { border: 2px solid var(--accent); }
-.lg-missed::after { content: '×'; position: absolute; inset: -5px 0 0; text-align: center; color: var(--accent); font: 600 11px/1 var(--font-ui); }
+.lg-missed::after { content: '×'; position: absolute; inset: -5px 0 0; text-align: center; color: var(--accent); font: 600 var(--fs-label)/1 var(--font-ui); }
 
 /* notation view (view/notationview.ts): the falling view's grade colours (On the data colour, Close and Off greyed
    towards the text colour, misses in the accent) darkened with ink so each is at least 4.5:1 on the paper
@@ -122,8 +121,7 @@ table.data caption { text-align: left; font-weight: 600; text-transform: upperca
 table.data th, table.data td { text-align: left; padding: var(--s1) var(--s2) var(--s1) 0; border-bottom: 1px solid var(--line); }
 table.data thead th { color: var(--text-dim); font-weight: 400; }
 
-/* practice aids: tempo, loop, speed trainer, wait mode */
-.aids { display: flex; align-items: center; gap: var(--s3); }
+/* Speed: the % field */
 #tempo { width: 64px; background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; }
 
 /* the strip: focusable, a range chosen by dragging or the keys, a playhead during a take */
@@ -158,7 +156,7 @@ table.data thead th { color: var(--text-dim); font-weight: 400; }
 .pc-grid { stroke: var(--line); stroke-width: 1; }
 .pc-line { fill: none; stroke: var(--text-dim); stroke-width: 1; }
 .pc-point { stroke: var(--frame-0); stroke-width: 1; }
-.pc-label { fill: var(--text-dim); font: 400 10px var(--font-num); }
+.pc-label { fill: var(--text-dim); font: 400 var(--fs-label) var(--font-num); }
 .pc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin: var(--s2) 0; }
 .pc-key { display: inline-flex; align-items: center; gap: var(--s1); }
 .pc-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }

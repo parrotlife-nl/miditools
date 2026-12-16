@@ -95,8 +95,8 @@ async function setTempo(page: Page, pct: number) {
 async function playTake(page: Page) {
   await page.locator('#main').click();
   await page.keyboard.press('Space');
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
-  await expect(page.locator('#play')).toHaveText('Play', { timeout: TAKE_TIMEOUT });
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false', { timeout: TAKE_TIMEOUT });
   const panel = page.getByRole('complementary', { name: 'Take' });
   await expect(panel.locator('#take-score')).toBeVisible();
   return panel;
@@ -151,7 +151,7 @@ test('goal 1: open a song, pick the bassline, play it at 70 % and see which bars
   await expect(page.locator('.ov-bar')).toHaveCount(want.bars as number);
 
   await setRoles(page, c.settings.roles);
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
   await useTake(page, 'goal1-bass.take.mid');
   await setTempo(page, c.settings.tempo_pct);
   const panel = await timed('whole song at 70 %', () => playTake(page));
@@ -194,9 +194,9 @@ test('goal 2: a groove on the pads against the click: tight or not, push or pull
   await openSong(page, 'goal2-drums');
   await setRoles(page, c.settings.roles);
   // Groove mode with the file's groove; just the click to play against.
-  await page.getByLabel('Mode').selectOption('timing');
-  await expect(page.locator('#metronome')).toBeChecked();
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
+  await page.locator('#mode-timing').click();
+  await expect(page.locator('#metronome')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
   await useTake(page, 'goal2-drums.take.mid');
   const panel = await timed('whole song at 100 %', () => playTake(page));
 
@@ -278,14 +278,14 @@ test('goal 3: loop the worst four bars with the speed trainer until they are rig
   // goal3-loop.mid is the same song: its take is played on the piece already open.
   await openSong(page, 'goal3-worst');
   await setRoles(page, worst.settings.roles);
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
   // The speed trainer is set with the loop on; it stays chosen while the loop is off.
   await page.locator('#main').click();
   await page.keyboard.press('l');
   await page.locator('#trainer').check();
   await page.locator('#main').click();
   await page.keyboard.press('l');
-  await expect(page.locator('#loop')).not.toBeChecked();
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#trainer')).toBeChecked();
 
   // A whole take first, to find the worst bars.
@@ -301,7 +301,7 @@ test('goal 3: loop the worst four bars with the speed trainer until they are rig
   await useTake(page, 'goal3-loop.take.mid');
   const [a, b] = worst.expect.worst_ranges![0];
   await panel.getByRole('button', { name: `Loop bars ${a}–${b}` }).click();
-  await expect(page.locator('#loop')).toBeChecked();
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#loop-range')).toHaveText(`bars ${a}–${b}`);
   await expect(page.locator('.ov-bar[data-loop]')).toHaveCount(4);
 
@@ -324,7 +324,7 @@ test('goal 3: loop the worst four bars with the speed trainer until they are rig
   await expect(panel.locator('#take-silent')).toHaveText(/^Nothing played in pass (1\d|[2-9]\d|\d{3,})\.$/);
   await page.locator('#main').click();
   await page.keyboard.press('Space');
-  await expect(page.locator('#play')).toHaveText('Play');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
   await expect(panel.locator('#take-head')).toHaveText(`Pass ${tempos.length}`);
   await expect(panel.locator('#take-tempo')).toHaveText('100%');
   await expect(panel.locator('#take-score')).toHaveText('100');
@@ -351,7 +351,7 @@ test('goal 4: calibrate once through browser audio, come back later, and see pro
   expect(await hook(page, (h) => h.latency())).toBe(lat);
 
   // First visit: the bass at 80 %.
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
   // Both visits open the same file (goal4-visit2.mid has the same bytes).
   await openSong(page, 'goal4-visit1');
   await setRoles(page, one.settings.roles);
@@ -363,7 +363,7 @@ test('goal 4: calibrate once through browser audio, come back later, and see pro
   await expect(panel.locator('#take-tempo')).toHaveText('80%');
   await expect(panel.locator('#take-score')).toHaveText('70');
   await expect(panel.locator('#take-pushpull')).toHaveText('25 ms behind');
-  await page.getByRole('button', { name: 'Progress', exact: true }).click();
+  await page.getByRole('link', { name: 'Progress', exact: true }).click();
   await expect(page.locator('#progress-chart .pc-point')).toHaveCount(1);
   await expect(page.locator('#progress-line')).toHaveText('First take at 80%: 70; timing tight, late.');
 
@@ -373,7 +373,7 @@ test('goal 4: calibrate once through browser audio, come back later, and see pro
   expect(await hook(page, (h) => h.latency())).toBe(lat);
   await openSong(page, 'goal4-visit1');
   for (const [name, role] of Object.entries(two.settings.roles)) await expect(row(page, name).getByRole('button', { name: ROLE[role], exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
   await setTempo(page, two.settings.tempo_pct);
   await useTake(page, 'goal4-visit2.take.mid');
   panel = await timed('take 2, whole song at 80 %', () => playTake(page));
@@ -382,7 +382,7 @@ test('goal 4: calibrate once through browser audio, come back later, and see pro
   await expect(panel.locator('#take-pushpull')).toHaveText('on the beat');
 
   // Progress on the same piece at the same tempo: both takes, the line comparing them, one best at 80 %.
-  await page.getByRole('button', { name: 'Progress', exact: true }).click();
+  await page.getByRole('link', { name: 'Progress', exact: true }).click();
   await expect(page.locator('#progress-chart .pc-point')).toHaveCount(2);
   await expect(page.locator('#progress-chart .pc-point[data-tempo="80"]')).toHaveCount(2);
   await expect(page.locator('#progress-line')).toHaveText('Up from 70 to 99 at 80%; timing tight, no longer late.');

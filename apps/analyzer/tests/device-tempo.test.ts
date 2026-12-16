@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /** The Tempo card's "tempo set on the device" field: it sets EngineOptions.nominalBpm, the only reference for tempo accuracy. */
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { PULSES_PER_QUARTER, tempoAccuracy } from '@miditools/core';
+import { mountAppShell, type AppShell } from '@miditools/ui';
 import { emptySnapshot, type Snapshot } from '../src/engine';
 import type { CardEnv } from '../src/ui/cards/card';
 import { ACCURACY_EXPLAINED, ACCURACY_NEEDS_TEMPO, deviceBpm, tempoCard, USE_A_POINT } from '../src/ui/cards/tempo';
@@ -136,26 +137,38 @@ describe('tempo set on the device', () => {
     expect(document.activeElement).toBe(input);
   });
 
+  /** The app's messages and status go to its shell, which init mounts; these tests skip init (no timers, no MIDI). */
+  // Cleaned up when the test ends, also when an assertion fails first.
+  const withShell = (app: object) => {
+    const shell = mountAppShell(document.createElement('div'), { tool: 'analyzer', main: { name: 'Dashboard' }, toolbar: true });
+    (app as { shell: AppShell }).shell = shell;
+    onTestFinished(() => shell.dispose());
+  };
+
   test('setting the tempo while stopped analyses the session again against it', async () => {
     const sent: { type: string; options?: unknown }[] = [];
     // The app starts its analysis worker on construction; jsdom has none, and the test reads what is sent instead.
+    onTestFinished(() => void vi.unstubAllGlobals());
     vi.stubGlobal('Worker', class { postMessage(m: never) { sent.push(m); } });
     const { App } = await import('../src/ui/app');
     const app = new App() as unknown as { session: unknown[]; cardEnv(): CardEnv; options: { nominalBpm: number | null } };
+    withShell(app);
     app.session = [{ t: 0, port: 'demo', bytes: [0xf8] }];
     app.cardEnv().setNominalBpm(120);
     expect(app.options.nominalBpm).toBe(120);
     expect(sent.map((m) => m.type)).toEqual(['options', 'analyze-file']);
     expect(sent[1].options).toMatchObject({ nominalBpm: 120 });
-    vi.unstubAllGlobals();
+
   });
 
   test('opening a session file brings back its device tempo, and the card shows it', async () => {
+    onTestFinished(() => void vi.unstubAllGlobals());
     vi.stubGlobal('Worker', class { postMessage() {} });
     const { App } = await import('../src/ui/app');
     const { sessionText } = await import('../src/project/session');
     const { defaultLayout } = await import('../src/ui/layout');
     const app = new App() as unknown as { openProject(name: string, text: string, keep?: boolean): void; cardEnv(): CardEnv };
+    withShell(app);
     const text = sessionText({
       source: 'live',
       name: 'Live take',
@@ -172,7 +185,7 @@ describe('tempo set on the device', () => {
     const body = tempoCard.create();
     body.update(clockSnap(null), { spark: 'tempo' }, env);
     expect(body.el.querySelector<HTMLInputElement>('input.device-bpm')!.value).toBe('121.5');
-    vi.unstubAllGlobals();
+
   });
 
   test('the explanation gives the sign core counts: a clock slower than the field reads +', () => {

@@ -265,7 +265,7 @@ Core §7's shared designed states and their exact wording:
 | Permission denied | MIDI popover; notice if a take was waiting for it | §3.2 |
 | Web MIDI not available | MIDI popover; state card in tools that need it (Timing real ports, Librarian backups) | §3.2 |
 | Device unplugged | Notice | `<name> was unplugged.` + what happened to the take (Practice: `The take was stopped and not judged.`) |
-| Clock lost | Notice | `Clock lost.` `No MIDI clock from <port> for half a second.` + what the tool does meanwhile: Score `Still recording at the last tempo.`; Analyzer `Tempo is estimated from the notes until it comes back.` |
+| Clock lost | Notice | `Clock lost.` `No MIDI clock from <port>.` + what the tool does meanwhile: Score `Still recording at the last tempo.`; Analyzer `Tempo is estimated from the notes until it comes back.` |
 | Nothing coming in | Notice | `Nothing coming in.` `Check the cable, that the device sends MIDI out, and its MIDI channel.` |
 | Storage nearly full | Notice | `Storage nearly full.` `Export what you want to keep, then delete it in <Tool> settings.` |
 
@@ -436,7 +436,7 @@ Effort: **S** under a day, **M** one to three days, **L** more. Priority: **P1**
 | 3 | The tokens `DESIGN.md` adds (§6) in `tokens.css`; base CSS in `base.css` inside `@layer mt-base`: focus ring, `.btn` family, `.seg`, `.chip`, `.badge`, `.verdict`, `kbd`. A tool imports `base.css` in its switch PR, so nothing changes in a tool before it switches; after the last switch `packages/ui` imports it for all | S | P1 |
 | 4 | State card and notice bar (`stateCard`, `showNotice`) | S | P1 |
 | 5 | Shortcut overlay and a key registry each tool fills (`registerKeys`), which also feeds titles, `aria-keyshortcuts` and the status-bar hints | M | P2 |
-| 6 | Open popover (file, shelf, reopen) and Export menu (`openMenu`, `exportMenu`), page-wide drop target (`acceptDrop`) | M | P2 |
+| 6 | Open popover (file, shelf, reopen), Export menu and the `⚙` settings popover (`openMenu`, `exportMenu`, `settingsPopover`, all on one exported popover helper), page-wide drop target (`acceptDrop`) | M | P2 |
 | 7 | Rename the simulated ports that live in `packages/core/src/simulated` to §3.6 names: `Player (simulated)` → `Demo player (simulated)`, `Receiver (simulated)` → `Demo receiver (simulated)` (the other tools' simulated ports live in their own folders and are their own §8 items) | S | P1 |
 | 8 | Start page: groups, what-you-need tags, Core §2 one-liners in full (Librarian’s and Profiles’ rows differ today), app bar (§3.1) | S | P1 |
 | 9 | Canvas text reads `--fs-label` in `pianoroll.ts` and `roll/editable.ts` (11px today; Toolbox’s roll text comes from here) | S | P3 |

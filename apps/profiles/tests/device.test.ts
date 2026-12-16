@@ -41,11 +41,11 @@ describe('provenance line', () => {
     expect(el.querySelector('.srcs')).toBeNull();
   });
 
-  test('a source covering one fact is listed with its own scope next to the section status', () => {
+  test('a source covering one fact is listed with its own scope, its detail in brackets, next to the section status', () => {
     const el = provenanceLine(profile(), 'engine');
     expect(statuses(el)).toEqual(['Checked on hardware']);
     const items = [...el.querySelectorAll('.srcs li')].map((li) => li.textContent);
-    expect(items).toEqual(['Engine: CC types — VCO 1 wave positions — Checked by ear on the unit Checked on hardware']);
+    expect(items).toEqual(['Engine: CC types (VCO 1 wave positions) — Checked by ear on the unit Checked on hardware']);
   });
 
   test('MIDI Guide rows are community data', () => {
@@ -72,7 +72,7 @@ describe('device page', () => {
     expect(engine.textContent).toContain('Loudness');
   });
 
-  test('the Sources table names sections as the page does; a source’s file goes into its title', () => {
+  test('the Sources table names sections as the page does; a source naming a repository file links to it on GitHub', () => {
     const page = devicePage(
       profile({
         sources: [
@@ -86,12 +86,21 @@ describe('device page', () => {
       ['CCs and NRPNs; Engine: polyphony', 'MIDI Guide', 'Community data, not checked'],
       ['Identity: SysEx model id', 'Acme Box Two manual, p. 4', 'From documentation'],
     ]);
-    const titles = [...page.querySelectorAll('#sec-sources table tbody tr td:nth-child(2) .src')].map((s) => s.getAttribute('title'));
-    expect(titles).toEqual(['profiles/midi-guide/source.json', null]);
-    // The line under a section heading and the summary use the same names and keep the file in the title too.
+    const URL = 'https://github.com/parrotlife-nl/miditools/blob/main/profiles/midi-guide/source.json';
+    const link = (a: Element | null) => a && [a.tagName, a.textContent, a.getAttribute('href'), a.getAttribute('rel'), a.getAttribute('aria-label'), a.getAttribute('title')];
+    const cells = [...page.querySelectorAll('#sec-sources table tbody tr td:nth-child(2)')];
+    expect(link(cells[0].querySelector('a'))).toEqual(['A', 'MIDI Guide', URL, 'noopener', 'MIDI Guide, file profiles/midi-guide/source.json', 'profiles/midi-guide/source.json']);
+    // A source naming no repository file is plain text.
+    expect(cells[1].querySelector('a')).toBeNull();
+    // The line under a section heading and the summary link the same way.
     expect(page.querySelector('#sec-engine .srcs li')!.textContent).toBe('CCs and NRPNs; Engine: polyphony — MIDI Guide Community data, not checked');
-    expect(page.querySelector('#sec-engine .srcs .src')!.getAttribute('title')).toBe('profiles/midi-guide/source.json');
-    expect(page.querySelector('.vsum li[data-section="engine"] .vsum-src .src')!.getAttribute('title')).toBe('profiles/midi-guide/source.json');
+    expect(link(page.querySelector('#sec-engine .srcs a'))).toEqual(['A', 'MIDI Guide', URL, 'noopener', 'MIDI Guide, file profiles/midi-guide/source.json', 'profiles/midi-guide/source.json']);
+    expect(link(page.querySelector('.vsum li[data-section="engine"] .vsum-src a'))).toEqual(['A', 'MIDI Guide', URL, 'noopener', 'MIDI Guide, file profiles/midi-guide/source.json', 'profiles/midi-guide/source.json']);
+  });
+
+  test('the Sources table’s About shows a source’s detail in brackets, as the line under a section heading does', () => {
+    const page = devicePage(profile({ sources: [{ about: ['engine.cc_types'], detail: 'VCO 1 wave positions', source: 'Checked by ear on the unit', status: 'hardware' }] }));
+    expect(page.querySelector('#sec-sources table tbody tr td')!.textContent).toBe('Engine: CC types (VCO 1 wave positions)');
   });
 
   test('the MIDI Guide link points at the device CSV at the pinned commit', () => {
@@ -158,10 +167,10 @@ describe('verification summary', () => {
         { about: ['engine.cc_types'], source: 'Checked by ear on the unit', status: 'hardware' },
       ],
     });
-    const src = [...verificationSummaryPanel(p).querySelectorAll('li[data-section="engine"] .vsum-src .src')].map((s) => [s.textContent, s.getAttribute('title')]);
+    const src = [...verificationSummaryPanel(p).querySelectorAll('li[data-section="engine"] .vsum-src .src')].map((s) => [s.textContent, s.getAttribute('href')]);
     expect(src).toEqual([
-      ['MIDI Guide', 'profiles/midi-guide/source.json'],
-      ['MIDI Guide', 'profiles/midi-guide/other.json'],
+      ['MIDI Guide', 'https://github.com/parrotlife-nl/miditools/blob/main/profiles/midi-guide/source.json'],
+      ['MIDI Guide', 'https://github.com/parrotlife-nl/miditools/blob/main/profiles/midi-guide/other.json'],
       ['Checked by ear on the unit', null],
     ]);
   });
