@@ -1,5 +1,6 @@
 /**
- * Timing: the page. Top bar (setup, ports, precision, export), test list, run panel and report card (Timing §5); the
+ * Timing: the page, in the shared app shell. Tool bar (setup, ports, export), test list, run panel and report card
+ * (Timing §5), and the precision floor in the status bar; the
  * centre also shows the run list with storage, and compare. Runners do the measuring (src/runners); this file wires
  * ports, settings, storage and files to them and draws the states.
  */
@@ -94,7 +95,7 @@ function needs(test: TestId, s: TestSettings): { input: boolean; output: boolean
 const isBusyError = (e: unknown) => e instanceof Error && (e.name === 'InvalidAccessError' || /busy|in use|already open|InvalidAccess/i.test(e.message));
 
 export class App {
-/** The frame: tool bar (setup, ports, Export), Tests (left), the chosen test (main), Report (right), status bar. */
+  /** The frame: tool bar (setup, ports, Export), Tests (left), the chosen test (main), Report (right), status bar. */
   shell!: AppShell;
   private els!: { top: HTMLElement; tests: HTMLElement; panel: HTMLElement; report: HTMLElement };
   /** The status-bar message last handed to the shell, so a redraw does not announce it again. */
@@ -476,7 +477,7 @@ export class App {
     ]);
   }
 
-  /** Export in the top bar (Timing §5): what the centre or report card shows, plus import. */
+  /** Export in the tool bar (Timing §5): what the centre or report card shows, plus import. */
   private exportMenu(): HTMLElement {
     const cmp = this.view === 'compare' && this.compared.length > 0;
     const run = this.reported;
@@ -700,6 +701,8 @@ export class App {
     this.renderTests();
     this.renderTop();
     this.renderPanel();
+    // Coming back from compare: the report panel shows its card again.
+    void this.renderReport();
     document.getElementById('runs-scope')?.focus();
     this.measureStorage();
   }

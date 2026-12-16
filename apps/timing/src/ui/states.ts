@@ -46,7 +46,7 @@ export const PORT_STATES: Readonly<Record<PortProblem, StateMessage>> = {
   },
   'missing-port': {
     title: 'Choose the ports first',
-    checks: ['Pick the ports shown in the wiring diagram in the top bar.'],
+    checks: ['Pick the ports shown in the wiring diagram in the tool bar.'],
   },
 };
 

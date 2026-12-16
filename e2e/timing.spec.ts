@@ -138,7 +138,7 @@ test('round trips on two setups: compare and export the comparison', async ({ pa
   await expect(page.locator('#report').getByRole('region', { name: 'Report card' })).toHaveCount(0);
   await expect(page.locator('#report')).toContainText('The comparison has its own numbers');
 
-  // Export the comparison from the top bar.
+  // Export the comparison from the tool bar.
   await page.locator('#export-menu summary').click();
   const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#export-mtrun').click()]);
   expect(file.suggestedFilename()).toMatch(/^Timing Round-trip latency compare 2 runs .*\.mtrun$/);
@@ -151,6 +151,11 @@ test('round trips on two setups: compare and export the comparison', async ({ pa
   await expect(page.locator('#flash')).toContainText('Imported 2 runs (all already here)');
   await expect(compare.locator('table.compare-table thead')).toContainText('A · My setup');
   await expect(compare.locator('table.compare-table thead')).toContainText('B · Through the hub');
+
+  // Back to the runs: the report panel shows the setup's report card again, not the comparison's note.
+  await compare.getByRole('button', { name: 'Back to runs' }).click();
+  await expect(page.locator('#report').getByRole('region', { name: 'Report card' })).toContainText('Round-trip latency');
+  await expect(page.locator('#report')).not.toContainText('The comparison has its own numbers');
   expect(errors).toEqual([]);
 });
 
@@ -190,8 +195,8 @@ test('a comparison imports, opens, and imports again after a delete without dupl
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/timing/?simspeed=20');
-  // The page finishes starting (stored setups loaded, top bar drawn again) before the file input is used: a file set
-  // on the first top bar's input would be lost when it is replaced.
+  // The page finishes starting (stored setups loaded, tool bar drawn again) before the file input is used: a file set
+  // on the first tool bar's input would be lost when it is replaced.
   await expect(page.locator('#precision')).toContainText('±');
   const rows = page.locator('.runs-table tbody tr');
   const compare = page.getByRole('region', { name: 'Compare' });
@@ -242,8 +247,8 @@ test('a long imported run is analysed in the worker; another format version is r
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/timing/?simspeed=20');
-  // The page finishes starting (stored setups loaded, top bar drawn again) before the file input is used: a file set
-  // on the first top bar's input would be lost when it is replaced.
+  // The page finishes starting (stored setups loaded, tool bar drawn again) before the file input is used: a file set
+  // on the first tool bar's input would be lost when it is replaced.
   await expect(page.locator('#precision')).toContainText('±');
   const rows = page.locator('.runs-table tbody tr');
 
@@ -269,7 +274,11 @@ test('a long imported run is analysed in the worker; another format version is r
   expect(errors).toEqual([]);
 });
 
-type ShellHook = { status(): { text: string; error: boolean }; collapsed(side: 'left' | 'right'): boolean };
+type ShellHook = {
+  status(): { text: string; error: boolean };
+  collapsed(side: 'left' | 'right'): boolean;
+  setCollapsed(side: 'left' | 'right', collapsed: boolean): void;
+};
 // The shell's supported test hook (packages/ui README, App shell, Tests), reached through Timing's window.miditools.
 type WithShell = { miditools: { shell: { test: ShellHook } } };
 
@@ -320,5 +329,16 @@ test('Timing sits in the shared shell: tool switcher, [ and ] panels, Space stil
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.getByRole('tab', { name: 'Report' }).click();
   await expect.poll(chartFits).toBe(true);
+
+  // Printing the report card works from any tab and with the report panel collapsed: only the card is printed.
+  await page.getByRole('tab', { name: 'Test' }).click();
+  await page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.setCollapsed('right', true));
+  await page.emulateMedia({ media: 'print' });
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+  await expect(page.getByRole('region', { name: 'Report card' })).toBeVisible();
+  await expect(page.locator('#panel')).toBeHidden();
+  await expect(page.locator('#tests')).toBeHidden();
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await page.emulateMedia({ media: 'screen' });
   expect(errors).toEqual([]);
 });

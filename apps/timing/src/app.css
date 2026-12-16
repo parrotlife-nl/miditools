@@ -99,7 +99,7 @@ table.kv-table th { color: var(--text-dim); width: 50%; }
 .meta dd { margin: 0; overflow-wrap: anywhere; }
 .btnrow { display: flex; gap: var(--s2); margin-top: var(--s3); }
 
-/* export menu (top bar) */
+/* export menu (tool bar) */
 .menu { position: relative; }
 .menu > summary { list-style: none; display: inline-flex; align-items: center; }
 .menu > summary::-webkit-details-marker { display: none; }
@@ -138,11 +138,13 @@ table.compare-table th[scope='row'] { color: var(--text-dim); }
 :root.printing { --frame-0: var(--paper); --frame-1: var(--paper); --frame-2: var(--paper); --text: var(--ink); --text-dim: var(--ink); --line: var(--ink); }
 @media print {
   html, body { height: auto; background: var(--paper); color: var(--ink); }
-  .mt-shell-appbar, .mt-shell-toolbar, .mt-shell-notice, .mt-shell-tabs, .mt-shell-panel-head, #tests, #status, .noprint, .details summary { display: none !important; }
+  .mt-shell-appbar, .mt-shell-toolbar, .mt-shell-notice, .mt-shell-tabs, .mt-shell-panel-head, .mt-shell-strip, #tests, #status, .noprint, .details summary { display: none !important; }
   .mt-shell, .mt-shell-body, .mt-shell-col { display: block; height: auto; }
   #panel, #report, #report-body { overflow: visible; border: none; padding: 0; width: auto; background: var(--paper); }
   :root[data-print='report'] [data-col='main'] { display: none; }
   :root[data-print='compare'] [data-col='right'] { display: none; }
+  /* What is printed shows even from a narrow window's other tab or a collapsed panel (the shell's rules hide those). */
+  :root[data-print='report'] [data-col='right'], :root[data-print='report'] #report-body, :root[data-print='compare'] [data-col='main'] { display: block !important; }
   .details { display: block; }
   .chart { break-inside: avoid; }
 }
