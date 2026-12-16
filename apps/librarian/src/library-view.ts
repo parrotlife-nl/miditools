@@ -94,7 +94,7 @@ function oldCardsLine(ids: readonly string[], notice: HTMLElement, rerender: (fo
   const actions = h('span', {});
   const normal = () => actions.replaceChildren(h('button', { class: 'btn', type: 'button', onclick: confirm }, n === 1 ? 'Delete it…' : 'Delete them…'));
   function confirm() {
-    const keep = h('button', { class: 'btn', type: 'button', onclick: () => (normal(), void 0) }, n === 1 ? 'Keep it' : 'Keep them');
+    const keep = h('button', { class: 'btn', type: 'button', onclick: () => (normal(), void 0) }, 'Keep');
     actions.replaceChildren(
       h('span', { class: 'confirm', role: 'group', 'aria-label': 'Delete the old card backups?' }, `Delete ${n === 1 ? 'this backup' : `these ${n} backups`}? It can’t be undone.`),
       h(
@@ -167,7 +167,7 @@ function deviceGroup(ctx: Ctx, list: LibraryEntry[], notice: HTMLElement, rerend
       );
     // Deleting is never one click: later restores make a safety backup first, and that one must go only on purpose.
     function confirm() {
-      const keep = h('button', { class: 'btn', type: 'button', onclick: () => (normal(), void 0) }, 'Keep it');
+      const keep = h('button', { class: 'btn', type: 'button', onclick: () => (normal(), void 0) }, 'Keep');
       actions.replaceChildren(
         h('span', { class: 'confirm', role: 'group', 'aria-label': `Delete backup of ${label}?` }, `Delete this backup? It can’t be undone.`),
         h(

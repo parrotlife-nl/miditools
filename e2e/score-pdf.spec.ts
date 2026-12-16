@@ -114,7 +114,7 @@ function readPdf(bytes: Buffer): Pdf {
 async function savePdf(page: Page, size: 'A4' | 'Letter') {
   await page.locator('#inspector select').first().selectOption(size);
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save PDF' }).click()]);
-  await expect(page.locator('#status')).toContainText(new RegExp(`PDF saved \\((\\d+) pages, ${size}\\)`));
+  await expect(page.locator('#status-message')).toContainText(new RegExp(`PDF saved \\((\\d+) pages, ${size}\\)`));
   expect(dl.suggestedFilename()).toBe('Quartet.pdf');
   return readPdf(Buffer.concat(await (await dl.createReadStream()).toArray()));
 }
