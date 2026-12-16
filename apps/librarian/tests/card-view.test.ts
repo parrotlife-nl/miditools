@@ -268,7 +268,7 @@ describe('a card backup made by #275 with a case clash among the files not read'
     expect(await loadBackup('old275')).toEqual({ problem: 'old-card' });
     expect(await loadBackup('oldfine')).toEqual({ problem: 'old-card' });
     const view = await backupView(ctx, 'oldfine');
-    expect(view.querySelector('h3')!.textContent).toBe('This backup can’t be opened');
+    expect(view.querySelector('h2')!.textContent).toBe('This backup can’t be opened');
     expect(view.textContent).toContain(OLD_CARD);
     const lib = await libraryView({ ...ctx, exportReminder: () => document.createElement('div') } as Ctx, () => {});
     expect(lib.textContent).toContain(
