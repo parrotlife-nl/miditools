@@ -84,10 +84,11 @@ describe('a file with only tempo, controllers and SysEx', () => {
     }
   });
 
-  test('the notice names the file and says why', () => {
-    const text = noNotesNotice('cc-only.mid').textContent!;
-    expect(text).toContain('No notes in cc-only.mid.');
-    expect(text).toMatch(/no notes to analyse \(only tempo, controllers or SysEx/);
+  test('the notice names the file and says why, as information', () => {
+    const n = noNotesNotice('cc-only.mid');
+    expect(n.state).toBe('No notes in cc-only.mid.');
+    expect(n.text).toMatch(/no notes to analyse \(only tempo, controllers or SysEx/);
+    expect(n.kind).toBe('info');
   });
 });
 
