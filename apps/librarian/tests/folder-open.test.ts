@@ -76,7 +76,7 @@ describe('folder section', () => {
       h.el.querySelector('[role=alert]')!.replaceChildren();
       h.drop(data);
       await flush();
-      expect(h.el.querySelector('[role=alert] h2')!.textContent).toBe('Drop one folder');
+      expect(h.el.querySelector('[role=alert] h3')!.textContent).toBe('Drop one folder');
       expect(h.el.querySelector('[role=alert] p')!.textContent).toBe('Drop one folder here, the card or drive itself or a folder on it: not single files, and not several at once.');
     }
     expect(h.opened).toEqual([]);
@@ -92,7 +92,7 @@ describe('folder section', () => {
     h.el.querySelector('button')!.click();
     await flush();
     expect(h.opened).toEqual([]);
-    expect(h.el.querySelector('[role=alert] h2')!.textContent).toBe('The folder could not be opened');
+    expect(h.el.querySelector('[role=alert] h3')!.textContent).toBe('The folder could not be opened');
     expect(h.el.querySelector('[role=alert] p')!.textContent).toBe('This folder is empty: nothing to back up.');
   });
 
@@ -101,7 +101,7 @@ describe('folder section', () => {
     await flush();
     h.el.querySelector('button')!.click();
     await flush();
-    expect(h.el.querySelector('[role=alert] h2')!.textContent).toBe('The folder could not be opened');
+    expect(h.el.querySelector('[role=alert] h3')!.textContent).toBe('The folder could not be opened');
     expect(h.el.querySelector('[role=alert] p')!.textContent).toBe('This folder is empty: nothing to back up.');
     h.el.querySelector('[role=alert]')!.replaceChildren();
     h.drop(simulatedDrop([]));

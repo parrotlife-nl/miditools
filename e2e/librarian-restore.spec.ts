@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 // The demo devices run on the page clock; ?simspeed makes their paced messages take a fraction of real time.
 const URL = '/librarian/?simspeed=20';
 
-const nav = (page: Page, name: string) => page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name }).click();
+const nav = (page: Page, name: string) => page.getByRole('navigation', { name: 'Librarian pages' }).getByRole('link', { name }).click();
 
 type Hooks = { miditools: { demoEdit(b: number, s: number, n: string): void; demoFmReceived(): number[][]; demoHoldAfter(n: number): void; demoRelease(): void; demoFmPaceMs(ms: number): void } };
 
@@ -25,7 +25,7 @@ test('restore the one changed program from a backup: dry run, safety backup, wri
 
   await page.getByRole('button', { name: 'Restore…' }).click();
   await page.getByRole('region', { name: 'Restore from a backup' }).getByRole('link').first().click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Restore · Demo synth (simulated)' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Restore · Demo synth (simulated)' })).toBeVisible();
   // Every program of the backup is offered, all ticked, each into its own slot.
   const pick = page.getByRole('table', { name: 'Sounds to restore' });
   await expect(pick.getByRole('row')).toHaveCount(65);
@@ -97,11 +97,20 @@ for (const end of ['release', 'stop'] as const) {
     await expect(page.locator('.progress')).toContainText('Reading back program A04 · 2 of 2');
     await expect(page.getByRole('checkbox', { name: 'Restore all' })).toBeDisabled();
 
-    const library = page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Library' });
-    await expect(library).toHaveAttribute('aria-disabled', 'true');
+    // Disabled, the link has no address, so it is found by its text, not as a link.
+    const library = page.getByRole('navigation', { name: 'Librarian pages' }).getByText('Library', { exact: true });
+    const devices = page.getByRole('navigation', { name: 'Librarian pages' }).getByText('Devices', { exact: true });
+    const home = page.getByRole('banner').getByText('Miditools', { exact: true });
+    const switcher = page.getByRole('button', { name: 'Librarian', exact: true });
+    // Every way out of the app bar is off: the view nav, the Miditools link and the tool switcher (ui-conventions §2.2).
+    for (const link of [library, devices, home]) {
+      await expect(link).toHaveAttribute('aria-disabled', 'true');
+      await expect(link).not.toHaveAttribute('href');
+    }
+    await expect(switcher).toBeDisabled();
     await library.click({ force: true });
-    await expect(page.locator('#status')).toContainText('A restore is running: stop it first.');
-    await expect(page.getByRole('heading', { level: 1, name: 'Restore · Demo synth (simulated)' })).toBeVisible();
+    await expect(page.locator('#status-message')).toHaveText('A restore is running: stop it first.');
+    await expect(page.getByRole('heading', { level: 2, name: 'Restore · Demo synth (simulated)' })).toBeVisible();
     // Typing another address, or going back, is undone the same way.
     const here = await page.evaluate(() => location.hash);
     await page.evaluate(() => (location.hash = '#/library'));
@@ -126,8 +135,13 @@ for (const end of ['release', 'stop'] as const) {
     }
     // Free again.
     await expect(library).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByRole('navigation', { name: 'Librarian pages' }).getByRole('link', { name: 'Library' })).toHaveAttribute('href', '#/library');
+    await expect(page.getByRole('navigation', { name: 'Librarian pages' }).getByRole('link', { name: 'Devices' })).toHaveAttribute('href', '#/');
+    await expect(page.getByRole('banner').getByRole('link', { name: 'Miditools', exact: true })).toHaveAttribute('href', '/');
+    await expect(switcher).toBeEnabled();
+    await expect(page.locator('#status-message')).toHaveText('');
     await library.click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Library' })).toBeVisible();
   });
 }
 
@@ -243,14 +257,15 @@ test('a running send can’t be left either; Stop says what was sent', async ({ 
   await sendBank();
   await expect(page.locator('.progress')).toContainText('Sending to the Demo FM…');
 
-  const library = page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Library' });
+  // Disabled, the link has no address, so it is found by its text, not as a link.
+  const library = page.getByRole('navigation', { name: 'Librarian pages' }).getByText('Library', { exact: true });
   await expect(library).toHaveAttribute('aria-disabled', 'true');
   await library.click({ force: true });
-  await expect(page.locator('#status')).toContainText('Sending is running: stop it first.');
+  await expect(page.locator('#status-message')).toHaveText('Sending is running: stop it first.');
   const here = await page.evaluate(() => location.hash);
   await page.evaluate(() => (location.hash = '#/library'));
   await expect.poll(() => page.evaluate(() => location.hash)).toBe(here);
-  await expect(page.getByRole('heading', { level: 1, name: 'Demo FM (simulated)' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Demo FM (simulated)' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect(page.getByRole('heading', { name: 'Sending stopped' })).toBeFocused();

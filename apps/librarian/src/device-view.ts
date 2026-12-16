@@ -63,7 +63,7 @@ export class DeviceView {
   async init(): Promise<void> {
     const d = this.device;
     const p = d.profile;
-    const head = [h('a', { class: 'back', href: '#/' }, '← Devices'), h('h1', {}, d.name)];
+    const head = [h('a', { class: 'back', href: '#/' }, '← Devices'), h('h2', {}, d.name)];
     if (!p) {
       this.el.replaceChildren(...head, state('No profile can back up this device yet', ['The Librarian needs a profile with a SysEx recipe for this device. Profiles are written and tested in the Profiles tool.'], h('a', { class: 'btn', href: '/profiles/' }, 'Open Profiles')));
       return;
@@ -92,7 +92,7 @@ export class DeviceView {
     this.el.replaceChildren(
       ...head,
       h('p', { class: 'dim' }, `${p.manufacturer} ${p.model}${d.firmware ? ` · firmware ${d.firmware}` : ''}${d.simulated ? ' · simulated in this page' : ''}`),
-      ...(checklist.length ? [h('section', { class: 'checklist' }, h('h2', {}, 'Before you start'), h('ul', {}, checklist.map((c) => h('li', {}, c))))] : []),
+      ...(checklist.length ? [h('section', { class: 'checklist' }, h('h3', {}, 'Before you start'), h('ul', {}, checklist.map((c) => h('li', {}, c))))] : []),
       ...(this.channel ? [h('div', { class: 'actions channel' }, h('label', { for: 'channel' }, 'MIDI channel'), this.channel, h('span', { id: 'channel-help', class: 'dim' }, channelHelp(d)))] : []),
       h('div', { class: 'actions' }, this.buttons.all, this.buttons.selected, restorableTypes(p).length ? this.buttons.restore : null, this.buttons.stop),
       this.restorePick,
@@ -116,7 +116,7 @@ export class DeviceView {
     this.unplugged = true;
     this.unlisten();
     if (this.stop) this.stop.abort();
-    else this.el.replaceChildren(h('a', { class: 'back', href: '#/' }, '← Devices'), h('h1', {}, this.device.name), unpluggedState());
+    else this.el.replaceChildren(h('a', { class: 'back', href: '#/' }, '← Devices'), h('h2', {}, this.device.name), unpluggedState());
   }
 
   private typeSection(t: ReadableType, known: Map<string, string | null>): HTMLElement {
@@ -125,7 +125,7 @@ export class DeviceView {
     return h(
       'section',
       { class: 'slots' },
-      h('h2', {}, `${capital(typeWord(t.type, 2))} · ${slots.length} slot${slots.length === 1 ? '' : 's'}`),
+      h('h3', {}, `${capital(typeWord(t.type, 2))} · ${slots.length} slot${slots.length === 1 ? '' : 's'}`),
       groups.map((g) =>
         h(
           'fieldset',
@@ -170,7 +170,7 @@ export class DeviceView {
     if (this.disposed) return;
     const key = encodeURIComponent(this.device.key);
     this.restorePick.replaceChildren(
-      h('h2', {}, 'Restore from a backup'),
+      h('h3', {}, 'Restore from a backup'),
       mine.length
         ? h(
             'ul',
@@ -268,7 +268,7 @@ export class DeviceView {
 
   private focusResult(): void {
     if (this.disposed) return;
-    const heading = this.result.querySelector('h2');
+    const heading = this.result.querySelector('h3');
     // A heading takes focus only with a tabindex; -1 keeps it out of the Tab order.
     heading?.setAttribute('tabindex', '-1');
     (heading ?? this.result).focus();

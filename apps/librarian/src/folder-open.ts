@@ -110,7 +110,7 @@ export function folderSection(o: FolderSectionOptions): HTMLElement {
   return h(
     'section',
     { class: 'group cards' },
-    h('h2', {}, 'SD cards and drive folders'),
+    h('h3', {}, 'SD cards and drive folders'),
     h('p', { class: 'dim' }, 'Devices that keep their memory on a card, or show up as a USB drive in a backup mode: pick the device, then open the card or drive. The whole folder is kept byte for byte.'),
     h('div', { class: 'actions' }, pick, open),
     zone,

@@ -6,14 +6,14 @@
  */
 import { buildStorageDump, createReceiver, download, fillStorageWrite, MidiHub, simulatedDeviceFor, noteExport, pageClock, PROFILES_VERSION, profileLoader } from '@miditools/core';
 import type { DeviceProfile, MidiInputPort, MidiOutputPort, ProfileLoader, SysexPorts, TimerClock, SysexDevice } from '@miditools/core';
-import { exportReminderBanner, h, type ExportReminderBanner } from '@miditools/ui';
+import { exportReminderBanner, h, mountAppShell, type AppShell, type ExportReminderBanner, type ShellPart } from '@miditools/ui';
 import { DEMO_DEVICE_ID, DEMO_FM_PROFILE, DEMO_PROFILE, demoProgram, demoPrograms } from './demo';
 import { askIdentity, recognise, replyDeviceId, replyFirmware } from './detect';
 import { DeviceView } from './device-view';
 import { receiveOnlyTypes } from './receive-only';
 import { ReceiveView } from './receive-view';
 import { RestoreView } from './restore-view';
-import { listBackups, loadBackup, OLD_CARD_TEXT, type LibraryEntry } from './library';
+import { listBackups, loadBackup, OLD_CARD_TEXT, onLibraryChange, type LibraryEntry } from './library';
 import { backupView, compareView, libraryView } from './library-view';
 import { mtlibFileName, writeMtlib, type Backup } from './mtlib';
 import { exportAllInto } from './export-all';
@@ -22,6 +22,7 @@ import { CardView, type OpenCard } from './card-view';
 import { folderSection, guardWindowDrops, STRAY_DROP_TEXT } from './folder-open';
 import { hasFilesRoute } from './layout';
 import { state, type Ctx, type Device } from './common';
+import { setCurrentView } from './shell-views';
 
 const DEMO_NAME = 'Demo synth (simulated)';
 const DEMO_FM_NAME = 'Demo FM (simulated)';
@@ -93,8 +94,9 @@ export class App {
   /** The device picked for a folder ('' for any device), kept while the Devices screen is drawn again; null before a pick. */
   private cardChoice: string | null = null;
   private view: View | null = null;
-  private main = h('main', { id: 'main', tabindex: -1 });
-  private statusMsg = h('span', { class: 'msg', role: 'status', 'aria-live': 'polite' });
+  /** The frame (ui-conventions §2): app bar with the switcher and the Devices | Library nav, main area, status bar. */
+  shell!: AppShell;
+  private main!: HTMLElement;
   private unsubscribe: (() => void)[] = [];
   /** Removes the window's drop guard (guardWindowDrops), set for the page's lifetime. */
   private unguardDrops: (() => void) | null = null;
@@ -112,18 +114,29 @@ export class App {
     }
     this.route();
   };
+  /** Bumped on every context refresh, so a slow library read never paints over a newer count. */
+  private contextTicket = 0;
   /** While a restore or a send runs: the address it runs at and what to say when the musician tries to leave. */
   private leaving: { hash: string; message: string } | null = null;
   private readonly onBeforeUnload = (e: BeforeUnloadEvent) => {
     e.preventDefault();
     e.returnValue = '';
   };
-  private readonly onTopClick = (e: MouseEvent) => {
-    if (!this.leaving || !(e.target instanceof Element) || !e.target.closest('a')) return;
+  private readonly onShellClick = (e: MouseEvent) => {
+    if (!(e.target instanceof Element)) return;
+    const a = e.target.closest('a');
+    if (!a) return;
+    // The skip link's #main would be taken for a route: focus the main area and keep the address.
+    if (a.getAttribute('href') === `#${this.main.id}`) {
+      e.preventDefault();
+      this.main.focus();
+      return;
+    }
+    // A disabled app-bar link does nothing by itself; say why. Links in the main area are undone in onHash.
+    if (!this.leaving || this.main.contains(a)) return;
     e.preventDefault();
     this.status(this.leaving.message);
   };
-  private top = h('header', { id: 'top' });
   private readonly ctx: Ctx = {
     clock: this.clock,
     go: (hash) => (location.hash = hash),
@@ -150,10 +163,7 @@ export class App {
         window.removeEventListener('beforeunload', this.onBeforeUnload);
         this.status('');
       }
-      for (const a of this.top.querySelectorAll('a')) {
-        if (message) a.setAttribute('aria-disabled', 'true');
-        else a.removeAttribute('aria-disabled');
-      }
+      this.shell.setNavigationLocked(!!message);
     },
   };
   private portListeners = new Set<() => void>();
@@ -163,27 +173,23 @@ export class App {
     this.hub.add(this.demo.input);
     this.hub.add(this.demoFm.output);
     this.reminder = exportReminderBanner(this.bannerEl, 'librarian', () => this.exportAll());
-    const nav = h(
-      'nav',
-      { class: 'topnav', 'aria-label': 'Librarian' },
-      h('a', { href: '#/' }, 'Devices'),
-      h('a', { href: '#/library' }, 'Library'),
-    );
-    root.replaceChildren(
-      h(
-        'div',
-        { id: 'app' },
-        this.top,
-        this.main,
-        h('footer', { id: 'status' }, h('a', { href: '/' }, 'Miditools'), this.statusMsg, h('span', { class: 'spacer' }), h('span', { class: 'num' }, `Profile data ${PROFILES_VERSION}`)),
-      ),
-    );
+    // No panels, no tool bar (ui-conventions §2.1, §2.3); the MIDI chip waits for the shared one (§8.0 #2).
+    this.shell = mountAppShell(root, {
+      tool: 'librarian',
+      main: { name: 'Librarian' },
+      views: [
+        { label: 'Devices', href: '#/' },
+        { label: 'Library', href: '#/library' },
+      ],
+    });
+    this.main = this.shell.main;
+    this.shell.setFacts([['Profile data ', { num: PROFILES_VERSION }]]);
     this.unsubscribe.push(
       this.hub.onStatusChange(() => this.portsChanged()),
       this.hub.onStateChange(() => this.portsChanged()),
+      onLibraryChange(() => this.refreshContext()),
     );
-    this.top.replaceChildren(h('a', { class: 'brand', href: '#/' }, 'Librarian'), h('span', { class: 'dim' }, 'Back up and restore what is stored in devices'), nav);
-    this.top.addEventListener('click', this.onTopClick);
+    this.shell.root.addEventListener('click', this.onShellClick);
     window.addEventListener('hashchange', this.onHash);
     this.unguardDrops = guardWindowDrops(window, () => this.status(STRAY_DROP_TEXT));
     this.portsChanged();
@@ -194,9 +200,11 @@ export class App {
 
   /** Removes the page-lifetime listeners and takes the demo synth off the port list. */
   dispose(): void {
+    // A library read still on its way must not write the context of a shell that is gone.
+    this.contextTicket++;
     window.removeEventListener('hashchange', this.onHash);
     window.removeEventListener('beforeunload', this.onBeforeUnload);
-    this.top.removeEventListener('click', this.onTopClick);
+    this.shell.root.removeEventListener('click', this.onShellClick);
     for (const u of this.unsubscribe) u();
     this.unsubscribe = [];
     this.unguardDrops?.();
@@ -206,6 +214,7 @@ export class App {
     this.hub.remove(this.demo.output);
     this.hub.remove(this.demo.input);
     this.hub.remove(this.demoFm.output);
+    this.shell.dispose();
   }
 
   /**
@@ -334,6 +343,22 @@ export class App {
     for (const k of [...this.devices.keys()]) if (!seen.has(k)) this.devices.delete(k);
     for (const fn of [...this.portListeners]) fn();
     if (this.page() === 'devices') this.renderDevices();
+    this.refreshContext();
+  }
+
+  /** Status bar context (ui-conventions §8.5 #6): the devices listed on the Devices screen, and the backups kept. */
+  private refreshContext(): void {
+    const ticket = ++this.contextTicket;
+    const devices = this.devices.size;
+    void listBackups().then(
+      (l) => l.entries.length,
+      () => null,
+    ).then((backups) => {
+      if (ticket !== this.contextTicket) return;
+      const parts: ShellPart[] = [[{ num: String(devices) }, devices === 1 ? ' device' : ' devices']];
+      if (backups !== null) parts.push([{ num: String(backups) }, backups === 1 ? ' backup' : ' backups']);
+      this.shell.setContext(parts);
+    });
   }
 
   private async identify(d: Device): Promise<void> {
@@ -356,7 +381,7 @@ export class App {
   }
 
   private status(text: string): void {
-    this.statusMsg.textContent = text;
+    this.shell.say(text);
   }
 
   private page(): string {
@@ -373,23 +398,26 @@ export class App {
     const show = (el: HTMLElement) => {
       if (ticket !== this.ticket) return;
       this.main.replaceChildren(el);
-      const h1 = focusHeading ? el.querySelector('h1') : null;
-      if (h1) {
-        h1.setAttribute('tabindex', '-1');
-        h1.focus();
+      const heading = focusHeading ? el.querySelector('h2') : null;
+      if (heading) {
+        heading.setAttribute('tabindex', '-1');
+        heading.focus();
       }
     };
-    const fail = (e: unknown) => show(state('Something went wrong', [message(e)]));
-    document.title = 'Librarian · Miditools';
+    const fail = (e: unknown) => show(state('Something went wrong', [message(e)], null, 'h2'));
+    // Any other address shows the Devices screen.
+    const sub = page === 'device' || page === 'card' || PAGE_WORDS.has(page);
+    setCurrentView(this.shell, !sub ? '#/' : page === 'library' ? '#/library' : null);
+    document.title = pageTitle(!sub ? null : page === 'device' ? (this.devices.get(parts[1] ?? '')?.name ?? 'Device unplugged') : page === 'card' ? (this.card ? cardTitle(this.card) : 'No folder open') : PAGE_WORDS.get(page)!);
     if (page === 'device') {
       const d = this.devices.get(parts[1] ?? '');
-      if (!d) return show(state('Device unplugged', ['This device is no longer connected. Plug it back in, or pick another on the Devices screen.'], h('a', { class: 'btn', href: '#/' }, '← Devices')));
+      if (!d) return show(state('Device unplugged', ['This device is no longer connected. Plug it back in, or pick another on the Devices screen.'], h('a', { class: 'btn', href: '#/' }, '← Devices'), 'h2'));
       const view: View = d.profile && receivesOnly(d.profile) ? new ReceiveView(d, this.ctx) : new DeviceView(d, this.ctx);
       this.view = view;
       show(view.el);
       void view.init();
     } else if (page === 'card') {
-      if (!this.card) return show(state('No folder open', ['Open an SD card or drive folder on the Devices screen first.'], h('a', { class: 'btn', href: '#/' }, '← Devices')));
+      if (!this.card) return show(state('No folder open', ['Open an SD card or drive folder on the Devices screen first.'], h('a', { class: 'btn', href: '#/' }, '← Devices'), 'h2'));
       const view = new CardView(this.card, this.ctx);
       this.view = view;
       show(view.el);
@@ -451,7 +479,7 @@ export class App {
       h(
         'div',
         { class: 'page' },
-        h('h1', {}, 'Devices'),
+        h('h2', {}, 'Devices'),
         ...boxes,
         s === 'ready' && !hardware.length ? h('p', { class: 'dim' }, 'No MIDI devices are connected. Connect one with a cable both ways, or try the demo synth.') : null,
         table,
@@ -533,6 +561,20 @@ export class App {
     });
   }
 }
+
+/** The word for a sub-page in its <title> (ui-conventions §2.1); a device's page is named after the device. */
+const PAGE_WORDS = new Map([
+  ['library', 'Library'],
+  ['backup', 'Backup'],
+  ['compare', 'Compare'],
+  ['restore', 'Restore'],
+]);
+
+/** `<Page> · Librarian · Miditools`; the Devices screen, the tool's home, is `Librarian · Miditools`. */
+export const pageTitle = (page: string | null) => (page ? `${page} · ` : '') + 'Librarian · Miditools';
+
+/** A card folder's page, as its heading names it: the device and the folder. */
+const cardTitle = (c: OpenCard) => `${c.profile ? `${c.profile.manufacturer} ${c.profile.model}` : 'Any device'} · ${c.picked.name}`;
 
 function recognisedText(d: Device): string {
   switch (d.state) {

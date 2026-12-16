@@ -478,6 +478,10 @@ test('the shared base look: a weak status is the shared chip, a strong one the s
   await expect(send).toHaveText('Send');
   await expect(send).toHaveCSS('border-top-color', 'rgb(56, 60, 66)');
   await expect(send).toHaveCSS('height', '28px');
+  // A CC slider's value is --data (#4ea1ff), not --accent: sending a CC stores nothing on the device.
+  await page.locator('#sec-test').getByLabel('Output', { exact: true }).selectOption({ label: 'TB-3, silent (simulated)' });
+  const cutoff = page.locator('#sec-controls').getByRole('group', { name: 'Filter', exact: true }).getByRole('slider', { name: 'Cutoff value', exact: true });
+  await expect(cutoff).toHaveCSS('accent-color', 'rgb(78, 161, 255)');
 
   await page.getByRole('navigation', { name: 'Profiles' }).getByRole('link', { name: 'My devices' }).click();
   const start = page.getByRole('button', { name: 'Start', exact: true });
