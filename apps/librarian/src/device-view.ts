@@ -129,7 +129,19 @@ export class DeviceView {
       groups.map((g) =>
         h(
           'fieldset',
-          { class: 'bank' },
+          {
+            class: 'bank',
+            // Ctrl+A (Cmd+A) with focus in a bank ticks all its slots (ui-conventions §5.2), not the page's text.
+            onkeydown: (ev: Event) => {
+              const e = ev as KeyboardEvent;
+              if (e.key.toLowerCase() !== 'a' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+              const boxes = g.slots.map((ref) => this.cells.get(slotKey(ref))?.box).filter((b): b is HTMLInputElement => !!b && !b.disabled);
+              if (!boxes.length) return;
+              e.preventDefault();
+              for (const b of boxes) b.checked = true;
+              this.updateSelected();
+            },
+          },
           h('legend', {}, g.legend),
           h('div', { class: 'slot-grid' }, g.slots.map((ref) => this.cell(ref, known.get(slotKey(ref)) ?? null))),
         ),

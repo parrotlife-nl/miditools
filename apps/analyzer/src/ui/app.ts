@@ -706,6 +706,15 @@ export class App {
     this.renderBar();
   }
 
+  /** Home: play the opened file again from its first event. Only while it plays: Play always starts at the start. */
+  toStart() {
+    if (this.transport !== 'playing' || !this.file) return;
+    this.transport = 'idle';
+    this.playback = null;
+    this.play();
+    this.flash(`Back to the start of ${this.file.name}.`);
+  }
+
   /** End of the file reached. */
   private finish() {
     this.playback = null;
@@ -949,6 +958,10 @@ export class App {
     } else if (e.key === 'm' || e.key === 'M') {
       e.preventDefault();
       this.dropMarker();
+    } else if (e.key === 'Home' && this.transport === 'playing' && !e.defaultPrevented) {
+      // A focused groove strip or list uses Home to move to its first item and prevents the default.
+      e.preventDefault();
+      this.toStart();
     } else if (e.key === 'Escape' && this.viewing) this.closeMarker();
     else if (e.key === 'Escape' && this.transport !== 'idle') this.stop();
   }
@@ -1015,7 +1028,7 @@ export class App {
     s.replaceChildren(
       h('span', { class: `msg ${this.msg.err ? 'err' : ''}`, role: 'status', 'aria-live': 'polite' }, this.msg.text),
       h('span', { class: 'spacer' }),
-      h('span', { class: 'keys' }, h('kbd', {}, 'Space'), ' play/stop ', h('kbd', {}, 'R'), ' record ', h('kbd', {}, 'M'), ' marker'),
+      h('span', { class: 'keys' }, h('kbd', {}, 'Space'), ' play/stop ', h('kbd', {}, 'R'), ' record ', h('kbd', {}, 'M'), ' marker ', h('kbd', {}, 'Home'), ' to start'),
       h('a', { href: '/', title: 'All Miditools tools' }, 'Miditools'),
     );
   }
