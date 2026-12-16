@@ -1,7 +1,8 @@
 /**
  * Timing: the page, in the shared app shell. MIDI chip with the setup in its popover, tool bar (ports, export), test
- * list, run panel and report card (Timing §5), and the precision floor in the status bar; the centre also shows the run list with storage, and compare. Runners do the measuring (src/runners); this file wires
- * ports, settings, storage and files to them and draws the states.
+ * list, run panel and report card (Timing §5), and the precision floor in the status bar; the centre also shows the
+ * run list with storage, and compare. Runners do the measuring (src/runners); this file wires ports, settings, storage
+ * and files to them and draws the states.
  */
 import {
   browserName,
