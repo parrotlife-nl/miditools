@@ -489,4 +489,8 @@ test('below 1100px the columns are the tabs Voices | Score | Selection', async (
   await page.locator('#main').focus();
   await page.keyboard.press('[');
   expect(await page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.tab())).toBe('left');
+  // Opening a view from the tool bar brings its tab forward.
+  await page.getByRole('button', { name: 'Shelf', exact: true }).click();
+  expect(await page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.tab())).toBe('right');
+  await expect(page.getByLabel('Shared shelf')).toBeVisible();
 });

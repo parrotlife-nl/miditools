@@ -979,9 +979,9 @@ export class App {
 
   // ------------------------------------------------------------------ keyboard
   private onKey(e: KeyboardEvent) {
-    // A key dispatched on the document itself (a script, a test) has no element to look at.
     // The shell's own keys (the tool menu, the panel tabs) are done once it has prevented the default.
     if (e.defaultPrevented) return;
+    // A key dispatched on the document itself (a script, a test) has no element to look at.
     const tgt = e.target instanceof HTMLElement ? e.target : null;
     // UI conventions §5.4: single keys are off while typing; on a focused control, Space and Enter (and a select's
     // arrows) keep their own meaning, except Space on the transport buttons, which plays.
@@ -1378,8 +1378,8 @@ export class App {
 
   private toggleSide(s: Side) {
     this.setSide(this.side === s ? 'inspect' : s);
-    // A view opened from the tool bar or the status bar must be seen, even with the panel hidden.
-    if (this.side !== 'inspect') this.shell.setCollapsed('right', false);
+    // A view opened from the tool bar or the status bar must be seen: the panel opens, or below 1100px its tab comes forward.
+    if (this.side !== 'inspect') this.shell.reveal('right');
     this.renderTransport();
     this.renderInspector();
     // Only on opening: a refresh on every re-render would pull focus while a delete is being confirmed.
@@ -1579,7 +1579,7 @@ export class App {
     if (this.side === 'shelf') return this.renderShelf(root);
     const s = this.score;
     if (!s) {
-      root.append(h('p', { class: 'dim' }, 'Settings appear here once there is a score.'));
+      root.append(h('p', { class: 'dim' }, 'Once there is a score, its settings and the selected note or rest show here.'));
       root.append(h('h3', {}, 'Keyboard'), this.keysHelp());
       return;
     }
