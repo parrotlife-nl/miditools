@@ -4,7 +4,7 @@
  */
 import { createScheduler, download, extensionFromProfile, formatBytes, GENERAL_MIDI_ID, MidiHub, noteExport, pageClock, ProfileError, PROFILES_VERSION, profileLoader } from '@miditools/core';
 import type { DeviceExtension, DeviceProfile, DeviceType, ProfileIndex, ProfileLoader, Scheduler, VerificationStatus } from '@miditools/core';
-import { exportReminderBanner, h, loadingLine, mountAppShell, mountStorageView, noticeBar, type AppShell, type LoadingLine, type ShellKey, type ShellPart } from '@miditools/ui';
+import { exportReminderBanner, h, loadingLine, mountAppShell, mountStorageView, noticeBar, registerKeys, type AppShell, type Keys, type LoadingLine, type ShellPart } from '@miditools/ui';
 import { contributePanel } from './contribute-panel';
 import { devicePage, focusSection, listStatusChip, SECTION_NAV, STATUS_LEGEND, type MinePage } from './device';
 import { DeviceEditor } from './editor';
@@ -23,19 +23,11 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const goTo = (label: string, href: string) => ({ label, href });
 /** Left panel titles: the filters on the list, a device page's sections, and the way back on every other page. */
 type SideTitle = 'Filters' | 'Sections' | 'Back';
-const SIDE_KEYS: Record<SideTitle, readonly ShellKey[]> = {
-  Filters: [['/', 'search'], ['[', 'filters']],
-  Sections: [['[', 'sections']],
-  Back: [],
+/** The device list's Search field. */
+const searchField = (): HTMLInputElement | null => {
+  const el = document.getElementById('q');
+  return el instanceof HTMLInputElement ? el : null;
 };
-/** Text and number fields take `/` as typing (ui-conventions §5.4), as the shell's own keys do; these input types don't. */
-const NOT_TYPING = new Set(['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit']);
-function typing(t: EventTarget | null): boolean {
-  if (!(t instanceof HTMLElement)) return false;
-  if (t.isContentEditable) return true;
-  if (t instanceof HTMLInputElement) return !NOT_TYPING.has(t.type);
-  return t instanceof HTMLTextAreaElement;
-}
 /** A count in the status bar's context: the number in the numeric font. */
 const counted = (n: number, one: string, many: string): ShellPart => [{ num: String(n) }, n === 1 ? one : many];
 
@@ -48,6 +40,8 @@ export class App {
   private ticket = 0;
   /** The shared app shell (ui-conventions §2): app bar, the left panel and the status bar; null until init. */
   shell: AppShell | null = null;
+  /** Profiles' keys (ui-conventions §5.2) and the shortcut overlay; null until init. */
+  keys: Keys | null = null;
   private list: HTMLElement | null = null;
   /** The device list's state card when nothing matches. */
   private noMatch: StateCard | null = null;
@@ -106,23 +100,36 @@ export class App {
         { label: 'All devices', href: BROWSE_HREF },
         { label: 'My devices', href: MINE_HREF },
       ],
+      help: () => this.keys?.toggleOverlay(),
     });
+    this.keys = registerKeys({ tool: 'profiles', shell: this.shell, keys: this.keyDefs() });
     this.shell.setFacts([['Profile data ', { num: PROFILES_VERSION }]]);
     window.addEventListener('hashchange', this.onHash);
-    window.addEventListener('keydown', this.onKey);
     this.address = location.hash;
     this.go(parseRoute(location.hash));
     await this.loadIndex();
   }
 
-  /** `/` focuses Search on the device list (ui-conventions §5.2); single keys never fire while typing or with a modifier (§5.4). */
-  private readonly onKey = (e: KeyboardEvent): void => {
-    if (e.key !== '/' || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented || e.repeat || typing(e.target)) return;
-    const search = document.getElementById('q');
-    if (!(search instanceof HTMLInputElement)) return;
-    e.preventDefault();
-    this.focusSearch(search);
-  };
+  /**
+   * Profiles' keys (ui-conventions §5.2). Only the device list has any: a device page has the shell's `[` alone, the
+   * other pages none. Esc in Search is the field's own, as in any text field (PM ruling in #7): Profiles doesn't claim
+   * the shared Esc, and the registry has no display-only row to list it.
+   */
+  private keyDefs() {
+    // Search exists on the list alone.
+    return [
+      { id: 'search', key: '/', label: 'Search', when: () => !!searchField(), run: () => this.focusSearch(searchField()) },
+    ];
+  }
+
+  /** ui-conventions §5.4: Esc in Search clears it; a second Esc leaves the field. */
+  private clearSearch(field: HTMLInputElement): void {
+    if (field.value) {
+      field.value = '';
+      this.state = { ...this.state, query: '' };
+      this.updateList();
+    } else field.blur();
+  }
 
   /** Search is in the left panel: open it first if it is collapsed, or show its tab below 1100px. */
   private focusSearch(search: HTMLElement | null): void {
@@ -145,7 +152,8 @@ export class App {
   private side(title: SideTitle, ...content: Node[]): void {
     this.ui.setPanelTitle('left', title);
     this.ui.left!.replaceChildren(...content);
-    this.ui.setKeys(SIDE_KEYS[title]);
+    // One key at most per view (`/` on the list), so the status bar shows `? keys` alone (ui-conventions §2.6).
+    this.keys?.hints([]);
   }
 
   /** The status bar's context: what is open. */
@@ -171,7 +179,6 @@ export class App {
   /** Removes the page-lifetime listeners (tests, or a host that tears the app down). */
   dispose(): void {
     window.removeEventListener('hashchange', this.onHash);
-    window.removeEventListener('keydown', this.onKey);
     this.closeEditor();
     this.endTest();
     this.scheduler?.stop();
@@ -180,6 +187,8 @@ export class App {
     this.loading = null;
     // A page still loading must not draw into a shell that is gone.
     this.ticket++;
+    this.keys?.dispose();
+    this.keys = null;
     this.shell?.dispose();
     this.shell = null;
   }
@@ -332,21 +341,15 @@ export class App {
       value: this.state.query,
       placeholder: 'Maker or model',
       autocomplete: 'off',
-      title: 'Search (/)',
-      'aria-keyshortcuts': '/',
       oninput: (e: Event) => set({ query: (e.target as HTMLInputElement).value }),
-      // ui-conventions §5.4: Esc clears the search; a second Esc leaves the field.
       onkeydown: (e: Event) => {
         const k = e as KeyboardEvent;
-        if (k.key !== 'Escape') return;
-        const field = k.target as HTMLInputElement;
+        if (k.key !== 'Escape' || k.ctrlKey || k.altKey || k.metaKey) return;
         k.preventDefault();
-        if (field.value) {
-          field.value = '';
-          set({ query: '' });
-        } else field.blur();
+        this.clearSearch(k.target as HTMLInputElement);
       },
     });
+    this.keys?.link('search', search, 'Search');
     const typeSel = h(
       'select',
       { id: 'f-type', onchange: (e: Event) => set({ type: (e.target as HTMLSelectElement).value as DeviceType | '' }) },
