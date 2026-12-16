@@ -189,7 +189,7 @@ describe('Export all', () => {
     expect(document.activeElement).toBe(document.body);
     await settle();
     expect([button.textContent, button.disabled, document.activeElement === button]).toEqual(['Prepare the export', false, true]);
-    expect(note.querySelector('h2')!.textContent).toBe('The export could not be prepared');
+    expect(note.querySelector('h3')!.textContent).toBe('The export could not be prepared');
     document.body.replaceChildren();
   });
 
@@ -206,7 +206,7 @@ describe('Export all', () => {
       }),
     ).resolves.toBeUndefined();
     expect(exported).toBe(0);
-    expect(note.querySelector('h2')!.textContent).toBe('The backups could not be exported');
+    expect(note.querySelector('h3')!.textContent).toBe('The backups could not be exported');
     expect(note.textContent).toContain('The browser refused the download.');
   });
 });

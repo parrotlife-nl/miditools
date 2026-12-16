@@ -52,7 +52,7 @@ const flush = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
 const button = (el: HTMLElement, text: string) => [...el.querySelectorAll('button')].find((b) => b.textContent?.startsWith(text))!;
-const title = (el: HTMLElement) => el.querySelector('.result h2')?.textContent ?? '';
+const title = (el: HTMLElement) => el.querySelector('.result h3')?.textContent ?? '';
 
 /** Moves virtual time until `done()` holds; now and then lets real tasks run too (SHA-256 and IndexedDB). */
 async function until(clock: VirtualClock, done: () => boolean, maxMs = 200_000) {

@@ -557,6 +557,30 @@ test('a lost clock while recording is one notice, cleared with Clock back. or by
 // The demo input stands in for a cable: a disconnected state and the hub's port change, as Web MIDI reports one.
 type PlugHook = { miditools: { hub: { add(p: unknown): void; remove(p: unknown): void }; input: { demo: { state: string } } } };
 
+test('an input unplugged during a clock take keeps its notice: the lost clock does not replace it', async ({ page }) => {
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  await page.goto('/score/');
+  await page.getByLabel('MIDI input').selectOption('demo');
+  await page.evaluate(() => {
+    const w = window as unknown as TakeHook;
+    w.miditools.beginRecording(performance.now(), true);
+    const now = performance.now();
+    for (let i = 0; i < 24; i++) w.miditools.onMidi(now - (23 - i) * 20, [0xf8]);
+  });
+  await page.evaluate(() => {
+    const { hub, input } = (window as unknown as PlugHook).miditools;
+    input.demo.state = 'disconnected';
+    hub.remove(input.demo);
+  });
+  const notice = page.locator('#notice .mt-notice');
+  await expect(notice).toHaveAttribute('data-notice-id', 'unplugged');
+  await page.clock.runFor(750);
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toHaveAttribute('data-notice-id', 'unplugged');
+});
+
+
 test('an unplugged input is a notice, cleared when it comes back or another input is picked', async ({ page }) => {
   await page.goto('/score/');
   await page.getByLabel('MIDI input').selectOption('demo');

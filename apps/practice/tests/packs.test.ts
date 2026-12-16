@@ -187,3 +187,9 @@ describe('the pack loader', () => {
     expect(exerciseRoles(rows, { track: 1, channel: 0 })).toEqual({ '0:0': 'mute', '1:0': 'play' });
   });
 });
+
+describe('the start card', () => {
+  test.todo(
+    'with no pack that could be read, the start card leaves out Try a demo exercise and Open a MIDI file… is the primary button; the bundled packs come from import.meta.glob at build time, so no e2e page can run without them, and the card is built inside the app class with no seam to pass other packs',
+  );
+});

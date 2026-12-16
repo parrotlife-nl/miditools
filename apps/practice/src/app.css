@@ -19,7 +19,6 @@ p { margin: 0 0 var(--s2); }
 .field { display: flex; align-items: center; gap: var(--s2); }
 .field label { font-size: var(--fs-label); color: var(--text-dim); }
 .check { display: flex; align-items: center; gap: var(--s1); font-size: var(--fs-label); color: var(--text-dim); }
-.btn.big { height: 32px; padding: 0 var(--s5); min-width: 80px; }
 select { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; max-width: 180px; }
 select:disabled, input:disabled { opacity: 0.5; }
 input[type='checkbox'], input[type='radio'] { accent-color: var(--text-dim); margin: 0; }
@@ -122,8 +121,7 @@ table.data caption { text-align: left; font-weight: 600; text-transform: upperca
 table.data th, table.data td { text-align: left; padding: var(--s1) var(--s2) var(--s1) 0; border-bottom: 1px solid var(--line); }
 table.data thead th { color: var(--text-dim); font-weight: 400; }
 
-/* practice aids: tempo, loop, speed trainer, wait mode */
-.aids { display: flex; align-items: center; gap: var(--s3); }
+/* Speed: the % field */
 #tempo { width: 64px; background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; }
 
 /* the strip: focusable, a range chosen by dragging or the keys, a playhead during a take */
@@ -179,3 +177,9 @@ table.data thead th { color: var(--text-dim); font-weight: 400; }
 .pack-open { background: none; border: 0; padding: 0; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
 .pack-open:hover { text-decoration: underline; }
 .pack-open:disabled { color: var(--text-dim); cursor: default; text-decoration: none; }
+
+/* The start card (ui-conventions §3.8) over the empty stage; the card centres itself in its host. */
+#start { position: absolute; inset: 0; overflow: auto; }
+#start[hidden] { display: none; }
+/* Its checks are steps, done in order: numbered (§3.8). */
+#start .mt-state-checks { list-style: decimal; }
