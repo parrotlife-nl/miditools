@@ -3,7 +3,7 @@
  * the centre area, no modals), and "Save as recipe" under History.
  */
 import { canWriteFolders, download, noteExport, writeToFolder, zipFiles } from '@miditools/core';
-import { exportReminderBanner, h, select, type ExportReminderBanner } from '@miditools/ui';
+import { exportReminderBanner, h, select, stateCard, type ExportReminderBanner, type Notice, type StateCard } from '@miditools/ui';
 import { OPERATIONS, getOp } from '../ops';
 import { runBatchInWorker } from '../recipes/client';
 import { ASK, DEFAULT_NAMING, bindVariables, checkRecipe, parseRecipe, recipeFromHistory, serializeRecipe, slug, varKey, variables } from '../recipes/recipe';
@@ -36,6 +36,15 @@ const CONDITIONS: [string, string][] = [['', 'Always'], ['drums', 'Drum tracks o
 export class RecipeUI {
   saved: Recipe[] = [];
   notice = '';
+  /** The "Pick a recipe" card, made once: its text never changes. */
+  private pickCard?: StateCard;
+
+  /** A stopped batch is a problem while the Batch view stays usable (ui-conventions §3.7), so it is a notice. */
+  batchNotice(): Notice | null {
+    return this.host.centre === 'batch' && this.batch.error
+      ? { id: 'batch-stopped', kind: 'problem', state: 'The batch stopped.', text: this.batch.error }
+      : null;
+  }
   sel: Sel | null = null;
   draft: Recipe | null = null;
   dirty = false;
@@ -290,7 +299,6 @@ export class RecipeUI {
       h('ul', { class: 'filelist', 'aria-label': 'Recipe list' }, ...this.all.map(({ sel, r }) => h('li', {},
         h('button', { class: `file ${keyOf(sel) === cur ? 'on' : ''}`, 'aria-current': keyOf(sel) === cur ? 'true' : undefined, onclick: () => this.choose(sel) },
           h('span', { class: 'n' }, r.name), h('span', { class: 'lbl' }, sel.kind === 'starter' ? 'starter' : `${r.steps.length} steps`))))),
-      this.notice ? h('p', { class: 'notice', role: 'note' }, this.notice) : null,
       h('div', { class: 'row' },
         h('button', { class: 'btn small', onclick: () => this.importInput.click() }, 'Import .mtrecipe…'),
         h('button', { class: 'btn small', 'aria-pressed': String(this.host.centre === 'batch'), onclick: () => { this.host.centre = 'batch'; this.host.render(); } }, 'Batch…'),
@@ -337,7 +345,7 @@ export class RecipeUI {
   private recipeEl(): HTMLElement {
     const d = this.draft;
     const s = this.sel;
-    if (!d || !s) return h('div', { class: 'empty' }, h('h2', {}, 'Pick a recipe'), h('p', {}, 'Choose one from the Recipes list on the left.'));
+    if (!d || !s) return (this.pickCard ??= stateCard({ heading: 'Pick a recipe', lines: ['Choose one from the Recipes list on the left.'] })).el;
     const starter = s.kind === 'starter';
     const cur = this.host.cur;
     return h('section', { class: 'pane recipe', 'aria-label': 'Recipe' },
@@ -449,7 +457,6 @@ export class RecipeUI {
         h('button', { class: 'btn', disabled: !count || !r || b.running, onclick: () => void this.runBatch(true) }, 'Dry run'),
         h('button', { class: 'btn primary', disabled: !count || !r || b.running, onclick: () => void this.runBatch(false) }, 'Run')),
       b.running ? this.progress : null,
-      b.error ? h('div', { class: 'notice err', role: 'alert' }, `The batch stopped: ${b.error}`) : null,
       reps ? this.reportEl(reps) : null,
     );
   }
@@ -460,7 +467,7 @@ export class RecipeUI {
     const outs = reps.reduce((s, x) => s + (x.ok ? x.outputs.length : 0), 0);
     return h('section', { class: 'report', 'aria-label': b.dry ? 'Dry run' : 'Batch report' },
       h('h3', {}, b.dry ? 'Dry run: what each file will become' : 'Report'),
-      failed ? h('div', { class: 'notice err', role: 'note' }, `${failed} of ${reps.length} file(s) failed and are left out; the others ${b.dry ? 'can run' : 'ran'} as usual.`) : null,
+      failed ? h('p', { class: 'failed' }, `${failed} of ${reps.length} file(s) failed and are left out; the others ${b.dry ? 'can run' : 'ran'} as usual.`) : null,
       h('table', { class: 'tracks breport' },
         h('thead', {}, h('tr', {}, h('th', {}, 'File'), h('th', {}, 'Result'), h('th', {}, 'Outputs'), h('th', {}, 'Notes'), h('th', {}, 'Warnings'))),
         h('tbody', {}, ...reps.map((x) => h('tr', { class: x.ok ? '' : 'err' },

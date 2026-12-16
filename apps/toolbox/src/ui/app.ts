@@ -494,8 +494,8 @@ export class App {
   }
 
   /**
-   * One notice at a time (ui-conventions §3.7), derived from state on every render: a failed step first, then a
-   * damaged file, then recipes that could not be kept, then information about the file. When none applies, the last
+   * One notice at a time (ui-conventions §3.7), derived from state on every render: a stopped batch or a failed step
+   * first, then a damaged file, then recipes that could not be kept, then information about the file. When none applies, the last
    * one is cleared. File notices belong to the file view, as the file's own states.
    */
   private renderNotice() {
@@ -509,6 +509,8 @@ export class App {
     const c = this.cur;
     const v = this.view;
     const file = this.centre === 'file' && c && v;
+    const batch = this.recipes.batchNotice();
+    if (batch) return batch;
     if (file && v.error) return { id: 'step-failed', kind: 'problem', state: 'An operation failed.', text: v.error };
     if (file && c.skipped.length) {
       const more = c.skipped.length - 8;
@@ -588,7 +590,7 @@ export class App {
           buttons: [{ label: 'Open files…', onClick: () => this.el.input.click() }],
         });
         // ui-conventions §3.8: the drop line goes under the buttons; the card has no slot of its own for it.
-        c.card.append(h('p', { class: 'drop-line' }, 'You can also drop a .mid file anywhere on this page.'));
+        c.card.append(h('p', { class: 'lbl drop-line' }, 'You can also drop a .mid file anywhere on this page.'));
         return c;
       }));
       return;
