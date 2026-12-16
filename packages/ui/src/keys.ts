@@ -96,6 +96,8 @@ export interface KeysTestHook {
   rows(): KeyRow[];
   /** `Getting started` is shown. */
   hasStart(): boolean;
+  /** How many controls are linked now. */
+  linkedCount(): number;
 }
 
 export interface Keys {
@@ -224,13 +226,15 @@ export function registerKeys(opts: KeysOptions): Keys {
   function link(id: string, el: HTMLElement, title?: string): () => void {
     const entry = entries.find((x) => x.def.id === id);
     if (!entry) throw new Error(`registerKeys: no key ${id}`);
+    // A tool re-renders its controls and links the new ones: the thrown-away ones are dropped, not kept alive.
+    for (const gone of [...links.keys()]) if (!gone.isConnected && gone !== el) links.delete(gone);
     const old = links.get(el);
     const token = {};
     links.set(el, { entry, title: old ? old.title : el.getAttribute('title'), aria: old ? old.aria : el.getAttribute('aria-keyshortcuts'), token });
     const chord = show(entry.chords[0]!);
     // A link's own text keeps its state (`Loop bars 3–4 (L or click to clear)`); the chord is added once.
     const text = title ?? (el.getAttribute('aria-label') || el.textContent?.trim() || entry.label);
-    el.title = text.includes(`(${chord}`) ? text : `${text} (${chord})`;
+    el.title = text.includes(`(${chord})`) || text.includes(`(${chord} `) ? text : `${text} (${chord})`;
     el.setAttribute('aria-keyshortcuts', entry.chords.flatMap(aria).join(' '));
     return () => {
       // A later link of the same element replaced this one: that one restores.
@@ -269,7 +273,8 @@ export function registerKeys(opts: KeysOptions): Keys {
   let swallowSpaceUp = false;
   function onKey(ev: KeyboardEvent) {
     // Only a Space that runs a key holds back its keyup; any other Space keydown lets the next keyup through.
-    if (ev.key === ' ') swallowSpaceUp = false;
+    // A held Space repeats its keydown: that is still the Space that ran, so its keyup stays held back.
+    if (ev.key === ' ' && !ev.repeat) swallowSpaceUp = false;
     // A popover took Escape in the capture phase, or the shell or a control already handled the key.
     if (ev.defaultPrevented) return;
     // A text field, an open menu or a dialog keeps single keys and the text-editing chords; other Ctrl/Cmd chords
@@ -457,6 +462,7 @@ export function registerKeys(opts: KeysOptions): Keys {
     hints,
     link,
     test: {
+      linkedCount: () => links.size,
       press,
       list: () => entries.map((e) => ({ id: e.def.id, keys: e.chords.map(show), label: e.label, column: e.shared ? 'Everywhere' : info.name })),
       open,

@@ -479,6 +479,38 @@ describe('registerKeys', () => {
     expect(up.defaultPrevented).toBe(false);
   });
 
+  it('a held Space on the transport keeps its keyup held back, so the button does not press too', () => {
+    const transport = document.createElement('div');
+    const stop = button({ 'aria-label': 'Stop' });
+    transport.append(stop);
+    document.body.append(transport);
+    const ran: string[] = [];
+    reg({ keys: scoreKeys(ran), transport });
+    ev(' ', {}, stop);
+    ev(' ', { repeat: true }, stop);
+    const up = new KeyboardEvent('keyup', { key: ' ', bubbles: true, cancelable: true });
+    stop.dispatchEvent(up);
+    expect(up.defaultPrevented).toBe(true);
+    expect(ran).toEqual(['play']);
+  });
+
+  it('re-rendered controls: a thrown-away linked button is dropped when the new one is linked', () => {
+    const k = reg({ keys: scoreKeys([]) });
+    const first = button({ 'aria-label': 'Play' });
+    k.link('play', first);
+    first.remove();
+    const second = button({ 'aria-label': 'Play' });
+    k.link('play', second);
+    expect(k.test.linkedCount()).toBe(1);
+  });
+
+  it("a title's own brackets that are not the chord still get the chord", () => {
+    const k = reg({ keys: scoreKeys([]) });
+    const loop = button({});
+    k.link('loop', loop, 'Select (Left hand)');
+    expect(loop.title).toBe('Select (Left hand) (L)');
+  });
+
   it('review 5: Shift+Space plays', () => {
     const k = reg({ keys: scoreKeys([]) });
     expect(k.test.press('Shift+Space', document.body)).toBe('play');
