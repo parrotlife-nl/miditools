@@ -13,10 +13,6 @@ h3 { font-size: var(--fs-title); font-weight: 600; margin: var(--s4) 0 var(--s2)
 #main { padding: var(--s4) var(--s5); }
 .page { max-width: 1100px; }
 .back { display: inline-block; margin-bottom: var(--s3); color: var(--text-dim); }
-/* Links and file-picker labels wear the button look too; the shared base CSS doesn't undo a link's underline. */
-.btn { text-decoration: none; }
-/* The shared .btn sets a display, which would otherwise beat the hidden attribute. */
-.btn[hidden] { display: none; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin: var(--s3) 0; }
 .row-actions { display: flex; gap: var(--s2); }
 input[type='text'] { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; width: 100%; }
