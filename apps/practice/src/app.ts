@@ -97,7 +97,7 @@ export interface PracticeTestHook {
   started(): number;
   /** Make the next loop pass's view update (at its tempo decision, inside the scheduler's refill) throw once. */
   failNextViewUpdate(): void;
-  /** Offer a simulated MIDI output ("Receiver (simulated)"), as if a device were plugged in. */
+  /** Offer a simulated MIDI output ("Demo receiver (simulated)"), as if a device were plugged in. */
   addOutput(): void;
   /** Unplug the simulated player, as a cable pulled mid-take. */
   unplugPlayer(): void;
@@ -227,7 +227,8 @@ export class App {
 
   constructor() {
     this.clock = pageClock(location.search);
-    this.player = createPlayer({ clock: this.clock });
+    // The §3.6 demo names; Core's own defaults follow in ui-conventions §8.0 #7.
+    this.player = createPlayer({ clock: this.clock, name: 'Demo player (simulated)' });
     this.hub.add(this.player);
     this.transport = new Transport(createScheduler(this.clock), this.clock);
     this.transport.onEnd = (e) => this.ended(e);
@@ -259,7 +260,7 @@ export class App {
       failNextViewUpdate: () => {
         this.failViewUpdate = true;
       },
-      addOutput: () => this.hub.add(createReceiver({ clock: this.clock }).output),
+      addOutput: () => this.hub.add(createReceiver({ clock: this.clock, name: 'Demo receiver (simulated)' }).output),
       useTapper: (audioDelayMs, offsets) => {
         if (this.tapper) this.hub.remove(this.tapper.input);
         this.tapper = createTapper({ clock: this.clock, audioDelayMs, offset: offsets ? { kind: 'list', values: offsets } : 0 });
