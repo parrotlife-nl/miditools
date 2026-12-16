@@ -157,7 +157,14 @@ test('goal 1: browse the whole index, then read the largest profile (Deluge) sec
   const sources = page.getByRole('table', { name: 'Sources' });
   await expect(sources.locator('tbody tr')).toHaveCount(ext.sources.length);
   const label: Record<string, string> = { hardware: 'Checked on hardware', documentation: 'From documentation', community: 'Community data, not checked', untested: 'Untested' };
-  for (const s of ext.sources) await expect(sources.getByRole('row').filter({ hasText: s.source })).toContainText(label[s.status]);
+  // A repository file at the end of a source, in brackets, is shown in the source cell's title, not its text.
+  const fileAtEnd = /^(.*\S)\s+\(([^\s()]+\/[^\s()]+\.[A-Za-z0-9]+)\)$/;
+  for (const s of ext.sources) {
+    const m = fileAtEnd.exec(s.source);
+    const row = sources.getByRole('row').filter({ hasText: m ? m[1] : s.source });
+    await expect(row).toContainText(label[s.status]);
+    if (m) await expect(row.getByRole('cell').nth(1).locator('[title]')).toHaveAttribute('title', m[2]);
+  }
   const pin = JSON.parse(readFileSync(`${GUIDE}/source.json`, 'utf8')) as { commit: string };
   await expect(page.getByRole('link', { name: `Synthstrom/Deluge.csv @ ${pin.commit.slice(0, 7)}` })).toBeVisible();
   // The Deluge has no voices and no note rows: those sections say so rather than stay empty.
