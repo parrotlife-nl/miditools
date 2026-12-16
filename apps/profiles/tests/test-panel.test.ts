@@ -52,7 +52,7 @@ describe('Test on the device', () => {
     const { panel, page } = setup();
     expect(panel.chip.test.chipText()).toBe('No Web MIDI here');
     expect(panel.chip.test.heading()).toBe('Web MIDI is not available in this browser');
-    expect(panel.chip.test.lines().at(-1)).toBe('Browsing works here, and the simulated device shows what each Play button and slider would send.');
+    expect(panel.chip.test.lines().at(-1)).toBe('Browsing works here, and the demo device shows what each Play button and slider would send.');
     expect(panel.chip.test.options('output')).toEqual([{ group: 'Simulated (no hardware)', label: 'Box, silent (simulated)', picked: false }]);
     // No state boxes in the page: the chip holds the MIDI states (ui-conventions §3.2, §3.7).
     expect(page.querySelector('#sec-test [role="status"] h4')).toBeNull();
@@ -163,6 +163,23 @@ describe('Test on the device', () => {
     expect(page.hasAttribute('data-testing')).toBe(true);
     // Action buttons are the same nodes: a redraw never takes a button from under a click.
     expect(page.querySelector('#test-identify')).toBe(identify);
+    panel.dispose();
+  });
+
+  test('Send Identity Request with an output and no input opens the MIDI popover and sends nothing', async () => {
+    const { clock, panel, page } = setup();
+    chooseSim(panel);
+    panel.chip.test.pick(null, 'input');
+    expect(picked(panel, 'input')).toEqual([]);
+    const identify = page.querySelector<HTMLButtonElement>('#test-identify')!;
+    expect(identify.disabled).toBe(false);
+    expect(identify.hasAttribute('title')).toBe(false);
+    expect(panel.chip.test.isOpen()).toBe(false);
+    identify.click();
+    expect(panel.chip.test.isOpen()).toBe(true);
+    clock.advance(10);
+    expect(hex(panel)).toEqual([]);
+    expect(page.querySelector('[aria-label="Identity Reply"]')!.textContent).toBe('');
     panel.dispose();
   });
 

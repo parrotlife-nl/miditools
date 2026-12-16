@@ -13,7 +13,7 @@ import { defaultChannel, DeviceTester, melodicTestNote, simulatedDevice, type Id
 const SENT_LINES = 8;
 
 /** The chip's line under the no-Web-MIDI text (ui-conventions §3.2): what still works here. */
-const WORKS_WITHOUT_MIDI = 'Browsing works here, and the simulated device shows what each Play button and slider would send.';
+const WORKS_WITHOUT_MIDI = 'Browsing works here, and the demo device shows what each Play button and slider would send.';
 
 /** What the device page's tables call to play a note or move a CC, and the root they show their controls in. */
 export interface TestHooks {
@@ -48,7 +48,6 @@ export class TestPanel implements TestHooks {
   private page: HTMLElement | null = null;
   private readonly melodic: number;
   private fields = h('div', { class: 'fields' });
-  private hint: HTMLElement;
   private playBtn: HTMLButtonElement;
   private identifyBtn: HTMLButtonElement;
   private panicBtn: HTMLButtonElement;
@@ -77,12 +76,6 @@ export class TestPanel implements TestHooks {
       onChange: (sel) => this.picked(sel),
     });
     this.sel = this.chip.selection();
-    this.hint = h(
-      'p',
-      { class: 'dim' },
-      'Choose an output to play notes and move CCs. The Play buttons and sliders then appear in the tables above. ',
-      h('button', { id: 'test-ports', class: 'btn', type: 'button', onclick: () => this.chip.open() }, 'Choose ports'),
-    );
     this.playBtn = h('button', { id: 'test-play', class: 'btn', type: 'button', onclick: () => this.play(this.melodic, `Test note ${noteName(this.melodic)}`) }, `Play ${noteName(this.melodic)}`);
     this.identifyBtn = h('button', { id: 'test-identify', class: 'btn', type: 'button', onclick: () => void this.identify() }, 'Send Identity Request');
     this.panicBtn = h('button', { id: 'test-panic', class: 'btn', type: 'button', onclick: () => this.tester?.panic() }, 'All notes off');
@@ -91,9 +84,8 @@ export class TestPanel implements TestHooks {
       'section',
       { class: 'sec test', id: 'sec-test', 'aria-labelledby': 'sec-test-h' },
       h('h3', { id: 'sec-test-h', tabindex: -1 }, 'Test on the device'),
-      h('p', { class: 'dim' }, 'Play notes and move CCs on the device itself, to check this profile by ear. Choose an output, then use the Play buttons and sliders in the tables above.'),
+      h('p', { class: 'dim' }, 'Play notes and move CCs on the device itself, to check this profile by ear. Choose an output under MIDI in the top bar: the Play buttons and sliders then appear in the tables above.'),
       this.fields,
-      this.hint,
       this.actions,
       this.result,
       h('h4', {}, 'Sent'),
@@ -202,11 +194,8 @@ export class TestPanel implements TestHooks {
     this.connect();
     this.notices();
     const t = this.tester;
-    this.hint.hidden = !!t;
+    // Play, Identity Request and All notes off show only with an output; the tables' Play buttons and sliders too.
     this.actions.hidden = !t;
-    this.identifyBtn.disabled = !t?.input;
-    if (t?.input) this.identifyBtn.removeAttribute('title');
-    else this.identifyBtn.title = 'Choose an input for replies first';
   }
 
   private drawFields(): void {
@@ -223,6 +212,11 @@ export class TestPanel implements TestHooks {
   private async identify(): Promise<void> {
     const t = this.tester;
     if (!t) return;
+    // No input for the reply: the MIDI popover opens, as Score's Record does without an input (PM go, #7).
+    if (!t.input) {
+      this.chip.open();
+      return;
+    }
     this.result.replaceChildren(h('p', { class: 'dim' }, 'Waiting for an Identity Reply…'));
     let r: IdentityResult;
     try {

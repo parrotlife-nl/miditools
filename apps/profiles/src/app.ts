@@ -508,7 +508,7 @@ export class App {
     const test = new TestPanel(this.midiHub(), profile, { scheduler: this.scheduler, notice: this.ui.notice, midi: this.shell!.midi!, onChange: () => this.sandbox?.portsChanged() });
     this.test = test;
     this.shell!.midi!.hidden = false;
-    this.sandbox = new SandboxPanel(profile, { scheduler: this.scheduler, ports: () => test.sysexPorts(), channel: () => test.midiChannel });
+    this.sandbox = new SandboxPanel(profile, { scheduler: this.scheduler, ports: () => test.sysexPorts(), openMidi: () => test.chip.open(), channel: () => test.midiChannel });
     this.lastSim = this.test.sim;
     const contribute = contributePanel(profile, ext, { say: this.said, notice: this.ui.notice, onCopy: opts.onCopy, onExport: opts.mine ? () => void noteExport('profiles').catch(() => undefined) : undefined });
     const toSection = (s: (typeof SECTION_NAV)[number][0]) => {

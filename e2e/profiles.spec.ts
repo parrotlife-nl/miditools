@@ -347,6 +347,26 @@ test('the MIDI chip: browsing never asks; refused shows in the chip and a notice
   await expect(notice).toHaveCount(0);
 });
 
+test('Send Identity Request with an output and no input opens the MIDI popover, as Score’s Record does', async ({ page }) => {
+  await page.goto('/profiles/#/device/tb3');
+  await pickOutput(page, 'TB-3, silent (simulated)');
+  const chip = page.getByRole('button', { name: /^MIDI: / });
+  const pop = page.getByRole('dialog', { name: 'MIDI devices' });
+  // The simulated device's input came with its output; take it away.
+  await chip.click();
+  await pop.getByLabel('Input for replies').selectOption('');
+  await page.keyboard.press('Escape');
+  await expect(pop).toBeHidden();
+
+  const identify = page.locator('#sec-test').getByRole('button', { name: 'Send Identity Request' });
+  await expect(identify).toBeEnabled();
+  await expect(identify).not.toHaveAttribute('title');
+  await identify.click();
+  await expect(pop).toBeVisible();
+  // Nothing was sent: no Identity Request reached the simulated device.
+  expect(await received(page)).toEqual([]);
+});
+
 test('test on the device: a drum machine starts on its MIDI Guide channel', async ({ page }) => {
   await page.goto('/profiles/#/device/tr8s');
   const sec = page.locator('#sec-test');

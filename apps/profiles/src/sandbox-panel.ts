@@ -1,7 +1,7 @@
 /**
  * The "SysEx sandbox" section of a device page (Profiles proposal §7, §10): read one item with a storage recipe and
  * check the answer byte by byte, or send any SysEx message and see every reply with its timing. It sends through the
- * output and input chosen in Test on the device. Everything that sends uses the accent colour; write mode stays off.
+ * output and input chosen under MIDI in the top bar. Everything that sends uses the accent colour; write mode stays off.
  */
 import { decodeStorageItem, fillStorageRequest, fillStorageWrite, formatBytes, SIMULATED_DEVICE_ID, StorageRecipeError } from '@miditools/core';
 import type { DeviceProfile, Scheduler, StorageItemCheck, StorageParams, SysexPorts, TimedSysex } from '@miditools/core';
@@ -32,8 +32,10 @@ import {
 export interface SandboxOptions {
   /** The page's one scheduler (Core spec §4.2); its clock times the exchanges. */
   scheduler: Scheduler;
-  /** The output and input chosen in Test on the device, or null until both are. */
+  /** The output and input chosen under MIDI in the top bar, or null until both are. */
   ports(): SysexPorts | null;
+  /** Opens the MIDI popover, where the ports are chosen (the chip's `open`). */
+  openMidi(): void;
   /** The channel chosen in Test on the device, 1–16, for recipes with {channel}. */
   channel(): number;
   /** Runs the raw text's parse once the typing settles; default a zero-delay timer. Tests pass their own. */
@@ -227,7 +229,7 @@ export class SandboxPanel {
       'section',
       { class: 'sec test sandbox', id: 'sec-sandbox', 'aria-labelledby': 'sec-sandbox-h' },
       h('h3', { id: 'sec-sandbox-h', tabindex: -1 }, 'SysEx sandbox'),
-      h('p', { class: 'dim' }, 'Send a storage recipe’s dump request, or any SysEx message, and read the answer byte by byte. It uses the output and input chosen in Test on the device.'),
+      h('p', { class: 'dim' }, 'Send a storage recipe’s dump request, or any SysEx message, and read the answer byte by byte. It uses the output and input chosen under MIDI in the top bar.'),
       this.portLine,
       h('div', { class: 'group', role: 'group', 'aria-label': 'Read with a storage recipe' }, h('h4', {}, 'Read with a storage recipe'), ...this.recipePart()),
       h(
@@ -271,7 +273,7 @@ export class SandboxPanel {
                   )
                 : null,
             )
-          : inSection(stateCard({ heading: 'Choose the ports first', lines: ['Choose an output and an input for replies in Test on the device above; the sandbox sends and listens through them.'], level: 4 }).el),
+          : inSection(stateCard({ heading: 'Choose the ports first', lines: ['Choose an output and an input for replies under MIDI in the top bar; the sandbox sends and listens through them.'], buttons: [{ label: 'Choose ports', onClick: () => this.options.openMidi() }], level: 4 }).el),
       );
     }
     this.updateRequest();
@@ -468,7 +470,7 @@ export class SandboxPanel {
   private updateButtons(): void {
     const ports = this.options.ports();
     const busy = this.running !== null;
-    const noPorts = 'Choose an output and an input in Test on the device first';
+    const noPorts = 'Choose an output and an input under MIDI in the top bar first';
     const waiting = 'Waiting for replies: stop it first';
     const set = (b: HTMLButtonElement, why: string) => {
       b.disabled = !!why;
