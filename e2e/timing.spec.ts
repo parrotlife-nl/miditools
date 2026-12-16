@@ -331,7 +331,7 @@ test('Timing sits in the shared shell: tool switcher, [ and ] panels, Space stil
   await expect.poll(chartFits).toBe(true);
 
   // Printing the report card works from any tab and with the report panel collapsed: only the card is printed.
-  await page.getByRole('tab', { name: 'Test' }).click();
+  await page.getByRole('tab', { name: 'Test', exact: true }).click();
   await page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.setCollapsed('right', true));
   await page.emulateMedia({ media: 'print' });
   await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
