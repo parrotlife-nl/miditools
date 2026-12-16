@@ -609,4 +609,8 @@ test('the skip link jumps to the main area and keeps the page and its address', 
 // Known gap (PM, #149): a page whose left panel holds only a back link should have no left panel, with the link at the
 // top of the main area. The shared shell fixes its panels at mount and has no per-page call yet (asked of Core, #8);
 // until then the panel is titled "Back".
-test.todo('My devices, the editor and the state pages have no left panel; their back link opens the main area');
+test.fixme('My devices, the editor and the state pages have no left panel; their back link opens the main area', async ({ page }) => {
+  await page.goto('/profiles/#/mine');
+  await expect(page.getByRole('complementary')).toHaveCount(0);
+  await expect(page.getByRole('main').getByRole('link', { name: '← All devices' })).toBeVisible();
+});
