@@ -129,6 +129,15 @@ test('the piano roll and the circle draw their labels at --fs-label', async ({ p
   await expect(circle).toHaveCSS('font-size', '15px');
 });
 
+test('a fresh page offers no Reopen last take', async ({ page }) => {
+  await page.goto('/analyzer/');
+  await page.getByRole('button', { name: 'Open…', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Open' });
+  await expect(panel.getByRole('button', { name: 'Choose a MIDI file or project…' })).toBeVisible();
+  // Nothing was kept in this browser, so the button is hidden, not just inert.
+  await expect(panel.getByRole('button', { name: 'Reopen last take' })).toBeHidden();
+});
+
 const card = (page: Page, id: string) => page.locator(`#card-${id}`);
 const place = (page: Page, id: string) =>
   card(page, id).evaluate((el) => [el.dataset.x, el.dataset.y, el.dataset.w, el.dataset.h].map(Number));

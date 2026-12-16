@@ -26,7 +26,6 @@ select { background: var(--frame-2); border: 1px solid var(--line); border-radiu
 .inputs-panel p { margin: 0; }
 .settings { position: relative; }
 .settings-panel { position: absolute; top: calc(100% + var(--s1)); right: 0; width: 360px; max-width: calc(100vw - 2 * var(--s3)); background: var(--frame-1); border: 1px solid var(--line); padding: var(--s3); z-index: 5; }
-.settings-panel[hidden] { display: none; }
 .settings-title { font-size: var(--fs-label); font-weight: 600; color: var(--text-dim); margin: 0 0 var(--s2); }
 .settings-stored .mt-storage { padding: 0; }
 .inrow { display: flex; align-items: center; gap: var(--s2); }
@@ -91,7 +90,6 @@ select { background: var(--frame-2); border: 1px solid var(--line); border-radiu
 .sub strong { font-weight: 600; }
 .tempo-view { display: contents; }
 .device-tempo { display: flex; flex-direction: column; gap: var(--s1); }
-.device-tempo[hidden] { display: none; }
 .device-bpm { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; width: 96px; }
 .device-bpm[aria-invalid='true'] { border-color: var(--accent); }
 .waiting { color: var(--text-dim); font-size: var(--fs-label); }
@@ -194,13 +192,10 @@ table.data tbody th { color: var(--text); }
 /* Tool-bar popovers (Export): a panel under the button, like Settings. */
 .pop { position: relative; }
 .pop-panel { position: absolute; top: calc(100% + var(--s1)); left: 0; width: 360px; max-width: calc(100vw - 2 * var(--s3)); max-height: 70vh; overflow: auto; background: var(--frame-1); border: 1px solid var(--line); padding: var(--s3); z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); }
-.pop-panel[hidden] { display: none; }
 .pop-title { font-size: var(--fs-label); font-weight: 600; color: var(--text-dim); margin: var(--s2) 0 0; }
 .pop-title:first-child { margin-top: 0; }
 .export-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s1); }
 .export-list li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .export-why { font-size: var(--fs-label); color: var(--text-dim); margin: 0; }
-.export-why[hidden] { display: none; }
-.export-list li[hidden] { display: none; }
 .export-range { display: flex; align-items: center; gap: var(--s1); flex-wrap: wrap; }
 .open-panel .mt-shelf { align-self: stretch; }
