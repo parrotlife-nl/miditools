@@ -265,7 +265,7 @@ Core §7's shared designed states and their exact wording:
 | Permission denied | MIDI popover; notice if a take was waiting for it | §3.2 |
 | Web MIDI not available | MIDI popover; state card in tools that need it (Timing real ports, Librarian backups) | §3.2 |
 | Device unplugged | Notice | `<name> was unplugged.` + what happened to the take (Practice: `The take was stopped and not judged.`) |
-| Clock lost | Notice | `Clock lost.` `No MIDI clock from <port> for half a second.` + what the tool does meanwhile: Score `Still recording at the last tempo.`; Analyzer `Tempo is estimated from the notes until it comes back.` |
+| Clock lost | Notice | `Clock lost.` `No MIDI clock from <port>.` + what the tool does meanwhile: Score `Still recording at the last tempo.`; Analyzer `Tempo is estimated from the notes until it comes back.` |
 | Nothing coming in | Notice | `Nothing coming in.` `Check the cable, that the device sends MIDI out, and its MIDI channel.` |
 | Storage nearly full | Notice | `Storage nearly full.` `Export what you want to keep, then delete it in <Tool> settings.` |
 
