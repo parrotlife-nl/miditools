@@ -27,7 +27,6 @@ import {
   unzipFiles,
   updateSetup,
   zipFiles,
-  type MidiInputPort,
   type MidiOutputPort,
   type PlayerEvent,
   type Strictness,
@@ -35,7 +34,7 @@ import {
   type Tapper,
   type TimerClock,
 } from '@miditools/core';
-import { GrooveStrip, type GrooveStripOptions, ICON, exportReminderBanner, formatBytes, h, mountAppShell, mountShelf, mountStorageView, noteName, putOnShelfButton, registerKeys, select, stateCard, type KeyDef, type Keys, type AppShell, type StateCard, type StateCardContent, type StateCardReading, type ShelfView, type ShellTestHook } from '@miditools/ui';
+import { GrooveStrip, type GrooveStripOptions, ICON, exportReminderBanner, formatBytes, h, mountAppShell, mountShelf, mountStorageView, noteName, midiChip, putOnShelfButton, registerKeys, type MidiChip, type MidiChipSelection, select, stateCard, type KeyDef, type Keys, type AppShell, type StateCard, type StateCardContent, type StateCardReading, type ShelfView, type ShellTestHook } from '@miditools/ui';
 import { TAP_CLICKS, TapTest, type TapResult } from './calibration/taptest';
 import { takeEvents } from './files';
 import { TEMPO_MAX_PCT, TEMPO_MIN_PCT, clampTempoPct, grooveSteps, nextTempoPct, type Key, type Subdivision, type TakeResult, type WaitResult } from './judge';
@@ -116,6 +115,12 @@ export interface PracticeTestHook {
   latency(): number | null;
   /** Settles once every pack exercise chosen so far has finished opening (or given way to a later open). */
   exercisesOpened(): Promise<void>;
+  /** Picks a port in the MIDI chip by its full name, as you would; null picks Choose… (output: browser sound). */
+  pickPort(name: string | null, direction: 'input' | 'output'): void;
+  /** The id of the input judged, '' when none is in use. */
+  inputId(): string;
+  /** The MIDI chip's state and text (ui-conventions §3.2). */
+  chip(): { state: string; text: string; open: boolean };
   /** The start card as the shared state card reads it (ui-conventions §3.8), or null while it is not shown. */
   startCard(): StateCardReading | null;
   /**
@@ -145,6 +150,8 @@ export class App {
   private sendClock = false;
   private inputId = '';
   private inputChosen = false;
+  /** The input the page picked itself (the demo player, then the first MIDI device), not you. */
+  private autoInput = '';
   private outputId = BROWSER;
   private lookAheadS = 3;
   private latencyMs: number | null = null;
@@ -207,6 +214,7 @@ export class App {
   private packs: LoadedPacks | null = null;
   private startCard: StateCard | null = null;
   private keys!: Keys;
+  private chip!: MidiChip;
   /** The transport buttons' own box, kept across renders: Space on any of them is play / stop (§5.4). */
   private readonly transportEl = h('span', { class: 'transport' });
   private packFilter: PackFilter = NO_FILTER;
@@ -283,13 +291,16 @@ export class App {
         if (this.tapper) this.hub.remove(this.tapper.input);
         this.tapper = createTapper({ clock: this.clock, audioDelayMs, offset: offsets ? { kind: 'list', values: offsets } : 0 });
         this.hub.add(this.tapper.input);
-        this.inputId = this.tapper.input.id;
         this.inputChosen = true;
+        this.chip.setSelection({ inputs: [this.tapper.input.id] });
         this.render();
         this.renderPanel();
       },
       latency: () => this.latencyMs,
       exercisesOpened: () => this.exercisesOpening.then(() => undefined),
+      pickPort: (name, direction) => this.chip.test.pick(name, direction),
+      inputId: () => this.inputId,
+      chip: () => ({ state: this.chip.test.state(), text: this.chip.test.chipText(), open: this.chip.test.isOpen() }),
       startCard: () => (this.els.start.hidden ? null : this.startCard?.test.read() ?? null),
       groove: () => {
         const g = this.groove;
@@ -326,7 +337,7 @@ export class App {
       importFile.value = '';
     });
     const canvas = h('canvas', { id: 'falling', 'aria-label': 'Falling notes', role: 'img' });
-    this.shell = mountAppShell(root, { tool: 'practice', main: { name: 'Practice' }, toolbar: true, right: { title: 'Take', id: 'take', wide: true }, views: VIEWS, help: () => this.keys.toggleOverlay() });
+    this.shell = mountAppShell(root, { tool: 'practice', main: { name: 'Practice' }, toolbar: true, right: { title: 'Take', id: 'take', wide: true }, views: VIEWS, midi: true, help: () => this.keys.toggleOverlay() });
     this.navLinks();
     this.els = {
       strip: h('div', { id: 'overview', tabindex: 0, role: 'group', 'aria-keyshortcuts': 'ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home End Shift+Home Shift+End Escape' }),
@@ -360,6 +371,16 @@ export class App {
       this.render();
     });
     this.keys = registerKeys({ tool: 'practice', shell: this.shell, transport: this.transportEl, keys: this.keyDefs() });
+    this.chip = midiChip(this.shell.midi!, this.hub, {
+      inputs: 'one',
+      output: true,
+      worksWithoutMidi: 'You can still practise here with the demo player, from MIDI files and exercise packs.',
+      onChange: (sel) => this.onMidiChange(sel),
+    });
+    this.chip.setup.append(h('p', { class: 'small dim' }, 'With no output chosen, Practice plays through the browser’s sound.'));
+    // Until you pick an input, the demo player plays; the first MIDI device takes over once MIDI is allowed.
+    this.autoInput = this.player.id;
+    this.chip.setSelection({ inputs: [this.player.id] });
     this.shell.root.addEventListener('dragover', (ev) => {
       if (ev.dataTransfer?.types.includes('Files')) ev.preventDefault();
     });
@@ -376,7 +397,6 @@ export class App {
 
     this.render();
     if (location.hash === PROGRESS_HASH) this.showView('progress');
-    void this.hub.requestIfGranted();
     // Calibration lives in the shared setup: another tab (Timing, or Practice) may change it.
     onSetupChange(() => void this.loadSetup());
     await this.loadSetup();
@@ -586,8 +606,13 @@ export class App {
 
   play() {
     if (!this.canPlay() || this.tapTest) return;
-    if (this.view !== 'play') this.showView('play');
     const input = this.hub.input(this.inputId);
+    // No input in use (one was unplugged, or Choose… was picked): the MIDI popover opens, as Score's Record does.
+    if (!input || input.state !== 'connected') {
+      this.chip.open();
+      return;
+    }
+    if (this.view !== 'play') this.showView('play');
     const song = this.song;
     const expected = song ? partNotes(song, this.roles) : [];
     const grid = this.grid ? { subdivision: this.subdivision, bpm: (GRID_BPM * this.tempoPct) / 100 } : null;
@@ -1070,8 +1095,8 @@ export class App {
   private tryDemo() {
     const demo = this.demoExercise();
     if (!demo) return;
-    this.inputId = this.player.id;
     this.inputChosen = true;
+    this.chip.setSelection({ inputs: [this.player.id] });
     this.exercisesOpening = Promise.all([this.exercisesOpening, this.openExercise(demo)]);
   }
 
@@ -1607,45 +1632,15 @@ export class App {
     return ids.length < 2 ? [] : ids;
   }
 
-  private inputs(): MidiInputPort[] {
-    return this.hub.inputs().filter((p) => p.state === 'connected');
-  }
-
   private renderTop() {
     const running = this.transport.running;
+    // The ports can't change under a take (ui-conventions §3.2).
+    this.chip.setBusy(running);
     const waitOn = !!this.song && this.wait && this.mode === 'notes';
     // Wait mode holds the timeline for as long as you take: there is no steady clock to send. Said as text, so the
     // reason reaches the keyboard and screen readers, not only a mouse hovering.
     const clockWhy = waitOn && this.outputId !== BROWSER ? h('span', { class: 'small dim', id: 'clock-why' }, 'No clock in wait mode: playback waits for you.') : null;
-    const hw = this.inputs().filter((p) => p.kind !== 'simulated');
-    if (!this.inputChosen || !this.hub.input(this.inputId)) this.inputId = (hw[0] ?? this.player).id;
-    const outputs = this.hub.outputs().filter((p) => p.state === 'connected');
-    if (this.outputId !== BROWSER && !this.hub.output(this.outputId)) this.outputId = BROWSER;
-    const status = this.hub.status;
     const field = (label: string, id: string, control: HTMLElement) => h('div', { class: 'field' }, h('label', { for: id }, label), control);
-    const inputSel = select(
-      this.inputs().map((p) => [p.id, p.name]),
-      this.inputId,
-      (v) => {
-        this.inputId = v;
-        this.inputChosen = true;
-        if (this.problem?.kind === 'unplugged') this.problem = null;
-        this.render();
-      },
-      { id: 'input', disabled: running },
-    );
-    const outputSel = select(
-      [[BROWSER, 'Browser sound'], ...outputs.map((p): [string, string] => [p.id, p.name])],
-      this.outputId,
-      (v) => {
-        this.outputId = v;
-        if (v === BROWSER) this.sendClock = false;
-        this.render();
-      },
-      { id: 'output', disabled: running },
-    );
-    const connect =
-      status === 'idle' || status === 'denied' ? h('button', { class: 'btn', type: 'button', id: 'connect', onclick: () => void this.hub.request() }, 'Use MIDI devices') : null;
     // The audio delay matters only when click and backing come through the browser's sound (§9.6).
     const calibrated =
       this.outputId !== BROWSER
@@ -1741,9 +1736,6 @@ export class App {
         'Calibrate',
       ),
       h('span', { class: 'sep' }),
-      field('Input', 'input', inputSel),
-      connect,
-      field('Output', 'output', outputSel),
       h(
         'label',
         { class: 'check', title: 'Send MIDI clock and Start/Stop on the output, so a drum machine or sequencer follows' },
@@ -1964,10 +1956,34 @@ export class App {
     this.render();
   }
 
+  /**
+   * The chip's ports (ui-conventions §3.2): the input judged and the output played to. Until you pick an input, the
+   * first MIDI device takes over from the demo player once it is there; an unplugged input reads as none, and the
+   * chip picks it again when it comes back.
+   */
+  private onMidiChange(sel: MidiChipSelection) {
+    const input = sel.inputs[0] ?? null;
+    if (!this.inputChosen && !sel.unplugged) {
+      const device = this.hub.inputs().find((p) => p.kind === 'hardware' && p.state === 'connected');
+      if (device && input?.id === this.autoInput) {
+        if (device.id !== input?.id) {
+          this.autoInput = device.id;
+          this.chip.setSelection({ inputs: [device.id] });
+          return;
+        }
+      } else if (input && input.id !== this.autoInput) this.inputChosen = true;
+    }
+    const id = input?.id ?? '';
+    // Another input chosen: the unplugged one's notice has done its work.
+    if (input && id !== this.inputId && this.problem?.kind === 'unplugged') this.problem = null;
+    this.inputId = id;
+    this.outputId = sel.output?.id ?? BROWSER;
+    if (!sel.output) this.sendClock = false;
+    this.render();
+  }
+
   private renderNotice() {
     const lines: HTMLElement[] = [];
-    const status = this.hub.status;
-    const hw = this.inputs().filter((p) => p.kind !== 'simulated');
     if (this.problem?.kind === 'unplugged')
       lines.push(
         notice(
@@ -1981,19 +1997,6 @@ export class App {
     if (this.settingsProblem) lines.push(notice('Saved settings of this file can’t be read', `${this.settingsProblem} Until then, part choices and strictness are not saved for this file.`, true));
     if (this.viewProblem) lines.push(notice('The page could not be updated during the take', `${this.viewProblem} The take went on; reload the page if what it shows looks wrong.`, true));
     if (this.storageWarn) lines.push(notice(this.storageWarn.startsWith('All Miditools') ? 'Storage nearly full' : 'Take not saved', this.storageWarn, true));
-    if (status === 'unsupported')
-      lines.push(notice('Web MIDI is not available in this browser', 'Safari and iOS have no Web MIDI: open Practice in Chrome, Edge or Firefox to play from your own keyboard or pads. The simulated player works here.'));
-    else if (status === 'denied')
-      lines.push(
-        notice(
-          'MIDI permission was denied',
-          'Allow MIDI devices for this site (the icon left of the address bar), then press Use MIDI devices again. Firefox asks for its site-permission add-on first.',
-          true,
-        ),
-      );
-    else if (status === 'idle') lines.push(notice('No MIDI device connected yet', 'Press Use MIDI devices to play from your own keyboard or pads. The simulated player works without one.'));
-    else if (status === 'ready' && !hw.length)
-      lines.push(notice('No MIDI devices found', 'Check the USB cable and that the device is switched on; the list updates by itself. The simulated player works without hardware.'));
     this.shell.notice.replaceChildren(...lines);
   }
 
