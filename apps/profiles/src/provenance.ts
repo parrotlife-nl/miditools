@@ -20,7 +20,7 @@ export const sourceAbout = (s: ProfileSource): string => s.about.map(pathName).j
  * (`MIDI Guide (profiles/midi-guide/source.json)`), which the page puts in a title instead.
  */
 export function sourceText(source: string): { text: string; file?: string } {
-  const m = /^(.*\S)\s+\(([^\s()]+\/[^\s()]+\.[A-Za-z0-9]+)\)$/.exec(source);
+  const m = /^(.*\S)\s+\((profiles\/[^\s()]+)\)$/.exec(source);
   return m ? { text: m[1], file: m[2] } : { text: source };
 }
 

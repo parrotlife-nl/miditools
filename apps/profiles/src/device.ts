@@ -27,14 +27,20 @@ export function listStatusChip(e: Pick<ProfileIndexEntry, 'verification'>): HTML
 }
 
 /** A source's text; the repository file it names goes into the title. */
-function sourceSpan(source: string): HTMLElement {
-  const { text, file } = sourceText(source);
+function sourceSpan({ text, file }: { text: string; file?: string }): HTMLElement {
   return h('span', { class: 'src', title: file ?? null }, text);
+}
+
+/** Sources as shown, each once: the same text naming different files is shown once per file. */
+function shownSources(sources: readonly string[]): { text: string; file?: string }[] {
+  const seen = new Map<string, { text: string; file?: string }>();
+  for (const s of sources.map(sourceText)) seen.set(`${s.text}\u0000${s.file ?? ''}`, s);
+  return [...seen.values()];
 }
 
 /**
  * Under a section title: where the facts come from and how far they are checked, then each source that speaks about
- * the section with its own scope, so a status that covers one fact ("engine.cc_types VCO 1 wave positions") is read
+ * the section with its own scope, so a status that covers one fact ("Engine: CC types — VCO 1 wave positions") is read
  * next to what it covers rather than as a verdict on the whole section.
  */
 export function provenanceLine(p: DeviceProfile, section: ProfileSection, mine = false): HTMLElement {
@@ -54,7 +60,7 @@ export function provenanceLine(p: DeviceProfile, section: ProfileSection, mine =
       ? h(
           'ul',
           { class: 'srcs', 'aria-label': 'Sources for this section' },
-          ...pv.sources.map((x) => h('li', {}, h('span', { class: 'about' }, sourceAbout(x)), ': ', sourceSpan(x.source), ' ', statusBadge(x.status))),
+          ...pv.sources.map((x) => h('li', {}, h('span', { class: 'about' }, sourceAbout(x)), ' — ', sourceSpan(sourceText(x.source)), ' ', statusBadge(x.status))),
         )
       : null,
   );
@@ -105,7 +111,7 @@ export function verificationSummaryPanel(p: DeviceProfile, mine = false): HTMLEl
       'ul',
       { class: 'vsum-list', 'aria-label': 'Sections and their sources' },
       ...s.sections.map((l) => {
-        const text: Child[] = l.sources.length ? [...new Set(l.sources.map((x) => x.source))].flatMap((x, i) => [i ? '; ' : null, sourceSpan(x)]) : [ORIGIN_LABEL[l.origin]];
+        const text: Child[] = l.sources.length ? shownSources(l.sources.map((x) => x.source)).flatMap((x, i) => [i ? '; ' : null, sourceSpan(x)]) : [ORIGIN_LABEL[l.origin]];
         const chips = l.origin === 'none' ? [] : l.statuses.length ? l.statuses.map(statusBadge) : [noSourceBadge()];
         return h(
           'li',
@@ -441,7 +447,7 @@ function sources(p: DeviceProfile, mine?: MinePage): HTMLElement {
       h('p', {}, 'Untested: nobody has checked it against a manual or the device yet. The overall status at the top is the least checked of these three; untested facts are marked where they stand and don’t set it.'),
     ),
     p.sources.length
-      ? table(['About', 'Source', 'Status'], p.sources.map((s) => [sourceAbout(s), sourceSpan(s.source), statusBadge(s.status)]), 'Sources')
+      ? table(['About', 'Source', 'Status'], p.sources.map((s) => [sourceAbout(s), sourceSpan(sourceText(s.source)), statusBadge(s.status)]), 'Sources')
       : h('p', { class: 'empty-sec' }, 'No sources listed: treat every fact on this page as untested.'),
     h(
       'div',

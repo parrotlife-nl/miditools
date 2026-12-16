@@ -57,7 +57,7 @@ test('browse, search, open a device and read where its facts come from', async (
   const guideRow = sources.getByRole('row').filter({ hasText: 'CCs and NRPNs; Note map' });
   await expect(guideRow.getByRole('cell').nth(1)).toHaveText('MIDI Guide');
   await expect(guideRow.locator('.src')).toHaveAttribute('title', 'profiles/midi-guide/source.json');
-  await expect(page.locator('#sec-engine .srcs')).toContainText('Engine: clock sync; Timing: MIDAS, checked on the unit');
+  await expect(page.locator('#sec-engine .srcs')).toContainText('Engine: clock sync; Timing — MIDAS, checked on the unit');
   // The TR-8S extension has no identity reply yet: the page says so instead of leaving it out.
   await expect(page.locator('#sec-identity')).toContainText('Not known');
 

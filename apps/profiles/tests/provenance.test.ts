@@ -69,7 +69,9 @@ describe('sources per section', () => {
   test('a repository file named in brackets at the end of a source is split off', () => {
     expect(sourceText('MIDI Guide (profiles/midi-guide/source.json)')).toEqual({ text: 'MIDI Guide', file: 'profiles/midi-guide/source.json' });
     expect(sourceText('MIDI Guide commit 215c64e (profiles/midi-guide/source.json)')).toEqual({ text: 'MIDI Guide commit 215c64e', file: 'profiles/midi-guide/source.json' });
-    // Brackets that are not a file stay in the text.
+    // Brackets that are not a repository file stay in the text.
+    expect(sourceText('Maker manual (static.roland.com/assets/x.pdf)')).toEqual({ text: 'Maker manual (static.roland.com/assets/x.pdf)' });
+    expect(sourceText('Firmware note (v1/v2.0)')).toEqual({ text: 'Firmware note (v1/v2.0)' });
     expect(sourceText('Access Virus TI manual (16-part multi mode)')).toEqual({ text: 'Access Virus TI manual (16-part multi mode)' });
     expect(sourceText('Guidebook, PDF p. 157 moving a song (SONG100.XML and folder SONG100)')).toEqual({ text: 'Guidebook, PDF p. 157 moving a song (SONG100.XML and folder SONG100)' });
   });
