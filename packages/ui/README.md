@@ -137,6 +137,8 @@ keys.dispose();                                     // listeners, overlay, hints
   Space runs the key. Arrows, Home and End stay with a select, radio or slider.
 - Escape: an open popover takes it first (capture phase), then the overlay, then the tool's `escape` key.
 - A held key runs once unless `repeat`; the press is still taken. While `when()` is false the press goes on.
+- Link a control once it is in the page: each `link()` drops linked controls that are no longer in the page, so a
+  re-rendered control doesn't keep the old one alive.
 - `controls` and `link(id, el, title?)`: the title is `title`, or the control's `aria-label` or text, or the key's
   label, with the first chord added once (`Record (R)`, `Undo (Ctrl+Z)`; `Loop bars 3–4 (L or click to clear)` is
   kept as it is), and `aria-keyshortcuts` has every chord (`Control+Z Meta+Z`). Unlink and dispose put back what was
