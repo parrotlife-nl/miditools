@@ -3,7 +3,7 @@
  * The centre area shows the current file, a recipe being edited, or the Batch view (see recipes.ts).
  */
 import { download, readMidiFile, Scheduler, writeMidiFile, type ShelfDevice, type ShelfPut } from '@miditools/core';
-import { EditableRoll, ICON, barRange, bbt, h, mountAppShell, mountShelf, mountStorageView, noticeBar, putOnShelfButton, rollBars, showNotice, stateCard, type AppShell, type Notice, type RollBar, type RollEdit, type RollMerge, type RollNote, type ShellKey, type StateCard } from '@miditools/ui';
+import { EditableRoll, ICON, barRange, bbt, h, registerKeys, type KeyDef, type Keys, mountAppShell, mountShelf, mountStorageView, noticeBar, putOnShelfButton, rollBars, showNotice, stateCard, type AppShell, type Notice, type RollBar, type RollEdit, type RollMerge, type RollNote, type StateCard } from '@miditools/ui';
 import { isEditStep, type Edit, type EditStep } from '../edit';
 import { History } from '../history';
 import { findProblems } from '../inspect/problems';
@@ -143,7 +143,16 @@ export class App {
       toolbar: true,
       left: { title: 'Files', id: 'files' },
       right: { title: 'Operations', id: 'side' },
+      help: () => this.keys.toggleOverlay(),
     });
+    this.keys = registerKeys({ tool: 'toolbox', shell: this.shell, transport: this.tb.group, start: () => this.showStart(), keys: this.keyDefs() });
+    const t = this.tb;
+    this.keys.link('home', t.start, 'To start (Home): the start, or the loop’s start. Click the bar ruler to start somewhere else.');
+    this.keys.link('play', t.play, 'Play / stop (Space). Click the bar ruler to move the playhead.');
+    this.keys.link('escape', t.stop, 'Stop');
+    this.keys.link('loop', t.loop, 'Loop (L): the selection, the bar range or the whole file. Or drag along the bar ruler to set a loop; drag its markers to change it.');
+    this.keys.link('undo', this.undoBtn);
+    this.keys.link('redo', this.redoBtn);
     // Outside the regions, which are re-rendered with replaceChildren.
     root.append(input);
     this.shell.setFacts(['Works without Web MIDI']);
@@ -165,7 +174,6 @@ export class App {
       app.classList.remove('dragging');
       void this.openFiles([...(e.dataTransfer?.files ?? [])]);
     });
-    document.addEventListener('keydown', (e) => this.onKey(e));
     // A drag in the roll holds a mouse button; Esc then only cancels the drag (onKey).
     this.roll.el.addEventListener('pointerdown', () => (this.rollPointerDown = true));
     document.addEventListener('pointerup', () => (this.rollPointerDown = false));
@@ -215,6 +223,7 @@ export class App {
   }
 
   select(o: Opened, render = true) {
+    this.startShown = false;
     this.cur = o;
     this.outIndex = 0;
     this.centre = 'file';
@@ -444,36 +453,42 @@ export class App {
     this.shell.say(text, err);
   }
 
-  private onKey(e: KeyboardEvent) {
-    const t = e.target as HTMLElement;
-    // Text fields keep their own undo.
-    if (t.matches('input[type=text], input[type=number], input[type=search], textarea')) return;
-    const mod = e.ctrlKey || e.metaKey;
-    const k = e.key.toLowerCase();
-    const inField = t.matches('select, input');
-    if (e.defaultPrevented) return; // the roll used the key
+  /**
+   * Every key of Toolbox, in the overlay's order (ui-conventions §5.1, §5.2). registerKeys owns when a key runs: not
+   * while typing in a field, and Space on a button other than the transport's presses it. The transport keys act only
+   * where their hints show: the file view, on a result with notes.
+   */
+  private keyDefs(): KeyDef[] {
+    const play = () => this.centre === 'file' && this.playable;
+    // The roll runs these itself while it has focus (and marks the key as used); they are listed for the overlay.
+    const roll = (id: string, key: string[], label: string): KeyDef => ({ id, key, label, when: () => false, run: () => {} });
+    return [
+      { id: 'play', shared: 'play', when: play, run: () => this.togglePlay(), hint: () => (this.player.playing ? 'stop' : 'play') },
+      // Esc while the mouse is down in the roll cancelled its drag (the roll doesn't mark that key as used); it stops nothing.
+      { id: 'escape', shared: 'escape', when: () => play() && this.player.playing && !this.rollPointerDown, run: () => this.togglePlay() },
+      { id: 'loop', shared: 'loop', when: play, run: () => this.toggleLoop(), hint: 'loop' },
+      { id: 'home', shared: 'home', when: play, run: () => this.toStart(), hint: 'start' },
+      { id: 'undo', shared: 'undo', when: () => !!this.cur?.history.canUndo, run: () => this.undo() },
+      { id: 'redo', shared: 'redo', when: () => !!this.cur?.history.canRedo, run: () => this.redo() },
+      { id: 'open', shared: 'open', run: () => this.el.input.click() },
+      { id: 'arrows', shared: 'arrows', label: 'Move the selected notes (Shift+↑/↓: an octave)', when: () => false, run: () => {} },
+      { id: 'delete', shared: 'delete', label: 'Delete the selected notes', when: () => false, run: () => {} },
+      { id: 'ab', key: 'B', label: 'Hear the original or the edited file (A/B)', when: play, run: () => this.toggleAB(), hint: 'A/B' },
+      { id: 'filter', key: '/', label: 'Find an operation', when: () => this.centre === 'file', run: () => this.focusOpFilter(), controls: [this.opFilter] },
+      roll('selectAll', ['Mod+A'], 'Select all notes'),
+      roll('copy', ['Mod+C', 'Mod+X', 'Mod+V'], 'Copy, cut, paste notes'),
+      roll('duplicate', ['Mod+D'], 'Duplicate the selected notes'),
+      roll('fine', ['Alt+ArrowLeft', 'Alt+ArrowRight'], 'Move by one tick'),
+      roll('length', ['Mod+ArrowLeft', 'Mod+ArrowRight'], 'Shorten or lengthen'),
+      roll('velocity', ['Alt+ArrowUp', 'Alt+ArrowDown'], 'Velocity'),
+    ];
+  }
 
-    if (!mod && !e.altKey && !inField && this.centre === 'file') {
-      // The transport keys act only where their hints show (renderKeys), so they never swallow a key for nothing.
-      const play = this.playable;
-      // Space keeps its own press on other buttons and tabs (§5.4); on a transport button it is play / stop, as elsewhere.
-      const spaceFree = !t.closest('button, a, summary, [role="tab"]') || !!t.closest('.tbtn');
-      // Esc while the mouse is down in the roll cancelled its drag (the roll doesn't mark the key as used); it stops nothing.
-      const act = play && e.key === 'Escape' && this.player.playing && !this.rollPointerDown ? () => this.togglePlay() : play && spaceFree && e.key === ' ' ? () => this.togglePlay() : play && e.key === 'Home' ? () => this.toStart() : play && k === 'b' ? () => this.toggleAB() : play && k === 'l' ? () => this.toggleLoop() : e.key === '/' ? () => this.focusOpFilter() : null;
-      if (act) {
-        e.preventDefault();
-        act();
-        return;
-      }
-    }
-    if (mod && k === 'z') {
-      e.preventDefault();
-      if (e.shiftKey) this.redo();
-      else this.undo();
-    } else if (e.ctrlKey && k === 'y') {
-      e.preventDefault();
-      this.redo();
-    }
+  /** `?` → Getting started (ui-conventions §3.8): the start card, until a file is picked or opened. */
+  private showStart() {
+    this.centre = 'file';
+    this.startShown = true;
+    this.render();
   }
 
   // ── rendering ──
@@ -572,13 +587,15 @@ export class App {
       this.el.playTo,
       devices.pickerEl(),
       h('span', { class: 'spacer' }),
-      h('button', { class: 'btn', disabled: !c?.history.canUndo, title: 'Undo (Ctrl+Z)', onclick: () => this.undo() }, 'Undo'),
-      h('button', { class: 'btn', disabled: !c?.history.canRedo, title: 'Redo (Ctrl+Shift+Z)', onclick: () => this.redo() }, 'Redo'),
+      this.undoBtn,
+      this.redoBtn,
       h('span', { class: 'sep' }),
       (this.view?.outputs.length ?? 0) > 1 ? h('button', { class: 'btn', onclick: () => this.exportShown(true) }, `Export all (${this.view!.outputs.length})`) : '',
       this.shelfSlotFor(!!shown),
       h('button', { class: 'btn primary', disabled: !shown, onclick: () => this.exportShown() }, 'Export'),
     );
+    this.undoBtn.disabled = !c?.history.canUndo;
+    this.redoBtn.disabled = !c?.history.canRedo;
     this.renderTransport(); // the transport groups show from the start, disabled until a result has notes
   }
 
@@ -612,7 +629,7 @@ export class App {
     const v = this.view;
     const m = this.shell.main;
     if (this.centre !== 'file') return void m.replaceChildren(this.recipes.mainEl());
-    if (!this.cur || !v) {
+    if (!this.cur || !v || this.startShown) {
       m.replaceChildren(this.card('start', () => {
         const c = stateCard({
           id: 'start-card',
@@ -667,25 +684,34 @@ export class App {
   }
 
   private rollPointerDown = false;
+  /** Made once, so their key titles (registerKeys) stay. */
+  private undoBtn = h('button', { class: 'btn', type: 'button', onclick: () => this.undo() }, 'Undo') as HTMLButtonElement;
+  private redoBtn = h('button', { class: 'btn', type: 'button', onclick: () => this.redo() }, 'Redo') as HTMLButtonElement;
+  private keys!: Keys;
+  /** Getting started was asked for: the start card shows although files are open. */
+  private startShown = false;
 
   /** The transport's buttons, made once and updated in place, so a press keeps its focus (ui-conventions §3.4). */
   private tb = (() => {
-    const tbtn = (label: string, title: string, keys: string, svg: string, onclick: () => void) => {
-      const b = h('button', { class: 'btn tbtn', type: 'button', 'aria-label': label, title, 'aria-keyshortcuts': keys, onclick }) as HTMLButtonElement;
+    // Their titles and aria-keyshortcuts come from registerKeys (link, in init).
+    const tbtn = (label: string, svg: string, onclick: () => void) => {
+      const b = h('button', { class: 'btn tbtn', type: 'button', 'aria-label': label, onclick }) as HTMLButtonElement;
       b.innerHTML = svg;
       return b;
     };
     const seg = (label: string, text: string, onclick: () => void) => h('button', { type: 'button', 'aria-label': label, onclick }, text) as HTMLButtonElement;
-    return {
-      start: h('button', { class: 'btn tbtn', type: 'button', 'aria-label': 'To start', title: 'To start (Home): the start, or the loop’s start. Click the bar ruler to start somewhere else.', 'aria-keyshortcuts': 'Home', onclick: () => this.toStart() }, '⏮') as HTMLButtonElement,
-      play: tbtn('Play', 'Play / stop (Space). Click the bar ruler to move the playhead.', 'Space', ICON.play, () => this.togglePlay()),
-      stop: tbtn('Stop', 'Stop (Esc)', 'Escape', ICON.stop, () => this.player.playing && this.togglePlay()),
-      loop: tbtn('Loop', 'Loop (L): the selection, the bar range or the whole file. Or drag along the bar ruler to set a loop; drag its markers to change it.', 'L', ICON.loop, () => this.toggleLoop()),
+    const r = {
+      start: h('button', { class: 'btn tbtn', type: 'button', 'aria-label': 'To start', onclick: () => this.toStart() }, '⏮') as HTMLButtonElement,
+      play: tbtn('Play', ICON.play, () => this.togglePlay()),
+      stop: tbtn('Stop', ICON.stop, () => this.player.playing && this.togglePlay()),
+      loop: tbtn('Loop', ICON.loop, () => this.toggleLoop()),
       a: seg('A: original', 'A', () => this.player.which !== 'a' && this.toggleAB()),
       b: seg('B: edited', 'B', () => this.player.which !== 'b' && this.toggleAB()),
       pos: h('span', { class: 'pos num', 'aria-label': 'Position (bar:beat)' }),
       state: h('span', { class: 'lbl state', role: 'status', 'aria-label': 'Playback state' }),
     };
+    // Space on these is play / stop (§5.4); the A/B segment after them keeps its own press.
+    return { ...r, group: h('span', { class: 'tbtns' }, r.start, r.play, r.stop, r.loop) };
   })();
 
   private renderTransport() {
@@ -693,7 +719,7 @@ export class App {
     const v = this.view;
     const t = this.tb;
     if (!this.el.transport.childElementCount) {
-      this.el.transport.append(t.start, t.play, t.stop, t.loop,
+      this.el.transport.append(t.group,
         h('div', { class: 'seg ab', role: 'group', 'aria-label': 'Before and after', title: 'Hear the original (A) or the edited file (B) from the same position (B key toggles)' }, t.a, t.b));
       this.el.position.append(t.pos, t.state);
     }
@@ -721,12 +747,12 @@ export class App {
 
   /** The keys act only in the file view on a result with notes (onKey, togglePlay), so the hints show only there (ui-conventions §2.6). */
   private renderKeys() {
-    this.shell.setKeys(this.centre === 'file' && this.playable ? this.keyHints() : []);
+    this.keys?.hints(this.centre === 'file' && this.playable ? ['play', 'home', 'ab', 'loop'] : []);
   }
 
   /** The shown result has notes, so the transport has something to play. */
   private get playable(): boolean {
-    return !!this.view?.shown && this.view.notes.length > 0;
+    return !this.startShown && !!this.view?.shown && this.view.notes.length > 0;
   }
 
   private summaryEl(v: View) {
@@ -768,7 +794,7 @@ export class App {
 
   /** Kept across renders of the side panel, so typing isn't interrupted and the text survives an Apply. */
   private opFilter = h('input', {
-    type: 'search', class: 'opfilter', placeholder: 'Find an operation', 'aria-label': 'Find an operation', 'aria-keyshortcuts': '/', title: 'Find an operation (/)',
+    type: 'search', class: 'opfilter', placeholder: 'Find an operation', 'aria-label': 'Find an operation',
     oninput: () => this.filterOps(),
     onkeydown: (e: Event) => {
       if ((e as KeyboardEvent).key !== 'Escape') return;
@@ -893,8 +919,4 @@ export class App {
     ]);
   }
 
-  /** The keys of the editor (ui-conventions §2.6: 2–4 of them); they work while a file's notes can play. */
-  private keyHints(): ShellKey[] {
-    return [['Space', this.player.playing ? 'stop' : 'play'], ['Home', 'start'], ['B', 'A/B'], ['L', 'loop']];
-  }
 }
