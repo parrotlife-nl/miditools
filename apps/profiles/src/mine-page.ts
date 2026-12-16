@@ -6,12 +6,11 @@
  */
 import { GENERAL_MIDI_ID, unzipFiles } from '@miditools/core';
 import type { Attribution, DeviceProfile, NamedFile, ProfileIndex } from '@miditools/core';
-import { h, noticeBar, showNotice, type Notice } from '@miditools/ui';
+import { h, noticeBar, showNotice, stateCard, type Notice } from '@miditools/ui';
 import { contributionFiles, contributionZip, type FetchText } from './contribute';
 import { CREDITS_FILE, fromBuiltIn, fromFiles, importNeeds, type ExtensionFrom, type ImportNeeds, fromGeneralMidi, fromSimilar, recordFile, resolveMyDevice, restoreRecords, type CsvFile, type ImportProblem, type MyDevice, type MyDeviceList, type RowsFrom, type StartOptions } from './mine';
 import { deviceName } from './model';
 import { mineEditHref, mineHref } from './route';
-import { stateCard } from './state-card';
 
 export type StartKind = 'copy' | 'gm' | 'similar' | 'csv' | 'files';
 
