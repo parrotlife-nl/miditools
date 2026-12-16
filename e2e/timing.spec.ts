@@ -185,7 +185,7 @@ function pingRun(id: string, setupId: string, setupName: string, n: number) {
 const CREATED = '2026-12-15T10:00:00.000Z';
 
 // Import on a file built here, so it does not wait for live runs (each a few seconds on a loaded machine).
-test('a comparison imports, opens, and imports again after a delete without duplicates', async ({ page }) => {
+test('a comparison imports, opens, and imports again after a delete without duplicates; the storage view deletes all', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/timing/?simspeed=20');
@@ -221,7 +221,19 @@ test('a comparison imports, opens, and imports again after a delete without dupl
   await page.locator('#nav-runs').click();
   await page.locator('#runs-scope').selectOption('all');
   await expect(rows).toHaveCount(2);
-  await expect(page.getByRole('region', { name: 'Storage' })).toContainText('in 2 runs');
+
+  // The shared storage view (Core's wording) deletes all of Timing's runs after asking once more; Timing's own list
+  // and status bar follow.
+  const storage = page.getByRole('region', { name: 'Storage' });
+  await expect(storage).toContainText('Delete runs older than');
+  await storage.getByRole('button', { name: /Delete .*Timing/ }).click();
+  // It asks first: Keep takes focus and nothing is gone yet.
+  await expect(storage.getByRole('button', { name: /Keep .*Timing/ })).toBeFocused();
+  await expect(rows).toHaveCount(2);
+  await storage.getByRole('button', { name: /Delete .*Timing.* now/ }).click();
+  await expect(rows).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Runs' })).toContainText('No runs yet.');
+  await expect(page.locator('#status')).toContainText('Deleted your Timing runs');
   expect(errors).toEqual([]);
 });
 
