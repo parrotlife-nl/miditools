@@ -108,7 +108,7 @@ const CLEFS: [ClefName, string][] = [
   ['bass8vb', 'Bass 8vb'],
 ];
 /** The duration keys and buttons, shortest first: base (1 = whole), the button's word, its key (ui-conventions §5.2). */
-const DURATIONS: [number, string, string][] = [[16, '16th', '1'], [8, '8th', '2'], [4, 'Quarter', '3'], [2, 'Half', '4'], [1, 'Whole', '6']];
+const DURATIONS: [number, string, string][] = [[16, '16th', '1'], [8, '8th', '2'], [4, 'Quarter', '3'], [2, 'Half', '4'], [1, 'Whole', '5']];
 const DUR_NAMES: Record<number, string> = { 1: 'whole', 2: 'half', 4: 'quarter', 8: '8th', 16: '16th', 32: '32nd' };
 
 const parseMeter = (s: string): Meter => {

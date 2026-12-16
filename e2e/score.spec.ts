@@ -216,14 +216,14 @@ test('? shows the key map: shared keys under Everywhere, Score keys under Score,
   expect(all.some((r) => r.keys.includes('M'))).toBe(false);
   expect(all.filter((r) => r.column === 'Score')).toEqual([
     ['Ctrl+↑', 'Octave up'], ['Ctrl+↓', 'Octave down'], ['Alt+↑ Alt+↓', 'Staff'],
-    ['1', '16th'], ['2', '8th'], ['3', 'Quarter'], ['4', 'Half'], ['6', 'Whole'],
+    ['1', '16th'], ['2', '8th'], ['3', 'Quarter'], ['4', 'Half'], ['5', 'Whole'],
     ['.', 'Dot'], ['T', 'Tie'], ['J', 'Respell'], ['N', 'Enter note'],
     ['A', 'Accent'], ['S', 'Staccato'], ['W', 'Trill'], ['G', 'Ghost'], ['V', 'Voice'],
   ].map(([keys, action]) => ({ column: 'Score', keys: keys.split(' '), action })));
-  // The overlay shows the same rows: one <kbd> per key, and no 5 among the durations.
+  // The overlay shows the same rows: one <kbd> per key; five durations on 1–5, nothing on 6.
   await expect(overlay.locator('kbd')).toHaveCount(all.reduce((n, r) => n + r.keys.length, 0));
-  await expect(overlay.locator('kbd', { hasText: /^5$/ })).toHaveCount(0);
-  await expect(overlay.locator('kbd', { hasText: /^6$/ })).toHaveCount(1);
+  await expect(overlay.locator('kbd', { hasText: /^6$/ })).toHaveCount(0);
+  await expect(overlay.locator('kbd', { hasText: /^5$/ })).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(overlay).toBeHidden();
 
@@ -233,11 +233,19 @@ test('? shows the key map: shared keys under Everywhere, Score keys under Score,
   await expect(page.locator('#status .mt-shell-key')).toHaveText(['Space play', 'R record', '←/→ select note', 'Ctrl+Z undo', '? keys']);
   await page.locator('#score g.note').first().dispatchEvent('click');
   const inspector = page.locator('#inspector');
-  await expect(inspector.getByRole('button', { name: 'Whole' })).toHaveAttribute('title', 'Whole (6)');
+  await expect(inspector.getByRole('button', { name: 'Whole' })).toHaveAttribute('title', 'Whole (5)');
   const down = inspector.getByRole('button', { name: '↓', exact: true });
   await expect(down).toHaveAttribute('title', 'Semitone down (↓)');
   await expect(down).toHaveAttribute('aria-keyshortcuts', 'ArrowDown');
   await expect(inspector.getByRole('button', { name: 'Delete' })).toHaveAttribute('title', 'Make it a rest (Delete)');
+
+  // The keys act through the map: 6 is no duration, 5 makes the selected note whole.
+  const whole = inspector.getByRole('button', { name: 'Whole' });
+  await expect(whole).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('6');
+  await expect(whole).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('5');
+  await expect(whole).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('L toggles the loop and Home goes back to bar 1', async ({ page }) => {
