@@ -389,6 +389,29 @@ test('Progress follows #progress only: closed from inside it, the keyboard goes 
   await expect(progress).toHaveAttribute('aria-current', 'page');
 });
 
+test('single-key shortcuts work with a button or select focused, not in the Speed field (ui-conventions §5.4)', async ({ page }) => {
+  await page.goto(URL);
+  await open(page, 'scale-late.mid');
+  const loop = page.locator('#loop');
+  const metronome = page.locator('#metronome');
+  await expect(loop).toHaveAttribute('aria-pressed', 'false');
+  await expect(metronome).toHaveAttribute('aria-pressed', 'true');
+  // A focused button: L turns the loop on, the button keeps the keyboard.
+  await metronome.focus();
+  await page.keyboard.press('l');
+  await expect(loop).toHaveAttribute('aria-pressed', 'true');
+  await expect(metronome).toBeFocused();
+  // A focused select: K turns the metronome off, the select's value stays.
+  await page.locator('#strictness').focus();
+  await page.keyboard.press('k');
+  await expect(metronome).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#strictness')).toHaveValue('normal');
+  // The Speed field takes keys as typing: L there leaves the loop on.
+  await page.locator('#tempo').focus();
+  await page.keyboard.press('l');
+  await expect(loop).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('keyboard focus stays on the control being changed', async ({ page }) => {
   await page.goto(URL);
   await open(page, 'scale-late.mid');
@@ -649,12 +672,13 @@ test('speed % with the + and − keys: 5 % steps from 25 to 120, with its BPM, s
   for (let i = 0; i < 25; i++) await page.keyboard.press('-');
   await expect(page.locator('#tempo')).toHaveValue('25');
   expect(await hook(page, (h) => h.tempo())).toBe(25);
-  // In a control the keys keep their own meaning.
+  // A focused select is not a field: + still steps the speed (ui-conventions §5.4), and Strictness keeps its value.
   await page.locator('#strictness').focus();
   await page.keyboard.press('+');
-  await expect(page.locator('#tempo')).toHaveValue('25');
+  await expect(page.locator('#tempo')).toHaveValue('30');
+  await expect(page.locator('#strictness')).toHaveValue('normal');
   await page.locator('#main').click();
-  for (let i = 0; i < 13; i++) await page.keyboard.press('+');
+  for (let i = 0; i < 12; i++) await page.keyboard.press('+');
   await expect(page.locator('#tempo')).toHaveValue('90');
   // The demo take at 90 %: the panel names the tempo.
   await page.keyboard.press('Space');

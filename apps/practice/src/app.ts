@@ -864,11 +864,16 @@ export class App {
       else this.play();
       return;
     }
-    // Space and Enter keep their own meaning on controls (they press the focused button, tick the box), as in Timing.
-    // The shell's tool menu keeps its keys too: its current item is a span, not a link.
-    if (t?.closest?.('input, select, textarea, button, summary, a, label, [contenteditable], [role="menu"]')) return;
-    // The overview strip has its own Home (bar 1) and arrow keys.
+    // The shell's tool menu keeps its keys: its current item is a span, not a link.
+    if (t?.closest?.('[role="menu"]')) return;
+    // A field takes single keys as typing (ui-conventions §5.4).
+    if (typing(t)) return;
+    // Space and Enter keep their own meaning on controls (they press the focused button, tick the box, open the
+    // select); the other keys work there as anywhere (§5.4).
+    if ((e.code === 'Space' || e.key === 'Enter') && t?.closest?.('input, select, button, summary, a, label')) return;
+    // The overview strip and a slider have their own Home and arrow keys.
     if (t instanceof Node && this.els.strip.contains(t) && (e.key === 'Home' || e.key === 'End' || e.key.startsWith('Arrow'))) return;
+    if (t instanceof HTMLInputElement && t.type === 'range' && (e.key === 'Home' || e.key === 'End')) return;
     if (e.code === 'Space') {
       e.preventDefault();
       if (e.repeat) return;
@@ -2296,6 +2301,15 @@ export class App {
 
 const nodes = (...xs: (Node | null)[]): Node[] => xs.filter((x): x is Node => x !== null);
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Inputs whose single keys are not typing (ui-conventions §5.4: only text and number fields take them). */
+const NOT_TYPING = new Set(['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit']);
+function typing(t: EventTarget | null): boolean {
+  if (!(t instanceof HTMLElement)) return false;
+  if (t.isContentEditable) return true;
+  if (t instanceof HTMLInputElement) return !NOT_TYPING.has(t.type);
+  return t instanceof HTMLTextAreaElement;
+}
 
 function notice(title: string, text: string, warn = false): HTMLElement {
   return h('div', { class: warn ? 'note warn' : 'note' }, h('strong', {}, title), ' ', h('span', { class: 'dim' }, text));
