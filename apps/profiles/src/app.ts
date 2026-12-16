@@ -85,13 +85,26 @@ export class App {
     app.append(top, side, main, status);
     root.replaceChildren(app);
     window.addEventListener('hashchange', this.onHash);
+    window.addEventListener('keydown', this.onKey);
     this.go(parseRoute(location.hash));
     await this.loadIndex();
   }
 
-  /** Removes the page-lifetime listener (tests, or a host that tears the app down). */
+  /** `/` focuses Search on the device list (ui-conventions §5.2); single keys never fire while typing or with a modifier (§5.4). */
+  private readonly onKey = (e: KeyboardEvent): void => {
+    if (e.key !== '/' || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.isContentEditable || t.closest('input, textarea, select, [contenteditable]'))) return;
+    const search = document.getElementById('q');
+    if (!(search instanceof HTMLInputElement)) return;
+    e.preventDefault();
+    search.focus();
+  };
+
+  /** Removes the page-lifetime listeners (tests, or a host that tears the app down). */
   dispose(): void {
     window.removeEventListener('hashchange', this.onHash);
+    window.removeEventListener('keydown', this.onKey);
     this.closeEditor();
     this.endTest();
     this.scheduler?.stop();
@@ -208,7 +221,20 @@ export class App {
       value: this.state.query,
       placeholder: 'Maker or model',
       autocomplete: 'off',
+      title: 'Search (/)',
+      'aria-keyshortcuts': '/',
       oninput: (e: Event) => set({ query: (e.target as HTMLInputElement).value }),
+      // ui-conventions §5.4: Esc clears the search; a second Esc leaves the field.
+      onkeydown: (e: Event) => {
+        const k = e as KeyboardEvent;
+        if (k.key !== 'Escape') return;
+        const field = k.target as HTMLInputElement;
+        k.preventDefault();
+        if (field.value) {
+          field.value = '';
+          set({ query: '' });
+        } else field.blur();
+      },
     });
     const typeSel = h(
       'select',
