@@ -179,7 +179,7 @@ export function putOnShelfButton(el: HTMLElement, make: () => ShelfPut | null | 
       const input = await make();
       if (!input) return;
       const entry = await shelfPut(input);
-      say(`“${entry.name}” is on the shelf.`, false);
+      say(`"${entry.name}" is on the shelf.`, false);
     } catch (e) {
       say(errorText(e), true);
     } finally {
