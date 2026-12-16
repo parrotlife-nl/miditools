@@ -5,14 +5,24 @@
  */
 import { EXTENSIONS_ATTRIBUTION, GENERAL_MIDI_ID, profileIdFor } from '@miditools/core';
 import type { DeviceProfile, ProfileSource, VerificationStatus } from '@miditools/core';
+import { pathName } from './names';
 
 export type ProfileSection = 'identity' | 'voices' | 'controls' | 'triggers' | 'programs' | 'engine' | 'sequencer' | 'storage' | 'timing';
 export type FactOrigin = 'general_midi' | 'midi_guide' | 'extension' | 'override' | 'mine' | 'none';
 
 const STATUS_ORDER: VerificationStatus[] = ['hardware', 'documentation', 'community', 'untested'];
 
-/** What a source speaks about, as shown: its paths, then its detail. */
-export const sourceAbout = (s: ProfileSource): string => s.about.join(', ') + (s.detail ? ` — ${s.detail}` : '');
+/** What a source speaks about, as shown: its paths named as the page names them, then its detail. */
+export const sourceAbout = (s: ProfileSource): string => s.about.map(pathName).join('; ') + (s.detail ? ` — ${s.detail}` : '');
+
+/**
+ * A source's text as shown, and the repository file it names at its end in brackets
+ * (`MIDI Guide (profiles/midi-guide/source.json)`), which the page puts in a title instead.
+ */
+export function sourceText(source: string): { text: string; file?: string } {
+  const m = /^(.*\S)\s+\((profiles\/[^\s()]+)\)$/.exec(source);
+  return m ? { text: m[1], file: m[2] } : { text: source };
+}
 
 /** The profile's sources that speak about `section`. */
 export function profileSectionSources(p: DeviceProfile, section: ProfileSection): ProfileSource[] {

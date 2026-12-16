@@ -426,7 +426,9 @@ describe('a card backup on import', () => {
     const paths = Array.from({ length: 1001 }, (_, i) => `S/${String(i).padStart(4, '0')}.WAV`);
     const b = await readMtlib(await zipWith({ ...good, files: paths.map((p) => f(p)) }, paths.map((p) => `raw/files/${p}`)));
     expect(b.manifest.files!.length).toBe(1001);
-  });
+    // 1001 entries is the point of the test, and every one is unzipped and hashed: about 7 s alone, but past vitest's
+    // 30 s default while the whole suite runs in parallel. Two minutes fits that work.
+  }, 120_000);
 
   test.each([
     ['..', 'A/../B.PRM'],
