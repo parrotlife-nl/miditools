@@ -59,7 +59,7 @@ export const shownNotes = (notes: readonly string[] | undefined): string[] => (n
 
 /** A designed state: a title, lines in musician language, an optional action. */
 export function state(title: string, lines: string[], action?: HTMLElement): HTMLElement {
-  return h('div', { class: 'midi-state', role: 'status' }, h('h2', {}, title), ...lines.map((l) => h('p', { class: 'dim' }, l)), action ?? null);
+  return h('div', { class: 'midi-state', role: 'status' }, h('h3', {}, title), ...lines.map((l) => h('p', { class: 'dim' }, l)), action ?? null);
 }
 
 /** A slot as the device shows it ("A12"), from the profile; "bank 2, 12" without one. */

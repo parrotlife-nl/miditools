@@ -30,7 +30,7 @@ test('back up the demo synth twice, find both in the library and see the changed
   await expect(demo).toContainText('Never');
   await demo.getByRole('link', { name: 'Open Demo synth (simulated)' }).click();
 
-  await expect(page.getByRole('heading', { level: 1, name: 'Demo synth (simulated)' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Demo synth (simulated)' })).toBeVisible();
   await expect(page.getByText('Nothing to set up: the demo synth lives in this page.')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Bank A' })).toBeVisible();
   // Stop shows only during a run; the shared base CSS gives .btn a display that would otherwise beat [hidden].
@@ -159,7 +159,7 @@ test('export a backup as .mtlib, import it back, compare it with itself, then de
   await backups.getByRole('row').nth(1).getByRole('button', { name: 'Delete…' }).click();
   await page.getByRole('button', { name: 'Delete for good' }).click();
   await expect(backups.getByRole('row')).toHaveCount(2);
-  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeFocused();
+  await expect(page.getByRole('heading', { level: 2, name: 'Library' })).toBeFocused();
 });
 
 type ShellHook = { status(): { text: string; error: boolean } };
@@ -193,7 +193,7 @@ test('the Librarian sits in the shared shell: Miditools / Librarian ▾, Devices
   await expect(status).toContainText(/Profile data \d+\.\d+\.\d+/);
 
   await nav(page, 'Library');
-  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Library' })).toBeVisible();
   await expect(page).toHaveTitle('Library · Librarian · Miditools');
   await expect(views.getByRole('link', { name: 'Library' })).toHaveAttribute('aria-current', 'page');
   await expect(views.getByRole('link', { name: 'Devices' })).not.toHaveAttribute('aria-current');
@@ -211,7 +211,7 @@ test('the Librarian sits in the shared shell: Miditools / Librarian ▾, Devices
 
 test('a stray drop says where to drop in the status bar', async ({ page }) => {
   await page.goto(URL);
-  await expect(page.getByRole('heading', { level: 1, name: 'Devices' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Devices' })).toBeVisible();
   await page.evaluate(() => {
     const e = new Event('drop', { cancelable: true, bubbles: true });
     Object.defineProperty(e, 'dataTransfer', { value: { types: ['Files'] } });
@@ -223,11 +223,11 @@ test('a stray drop says where to drop in the status bar', async ({ page }) => {
 
 test('the skip link focuses the main area and keeps the address', async ({ page }) => {
   await page.goto(URL);
-  await expect(page.getByRole('heading', { level: 1, name: 'Devices' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Devices' })).toBeVisible();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Skip to Librarian' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator('#main')).toBeFocused();
   expect(await page.evaluate(() => location.hash)).toBe('');
-  await expect(page.getByRole('heading', { level: 1, name: 'Devices' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Devices' })).toBeVisible();
 });

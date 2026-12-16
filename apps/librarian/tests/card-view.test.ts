@@ -176,8 +176,8 @@ describe('card screen: profile notes and unreadable parts', () => {
       'The browser could not read 2 parts of the folder: Deluge card/SYNTHS/SYNT002.XML, Deluge card/KITS/. The backup lists them as not read; check the card and open it again to read them too.',
     );
     [...v.el.querySelectorAll('button')].find((b) => b.textContent === 'Back up this folder')!.click();
-    for (let i = 0; i < 200 && !v.el.querySelector('.result h2'); i++) await new Promise((r) => setTimeout(r, 0));
-    expect(v.el.querySelector('.result h2')!.textContent).toBe('1 of 3 files backed up');
+    for (let i = 0; i < 200 && !v.el.querySelector('.result h3'); i++) await new Promise((r) => setTimeout(r, 0));
+    expect(v.el.querySelector('.result h3')!.textContent).toBe('1 of 3 files backed up');
     const [saved] = (await listBackups()).entries;
     expect(saved!.manifest.files!.map((f) => f.path)).toEqual(['SYNTHS/SYNT001.XML']);
     expect(saved!.manifest.failedFiles).toEqual([
@@ -268,7 +268,7 @@ describe('a card backup made by #275 with a case clash among the files not read'
     expect(await loadBackup('old275')).toEqual({ problem: 'old-card' });
     expect(await loadBackup('oldfine')).toEqual({ problem: 'old-card' });
     const view = await backupView(ctx, 'oldfine');
-    expect(view.querySelector('h2')!.textContent).toBe('This backup can’t be opened');
+    expect(view.querySelector('h3')!.textContent).toBe('This backup can’t be opened');
     expect(view.textContent).toContain(OLD_CARD);
     const lib = await libraryView({ ...ctx, exportReminder: () => document.createElement('div') } as Ctx, () => {});
     expect(lib.textContent).toContain(

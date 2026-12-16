@@ -25,7 +25,7 @@ test('restore the one changed program from a backup: dry run, safety backup, wri
 
   await page.getByRole('button', { name: 'Restore…' }).click();
   await page.getByRole('region', { name: 'Restore from a backup' }).getByRole('link').first().click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Restore · Demo synth (simulated)' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Restore · Demo synth (simulated)' })).toBeVisible();
   // Every program of the backup is offered, all ticked, each into its own slot.
   const pick = page.getByRole('table', { name: 'Sounds to restore' });
   await expect(pick.getByRole('row')).toHaveCount(65);
@@ -110,7 +110,7 @@ for (const end of ['release', 'stop'] as const) {
     await expect(switcher).toBeDisabled();
     await library.click({ force: true });
     await expect(page.locator('#status-message')).toHaveText('A restore is running: stop it first.');
-    await expect(page.getByRole('heading', { level: 1, name: 'Restore · Demo synth (simulated)' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Restore · Demo synth (simulated)' })).toBeVisible();
     // Typing another address, or going back, is undone the same way.
     const here = await page.evaluate(() => location.hash);
     await page.evaluate(() => (location.hash = '#/library'));
@@ -141,7 +141,7 @@ for (const end of ['release', 'stop'] as const) {
     await expect(switcher).toBeEnabled();
     await expect(page.locator('#status-message')).toHaveText('');
     await library.click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Library' })).toBeVisible();
   });
 }
 
@@ -265,7 +265,7 @@ test('a running send can’t be left either; Stop says what was sent', async ({ 
   const here = await page.evaluate(() => location.hash);
   await page.evaluate(() => (location.hash = '#/library'));
   await expect.poll(() => page.evaluate(() => location.hash)).toBe(here);
-  await expect(page.getByRole('heading', { level: 1, name: 'Demo FM (simulated)' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Demo FM (simulated)' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect(page.getByRole('heading', { name: 'Sending stopped' })).toBeFocused();

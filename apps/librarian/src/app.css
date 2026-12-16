@@ -5,8 +5,9 @@ html, body { margin: 0; height: 100%; background: var(--frame-0); color: var(--t
 input, select, button:not(.btn) { font: inherit; color: inherit; }
 a { color: var(--text); }
 .dim { color: var(--text-dim); }
-h1 { font-size: var(--fs-big); font-weight: 600; margin: 0 0 var(--s2); }
-h2 { font-size: var(--fs-title); font-weight: 600; margin: var(--s4) 0 var(--s2); }
+/* The app bar's tool name is the page's h1 (ui-conventions §2.2): a page's own heading is h2, its sections h3. */
+h2 { font-size: var(--fs-big); font-weight: 600; margin: 0 0 var(--s2); }
+h3 { font-size: var(--fs-title); font-weight: 600; margin: var(--s4) 0 var(--s2); }
 
 /* The shell's main area: it scrolls; the pages sit in it with room around them. */
 #main { padding: var(--s4) var(--s5); }
@@ -22,7 +23,7 @@ input[type='text'] { background: var(--frame-2); border: 1px solid var(--line); 
 input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14px; margin: 0; }
 
 .midi-state { border: 1px dashed var(--line); padding: var(--s2) var(--s3); margin: var(--s3) 0; max-width: 720px; }
-.midi-state h2 { margin-top: 0; }
+.midi-state h3 { margin-top: 0; }
 .midi-state p { margin: 0 0 var(--s2); }
 
 table.grid { border-collapse: collapse; width: 100%; }

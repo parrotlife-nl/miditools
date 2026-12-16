@@ -398,10 +398,10 @@ export class App {
     const show = (el: HTMLElement) => {
       if (ticket !== this.ticket) return;
       this.main.replaceChildren(el);
-      const h1 = focusHeading ? el.querySelector('h1') : null;
-      if (h1) {
-        h1.setAttribute('tabindex', '-1');
-        h1.focus();
+      const heading = focusHeading ? el.querySelector('h2') : null;
+      if (heading) {
+        heading.setAttribute('tabindex', '-1');
+        heading.focus();
       }
     };
     const fail = (e: unknown) => show(state('Something went wrong', [message(e)]));
@@ -479,7 +479,7 @@ export class App {
       h(
         'div',
         { class: 'page' },
-        h('h1', {}, 'Devices'),
+        h('h2', {}, 'Devices'),
         ...boxes,
         s === 'ready' && !hardware.length ? h('p', { class: 'dim' }, 'No MIDI devices are connected. Connect one with a cable both ways, or try the demo synth.') : null,
         table,
