@@ -174,7 +174,9 @@ test('an unknown device id shows the designed state', async ({ page }) => {
   await page.goto('/profiles/#/device/nosuchdevice');
   await expect(page.getByRole('heading', { name: 'No device with this id' })).toBeVisible();
   await expect(page.getByText('nosuchdevice')).toBeVisible();
-  await page.getByRole('link', { name: 'Open General MIDI' }).click();
+  // A page to go to stays a real link next to the card (#7, 08:08 UTC); only actions are the card's buttons.
+  await expect(page.getByRole('link', { name: 'All devices', exact: true }).last()).toHaveAttribute('href', '#/');
+  await page.getByRole('main').getByRole('link', { name: 'Open General MIDI' }).click();
   await expect(page.getByRole('heading', { level: 2, name: 'General MIDI Level 1' })).toBeVisible();
   await expect(page.locator('#sec-controls')).toContainText('General MIDI');
 });
@@ -182,16 +184,37 @@ test('an unknown device id shows the designed state', async ({ page }) => {
 test('no search results and a failed device list have designed states', async ({ page }) => {
   await page.goto('/profiles/');
   await page.getByRole('searchbox', { name: 'Search' }).fill('zzzz');
-  await expect(page.getByRole('heading', { name: 'No devices match' })).toBeVisible();
+  // In place of the list, under the page's h2 (Devices): level 3.
+  await expect(page.getByRole('main').getByRole('heading', { level: 3, name: 'No devices match' })).toBeVisible();
+  await expect(page.getByRole('main')).toContainText('Nothing in the list matches “zzzz” with these filters.');
+  // The same card while the search changes.
+  await page.getByRole('searchbox', { name: 'Search' }).fill('zzzzy');
+  await expect(page.getByRole('main')).toContainText('Nothing in the list matches “zzzzy” with these filters.');
+  await expect(page.getByRole('heading', { name: 'No devices match' })).toHaveCount(1);
+  await expect(page.getByRole('main').getByRole('link', { name: 'Open General MIDI' })).toHaveAttribute('href', '#/device/gm');
   await page.getByRole('button', { name: 'Clear search and filters' }).click();
   await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
 
   await page.route('**/data/profiles/*/index.json', (r) => r.fulfill({ status: 500, body: '' }));
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Could not load the device list' })).toBeVisible();
+  // Try again that fails again: focus goes to the card's heading (ui-conventions §4), not to the page.
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Could not load the device list' })).toBeFocused();
   await page.unroute('**/data/profiles/*/index.json');
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
+});
+
+// Known gap until Core's showNotice announces a notice shown again with the same content (#7, 08:08 UTC).
+test.fixme('a Contribute Try again that fails with the same error is announced again', async ({ page }) => {
+  await page.route('**/upstream-todo*', (r) => r.fulfill({ status: 500, body: '' }));
+  await page.goto('/profiles/#/device/roland-tb-3');
+  const notice = page.locator('#notice');
+  await expect(notice).toContainText('Not in MIDI Guide yet: the list could not be loaded.');
+  await notice.getByRole('button', { name: 'Try again' }).click();
+  // Announced again: the polite live region gets the notice's text anew.
+  await expect(notice).toContainText('Not in MIDI Guide yet: the list could not be loaded.');
 });
 
 test('a broken escape in the device id still shows the unknown-device state', async ({ page }) => {
@@ -331,7 +354,9 @@ test('My devices: import a CSV, edit a CC name, open its page, export CSV and .m
   // Leaving with unsaved changes asks first, inline, and keeps the editor's address.
   const editUrl = page.url();
   await page.getByRole('navigation', { name: 'Profiles pages' }).getByRole('link', { name: 'My devices' }).click();
-  const unsaved = page.getByRole('alert', { name: 'Unsaved changes' });
+  // A state card under the editor's h2: a region named by its h3 heading, which takes focus.
+  const unsaved = page.getByRole('region', { name: 'Unsaved changes' });
+  await expect(unsaved.getByRole('heading', { level: 3, name: 'Unsaved changes' })).toBeFocused();
   await expect(unsaved).toContainText('This device has changes that are not saved.');
   expect(page.url()).toBe(editUrl);
   await unsaved.getByRole('button', { name: 'Stay and keep editing' }).click();
