@@ -35,7 +35,7 @@ import {
   type Tapper,
   type TimerClock,
 } from '@miditools/core';
-import { GrooveStrip, type GrooveStripOptions, exportReminderBanner, formatBytes, h, mountAppShell, mountShelf, mountStorageView, noteName, putOnShelfButton, select, type AppShell, type ShelfView, type ShellKey, type ShellTestHook } from '@miditools/ui';
+import { GrooveStrip, type GrooveStripOptions, ICON, exportReminderBanner, formatBytes, h, mountAppShell, mountShelf, mountStorageView, noteName, putOnShelfButton, select, type AppShell, type ShelfView, type ShellKey, type ShellTestHook } from '@miditools/ui';
 import { TAP_CLICKS, TapTest, type TapResult } from './calibration/taptest';
 import { takeEvents } from './files';
 import { TEMPO_MAX_PCT, TEMPO_MIN_PCT, clampTempoPct, grooveSteps, nextTempoPct, type Key, type Subdivision, type TakeResult, type WaitResult } from './judge';
@@ -75,8 +75,17 @@ const STORAGE_NEARLY_FULL = 0.9;
 
 /** What the main area shows: the falling notes, or a panel in their place (DESIGN.md: states of one layout). */
 type View = 'play' | 'progress' | 'shelf' | 'packs' | 'calibrate';
-/** The top-bar button of each panel: the keyboard goes back to it when the panel closes. */
-const PANEL_BUTTONS: Record<Exclude<View, 'play'>, string> = { progress: 'progress-btn', shelf: 'shelf-btn', packs: 'packs-btn', calibrate: 'calibrate' };
+/** The control that opens each panel (Progress: its link in the app bar's view nav): the keyboard goes back to it when the panel closes. */
+const PANEL_BUTTONS: Record<Exclude<View, 'play'>, string> = { progress: 'nav-progress', shelf: 'shelf-btn', packs: 'packs-btn', calibrate: 'calibrate' };
+/**
+ * The app bar's views (ui-conventions §8.3 #1): Progress is a panel of this page, not a page of its own. Its link's
+ * hash opens it when the page is loaded or the hash changes; a click shows it without touching the URL.
+ */
+const PROGRESS_HASH = '#progress';
+const VIEWS = [
+  { label: 'Practise', href: './', current: true },
+  { label: 'Progress', href: PROGRESS_HASH },
+] as const;
 /** How the part is shown in the main area (§7), switched with V and remembered per piece (§12). */
 type MainView = PieceSettings['view'];
 type TapState = { kind: 'idle' } | { kind: 'running'; taps: number } | { kind: 'done'; result: TapResult; saved: boolean } | { kind: 'error'; text: string };
@@ -210,6 +219,8 @@ export class App {
   private frameId: number | null = null;
   /** The frame: tool bar, notice slot, main area (strip, part bar, stage), the Take panel (right), status bar. */
   private shell!: AppShell;
+  /** The app bar's Practise and Progress links (VIEWS), found by their hrefs once the shell is mounted. */
+  private nav: { practise: HTMLAnchorElement; progress: HTMLAnchorElement } | null = null;
   private els!: {
     strip: HTMLElement;
     bars: HTMLElement;
@@ -307,7 +318,8 @@ export class App {
       importFile.value = '';
     });
     const canvas = h('canvas', { id: 'falling', 'aria-label': 'Falling notes', role: 'img' });
-    this.shell = mountAppShell(root, { tool: 'practice', main: { name: 'Practice' }, toolbar: true, right: { title: 'Take', id: 'take', wide: true } });
+    this.shell = mountAppShell(root, { tool: 'practice', main: { name: 'Practice' }, toolbar: true, right: { title: 'Take', id: 'take', wide: true }, views: VIEWS });
+    this.navLinks();
     this.els = {
       strip: h('div', { id: 'overview', tabindex: 0, role: 'group', 'aria-keyshortcuts': 'ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home End Escape' }),
       bars: h('div', { class: 'ov-bars' }),
@@ -354,6 +366,7 @@ export class App {
     }).observe(e.stage);
 
     this.render();
+    if (location.hash === PROGRESS_HASH) this.showView('progress');
     void this.hub.requestIfGranted();
     // Calibration lives in the shared setup: another tab (Timing, or Practice) may change it.
     onSetupChange(() => void this.loadSetup());
@@ -832,6 +845,25 @@ export class App {
     if (e.defaultPrevented) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target as HTMLElement | null;
+    // Esc stops a running take (ui-conventions §5.1), wherever the keyboard is, except where Esc has a meaning of
+    // its own: a field and the shell's menu (it closes it). The overview strip's Esc clears the chosen bars only
+    // while no take runs, so during one it stops the take there too.
+    if (e.key === 'Escape') {
+      if (!this.transport.running) return;
+      if (t?.closest?.('input, select, textarea, [contenteditable], [role="menu"]')) return;
+      e.preventDefault();
+      this.stop();
+      return;
+    }
+    // On the transport buttons Space is play / stop, as everywhere else (ui-conventions §5.4), not their own press.
+    if (e.code === 'Space' && t?.closest?.('.tbtn')) {
+      e.preventDefault();
+      // A held Space would start and stop takes over and over.
+      if (e.repeat) return;
+      if (this.transport.running) this.stop();
+      else this.play();
+      return;
+    }
     // Space and Enter keep their own meaning on controls (they press the focused button, tick the box), as in Timing.
     // The shell's tool menu keeps its keys too: its current item is a span, not a link.
     if (t?.closest?.('input, select, textarea, button, summary, a, label, [contenteditable], [role="menu"]')) return;
@@ -839,6 +871,7 @@ export class App {
     if (t instanceof Node && this.els.strip.contains(t) && (e.key === 'Home' || e.key === 'End' || e.key.startsWith('Arrow'))) return;
     if (e.code === 'Space') {
       e.preventDefault();
+      if (e.repeat) return;
       if (this.transport.running) this.stop();
       else this.play();
     } else if (e.key === 'Enter') {
@@ -892,10 +925,62 @@ export class App {
     }
     this.view = v;
     this.say = null;
+    // Left through the page (Practise, a take, a file): the hash that opened Progress no longer says what shows.
+    if (was === 'progress' && location.hash === PROGRESS_HASH) history.replaceState(history.state, '', location.pathname + location.search);
     this.renderPanel();
     this.render();
     // The control that had the keyboard went with the panel: give it to the panel's own button, not the page.
     if (v === 'play' && was !== 'play' && (panelFocus || document.activeElement === document.body || document.activeElement === this.shell.main)) document.getElementById(PANEL_BUTTONS[was])?.focus();
+  }
+
+  /**
+   * The shell renders the view nav once and has no call to change the current link, so Practice marks it itself
+   * (renderNav). The links get ids so a closing panel can give the keyboard back to its link (PANEL_BUTTONS).
+   */
+  private navLinks() {
+    const link = (href: string) => this.shell.root.querySelector<HTMLAnchorElement>(`a[href="${href}"]`);
+    const practise = link(VIEWS[0].href);
+    const progress = link(VIEWS[1].href);
+    if (!practise || !progress) return;
+    practise.id = 'nav-practise';
+    progress.id = 'nav-progress';
+    this.nav = { practise, progress };
+    const go = (v: View) => (ev: MouseEvent) => {
+      // A link opened in a new tab or window goes there; this page stays as it is.
+      if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+      ev.preventDefault();
+      if (this.transport.running) return;
+      this.showView(v);
+    };
+    practise.addEventListener('click', go('play'));
+    progress.addEventListener('click', go('progress'));
+    // Typing or going back to the hash: the panel follows it, as a click would. Only a move to or from #progress
+    // counts: other hashes (the shell's skip link to #main) leave the view as it is.
+    window.addEventListener('hashchange', (ev) => {
+      const from = new URL(ev.oldURL).hash;
+      const to = new URL(ev.newURL).hash;
+      if (to !== PROGRESS_HASH && !(from === PROGRESS_HASH && to === '')) return;
+      // A take keeps the page as it is, so the URL goes back to what it shows.
+      if (this.transport.running) {
+        history.replaceState(history.state, '', ev.oldURL);
+        return;
+      }
+      if (to === PROGRESS_HASH) this.showView('progress');
+      else if (this.view === 'progress') this.showView('play');
+    });
+  }
+
+  /** Progress is current while its panel shows; every other panel is part of the Practise page. */
+  private renderNav() {
+    if (!this.nav) return;
+    const progress = this.view === 'progress';
+    for (const [a, on] of [[this.nav.practise, !progress], [this.nav.progress, progress]] as const) {
+      if (on) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    }
+    // A take keeps the page as it is: the panels' buttons are disabled meanwhile, and so is the Progress link.
+    if (this.transport.running) this.nav.progress.setAttribute('aria-disabled', 'true');
+    else this.nav.progress.removeAttribute('aria-disabled');
   }
 
   /** Rebuilt only when its content changes (not on every render), so a running storage view or replay stays put. */
@@ -1439,6 +1524,7 @@ export class App {
     // Controls are rebuilt: keep keyboard focus on the same control (Core spec §7).
     const focused = document.activeElement instanceof HTMLElement && document.activeElement.id ? document.activeElement.id : null;
     this.renderTop();
+    this.renderNav();
     this.renderNotice();
     this.renderStrip();
     this.renderPart();
@@ -1446,6 +1532,8 @@ export class App {
     this.renderTake();
     this.renderStatus();
     if (focused && document.activeElement?.id !== focused) document.getElementById(focused)?.focus();
+    // Stop is disabled once the take is over, however it ended: the keyboard stays in the transport, on Play.
+    if (focused === 'stop' && document.activeElement?.id !== 'stop') document.getElementById('play')?.focus();
     this.paint();
   }
 
@@ -1515,13 +1603,95 @@ export class App {
         : this.latencyMs === null
         ? h('span', { class: 'badge warn', id: 'calibration', title: 'No latency calibration for this setup yet: offsets include the delay of your audio output.' }, 'Not calibrated')
         : h('span', { class: 'badge', id: 'calibration' }, `calibrated: ${Math.round(this.latencyMs)} ms`);
-    const play = h(
-      'button',
-      { class: 'btn big primary', type: 'button', id: 'play', disabled: !running && !this.canPlay(), 'aria-keyshortcuts': 'Space', onclick: () => (running ? this.stop() : this.play()) },
-      running ? 'Stop' : 'Play',
+    const trainer = h(
+      'label',
+      { class: 'check', title: `After a pass scoring 90 or more the speed goes up ${TEMPO_STEP_PCT}% until 100%` },
+      h('input', {
+        type: 'checkbox',
+        id: 'trainer',
+        checked: this.trainer,
+        disabled: running || !this.loopOn,
+        onchange: (ev: Event) => {
+          this.trainer = (ev.target as HTMLInputElement).checked;
+          this.render();
+        },
+      }),
+      'Speed trainer',
     );
+    // ui-conventions §2.3's group order: transport · speed · practice aids · Practice's own · spacer · the rest.
     this.shell.toolbar!.replaceChildren(...nodes(
-      play,
+      ...this.transportGroup(),
+      h('span', { class: 'sep' }),
+      this.tempoField(),
+      h('span', { class: 'sep' }),
+      h(
+        'button',
+        {
+          class: 'btn',
+          type: 'button',
+          id: 'metronome',
+          'aria-pressed': String(this.metronome),
+          disabled: running,
+          'aria-keyshortcuts': 'K',
+          title: 'Metronome (K)',
+          onclick: () => {
+            this.metronome = !this.metronome;
+            this.render();
+          },
+        },
+        'Metronome',
+      ),
+      field(
+        'Count-in',
+        'count-in',
+        select(
+          [
+            ['0', 'None'],
+            ['1', '1 bar'],
+            ['2', '2 bars'],
+          ],
+          String(this.countIn),
+          (v) => (this.countIn = Number(v)),
+          { id: 'count-in', disabled: running },
+        ),
+      ),
+      h('span', { class: 'sep' }),
+      ...this.practiceGroup(),
+      h('span', { class: 'spacer' }),
+      h(
+        'button',
+        { class: 'btn', type: 'button', id: 'open-file', disabled: running, onclick: () => this.els.file.click() },
+        'Open file…',
+      ),
+      h(
+        'button',
+        {
+          class: 'btn',
+          type: 'button',
+          id: 'packs-btn',
+          'aria-pressed': String(this.view === 'packs'),
+          disabled: running,
+          title: 'Exercises that come with Practice: scales, arpeggios, melodies, basslines, drum grooves and fills, timing drills',
+          onclick: () => this.togglePacks(),
+        },
+        'Open pack…',
+      ),
+      this.viewButton('shelf', 'Shelf', 'MIDI files other tools put on the shared shelf, to open as a part'),
+      h('span', { class: 'sep' }),
+      calibrated,
+      h(
+        'button',
+        {
+          class: 'btn',
+          type: 'button',
+          id: 'calibrate',
+          'aria-pressed': String(this.view === 'calibrate'),
+          disabled: running || this.outputId !== BROWSER,
+          title: this.outputId === BROWSER ? 'Tap along with 16 clicks to measure the delay of your audio output' : 'Needed only with browser sound: MIDI gear plays what it receives without the browser’s audio delay',
+          onclick: () => this.showView(this.view === 'calibrate' ? 'play' : 'calibrate'),
+        },
+        'Calibrate',
+      ),
       h('span', { class: 'sep' }),
       field('Input', 'input', inputSel),
       connect,
@@ -1541,20 +1711,17 @@ export class App {
       clockWhy,
       h('span', { class: 'sep' }),
       field(
-        'Mode',
-        'mode',
+        'Strictness',
+        'strictness',
         select(
           [
-            ['notes', 'Notes and timing'],
-            ['timing', 'Groove'],
+            ['relaxed', 'Relaxed'],
+            ['normal', 'Normal'],
+            ['strict', 'Strict'],
           ],
-          this.mode,
-          (v) => {
-            this.mode = v as Mode;
-            this.last = null;
-            this.partChanged();
-          },
-          { id: 'mode', disabled: running },
+          this.strictness,
+          (v) => this.setStrictness(v as Strictness),
+          { id: 'strictness', disabled: running },
         ),
       ),
       this.grid
@@ -1576,93 +1743,114 @@ export class App {
             ),
           )
         : null,
-      field(
-        'Strictness',
-        'strictness',
-        select(
-          [
-            ['relaxed', 'Relaxed'],
-            ['normal', 'Normal'],
-            ['strict', 'Strict'],
-          ],
-          this.strictness,
-          (v) => this.setStrictness(v as Strictness),
-          { id: 'strictness', disabled: running },
-        ),
-      ),
-      h(
-        'label',
-        { class: 'check', 'aria-keyshortcuts': 'K', title: 'Metronome (K)' },
-        h('input', { type: 'checkbox', id: 'metronome', checked: this.metronome, disabled: running, onchange: (ev: Event) => (this.metronome = (ev.target as HTMLInputElement).checked) }),
-        'Metronome',
-      ),
-      field(
-        'Count-in',
-        'count-in',
-        select(
-          [
-            ['0', 'None'],
-            ['1', '1 bar'],
-            ['2', '2 bars'],
-          ],
-          String(this.countIn),
-          (v) => (this.countIn = Number(v)),
-          { id: 'count-in', disabled: running },
-        ),
-      ),
-      h('span', { class: 'sep' }),
-      this.tempoField(),
-      this.aidsFields(),
-      h('span', { class: 'sep' }),
-      h(
-        'button',
-        { class: 'btn', type: 'button', id: 'open-file', disabled: running, onclick: () => this.els.file.click() },
-        'Open file…',
-      ),
-      h(
-        'button',
-        {
-          class: 'btn',
-          type: 'button',
-          id: 'packs-btn',
-          'aria-pressed': String(this.view === 'packs'),
-          disabled: running,
-          title: 'Exercises that come with Practice: scales, arpeggios, melodies, basslines, drum grooves and fills, timing drills',
-          onclick: () => this.togglePacks(),
-        },
-        'Open pack…',
-      ),
-      h(
-        'button',
-        {
-          class: 'btn',
-          type: 'button',
-          id: 'view-toggle',
-          'aria-pressed': String(this.mainView === 'notation'),
-          'aria-keyshortcuts': 'V',
-          title: 'Show the part as notation instead of falling notes (V switches back and forth)',
-          onclick: () => this.setMainView(this.mainView === 'notation' ? 'falling' : 'notation'),
-        },
-        'Notation',
-      ),
-      this.viewButton('shelf', 'Shelf', 'MIDI files other tools put on the shared shelf, to open as a part'),
-      this.viewButton('progress', 'Progress', 'Score over takes for this piece, replay, export and import'),
-      h('span', { class: 'spacer' }),
-      calibrated,
-      h(
-        'button',
-        {
-          class: 'btn',
-          type: 'button',
-          id: 'calibrate',
-          'aria-pressed': String(this.view === 'calibrate'),
-          disabled: running || this.outputId !== BROWSER,
-          title: this.outputId === BROWSER ? 'Tap along with 16 clicks to measure the delay of your audio output' : 'Needed only with browser sound: MIDI gear plays what it receives without the browser’s audio delay',
-          onclick: () => this.showView(this.view === 'calibrate' ? 'play' : 'calibrate'),
-        },
-        'Calibrate',
-      ),
+      trainer,
     ));
+  }
+
+  /** Play, Stop and Loop as icon buttons (ui-conventions §3.4), then the looped bars as a readout. */
+  private transportGroup(): (HTMLElement | null)[] {
+    const running = this.transport.running;
+    const song = !!this.song;
+    const icon = (b: HTMLElement, svg: string) => {
+      b.innerHTML = svg;
+      return b;
+    };
+    const play = icon(
+      h('button', {
+        class: 'btn tbtn',
+        type: 'button',
+        id: 'play',
+        'aria-label': 'Play',
+        'aria-pressed': String(running),
+        disabled: !running && !this.canPlay(),
+        title: 'Play / stop (Space)',
+        'aria-keyshortcuts': 'Space',
+        onclick: () => (running ? this.stop() : this.play()),
+      }),
+      ICON.play,
+    );
+    const stop = icon(
+      h('button', {
+        class: 'btn tbtn',
+        type: 'button',
+        id: 'stop',
+        'aria-label': 'Stop',
+        disabled: !running,
+        title: 'Stop (Esc)',
+        'aria-keyshortcuts': 'Escape',
+        onclick: () => this.stop(),
+      }),
+      ICON.stop,
+    );
+    const loop = icon(
+      h('button', {
+        class: 'btn tbtn',
+        type: 'button',
+        id: 'loop',
+        'aria-label': 'Loop',
+        'aria-pressed': String(this.loopOn),
+        disabled: running || !song,
+        title: 'Loop (L): the bars chosen on the overview strip, all bars when none are chosen',
+        'aria-keyshortcuts': 'L',
+        onclick: () => this.setLoop(!this.loopOn),
+      }),
+      ICON.loop,
+    );
+    const range = song && this.loopOn ? h('span', { class: 'small num', id: 'loop-range' }, rangeText(this.loopRange())) : null;
+    return [play, stop, loop, range];
+  }
+
+  /** Practice's own controls: Mode, Wait (§8) and how the part is shown (§7). */
+  private practiceGroup(): (HTMLElement | null)[] {
+    const running = this.transport.running;
+    const song = !!this.song;
+    const timing = this.mode === 'timing';
+    const seg = (label: string, extra: Record<string, string>, ...buttons: HTMLElement[]) => h('div', { class: 'seg', role: 'group', 'aria-label': label, ...extra }, ...buttons);
+    const modeButton = (m: Mode, label: string) =>
+      h(
+        'button',
+        {
+          type: 'button',
+          id: `mode-${m}`,
+          'aria-pressed': String(this.mode === m),
+          disabled: running,
+          onclick: () => {
+            if (this.mode === m) return;
+            this.mode = m;
+            this.last = null;
+            this.partChanged();
+          },
+        },
+        label,
+      );
+    const viewButton = (v: MainView, label: string, title: string) =>
+      h('button', { type: 'button', id: `view-${v}`, 'aria-pressed': String(this.mainView === v), 'aria-keyshortcuts': 'V', title, onclick: () => this.setMainView(v) }, label);
+    const why = timing && song ? h('span', { class: 'small dim', id: 'wait-why' }, 'Wait needs Notes and timing: Groove mode judges only when you play.') : null;
+    return [
+      seg('Mode', {}, modeButton('notes', 'Notes and timing'), modeButton('timing', 'Groove')),
+      h(
+        'button',
+        {
+          class: 'btn',
+          type: 'button',
+          id: 'wait',
+          'aria-pressed': String(this.wait && !timing),
+          disabled: running || !song || timing,
+          'aria-describedby': why ? 'wait-why' : undefined,
+          'aria-keyshortcuts': 'W',
+          title: 'Wait (W): playback stops at each chord until you play it; scores notes only',
+          onclick: () => this.setWait(!this.wait),
+        },
+        'Wait',
+      ),
+      why,
+      seg(
+        'View',
+        {},
+        viewButton('falling', 'Falling notes', 'Show the part as falling notes (V switches back and forth)'),
+        viewButton('notation', 'Notation', 'Show the part as notation instead of falling notes (V switches back and forth)'),
+      ),
+    ];
   }
 
   /** A top-bar button that shows a panel in the main area in place of the falling notes; pressed again, it closes it. */
@@ -1704,33 +1892,6 @@ export class App {
     }
     if (this.grid) return speedBpm(this.tempoPct, 0, [{ at: 0, bpm: GRID_BPM }], [], FOUR_FOUR);
     return null;
-  }
-
-  /** Loop, speed trainer and wait mode (§8). */
-  private aidsFields(): HTMLElement {
-    const running = this.transport.running;
-    const song = !!this.song;
-    const timing = this.mode === 'timing';
-    const check = (id: string, label: string, checked: boolean, disabled: boolean, onchange: (v: boolean) => void, extra: Record<string, string> = {}) =>
-      h(
-        'label',
-        { class: 'check', ...extra },
-        h('input', { type: 'checkbox', id, checked, disabled, onchange: (ev: Event) => onchange((ev.target as HTMLInputElement).checked) }),
-        label,
-      );
-    const range = song && this.loopOn ? h('span', { class: 'small num', id: 'loop-range' }, rangeText(this.loopRange())) : null;
-    return h(
-      'div',
-      { class: 'aids' },
-      check('loop', 'Loop', this.loopOn, running || !song, (v) => this.setLoop(v), { 'aria-keyshortcuts': 'L', title: 'Loop (L): the bars chosen on the overview strip, all bars when none are chosen' }),
-      range,
-      check('trainer', 'Speed trainer', this.trainer, running || !this.loopOn, (v) => {
-        this.trainer = v;
-        this.render();
-      }, { title: `After a pass scoring 90 or more the speed goes up ${TEMPO_STEP_PCT}% until 100%` }),
-      check('wait', 'Wait', this.wait && !timing, running || !song || timing, (v) => this.setWait(v), { 'aria-keyshortcuts': 'W', title: 'Wait (W): playback stops at each chord until you play it; scores notes only' }),
-      timing && song ? h('span', { class: 'small dim', id: 'wait-why' }, 'Wait needs Notes and timing: Groove mode judges only when you play.') : null,
-    );
   }
 
   /** Audio output latency to subtract: only with the browser's sound; MIDI gear plays what it receives (§9.6). */

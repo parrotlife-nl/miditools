@@ -77,9 +77,9 @@ test('a take of scale-late through the simulated player gives the fixture’s sc
   await row.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(panel.locator('#take-score')).toHaveText('70');
 
-  // The look of the controls comes from the shared base CSS (@miditools/ui/base.css): the primary button is bold,
+  // The look of the controls comes from the shared base CSS (@miditools/ui/base.css): a transport button is 36px wide,
   // a pressed segment has the --line fill.
-  await expect(page.locator('#play')).toHaveCSS('font-weight', '600');
+  await expect(page.locator('#play')).toHaveCSS('width', '36px');
   const fill = await row.getByRole('button', { name: 'Play', exact: true }).evaluate((b) => {
     const probe = document.createElement('div');
     probe.style.background = 'var(--line)';
@@ -181,7 +181,7 @@ test('a keys part in Groove mode gets one groove strip row for the whole part; N
   await page.goto(URL);
   await open(page, 'chords-spread.mid');
   await expect(page.getByRole('group', { name: 'Keys' }).getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.locator('#mode').selectOption('timing');
+  await page.locator('#mode-timing').click();
   await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
   await useTake(page, 'chords-spread.take.mid');
   await page.locator('#main').click();
@@ -203,7 +203,7 @@ test('a keys part in Groove mode gets one groove strip row for the whole part; N
   expect(g!.zones[0]).toEqual(want.map((x) => x !== null));
 
   // Notes and timing: changing the mode drops the take, and a new take of the keys part has no strip.
-  await page.locator('#mode').selectOption('notes');
+  await page.locator('#mode-notes').click();
   await expect(panel.locator('#take-groove')).toHaveCount(0);
   await useTake(page, 'chords-spread.take.mid');
   await page.locator('#main').click();
@@ -227,13 +227,13 @@ test('a part of two keys tracks in Groove mode: one groove strip row named after
   await row('Lead').getByText('Mute', { exact: true }).click();
   await expect(row('Keys').getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(row('Bass').getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.locator('#mode').selectOption('timing');
+  await page.locator('#mode-timing').click();
   await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
   // The demo take plays both parts.
   await page.locator('#main').click();
   await page.keyboard.press('Space');
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
-  await expect(page.locator('#play')).toHaveText('Play', { timeout: 90_000 });
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false', { timeout: 90_000 });
   const panel = page.getByRole('complementary', { name: 'Take' });
   await expect(panel.locator('#take-groove-strip')).toBeVisible();
   // One row for the whole part, its tracks' names in file order joined with " + ".
@@ -253,7 +253,7 @@ test('unplugging the input mid-take stops it without judging', async ({ page }) 
     hook.unplugPlayer();
   });
   await expect(page.locator('#notice')).toContainText('Demo player (simulated) was unplugged during the take');
-  await expect(page.locator('#play')).toHaveText('Play');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
   // Not judged: the Take panel still has no take.
   const panel = page.getByRole('complementary', { name: 'Take' });
   await expect(panel.locator('#take-score')).toHaveCount(0);
@@ -273,12 +273,76 @@ test('Space and Enter on a focused control do that control’s action, not the t
   }
   await page.locator('#metronome').focus();
   await page.keyboard.press('Space');
-  await expect(page.locator('#metronome')).not.toBeChecked();
+  await expect(page.locator('#metronome')).toHaveAttribute('aria-pressed', 'false');
   expect(await running()).toBe(false);
   await page.locator('#metronome').focus();
   await page.keyboard.press('Space');
-  await expect(page.locator('#metronome')).toBeChecked();
+  await expect(page.locator('#metronome')).toHaveAttribute('aria-pressed', 'true');
   expect(await running()).toBe(false);
+  // On a transport button Space is play / stop (ui-conventions §5.4): on Loop it starts a take and leaves the loop off.
+  const started = () => page.evaluate(() => (window as unknown as { __practice: { started(): number } }).__practice.started());
+  await page.locator('#loop').focus();
+  await page.keyboard.press('Space');
+  expect(await started()).toBe(1);
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('the Progress link’s hash opens the page on Progress', async ({ page }) => {
+  await page.goto(`${URL}#progress`);
+  await expect(page.getByRole('link', { name: 'Progress', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('#panel')).toBeVisible();
+  await expect(page.locator('#panel h2').first()).toHaveText(/^Progress/);
+  // Back to Practise: the hash goes, so a reload opens Practise.
+  await page.getByRole('link', { name: 'Practise', exact: true }).click();
+  await expect(page.locator('#panel')).toBeHidden();
+  expect(new globalThis.URL(page.url()).hash).toBe('');
+});
+
+test('Progress follows #progress only: closed from inside it, the keyboard goes to its link; a hash typed during a take is undone; the skip link keeps it open', async ({ page }) => {
+  await page.goto(URL);
+  await open(page, 'scale-late.mid');
+  const progress = page.getByRole('link', { name: 'Progress', exact: true });
+  await progress.click();
+  await expect(page.locator('#export-progress')).toBeVisible();
+  // Space with the keyboard in the panel starts a take, which shows the falling notes: the keyboard goes to the link.
+  const closed = await page.evaluate(() => {
+    document.getElementById('export-progress')!.focus();
+    const key = (k: string, code: string) => document.getElementById('main')!.dispatchEvent(new KeyboardEvent('keydown', { key: k, code, bubbles: true }));
+    key(' ', 'Space');
+    const r = { panelHidden: document.getElementById('panel')!.hidden, focus: document.activeElement?.id };
+    key('Escape', 'Escape');
+    return r;
+  });
+  expect(closed).toEqual({ panelHidden: true, focus: 'nav-progress' });
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
+
+  // A loop runs until stopped: #progress typed during it is undone, and the page stays on Practise.
+  await page.locator('#main').click();
+  await page.keyboard.press('l');
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'true');
+  const typed = await page.evaluate(async () => {
+    const hook = (window as unknown as { __practice: { running(): boolean } }).__practice;
+    const key = (k: string, code: string) => document.getElementById('main')!.dispatchEvent(new KeyboardEvent('keydown', { key: k, code, bubbles: true }));
+    key(' ', 'Space');
+    location.hash = '#progress';
+    await new Promise((r) => window.addEventListener('hashchange', r, { once: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    const r = { running: hook.running(), hash: location.hash, panelHidden: document.getElementById('panel')!.hidden };
+    key('Escape', 'Escape');
+    return r;
+  });
+  expect(typed).toEqual({ running: true, hash: '', panelHidden: true });
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
+
+  // The shell's skip link goes to #main: Progress stays open and current.
+  await progress.click();
+  await expect(page.locator('#panel')).toBeVisible();
+  await page.getByRole('link', { name: 'Skip to Practice' }).focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#main');
+  await expect(page.locator('#panel')).toBeVisible();
+  await expect(progress).toHaveAttribute('aria-current', 'page');
 });
 
 test('keyboard focus stays on the control being changed', async ({ page }) => {
@@ -340,16 +404,16 @@ test('a two-bar loop of loop-speed-trainer with the speed trainer: each pass jud
   await page.mouse.down();
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 5 });
   await page.mouse.up();
-  await expect(page.locator('#loop')).toBeChecked();
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#loop-range')).toHaveText('bars 1–2');
   await expect(page.locator('.ov-bar[data-loop]')).toHaveCount(2);
   // L toggles the loop; the range stays.
   await page.locator('#main').click();
   await page.keyboard.press('l');
-  await expect(page.locator('#loop')).not.toBeChecked();
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#trainer')).toBeDisabled();
   await page.keyboard.press('l');
-  await expect(page.locator('#loop')).toBeChecked();
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#trainer').check();
   await page.locator('#tempo').fill('80');
   await page.locator('#tempo').press('Tab');
@@ -378,7 +442,7 @@ test('a two-bar loop of loop-speed-trainer with the speed trainer: each pass jud
   await expect(panel.locator('#take-silent')).toHaveText(/^Nothing played in pass ([5-9]|[1-9]\d+)\.$/);
   await expect(panel.locator('#take-head')).toHaveText('Pass 4');
   await page.keyboard.press('Space');
-  await expect(page.locator('#play')).toHaveText('Play');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
   expect(await hook(page, (h) => h.passes().length)).toBe(4);
   await expect(rows).toHaveCount(4);
   // After the loop the panel keeps the last pass played, at its tempo; the strip keeps its colours.
@@ -398,7 +462,7 @@ test('the demo player in a loop with the speed trainer: the passes after a tempo
   // No take file: the simulated player plays the demo.
   await page.locator('#main').click();
   await page.keyboard.press('l');
-  await expect(page.locator('#loop')).toBeChecked();
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#loop-range')).toHaveText('bars 1–2');
   await page.locator('#trainer').check();
   await page.locator('#tempo').fill('80');
@@ -427,17 +491,17 @@ test('a view update that throws during a loop: a notice, the passes go on, and t
   await open(page, 'loop-speed-trainer.mid');
   await page.locator('#main').click();
   await page.keyboard.press('l');
-  await expect(page.locator('#loop')).toBeChecked();
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'true');
   await page.evaluate(() => (window as unknown as { __practice: { failNextViewUpdate(): void } }).__practice.failNextViewUpdate());
   await page.keyboard.press('Space');
   // The first pass decision's view update throws; the loop plays on and later passes are judged.
   await expect.poll(() => hook(page, (h) => h.passes().length), { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
   await expect(page.locator('#notice')).toContainText('The page could not be updated during the take');
   await page.keyboard.press('Space');
-  await expect(page.locator('#play')).toHaveText('Play');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
   // The next take starts without it.
   await page.keyboard.press('Space');
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#notice')).not.toContainText('The page could not be updated during the take');
   await page.keyboard.press('Space');
 });
@@ -460,7 +524,7 @@ test('the strip chooses bars with the keyboard, and Loop these bars loops a wors
   await expect(page.locator('#overview')).toHaveAttribute('aria-label', /Chosen, not looping: bars 1–2\./);
   await page.keyboard.press('l');
   await page.keyboard.press('Escape');
-  await expect(page.locator('#loop')).not.toBeChecked();
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'false');
 
   await useTake(page, 'scale-late.take.mid');
   await page.locator('#main').click();
@@ -468,12 +532,12 @@ test('the strip chooses bars with the keyboard, and Loop these bars loops a wors
   const panel = page.getByRole('complementary', { name: 'Take' });
   await expect(panel.locator('#take-worst li')).toHaveCount(2);
   await panel.getByRole('button', { name: 'Loop bar 2' }).click();
-  await expect(page.locator('#loop')).toBeChecked();
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#loop-range')).toHaveText('bar 2');
   await expect.poll(() => hook(page, (h) => h.running())).toBe(true);
   await page.locator('#main').click();
   await page.keyboard.press('Space');
-  await expect(page.locator('#play')).toHaveText('Play');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('a wait-mode take of wait-mode scores notes only, as expected.json', async ({ page }) => {
@@ -483,28 +547,31 @@ test('a wait-mode take of wait-mode scores notes only, as expected.json', async 
   await page.goto(URL);
   await open(page, 'wait-mode.mid');
   // Wait mode is for Notes and timing only: in Groove mode it is off, with the reason.
-  await page.getByLabel('Mode').selectOption('timing');
-  await expect(page.locator('#mode option:checked')).toHaveText('Groove');
+  await page.locator('#mode-timing').click();
+  await expect(page.locator('#mode-timing')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#wait')).toBeDisabled();
   await expect(page.locator('#wait-why')).toHaveText('Wait needs Notes and timing: Groove mode judges only when you play.');
-  await page.getByLabel('Mode').selectOption('notes');
-  await expect(page.locator('#mode option:checked')).toHaveText('Notes and timing');
+  await page.locator('#mode-notes').click();
+  await expect(page.locator('#mode-notes')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#mode-timing')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#wait-why')).toBeHidden();
   // With backing on a MIDI output, the Clock box says as text why it is off in wait mode.
   await page.evaluate(() => (window as unknown as { __practice: { addOutput(): void } }).__practice.addOutput());
   await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Demo receiver (simulated)' });
   await expect(page.locator('#send-clock')).toBeEnabled();
-  await page.locator('#wait').check();
+  await page.locator('#wait').click();
+  await expect(page.locator('#wait')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#send-clock')).toBeDisabled();
   await expect(page.locator('#clock-why')).toHaveText('No clock in wait mode: playback waits for you.');
   await expect(page.locator('#send-clock')).toHaveAttribute('aria-describedby', 'clock-why');
-  await page.locator('#wait').uncheck();
+  await page.locator('#wait').click();
+  await expect(page.locator('#wait')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#clock-why')).toHaveCount(0);
   await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Browser sound' });
   await useTake(page, 'wait-mode.take.mid');
   await page.locator('#main').click();
   await page.keyboard.press('w');
-  await expect(page.locator('#wait')).toBeChecked();
+  await expect(page.locator('#wait')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Space');
   const panel = page.getByRole('complementary', { name: 'Take' });
   await expect(panel.locator('#take-score')).toHaveText(String(Math.round(want.score.value)));
@@ -555,34 +622,34 @@ test('K turns the metronome on and off when no take runs; the keys say so in the
   await open(page, 'scale-late.mid');
   const metronome = page.locator('#metronome');
   await expect(page.getByTitle('Metronome (K)')).toHaveAttribute('aria-keyshortcuts', 'K');
-  await expect(page.locator('label.check').filter({ has: page.locator('#loop') })).toHaveAttribute('title', /^Loop \(L\)/);
-  await expect(page.locator('label.check').filter({ has: page.locator('#wait') })).toHaveAttribute('title', /^Wait \(W\)/);
-  await expect(metronome).toBeChecked();
+  await expect(page.locator('#loop')).toHaveAttribute('title', /^Loop \(L\): /);
+  await expect(page.locator('#wait')).toHaveAttribute('title', /^Wait \(W\): /);
+  await expect(metronome).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#main').click();
   await page.keyboard.press('k');
-  await expect(metronome).not.toBeChecked();
+  await expect(metronome).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('K');
-  await expect(metronome).toBeChecked();
+  await expect(metronome).toHaveAttribute('aria-pressed', 'true');
   // In the tempo field single keys are typing, not shortcuts.
   await page.locator('#tempo').focus();
   for (const key of ['k', 'l', 'Home']) await page.keyboard.press(key);
-  await expect(metronome).toBeChecked();
-  await expect(page.locator('#loop')).not.toBeChecked();
+  await expect(metronome).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'false');
   // With Ctrl held K is not the metronome.
   await page.locator('#main').click();
   await page.keyboard.press('Control+k');
-  await expect(metronome).toBeChecked();
+  await expect(metronome).toHaveAttribute('aria-pressed', 'true');
   // During a take (a loop, so it runs until stopped) the metronome is locked, and K leaves it.
   await page.keyboard.press('l');
   await page.keyboard.press('Space');
   await expect.poll(() => hook(page, (h) => h.running())).toBe(true);
   await expect(metronome).toBeDisabled();
   await page.keyboard.press('k');
-  await expect(metronome).toBeChecked();
+  await expect(metronome).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Space');
-  await expect(page.locator('#play')).toHaveText('Play');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('k');
-  await expect(metronome).not.toBeChecked();
+  await expect(metronome).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('Home takes the falling notes back to where the next take starts; on the strip it is the strip’s own', async ({ page }) => {
@@ -613,11 +680,11 @@ test('Home takes the falling notes back to where the next take starts; on the st
   expect(await hook(page, (h) => h.running())).toBe(true);
   expect(await hook(page, (h) => h.started())).toBe(started);
   await page.keyboard.press('Space');
-  await expect(page.locator('#play')).toHaveText('Play');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
   expect(await restAt()).toBe(1920);
   // Loop off: the next take starts at bar 1, but the views still show where the last one started until Home.
   await page.keyboard.press('l');
-  await expect(page.locator('#loop')).not.toBeChecked();
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'false');
   expect(await restAt()).toBe(1920);
   await page.keyboard.press('Home');
   expect(await restAt()).toBe(0);
@@ -667,7 +734,7 @@ test('Home after a loop keeps its passes through a strictness change', async ({ 
   await page.keyboard.press('Space');
   await expect.poll(() => hook(page, (h) => h.passes().length), { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
   await page.keyboard.press('Space');
-  await expect(page.locator('#play')).toHaveText('Play');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
   const passes = (await hook(page, (h) => h.passes())).length;
   await expect(page.locator('#take-passes')).toBeVisible();
   // Loop off: the next take starts at bar 1, the loop started at bar 2.
@@ -692,8 +759,8 @@ test('W after Home: Wait turns the loop off, so the views go back to where the l
   await page.keyboard.press('Home');
   expect(await hook(page, (h) => h.restAt())).toBe(1920);
   await page.keyboard.press('w');
-  await expect(page.locator('#wait')).toBeChecked();
-  await expect(page.locator('#loop')).not.toBeChecked();
+  await expect(page.locator('#wait')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'false');
   // No take yet: the next one, in wait mode, starts at bar 1.
   expect(await hook(page, (h) => h.restAt())).toBe(0);
 });
@@ -720,9 +787,9 @@ test('Practice sits in the shared shell: tool switcher, ] for the Take panel, st
   await expect(status).toContainText('K metronome');
   await expect(status).not.toContainText('Space play');
   // Groove mode plays against the grid without a file, so Space plays there.
-  await page.getByLabel('Mode').selectOption('timing');
+  await page.locator('#mode-timing').click();
   await expect(status).toContainText('Space play');
-  await page.getByLabel('Mode').selectOption('notes');
+  await page.locator('#mode-notes').click();
   await expect(status).not.toContainText('Space play');
   const panel = page.getByRole('complementary', { name: 'Take' });
   await expect(panel).toContainText('No take yet. Press Play: each take’s score, timing and worst bars show here.');
@@ -749,8 +816,8 @@ test('Practice sits in the shared shell: tool switcher, ] for the Take panel, st
   await page.keyboard.press('l');
   await page.keyboard.press('Space');
   expect(await page.evaluate(() => (window as unknown as { __practice: { started(): number } }).__practice.started())).toBe(0);
-  await expect(page.locator('#play')).toHaveText('Play');
-  await expect(page.locator('#loop')).not.toBeChecked();
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   // While a take runs the hints are its own: read in the same task that starts it, so it surely still runs.
@@ -766,7 +833,107 @@ test('Practice sits in the shared shell: tool switcher, ] for the Take panel, st
   expect(running.status).toContain('Space stop');
   expect(running.status).toContain('Enter restart');
   expect(running.status).not.toContain('Space play');
-  await expect(page.locator('#play')).toHaveText('Play');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
+
+  // The tool bar in ui-conventions §2.3's group order: the transport (Play, Stop, Loop) first, then Speed, the
+  // practice aids, Practice's own controls, and after the spacer the rest. Each child by its id, else its aria-label,
+  // else the id of the control inside it, else its class.
+  const bar = await page.evaluate(() =>
+    [...document.getElementById('play')!.parentElement!.children].map((el) => el.id || el.getAttribute('aria-label') || el.querySelector('[id]')?.id || el.className),
+  );
+  expect(bar).toEqual([
+    'play', 'stop', 'loop', 'sep',
+    'tempo', 'sep',
+    'metronome', 'count-in', 'sep',
+    'Mode', 'wait', 'View',
+    'spacer',
+    'open-file', 'packs-btn', 'shelf-btn', 'sep', 'calibration', 'calibrate', 'sep', 'input', 'connect', 'output', 'send-clock', 'sep', 'strictness', 'trainer',
+  ]);
+  await expect(page.locator('#play')).toHaveAttribute('aria-label', 'Play');
+  await expect(page.locator('#stop')).toHaveAttribute('aria-label', 'Stop');
+  await expect(page.locator('#loop')).toHaveAttribute('aria-label', 'Loop');
+  await expect(page.locator('#play')).toHaveAttribute('title', 'Play / stop (Space)');
+  await expect(page.locator('#stop')).toHaveAttribute('title', 'Stop (Esc)');
+  await expect(page.locator('#stop')).toBeDisabled();
+  await expect(page.getByRole('group', { name: 'Mode' }).getByRole('button')).toHaveText(['Notes and timing', 'Groove']);
+  await expect(page.getByRole('group', { name: 'View' }).getByRole('button')).toHaveText(['Falling notes', 'Notation']);
+
+  // Stop, and Esc on the page, on a focused button and on the overview strip, each stop a running take (§5.1: the
+  // strip's Esc clears its bars only while no take runs). Space or Esc on a focused Stop stops the take and leaves the
+  // keyboard on Play. A held Space (a repeat) starts nothing. Started and stopped in one task, so the take surely runs.
+  const stops = await page.evaluate(() => {
+    const hook = (window as unknown as { __practice: { running(): boolean; started(): number } }).__practice;
+    const key = (el: Element, k: string, code: string, repeat = false) => el.dispatchEvent(new KeyboardEvent('keydown', { key: k, code, repeat, bubbles: true }));
+    const main = document.getElementById('main')!;
+    const stop = () => document.getElementById('stop') as HTMLButtonElement;
+    const before = hook.started();
+    const out: Record<string, boolean | string | undefined> = {};
+    key(main, ' ', 'Space');
+    out.started = hook.running();
+    out.stopEnabled = !stop().disabled;
+    out.playPressed = document.getElementById('play')!.getAttribute('aria-pressed') === 'true';
+    stop().click();
+    out.afterStop = hook.running();
+    out.stopDisabled = stop().disabled;
+    key(main, ' ', 'Space');
+    key(document.getElementById('overview')!, 'Escape', 'Escape');
+    out.afterStripEsc = hook.running();
+    key(main, ' ', 'Space');
+    key(main, 'Escape', 'Escape');
+    out.afterEsc = hook.running();
+    key(main, ' ', 'Space');
+    key(document.getElementById('play')!, 'Escape', 'Escape');
+    out.afterButtonEsc = hook.running();
+    key(main, ' ', 'Space');
+    stop().focus();
+    key(stop(), ' ', 'Space');
+    out.afterStopSpace = hook.running();
+    out.focusAfterStopSpace = document.activeElement?.id;
+    key(main, ' ', 'Space');
+    stop().focus();
+    key(stop(), 'Escape', 'Escape');
+    out.afterStopEsc = hook.running();
+    out.focusAfterStopEsc = document.activeElement?.id;
+    const held = hook.started();
+    key(main, ' ', 'Space', true);
+    out.heldStarts = hook.started() !== held;
+    return { ...out, takes: hook.started() - before };
+  });
+  expect(stops).toEqual({
+    started: true, stopEnabled: true, playPressed: true, afterStop: false, stopDisabled: true, afterStripEsc: false, afterEsc: false, afterButtonEsc: false,
+    afterStopSpace: false, focusAfterStopSpace: 'play', afterStopEsc: false, focusAfterStopEsc: 'play', heldStarts: false, takes: 6,
+  });
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
+
+  // The app bar's view nav: Practise is current; Progress shows the Progress panel and becomes current, Practise
+  // goes back. During a take Progress is disabled and a click on it leaves the page as it is.
+  const practise = page.getByRole('link', { name: 'Practise', exact: true });
+  const progress = page.getByRole('link', { name: 'Progress', exact: true });
+  await expect(practise).toHaveAttribute('aria-current', 'page');
+  await expect(progress).not.toHaveAttribute('aria-current');
+  await progress.click();
+  await expect(progress).toHaveAttribute('aria-current', 'page');
+  await expect(practise).not.toHaveAttribute('aria-current');
+  await expect(page.locator('#panel')).toBeVisible();
+  await expect(page.locator('#panel h2').first()).toHaveText(/^Progress/);
+  await practise.click();
+  await expect(practise).toHaveAttribute('aria-current', 'page');
+  await expect(progress).not.toHaveAttribute('aria-current');
+  await expect(page.locator('#panel')).toBeHidden();
+  const duringTake = await page.evaluate(() => {
+    const hook = (window as unknown as { __practice: { running(): boolean } }).__practice;
+    const key = (k: string, code: string) => document.getElementById('main')!.dispatchEvent(new KeyboardEvent('keydown', { key: k, code, bubbles: true }));
+    key(' ', 'Space');
+    const link = document.getElementById('nav-progress')!;
+    const r = { running: hook.running(), disabled: link.getAttribute('aria-disabled') };
+    link.click();
+    const after = { panelHidden: document.getElementById('panel')!.hidden, current: link.getAttribute('aria-current'), hash: location.hash };
+    key('Escape', 'Escape');
+    return { ...r, ...after };
+  });
+  expect(duringTake).toEqual({ running: true, disabled: 'true', panelHidden: true, current: null, hash: '' });
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
+  await expect(progress).not.toHaveAttribute('aria-disabled');
   await useTake(page, 'scale-late.take.mid');
   await page.locator('#main').click();
   await page.keyboard.press('Space');
