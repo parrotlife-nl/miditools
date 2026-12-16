@@ -594,7 +594,7 @@ test('the shared app shell: views, the Filters and Sections panel, and the statu
   // The repository's release version (package.json), the profile data version.
   await expect(status).toContainText('Profile data 0.2.0');
   expect(await pressKey(page, '/')).toBe('search');
-  await page.locator('body').focus();
+  await page.getByLabel('Search').blur();
   // The list has one key of its own (/), so the hints are `? keys` alone (ui-conventions §2.6).
   const hints = page.locator('#status .mt-shell-key');
   await expect(hints).toHaveText(['? keys']);
