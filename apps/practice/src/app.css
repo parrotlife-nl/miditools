@@ -11,18 +11,11 @@ p { margin: 0 0 var(--s2); }
 :where(input, select, button:not(.btn, .seg > button)) { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
 
-#app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto minmax(0, 1fr); height: 100vh; }
-#app.with-take { grid-template-columns: minmax(0, 1fr) 320px; }
-#app > :not(#main):not(#take) { grid-column: 1 / -1; }
-/* The last row takes the free height whichever bars above it are hidden; auto-placement would put a hidden bar's row
-   in the main area's place and leave main at its minimum height. */
-#main, #take { grid-row: 5; }
+/* The shell's main area: the strip and the part bar on top, the stage taking the rest of the height. */
+#main { display: flex; flex-direction: column; }
+#main > #overview, #main > #partbar { flex: none; }
 
-/* top bar */
-.top { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); background: var(--frame-1); border-bottom: 1px solid var(--line); min-height: 52px; flex-wrap: wrap; }
-.brand { color: var(--text-dim); text-decoration: none; font-size: var(--fs-label); }
-.brand:hover { color: var(--text); }
-.tool { font-size: var(--fs-title); font-weight: 600; margin: 0; }
+/* tool bar */
 .field { display: flex; align-items: center; gap: var(--s2); }
 .field label { font-size: var(--fs-label); color: var(--text-dim); }
 .check { display: flex; align-items: center; gap: var(--s1); font-size: var(--fs-label); color: var(--text-dim); }
@@ -32,7 +25,8 @@ select:disabled, input:disabled { opacity: 0.5; }
 input[type='checkbox'], input[type='radio'] { accent-color: var(--text-dim); margin: 0; }
 
 /* designed states */
-#notice { display: grid; gap: var(--s1); padding: var(--s2) var(--s3); background: var(--frame-1); border-bottom: 1px solid var(--line); }
+/* Practice can have several notes at once (a problem and the MIDI state): the slot grows to show each in full. */
+#notice:not(:empty) { display: grid; gap: var(--s1); height: auto; padding: var(--s2) var(--s3); }
 .note { border-left: 2px solid var(--line); padding-left: var(--s2); }
 .note.warn { border-left-color: var(--accent); }
 
@@ -51,8 +45,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--text-dim); mar
 .prow { display: flex; align-items: center; gap: var(--s2); }
 .pname { font-weight: 600; }
 
-/* main view */
-#main { position: relative; overflow: hidden; min-height: 200px; }
+/* the stage: falling notes or notation */
+/* Several notices and a wrapped tool bar never squeeze it away: the main area scrolls instead. */
+#stage { position: relative; overflow: hidden; flex: 1; min-height: 200px; }
 #falling { display: block; position: absolute; inset: 0; }
 #view-state { position: absolute; left: 50%; top: 35%; transform: translate(-50%, -50%); max-width: 460px; padding: var(--s4) var(--s5); background: var(--frame-1); border: 1px solid var(--line); }
 .look { position: absolute; right: var(--s3); top: var(--s2); display: flex; align-items: center; gap: var(--s2); background: var(--frame-1); padding: var(--s1) var(--s2); border: 1px solid var(--line); border-radius: var(--r); }
@@ -111,7 +106,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--text-dim); mar
 .lg-nt-tick { border-right: 2px solid var(--nt-close); border-top: 2px solid var(--nt-close); width: 6px; height: 8px; }
 
 /* take panel */
-#take { background: var(--frame-1); border-left: 1px solid var(--line); overflow-y: auto; padding: var(--s4); }
+#take-body { padding: var(--s4); }
+/* The take's own heading (Pass 3, Take in wait mode): a title, not a label. */
+#take-head { font-size: var(--fs-title); font-weight: 600; text-transform: none; letter-spacing: normal; color: var(--text); margin: 0 0 var(--s2); }
 .score { display: flex; align-items: baseline; gap: var(--s3); }
 .readout { font-size: var(--fs-readout); font-weight: 600; line-height: 1.1; }
 .kv { display: grid; grid-template-columns: 80px 1fr; gap: var(--s2) var(--s3); margin: var(--s3) 0; }
