@@ -29,7 +29,7 @@ import {
   type SetupFloor,
   type TimerClock,
 } from '@miditools/core';
-import { h, select } from '@miditools/ui';
+import { h, mountStorageView, select, type StorageView } from '@miditools/ui';
 import { plannedDuration, RUNNERS } from './runners/index';
 import type { Progress, RunHandle } from './runners/api';
 import { createSimulatedRig, SIMULATED_PORT_NAMES, type SimulatedRig } from './sim/rig';
@@ -41,7 +41,7 @@ import { Chart } from './ui/chart';
 import { clockTime, count, durationText, floorBadge, floorText, ms, testInfo, TESTS, VERDICT_WORDS } from './ui/format';
 import { canCompare, compareView, LETTERS, runLabels } from './ui/compare';
 import { reportCard } from './ui/report';
-import { compareProblem, runsView, type RunEntry, type StorageInfo } from './ui/runs';
+import { compareProblem, runsView, type RunEntry } from './ui/runs';
 import { DEVICE_HINTS, DEVICE_HINTS_NOTE, HIDDEN_STATE, PORT_STATES, RUN_STATES, type PortProblem, type StateMessage } from './ui/states';
 import { wiringDiagram } from './ui/wiring';
 import { DeviceHints, type DeviceHint } from './hints';
@@ -151,7 +151,9 @@ export class App {
   private picked = new Set<string>();
   private confirming: string | null = null;
   private olderThanDays = 30;
-  private storageInfo: StorageInfo = {};
+  /** The shared storage view (space used, delete all runs), mounted once so its inline confirmation survives redraws. */
+  private storageEl = h('div', { class: 'storage-shared' });
+  private storageView: StorageView | null = null;
   /** Counts local changes to the current setup, so a reload that read the list before one can tell it is stale. */
   private setupEdits = 0;
   /** Setup saves of this page still on their way to storage. */
@@ -647,26 +649,28 @@ export class App {
     this.entries = out;
   }
 
-  private async measureStorage(): Promise<void> {
-    const info: StorageInfo = {};
-    try {
-      const est = await navigator.storage?.estimate?.();
-      if (est) {
-        info.usage = est.usage;
-        info.quota = est.quota;
-      }
-    } catch {
-      // Not reported in this browser; the view says so.
-    }
-    if (!this.storageOff) {
-      try {
-        info.records = await store.recordBytes();
-      } catch {
-        info.records = undefined;
-      }
-    }
-    this.storageInfo = info;
-    if (this.view === 'runs') this.keepFocus(() => this.renderPanel());
+  /** The shared storage view, or null while nothing is saved here (its own line says so then). */
+  private sharedStorage(): HTMLElement | null {
+    if (this.storageOff) return null;
+    this.storageView ??= mountStorageView(this.storageEl, { ns: 'timing', onDeleted: () => void this.allRunsDeleted() });
+    return this.storageEl;
+  }
+
+  private measureStorage(): void {
+    void this.storageView?.refresh();
+  }
+
+  /** After the storage view deleted every Timing run: nothing shown may point at one any more. */
+  private async allRunsDeleted(): Promise<void> {
+    this.runIndex = [];
+    this.runCache.clear();
+    this.picked.clear();
+    this.shown = null;
+    this.compared = [];
+    this.confirming = null;
+    this.message = 'Deleted your Timing runs';
+    await this.loadEntries();
+    this.render();
   }
 
   /** Opens the run list, optionally filtered and with runs picked (Compare on a report card). */
@@ -683,7 +687,7 @@ export class App {
     this.renderTop();
     this.renderPanel();
     document.getElementById('runs-scope')?.focus();
-    void this.measureStorage();
+    this.measureStorage();
   }
 
   async compareRuns(ids: readonly string[]): Promise<void> {
@@ -736,7 +740,7 @@ export class App {
     this.message = `Deleted ${ids.length} run${ids.length === 1 ? '' : 's'}`;
     await this.loadEntries();
     this.render();
-    void this.measureStorage();
+    this.measureStorage();
   }
 
   private renderRuns(): HTMLElement {
@@ -748,8 +752,7 @@ export class App {
       selected: this.picked,
       confirming: this.confirming,
       olderThanDays: this.olderThanDays,
-      storage: this.storageInfo,
-      storageOff: this.storageOff,
+      storage: this.sharedStorage(),
     };
     const rerender = () => this.keepFocus(() => this.renderPanel());
     return runsView(state, {

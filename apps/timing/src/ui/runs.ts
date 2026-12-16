@@ -15,14 +15,6 @@ export interface RunEntry {
   setup: Setup;
 }
 
-export interface StorageInfo {
-  /** Bytes of Timing's records. */
-  records?: number;
-  /** navigator.storage.estimate(), where available: the whole site. */
-  usage?: number;
-  quota?: number;
-}
-
 export interface RunsState {
   entries: RunEntry[];
   scope: 'setup' | 'all';
@@ -32,8 +24,8 @@ export interface RunsState {
   /** A run id, or 'old', waiting for the second click. */
   confirming: string | null;
   olderThanDays: number;
-  storage: StorageInfo;
-  storageOff: boolean;
+  /** The shared storage view (space used, delete all), or null while nothing is saved in this browser. */
+  storage: HTMLElement | null;
 }
 
 export interface RunsActions {
@@ -47,13 +39,6 @@ export interface RunsActions {
   confirmDelete(id: string): void;
   cancelDelete(): void;
   setOlderThan(days: number): void;
-}
-
-export function bytesText(n: number): string {
-  if (n < 1024) return `${n} bytes`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} kB`;
-  if (n < 1024 ** 3) return `${(n / 1024 / 1024).toFixed(1)} MB`;
-  return `${(n / 1024 ** 3).toFixed(1)} GB`;
 }
 
 export function visibleEntries(s: RunsState): RunEntry[] {
@@ -137,24 +122,10 @@ export function runsView(s: RunsState, a: RunsActions): HTMLElement {
     : h('p', { class: 'dim' }, s.entries.length ? 'No runs match.' : 'No runs yet. Runs appear here after they finish.');
 
   const old = oldEntries(s);
-  const st = s.storage;
   const storage = h(
     'section',
     { class: 'storage', 'aria-label': 'Storage' },
-    h('h3', {}, 'Storage'),
-    s.storageOff
-      ? h('p', {}, 'Nothing is saved in this browser right now (see the notice above); runs stay until you close the tab.')
-      : h(
-          'dl',
-          { class: 'meta storage-nums' },
-          h('div', {}, h('dt', {}, 'Timing’s runs'), h('dd', { class: 'num', id: 'storage-records' }, st.records === undefined ? 'measuring…' : `${bytesText(st.records)} in ${s.entries.length} run${s.entries.length === 1 ? '' : 's'}`)),
-          h(
-            'div',
-            {},
-            h('dt', {}, 'This site in total'),
-            h('dd', { class: 'num' }, st.usage === undefined ? 'not reported by this browser' : `${bytesText(st.usage)}${st.quota ? ` of ${bytesText(st.quota)} available` : ''}`),
-          ),
-        ),
+    s.storage ?? h('p', {}, 'Nothing is saved in this browser right now (see the notice above); runs stay until you close the tab.'),
     h(
       'div',
       { class: 'startrow' },

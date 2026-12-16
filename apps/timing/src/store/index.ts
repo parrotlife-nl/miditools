@@ -6,7 +6,7 @@
  * Keys: 'runs:<setupId>' (a short index of the runs of a setup, enough for "last verdict"), 'run:<runId>' (the full
  * run with its raw samples).
  */
-import { storeDelete, storeGet, storeKeys, storePut, type StorageNamespace, type Verdict } from '@miditools/core';
+import { storeDelete, storeGet, storePut, type StorageNamespace, type Verdict } from '@miditools/core';
 import type { Run, TestId } from '../types';
 
 const NS: StorageNamespace = 'timing';
@@ -90,12 +90,6 @@ export async function deleteRuns(setupId: string, ids: readonly string[]): Promi
 export const hasRun = async (id: string): Promise<boolean> => (await storeGet(NS, `run:${id}`)) !== undefined;
 
 /** Size of every record Timing keeps, in bytes (stored as JSON text): run indexes and runs. */
-export async function recordBytes(): Promise<number> {
-  let total = 0;
-  for (const key of await storeKeys(NS)) total += new Blob([(await storeGet(NS, key)) ?? '']).size;
-  return total;
-}
-
 export function newId(): string {
   return crypto.randomUUID();
 }

@@ -148,7 +148,6 @@ table.runs-table td[data-verdict='loose'] { color: var(--accent); }
 .rowbtns { display: flex; gap: var(--s1); justify-content: flex-end; flex-wrap: wrap; }
 .rowbtns .btn { min-height: 24px; padding: 0 var(--s2); font-size: var(--fs-label); }
 .btn.warn { border-color: var(--accent); }
-.storage-nums div { grid-template-columns: 140px minmax(0, 1fr); }
 
 /* compare */
 .compare-line { font-size: var(--fs-title); font-weight: 600; margin: var(--s2) 0 var(--s3); }
