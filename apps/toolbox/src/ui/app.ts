@@ -553,7 +553,7 @@ export class App {
     const outs = v.outputs.length > 1
       ? h('div', { class: 'outputs', role: 'group', 'aria-label': 'Outputs' },
           h('span', { class: 'lbl' }, `${v.outputs.length} outputs:`),
-          ...v.outputs.map((o, i) => h('button', { class: `btn ${i === this.outIndex ? 'on' : ''}`, 'aria-pressed': String(i === this.outIndex), onclick: () => { this.outIndex = i; this.render(); } }, o.name)))
+          ...v.outputs.map((o, i) => h('button', { class: 'btn', 'aria-pressed': String(i === this.outIndex), onclick: () => { this.outIndex = i; this.render(); } }, o.name)))
       : null;
 
     let stage: HTMLElement;
@@ -591,11 +591,11 @@ export class App {
     const ok = !!v?.shown && v.notes.length > 0;
     this.el.transport.replaceChildren(
       h('button', { class: 'btn small', disabled: !ok, 'aria-label': 'To start', title: 'Back to the start, or to the loop’s start (Home). Click the bar ruler to start somewhere else.', onclick: () => this.toStart() }, '⏮'),
-      h('button', { class: `btn small ${p.playing ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(p.playing), title: 'Play or stop (Space). Click the bar ruler to move the playhead.', onclick: () => this.togglePlay() }, p.playing ? 'Stop' : 'Play'),
-      h('button', { class: `btn small ${p.loop ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(!!p.loop), title: 'Loop the selection, the bar range or the whole file (L). Or drag along the bar ruler to set a loop; drag its markers to change it.', onclick: () => this.toggleLoop() }, 'Loop'),
+      h('button', { class: 'btn small', disabled: !ok, 'aria-pressed': String(p.playing), title: 'Play or stop (Space). Click the bar ruler to move the playhead.', onclick: () => this.togglePlay() }, p.playing ? 'Stop' : 'Play'),
+      h('button', { class: 'btn small', disabled: !ok, 'aria-pressed': String(!!p.loop), title: 'Loop the selection, the bar range or the whole file (L). Or drag along the bar ruler to set a loop; drag its markers to change it.', onclick: () => this.toggleLoop() }, 'Loop'),
       h('span', { class: 'ab', role: 'group', 'aria-label': 'Before and after', title: 'Hear the original (A) or the edited file (B) from the same position (B key toggles)' },
-        h('button', { class: `btn small ${p.which === 'a' ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(p.which === 'a'), 'aria-label': 'A: original', onclick: () => p.which !== 'a' && this.toggleAB() }, 'A'),
-        h('button', { class: `btn small ${p.which === 'b' ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(p.which === 'b'), 'aria-label': 'B: edited', onclick: () => p.which !== 'b' && this.toggleAB() }, 'B')),
+        h('button', { class: 'btn small', disabled: !ok, 'aria-pressed': String(p.which === 'a'), 'aria-label': 'A: original', onclick: () => p.which !== 'a' && this.toggleAB() }, 'A'),
+        h('button', { class: 'btn small', disabled: !ok, 'aria-pressed': String(p.which === 'b'), 'aria-label': 'B: edited', onclick: () => p.which !== 'b' && this.toggleAB() }, 'B')),
       this.output.el(v?.shown?.file ?? null, () => {
         if (v?.shown) this.player.output = this.output.out(v.shown.file);
         this.renderTransport();
@@ -694,7 +694,7 @@ export class App {
       return ops.length
         ? h('div', { class: 'opgroup', role: 'group', 'aria-label': label }, h('h3', {}, label),
             h('div', { class: 'opbtns' }, ...ops.map((o) => h('button', {
-              class: `btn op ${o === this.op ? 'on' : ''}`, 'aria-pressed': String(o === this.op), title: o.description, onclick: () => this.pickOp(o === this.op ? null : o),
+              class: 'btn op', 'aria-pressed': String(o === this.op), title: o.description, onclick: () => this.pickOp(o === this.op ? null : o),
             }, o.name))))
         : null;
     }));

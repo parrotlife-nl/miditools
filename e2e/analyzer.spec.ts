@@ -23,16 +23,36 @@ function progression(): Uint8Array {
 }
 
 const readout = (page: Page, card: string) => page.locator(`#card-${card} .big`);
+/** The background colour a token computes to on this page, to compare a control's look with without hard-coding it. */
+const tokenBackground = (page: Page, token: string) =>
+  page.evaluate((t) => {
+    const probe = document.createElement('div');
+    probe.style.background = `var(${t})`;
+    document.body.append(probe);
+    const c = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return c;
+  }, token);
 
 test('the demo input shows tempo from clock, a key and chords', async ({ page }) => {
   await page.goto('/analyzer/');
   await expect(page).toHaveTitle('Analyzer · Miditools');
   // One recording is a take (ui-conventions §7.3), on screen as in the Window segment.
-  await expect(page.getByRole('group', { name: 'Analysis window' }).getByRole('button', { name: 'Take' })).toHaveAttribute('title', 'Analyse the whole take');
+  const windowSeg = page.getByRole('group', { name: 'Analysis window' });
+  await expect(windowSeg.getByRole('button', { name: 'Take' })).toHaveAttribute('title', 'Analyse the whole take');
+  // The pressed segment's look comes from the shared base CSS (@miditools/ui/base.css): the --line fill.
+  const pressedWindow = windowSeg.locator('button[aria-pressed="true"]');
+  await expect(pressedWindow).toHaveCount(1);
+  await expect(pressedWindow).toHaveCSS('background-color', await tokenBackground(page, '--line'));
   // The demo input is always offered, with or without Web MIDI, so no hardware or permission is involved.
   await page.locator('summary', { hasText: 'Inputs' }).click();
   await page.getByLabel('Demo sequencer (simulated)').check();
-  await page.getByRole('button', { name: 'Record' }).click();
+  const record = page.getByRole('button', { name: 'Record' });
+  await expect(record).toHaveAttribute('aria-pressed', 'false');
+  await record.click();
+  // Recording is pressed, and the base CSS fills a pressed Record button with the accent.
+  await expect(record).toHaveAttribute('aria-pressed', 'true');
+  await expect(record).toHaveCSS('background-color', await tokenBackground(page, '--accent'));
   await expect(readout(page, 'tempo')).toHaveText(/^11[12]\.\d BPM$/, { timeout: 15_000 });
   await expect(page.locator('#card-tempo')).toContainText('from MIDI clock');
   await expect(page.locator('.clock')).toHaveText(/Clock · Demo/);
@@ -67,7 +87,10 @@ test('opens a MIDI file, shows the whole-file result, and plays it through the a
   await expect(readout(page, 'key')).toHaveText(/C major/);
   await expect(readout(page, 'chord')).not.toHaveText('–');
   // Play replays it at playback speed through the same engine; the position advances.
-  await page.getByRole('button', { name: 'Play' }).click();
+  const play = page.getByRole('button', { name: 'Play' });
+  await expect(play).toHaveAttribute('aria-pressed', 'false');
+  await play.click();
+  await expect(play).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByLabel('Position (bar:beat)')).toHaveText(/^([2-9]|\d{2,}):[1-4]$/, { timeout: 15_000 });
   // Home plays the file again from its start (ui-conventions §5.1).
   await page.keyboard.press('Home');
@@ -76,6 +99,7 @@ test('opens a MIDI file, shows the whole-file result, and plays it through the a
   await expect(page.getByRole('button', { name: 'Stop' })).toBeEnabled();
   await page.keyboard.press(' ');
   await expect(page.locator('#status')).toContainText('Stopped.');
+  await expect(play).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('the piano roll and the circle draw their labels at --fs-label', async ({ page }) => {

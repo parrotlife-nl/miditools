@@ -76,10 +76,10 @@ export function runsView(s: RunsState, a: RunsActions): HTMLElement {
     const del =
       s.confirming === id
         ? [
-            h('button', { class: 'btn warn', type: 'button', onclick: () => a.confirmDelete(id) }, 'Delete for good'),
-            h('button', { class: 'btn', type: 'button', onclick: () => a.cancelDelete() }, 'Keep'),
+            h('button', { class: 'btn small write', type: 'button', onclick: () => a.confirmDelete(id) }, 'Delete for good'),
+            h('button', { class: 'btn small', type: 'button', onclick: () => a.cancelDelete() }, 'Keep'),
           ]
-        : [h('button', { class: 'btn', type: 'button', 'aria-label': `Delete ${name}, ${when}`, onclick: () => a.askDelete(id) }, 'Delete')];
+        : [h('button', { class: 'btn small', type: 'button', 'aria-label': `Delete ${name}, ${when}`, onclick: () => a.askDelete(id) }, 'Delete')];
     return h(
       'tr',
       { 'data-run': id },
@@ -91,8 +91,8 @@ export function runsView(s: RunsState, a: RunsActions): HTMLElement {
       h(
         'td',
         { class: 'rowbtns' },
-        h('button', { class: 'btn', type: 'button', onclick: () => a.open(id) }, 'Open'),
-        h('button', { class: 'btn', type: 'button', 'aria-label': `Export ${name}, ${when}`, onclick: () => a.exportRun(id) }, 'Export'),
+        h('button', { class: 'btn small', type: 'button', onclick: () => a.open(id) }, 'Open'),
+        h('button', { class: 'btn small', type: 'button', 'aria-label': `Export ${name}, ${when}`, onclick: () => a.exportRun(id) }, 'Export'),
         ...del,
       ),
     );
@@ -139,7 +139,7 @@ export function runsView(s: RunsState, a: RunsActions): HTMLElement {
       ...(s.confirming === 'old'
         ? [
             h('span', {}, `${old.length} run${old.length === 1 ? '' : 's'} will be deleted for good.`),
-            h('button', { class: 'btn warn', type: 'button', onclick: () => a.confirmDelete('old') }, 'Delete for good'),
+            h('button', { class: 'btn write', type: 'button', onclick: () => a.confirmDelete('old') }, 'Delete for good'),
             h('button', { class: 'btn', type: 'button', onclick: () => a.cancelDelete() }, 'Keep'),
           ]
         : [h('button', { id: 'delete-old', class: 'btn', type: 'button', disabled: old.length === 0, onclick: () => a.askDelete('old') }, old.length ? `Delete ${old.length}` : 'None that old')]),

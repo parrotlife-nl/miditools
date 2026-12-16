@@ -26,6 +26,10 @@ test('self-test and clock stability on simulated ports', async ({ page }) => {
   await expect(page.getByLabel('Input', { exact: true }).locator('option:checked')).toHaveText('Loopback (simulated)');
   await expect(page.getByLabel('Output', { exact: true }).locator('option:checked')).toHaveText('Loopback (simulated)');
   await expect(page.getByRole('button', { name: 'Start' })).toBeFocused();
+  // Start is the shared primary button (weight 600, from base.css), one size up; Timing's own button reset must not
+  // undo the shared weight.
+  await expect(page.locator('#start')).toHaveCSS('font-weight', '600');
+  await expect(page.locator('#start')).toHaveCSS('height', '36px');
   await expect(page.getByRole('button', { name: 'Try the demo loopback' })).toHaveCount(0);
   await expect(page.locator('.wiring-list')).toContainText('Timing out (Loopback (simulated))');
   // At ?simspeed=20 a run lasts a second or two of real time: under load it can end before Stop is ever seen, so

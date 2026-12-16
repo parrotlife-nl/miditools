@@ -24,7 +24,7 @@ export class ReceiveView {
   private unplugged = false;
   private unlisten: () => void = () => {};
   private readonly channel = h('select', { id: 'channel', 'aria-label': 'MIDI channel' }, Array.from({ length: 16 }, (_, i) => h('option', { value: String(i + 1) }, String(i + 1))));
-  private readonly file = h('input', { type: 'file', accept: '.syx', id: 'syx', class: 'sr' });
+  private readonly file = h('input', { type: 'file', accept: '.syx', id: 'syx', class: 'sr-only' });
   private readonly stopBtn = h('button', { class: 'btn', type: 'button', hidden: true, onclick: () => this.stop?.abort() }, 'Stop');
   private readonly loaded = h('section', { class: 'loaded' });
   private readonly progress = h('div', { class: 'progress', role: 'status', 'aria-live': 'polite' });

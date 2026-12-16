@@ -325,7 +325,7 @@ test('goal 3: loop the worst four bars with the speed trainer until they are rig
   await page.locator('#main').click();
   await page.keyboard.press('Space');
   await expect(page.locator('#play')).toHaveText('Play');
-  await expect(panel.locator('h2')).toHaveText(`Pass ${tempos.length}`);
+  await expect(panel.locator('#take-head')).toHaveText(`Pass ${tempos.length}`);
   await expect(panel.locator('#take-tempo')).toHaveText('100%');
   await expect(panel.locator('#take-score')).toHaveText('100');
   expect(errors).toEqual([]);
