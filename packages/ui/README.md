@@ -238,6 +238,86 @@ loading.done();
 - Playwright: the notice is `#notice .mt-notice` with `data-kind` and `data-notice-id`; buttons by role and name.
   `e2e/ui-states.spec.ts` checks the look against DESIGN.md.
 
+## Open, Export, ⚙ and drop (`src/menus.ts`, `src/drop.ts`, `src/popover.ts`)
+
+The tool bar's group 7 (ui-conventions §3.5, §8.0 #6; DESIGN.md, Popover and Drop target). All three popovers are
+built on `popover`, the one exported popover helper; the MIDI popover and the shortcut overlay share its one-open slot.
+
+```ts
+import { acceptDrop, exportMenu, openMenu, settingsPopover, type OpenFiles } from '@miditools/ui';
+
+// What the tool opens, written once for Open… and the drop target.
+const files: OpenFiles = {
+  tool: 'analyzer',                                  // names the refusal: "Analyzer opens .mid, .midi and .mtproj files."
+  types: ['.mid', '.midi', '.mtproj'],
+  say: shell.say,                                    // refusals and failures go to the status bar as errors
+  onOpen: (file, source) => openFile(file),          // source.from: 'computer' | 'drop' | 'shelf' (with source.entry)
+};
+const open = openMenu(group7, {
+  ...files,
+  reopen: () => (autosave ? { what: 'take', run: reopenLast } : null), // "Reopen last take", asked on each opening
+  extras: () => [{ label: 'Exercise packs…', run: showPacks }],        // { why } disables with a title
+  // fromComputer: 'Open a run (.mtrun)…', shelf: false              // Timing
+});
+const exp = exportMenu(group7, {
+  say: shell.say,
+  items: () => [                                     // asked on each opening, so labels and reasons follow the state
+    { label: 'Take as MIDI file', run: saveMidi, why: take ? null : 'Nothing recorded yet: record, or open a file.' },
+    { label: 'Samples (CSV)', run: saveCsv, note: 'Columns: …', id: 'export-csv' },
+    { label: 'Put take on shelf', put: () => ({ name, source: 'analyzer', data }) }, // last, after a separator
+  ],
+});
+const gear = settingsPopover(group7, {
+  tool: 'practice',                                  // the dialog is named "Practice settings"; the button "Settings"
+  say: shell.say,
+  items: () => [
+    { kind: 'control', label: 'Strictness', control: strictnessSelect },                // the tool wires its change
+    { kind: 'control', label: 'Clock', control: clockBox, why: clockWhy },               // why: a reason line under it
+    { kind: 'action', label: 'New', run: startOver, disabled: !hasScore, title: '…' },  // closes first, then runs
+    { kind: 'block', el: storageViewEl },                                                // anything else, as it is
+  ],
+});
+gear.refresh();                                      // after a state change while it is open; focus stays put
+const drop = acceptDrop(shell.main, files);          // { ...files, multiple: true } opens every file it reads
+open.dispose(); exp.dispose(); gear.dispose(); drop.dispose();
+```
+
+- `popover(slot, { kind, label, panelLabel, name?, title?, keys?, align?, onOpen? })` gives `{ el, button, panel,
+  open, close, isOpen, test, dispose }`. The button has `aria-haspopup` (`dialog` or `menu`) and `aria-expanded`; the
+  panel opens below it, aligned to its right edge by default. One open at a time. Escape closes it with focus back on
+  the button, in the capture phase so the tool's own Escape waits; a text field inside keeps its first Escape. A
+  press outside or Tab out closes it. On open, focus goes to the first menu item or the first enabled control, so
+  Space and Enter there keep their native meaning; on the panel itself they stop there, so no take starts. A menu's
+  items (`role="menuitem"`) move with ↑/↓, Home and End; ↓ or ↑ on the button opens it at the first or last item.
+- `Open…`: title `Open… (Ctrl+O)`; Ctrl/Cmd+O opens it from anywhere on the page. Its dialog `Open` holds
+  `From this computer…` (a file dialog taking `types`), `Reopen last take|file`, the extras, then `From the shelf`
+  with the shelf list filtered to `types` (mounted on first opening). Every item closes the popover first.
+- Opening a file, from any source: the first file whose name ends in one of `types` (case ignored) goes to
+  `onOpen`; none, and the status bar says `Error: <Tool> opens <types> files.` A throw or rejection from `onOpen`, an
+  item's `run` or a shelf put is shown the same way, with its message.
+- `Export`: a menu named `Export`. A disabled item stays reachable, says why in its title and does nothing when
+  pressed. Picking closes the menu with focus on `Export`, then runs; a `put` item calls `shelfPut` and says
+  `“<name>” is on the shelf.`
+- `⚙`: the tool owns its controls and applies their changes at once (no Apply). An item left out of the list is
+  hidden. A refresh moves only rows that changed, so an open select stays open and focus stays.
+- Drop: while a file (not text or a link) is dragged over the page, an outline (dashed 2px `--focus`) covers the
+  main area with the line `Drop to open <types> files`. It hides when the drag leaves the window, on drop, on
+  `dragend`, and on the first pointer move after a drag the page didn't hear end. A drop or dragover that an element
+  inside already handled (it called `preventDefault`: Librarian's folder zone) is left to that element.
+- Words: `fileTypeWords(['.mid', '.midi', '.mtproj'])` is `.mid, .midi and .mtproj`; `refusalText` and
+  `dropLineText` build the two lines from it.
+
+### Tests
+
+- Unit tests: every part's `test` has `isOpen()`, `open()`, `close()` (as Escape), `items()` (`{ label, disabled,
+  why, note }` in order, read without the DOM) and `pick(label)` (as a press: closes first; throws when missing or
+  disabled). Open… adds `choose(files)` (as the file dialog), `shelf()` (names it would list) and `pickShelf(name)`.
+  The drop target's `test` has `active()`, `line()` and `drop(files)`.
+- Playwright: buttons by role and name (`Open…`, `Export`, `Settings`), panels by role and name (`dialog` `Open`,
+  `menu` `Export`, `dialog` `<Tool> settings`), ⚙ controls by label; the file dialog through `page.waitForEvent
+  ('filechooser')` after pressing `From this computer…`; the drop line by its text. `e2e/ui-menus.spec.ts` checks the
+  look against DESIGN.md.
+
 ## Storage view and export reminders (`src/storage.ts`)
 
 Browser storage can be cleared, so each tool shows what it keeps and reminds the user to export (Core spec §4.7).
