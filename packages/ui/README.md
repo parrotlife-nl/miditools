@@ -48,6 +48,7 @@ shell.setFacts([['Floor ', { num: '0.005' }, ' ms'], aboutLink]); // { num } is 
 shell.setKeys([['Space', 'play'], ['R', 'record']]);
 shell.setPanelTitle('right', 'Shelf');             // a panel whose content switches says which
 shell.setCollapsed('left', true);                  // shell.collapsed('left')
+shell.reveal('right');                             // after filling a panel: opens it, or selects its tab below 1100px
 shell.setNavigationLocked(true);                   // during a restore: switcher, home and view links disabled
 shell.dispose();                                   // removes the shell and its document and matchMedia listeners
 ```
@@ -74,9 +75,9 @@ shell.dispose();                                   // removes the shell and its 
   The status bar has no link to `/` (that is in the app bar). A tool's About and licences link (Score's
   `About & licences`) goes in the facts, or in its `⚙` settings popover.
 - The notice slot is `#notice`, itself the polite live region (`role="status"`), so a notice put in it is announced.
-  It holds one notice line (`--notice-h`, overflow hidden); stacking or replacing notices is `showNotice`'s job
-  (ui-conventions §8.0 #4). Put the notice in as an element: with no children, or only `hidden` or empty
-  ones, the slot takes no space.
+  It holds one notice line (`--notice-h`, overflow hidden); fill it with `showNotice` (below), which keeps one notice
+  at a time. With no children, or only `hidden` or empty ones, the slot collapses to no height and no border: it takes no
+  space but stays in the accessibility tree, so a notice put in it is announced.
 - The switcher menu closes on Esc, on a press outside it, and when focus moves to another element by keyboard.
 - `TOOLS` is the list of tools: id, name, path, one-liner.
 
@@ -88,6 +89,72 @@ shell.dispose();                                   // removes the shell and its 
   each panel is its `id` (default `mt-shell-left` / `mt-shell-right`) with `data-collapsed` when collapsed, and its
   buttons are found by role and name (`Hide Voices`, `Show Voices`). `e2e/ui-shell.spec.ts` checks the geometry.
 - The shell has two `role="status"` regions, the notice (`#notice`) and the message (`#status-message`), so `getByRole('status')` without a name is ambiguous: use those ids.
+
+## State card and notice bar (`src/states.ts`)
+
+Where a state goes (ui-conventions §3.7): it blocks the work → a **state card** in the main area; the work goes on →
+a **notice** in the shell's notice slot; it needs nothing → the status bar (`shell.say`). One card at a time, one
+notice at a time. Classes are `mt-state…`, `mt-notice…` and `mt-loading` (`states.css`, loaded with the module);
+the buttons are `base.css`'s `.btn`, `.btn.primary` and `.btn.small`.
+
+```ts
+import { loadingLine, noticeBar, showNotice, stateCard, clockLostNotice, noMidiDevicesCard } from '@miditools/ui';
+
+const card = stateCard({
+  heading: 'No clock received yet',                 // h2 at --fs-title: what is true
+  lines: ['The device sends no clock.'],             // lines and checks together: one to three
+  checks: ['Is Clock Out on?', 'Is its transport running?'], // a list, in order (Timing's checks)
+  buttons: [{ label: 'Stop', onClick: stop }],       // at most two; the first is the primary button
+});
+shell.main.replaceChildren(card.el);                 // el is the .mt-state-host; card.card is the .mt-state
+card.focus();                                        // after an action that replaced the main area (§4)
+card.update({ ...same, lines: [`${n} notes so far.`] }); // every tick: only changed text is written, focus stays
+card.dispose();
+
+showNotice(shell.notice, { id: 'clock-lost', kind: 'problem', state: 'Clock lost.', text: 'Tempo is estimated…',
+  actions: [{ label: 'Back to live', onClick: live }], onDismiss });   // kind 'info' for information
+noticeBar(shell.notice).clear('clock-lost');         // the state ended: clears it if it is still that one
+showNotice(shell.notice, clockLostNotice(port, 'Still recording at the last tempo.')); // §3.7's pinned wording
+
+const loading = loadingLine(area, 'Loading the engraver…'); // shows only after 300 ms
+loading.done();
+```
+
+- **Card.** `card.el` is a `.mt-state-host` that fills its container (`min-height: 100%`) and centres the card both
+  ways; a card taller than the container starts at the top and the container scrolls. The container's own layout
+  is left as it is. The card has one look: a 1px `--line` border; a problem shows in its heading and lines only.
+  The card is a `section` named by its heading (`getByRole('region', { name })`), not a live region: a card usually
+  replaces the main area after an action, and focus on its heading reads it once; a live region would read the
+  whole card again on every update. `update()` keeps every node whose text is unchanged and keeps the buttons
+  (it swaps their handlers), so a tool may call it on each progress tick. If a focused button goes away, focus
+  moves to the heading. Lines are `p`, checks a `ul`; more than three of them together, none at all, or a third
+  button throw a `RangeError`.
+- **Notice.** A `.mt-notice` line in the slot: the state in bold, one sentence (cut with an ellipsis if the window
+  is narrow; the whole sentence is its title), up to two `.btn.small` actions, then `Dismiss`. A 3px left border:
+  `--accent` for `problem`, `--data` for `info`; the bold state says it too. The slot (`#notice`) is the polite live
+  region. `show()` with the same content changes nothing in the page (only the handlers), so a tool can derive its
+  notice from state on every change without repeats. A newer notice replaces the one showing. After `Dismiss` the
+  same notice stays away until `clear(id)` (the state ended) or a different notice; `onDismiss` tells the tool. If a
+  newer notice replaces one holding focus, focus moves to the newer one's first button. If the notice holding
+  focus is dismissed or cleared, focus moves to the shell's main area, or below 1100px, while a panel's tab hides
+  the main area, to the selected tab.
+- `noticeBar(slot)` returns the slot's one bar; `showNotice(slot, n)` is `noticeBar(slot).show(n)`.
+- **Loading.** `loadingLine(area, text, timer?)` appends a dim line after `LOADING_DELAY_MS` (300 ms); `done()`
+  removes it or cancels the timer. Pass a `{ set, clear }` timer in tests.
+- **Designed states** (Core §7, wording from ui-conventions §3.7 and §3.2): cards `noMidiDevicesCard(buttons?)` and
+  `noWebMidiCard(stillWorks, buttons?)`; notices `clockLostNotice(port, meanwhile)`, `nothingComingInNotice()`,
+  `storageNearlyFullNotice(tool)` and `unpluggedNotice(name, then)`. The parameters are each tool's own part.
+  The permission-refused notice (§3.7, when a take was waiting) comes with the MIDI chip (§8.0 #2), which detects the
+  refusal.
+- Transient results (an import's outcome, `Clock back.`) are status-bar messages, `shell.say`, not notices.
+
+### Tests
+
+- Unit tests: `card.test.read()` gives `{ heading, lines, checks, buttons: [{ label, primary, disabled }] }`;
+  `noticeBar(slot).test.read()` gives `{ id, kind, state, text, actions }` or null, and `test.dismiss()` presses
+  Dismiss. `noticeBar(slot).current()` is the showing notice's id.
+- Playwright: the notice is `#notice .mt-notice` with `data-kind` and `data-notice-id`; buttons by role and name.
+  `e2e/ui-states.spec.ts` checks the look against DESIGN.md.
 
 ## Storage view and export reminders (`src/storage.ts`)
 
