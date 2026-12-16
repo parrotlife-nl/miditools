@@ -1010,10 +1010,10 @@ export class App {
   }
 
   private drawRoll() {
-    this.rollDirty = false;
     // At a marker the roll stands at the marker's moment, with the grid and chords of its stored analysis.
     const s = this.viewing?.snapshot ?? this.snap;
-    drawAnalyzerRoll(this.el.roll, {
+    // A roll in a hidden tab has no size and draws nothing; it stays dirty until it is shown.
+    this.rollDirty = !drawAnalyzerRoll(this.el.roll, {
       notes: this.notes.length > ROLL_NOTES ? this.notes.slice(-ROLL_NOTES) : this.notes,
       lanes: this.voices.map((v) => ({ voice: v.voice, name: this.voiceName(v.voice), drums: v.drums })),
       now: this.viewing ? this.viewing.t : this.transport === 'idle' ? this.frozenNow : performance.now(),
