@@ -5,8 +5,8 @@
  */
 import { decodeStorageItem, fillStorageRequest, fillStorageWrite, formatBytes, SIMULATED_DEVICE_ID, StorageRecipeError } from '@miditools/core';
 import type { DeviceProfile, Scheduler, StorageItemCheck, StorageParams, SysexPorts, TimedSysex } from '@miditools/core';
-import { h } from '@miditools/ui';
-import { inSection, stateCard } from './state-card';
+import { h, stateCard } from '@miditools/ui';
+import { inSection } from './state-card';
 import {
   checkOk,
   checkProblems,

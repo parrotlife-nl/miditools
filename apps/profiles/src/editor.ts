@@ -6,10 +6,9 @@
  */
 import { isVocabularyVoice, MIDI_GUIDE_CONTROL_COLUMNS, MIDI_GUIDE_TRIGGER_COLUMNS, VELOCITY_RESPONSE, vocabulary } from '@miditools/core';
 import type { DeviceExtension, DeviceType, ExtensionVoice, MidiGuideControl, MidiGuideTrigger, ProfileEngine, ProfileSource, VelocityResponse, VerificationStatus } from '@miditools/core';
-import { h, noticeBar, showNotice } from '@miditools/ui';
+import { h, noticeBar, showNotice, stateCard } from '@miditools/ui';
 import { deviceProblems, deviceRows, withRows, type FieldProblem, type MyDevice } from './mine';
 import { STATUS_LABEL, TYPE_LABEL } from './model';
-import { stateCard } from './state-card';
 
 type Row = Record<string, string>;
 

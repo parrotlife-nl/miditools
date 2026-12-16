@@ -9,7 +9,7 @@ h2 { font-size: var(--fs-title); font-weight: 600; margin: 0 0 var(--s2); }
 h3 { font-size: var(--fs-label); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); margin: var(--s5) 0 var(--s2); }
 p { margin: 0 0 var(--s2); }
 
-/* tool bar */
+/* fields */
 .field { display: flex; align-items: center; gap: var(--s2); }
 .field label, .lbl { font-size: var(--fs-label); color: var(--text-dim); }
 /* Start and Stop: the one primary action of the run panel, a size up from the shared button. */
@@ -19,8 +19,13 @@ input[type='number'] { width: 96px; }
 input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14px; margin: 0; }
 select { max-width: 200px; }
 select:disabled, input:disabled { opacity: 0.5; }
-.setup-name { width: 130px; }
+/* The MIDI popover's Setup part: fields stacked, label above, like the chip's own pickers. */
+.mt-midi-setup { display: flex; flex-direction: column; gap: var(--s2); }
+.mt-midi-setup .field { flex-direction: column; align-items: stretch; gap: var(--s1); }
+.mt-midi-setup select { max-width: none; }
 .mt-shell-toolbar select { max-width: 170px; }
+.setup-row { display: flex; gap: var(--s2); }
+.setup-name { flex: 1; min-width: 0; }
 
 /* test list */
 #tests-body { padding: var(--s2) 0; }

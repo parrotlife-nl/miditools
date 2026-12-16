@@ -1,6 +1,6 @@
 /** What the Librarian's screens share: the device model, the page context, designed states and slot labels. */
 import type { DeviceProfile, MidiOutputPort, SysexPorts, TimerClock } from '@miditools/core';
-import { h } from '@miditools/ui';
+import { h, stateCard, type Notice, type StateButton } from '@miditools/ui';
 import type { LibraryEntry } from './library';
 import { readableTypes, slotLabel, type SlotRef } from './slots';
 
@@ -49,6 +49,13 @@ export interface Ctx {
    * address is undone with `message` shown, and closing the tab asks first. Null lets go. Stop is the way out.
    */
   blockLeaving(message: string | null): void;
+  /**
+   * Shows a notice in the shell's notice line (ui-conventions §3.7): one at a time, the newer replaces it. With
+   * `until`, the notice clears itself once that device is listed again (it was unplugged).
+   */
+  notify(notice: Notice, until?: Device): void;
+  /** The state ended: clears the notice `id` if it is the one showing. */
+  clearNotice(id: string): void;
 }
 
 /**
@@ -57,10 +64,32 @@ export interface Ctx {
  */
 export const shownNotes = (notes: readonly string[] | undefined): string[] => (notes ?? []).filter((n) => !/^todo/i.test(n.trim()));
 
-/** A designed state: a title, lines in musician language, an optional action. */
-/** A state box; a screen that is only this box gives it the page heading's level, h2, so the outline skips none (§2.2). */
-export function state(title: string, lines: string[], action?: HTMLElement | null, level: 'h2' | 'h3' = 'h3'): HTMLElement {
-  return h('div', { class: 'midi-state', role: 'status' }, h(level, {}, title), ...lines.map((l) => h('p', { class: 'dim' }, l)), action ?? null);
+export interface StateOptions {
+  /** 2 for a screen that is only this card, under the h1; 3 (the default) for a card in a page under its h2. */
+  level?: 2 | 3;
+  buttons?: readonly StateButton[];
+  /** A link (an `a.btn`): a card holds buttons only, so it follows the card in an actions row and stays a link. */
+  link?: HTMLElement | null;
+}
+
+/** A card holds one to three lines (ui-conventions §3.7). */
+const MAX_LINES = 3;
+
+/**
+ * A designed state in the shared state card: a heading, lines in musician language, at most two buttons. Lines past
+ * the third run on in the third, so a long run summary keeps every word.
+ */
+export function state(heading: string, lines: readonly string[], o: StateOptions = {}): HTMLElement {
+  const fitted = lines.length > MAX_LINES ? [...lines.slice(0, MAX_LINES - 1), lines.slice(MAX_LINES - 1).join(' ')] : lines;
+  const card = stateCard({ heading, lines: fitted, buttons: o.buttons, level: o.level ?? 3 });
+  // In a page the card sits in the flow with the page's other parts, not centred in the main area.
+  card.el.classList.add('lib-state');
+  return o.link ? h('div', { class: 'lib-state-group' }, card.el, h('div', { class: 'actions' }, o.link)) : card.el;
+}
+
+/** The heading a result area's focus goes to (ui-conventions §4): its first section or state-card heading. */
+export function resultHeading(area: HTMLElement): HTMLElement | null {
+  return area.querySelector<HTMLElement>('h3, .mt-state-heading');
 }
 
 /** A slot as the device shows it ("A12"), from the profile; "bank 2, 12" without one. */
