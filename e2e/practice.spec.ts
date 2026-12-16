@@ -39,9 +39,13 @@ test('the page loads with its designed states', async ({ page }) => {
   await expect(page.locator('#play')).toBeDisabled();
   // No latency calibration stored: the warning shows in the top bar.
   await expect(page.locator('#calibration')).toHaveText('Not calibrated');
-  // No MIDI access asked for yet: the simulated player is the input.
-  await expect(page.locator('#notice')).toContainText('No MIDI device connected yet');
-  await expect(page.getByLabel('Input', { exact: true })).toHaveValue(/sim-player/);
+  // No MIDI access asked for yet: the MIDI chip in the app bar shows the demo player in use (ui-conventions §3.2),
+  // and no notice repeats it.
+  const chip = () => page.evaluate(() => (window as unknown as { __practice: { chip(): { state: string; text: string; open: boolean } } }).__practice.chip());
+  await expect.poll(async () => (await chip()).state).toBe('demo');
+  expect((await chip()).text).toContain('Demo player');
+  await expect(page.locator('#notice')).toBeEmpty();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __practice: { inputId(): string } }).__practice.inputId())).toMatch(/sim-player/);
   expect(errors).toEqual([]);
 });
 
@@ -55,7 +59,7 @@ test('a take of scale-late through the simulated player gives the fixture’s sc
   const row = page.getByRole('group', { name: 'Keys' });
   await expect(row.getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#partbar')).toContainText('125 BPM');
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
+  await page.evaluate((n) => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort(n, 'input'), 'Demo player (simulated)');
   await useTake(page, 'scale-late.take.mid');
 
   await page.locator('#main').click();
@@ -113,6 +117,16 @@ test('a take of scale-late through the simulated player gives the fixture’s sc
   expect(errors).toEqual([]);
 });
 
+test('Play with no input in use opens the MIDI popover instead of starting a take', async ({ page }) => {
+  await page.goto(URL);
+  await open(page, 'scale-late.mid');
+  await page.evaluate(() => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort(null, 'input'));
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __practice: { chip(): { open: boolean } } }).__practice.chip().open)).toBe(true);
+  expect(await page.evaluate(() => (window as unknown as { __practice: { running(): boolean } }).__practice.running())).toBe(false);
+});
+
 test('the start card: the demo exercise opens with the demo player; Open a MIDI file… opens the file chooser', async ({ page }) => {
   await page.goto(URL);
   const card = page.locator('#start');
@@ -124,7 +138,7 @@ test('the start card: the demo exercise opens with the demo player; Open a MIDI 
   await card.getByRole('button', { name: 'Try a demo exercise' }).click();
   await expect(page.locator('.ptitle')).toHaveText('Four on the floor: kick and off-beat hat');
   await expect(card).toBeHidden();
-  await expect(page.getByLabel('Input', { exact: true })).toHaveValue(/sim-player/);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __practice: { inputId(): string } }).__practice.inputId())).toMatch(/sim-player/);
   await expect(page.locator('#mode-notes')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#play')).toBeEnabled();
   await expect(page.locator('#play')).toBeFocused();
@@ -215,7 +229,7 @@ test('a keys part in Groove mode gets one groove strip row for the whole part; N
   await open(page, 'chords-spread.mid');
   await expect(page.getByRole('group', { name: 'Keys' }).getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#mode-timing').click();
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
+  await page.evaluate((n) => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort(n, 'input'), 'Demo player (simulated)');
   await useTake(page, 'chords-spread.take.mid');
   await page.locator('#main').click();
   await page.keyboard.press('Space');
@@ -261,7 +275,7 @@ test('a part of two keys tracks in Groove mode: one groove strip row named after
   await expect(row('Keys').getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(row('Bass').getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#mode-timing').click();
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
+  await page.evaluate((n) => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort(n, 'input'), 'Demo player (simulated)');
   // The demo take plays both parts.
   await page.locator('#main').click();
   await page.keyboard.press('Space');
@@ -434,7 +448,7 @@ test('with backing and click on a MIDI output, no audio latency applies and no c
   await page.goto(URL);
   await expect(page.locator('#calibration')).toHaveText('Not calibrated');
   await page.evaluate(() => (window as unknown as { __practice: { addOutput(): void } }).__practice.addOutput());
-  await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Demo receiver (simulated)' });
+  await page.evaluate((n) => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort(n, 'output'), 'Demo receiver (simulated)');
   await expect(page.locator('#calibration')).toBeHidden();
 });
 
@@ -633,7 +647,7 @@ test('a wait-mode take of wait-mode scores notes only, as expected.json', async 
   await expect(page.locator('#wait-why')).toBeHidden();
   // With backing on a MIDI output, the Clock box says as text why it is off in wait mode.
   await page.evaluate(() => (window as unknown as { __practice: { addOutput(): void } }).__practice.addOutput());
-  await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Demo receiver (simulated)' });
+  await page.evaluate((n) => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort(n, 'output'), 'Demo receiver (simulated)');
   await expect(page.locator('#send-clock')).toBeEnabled();
   await page.locator('#wait').click();
   await expect(page.locator('#wait')).toHaveAttribute('aria-pressed', 'true');
@@ -643,7 +657,7 @@ test('a wait-mode take of wait-mode scores notes only, as expected.json', async 
   await page.locator('#wait').click();
   await expect(page.locator('#wait')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#clock-why')).toHaveCount(0);
-  await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Browser sound' });
+  await page.evaluate(() => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort(null, 'output'));
   await useTake(page, 'wait-mode.take.mid');
   await page.locator('#main').click();
   await page.keyboard.press('w');
@@ -943,7 +957,7 @@ test('Practice sits in the shared shell: tool switcher, ] for the Take panel, st
     'metronome', 'count-in', 'sep',
     'Mode', 'wait', 'View',
     'spacer',
-    'open-file', 'packs-btn', 'shelf-btn', 'sep', 'calibration', 'calibrate', 'sep', 'input', 'connect', 'output', 'send-clock', 'sep', 'strictness', 'trainer',
+    'open-file', 'packs-btn', 'shelf-btn', 'sep', 'calibration', 'calibrate', 'sep', 'send-clock', 'sep', 'strictness', 'trainer',
   ]);
   await expect(page.locator('#play')).toHaveAttribute('aria-label', 'Play');
   await expect(page.locator('#stop')).toHaveAttribute('aria-label', 'Stop');
