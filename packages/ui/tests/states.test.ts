@@ -31,6 +31,13 @@ const watch = (el: HTMLElement) => {
 };
 
 describe('stateCard', () => {
+  it('inside a section headed h3 its heading is an h4', () => {
+    const c = stateCard({ heading: 'Nothing came back', lines: ['The device did not answer the Identity Request.'], level: 4 });
+    expect(c.el.querySelector('h4')!.textContent).toBe('Nothing came back');
+    expect(c.el.querySelector('h2, h3')).toBeNull();
+    c.dispose();
+  });
+
   it('inside a section headed h2 its heading is an h3; the level stays as made', () => {
     const c = stateCard({ heading: 'No backups yet', lines: ['Back up this device to see its sounds here.'], level: 3 });
     document.body.append(c.el);
