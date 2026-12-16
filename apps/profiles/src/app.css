@@ -28,10 +28,6 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
 
 /* main */
 #main { padding: var(--s4) var(--s5); }
-.empty { margin: var(--s6) auto; max-width: 480px; text-align: center; }
-.empty p { margin: 0 0 var(--s3); }
-.empty > h2 { margin: 0 0 var(--s1); }
-.empty .actions { display: flex; gap: var(--s2); justify-content: center; }
 
 table.grid { border-collapse: collapse; width: 100%; }
 .grid th { text-align: left; font-size: var(--fs-label); font-weight: 600; color: var(--text-dim); border-bottom: 1px solid var(--line); padding: var(--s1) var(--s3) var(--s1) 0; }
@@ -141,8 +137,6 @@ table.hex { border-collapse: collapse; font-size: var(--fs-body); }
 .chip.mine { font-weight: 600; }
 .mine-label { margin: calc(-1 * var(--s3)) 0 var(--s3); }
 .dhead .btn { margin-left: auto; }
-.state-box { border: 1px dashed var(--text-dim); padding: var(--s2) var(--s3); margin: var(--s3) 0; }
-.state-box h4 { margin-top: 0; }
 .problems { margin: var(--s2) 0; padding-left: var(--s4); }
 .problem { display: block; color: var(--text); border-left: 2px dashed var(--text-dim); padding-left: var(--s2); font-size: var(--fs-label); }
 
@@ -169,7 +163,6 @@ table.hex { border-collapse: collapse; font-size: var(--fs-body); }
 
 /* Contribute */
 pre.attribution { white-space: pre-wrap; font-family: var(--font-num); font-size: var(--fs-label); background: var(--frame-1); border: 1px solid var(--line); padding: var(--s2) var(--s3); margin: var(--s2) 0; }
-.contribute .msg:empty { display: none; }
 #side-body .back { display: block; }
 .esec > .efield, .start-form .efield { max-width: 420px; }
 .start-form select, .esec > .efield input[type='text'] { width: 100%; }
@@ -179,3 +172,8 @@ pre.attribution { white-space: pre-wrap; font-family: var(--font-num); font-size
 .id-warning:empty { display: none; }
 .id-warning { font-size: var(--fs-label); border-left: 2px dashed var(--text-dim); padding-left: var(--s2); max-width: 32ch; }
 .rows-from .chk { gap: var(--s2); }
+/* State cards (ui-conventions §3.7): links follow a card in their own row; a card in a section sits in its flow. */
+.state-group > .mt-state-host { min-height: 0; padding-bottom: var(--s2); }
+.state-links { justify-content: center; }
+.state-in-section.mt-state-host { min-height: 0; padding: 0; margin: var(--s3) 0; }
+.state-in-section .mt-state { margin: 0; }

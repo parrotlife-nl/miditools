@@ -174,7 +174,9 @@ test('an unknown device id shows the designed state', async ({ page }) => {
   await page.goto('/profiles/#/device/nosuchdevice');
   await expect(page.getByRole('heading', { name: 'No device with this id' })).toBeVisible();
   await expect(page.getByText('nosuchdevice')).toBeVisible();
-  await page.getByRole('link', { name: 'Open General MIDI' }).click();
+  // A page to go to stays a real link next to the card (#7, 08:08 UTC); only actions are the card's buttons.
+  await expect(page.getByRole('link', { name: 'All devices', exact: true }).last()).toHaveAttribute('href', '#/');
+  await page.getByRole('main').getByRole('link', { name: 'Open General MIDI' }).click();
   await expect(page.getByRole('heading', { level: 2, name: 'General MIDI Level 1' })).toBeVisible();
   await expect(page.locator('#sec-controls')).toContainText('General MIDI');
 });
@@ -182,16 +184,37 @@ test('an unknown device id shows the designed state', async ({ page }) => {
 test('no search results and a failed device list have designed states', async ({ page }) => {
   await page.goto('/profiles/');
   await page.getByRole('searchbox', { name: 'Search' }).fill('zzzz');
-  await expect(page.getByRole('heading', { name: 'No devices match' })).toBeVisible();
+  // In place of the list, under the page's h2 (Devices): level 3.
+  await expect(page.getByRole('main').getByRole('heading', { level: 3, name: 'No devices match' })).toBeVisible();
+  await expect(page.getByRole('main')).toContainText('Nothing in the list matches “zzzz” with these filters.');
+  // The same card while the search changes.
+  await page.getByRole('searchbox', { name: 'Search' }).fill('zzzzy');
+  await expect(page.getByRole('main')).toContainText('Nothing in the list matches “zzzzy” with these filters.');
+  await expect(page.getByRole('heading', { name: 'No devices match' })).toHaveCount(1);
+  await expect(page.getByRole('main').getByRole('link', { name: 'Open General MIDI' })).toHaveAttribute('href', '#/device/gm');
   await page.getByRole('button', { name: 'Clear search and filters' }).click();
   await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
 
   await page.route('**/data/profiles/*/index.json', (r) => r.fulfill({ status: 500, body: '' }));
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Could not load the device list' })).toBeVisible();
+  // Try again that fails again: focus goes to the card's heading (ui-conventions §4), not to the page.
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Could not load the device list' })).toBeFocused();
   await page.unroute('**/data/profiles/*/index.json');
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
+});
+
+// Known gap until Core's showNotice announces a notice shown again with the same content (#7, 08:08 UTC).
+test.fixme('a Contribute Try again that fails with the same error is announced again', async ({ page }) => {
+  await page.route('**/upstream-todo*', (r) => r.fulfill({ status: 500, body: '' }));
+  await page.goto('/profiles/#/device/roland-tb-3');
+  const notice = page.locator('#notice');
+  await expect(notice).toContainText('Not in MIDI Guide yet: the list could not be loaded.');
+  await notice.getByRole('button', { name: 'Try again' }).click();
+  // Announced again: the polite live region gets the notice's text anew.
+  await expect(notice).toContainText('Not in MIDI Guide yet: the list could not be loaded.');
 });
 
 test('a broken escape in the device id still shows the unknown-device state', async ({ page }) => {
@@ -331,7 +354,9 @@ test('My devices: import a CSV, edit a CC name, open its page, export CSV and .m
   // Leaving with unsaved changes asks first, inline, and keeps the editor's address.
   const editUrl = page.url();
   await page.getByRole('navigation', { name: 'Profiles pages' }).getByRole('link', { name: 'My devices' }).click();
-  const unsaved = page.getByRole('alert', { name: 'Unsaved changes' });
+  // A state card under the editor's h2: a region named by its h3 heading, which takes focus.
+  const unsaved = page.getByRole('region', { name: 'Unsaved changes' });
+  await expect(unsaved.getByRole('heading', { level: 3, name: 'Unsaved changes' })).toBeFocused();
   await expect(unsaved).toContainText('This device has changes that are not saved.');
   expect(page.url()).toBe(editUrl);
   await unsaved.getByRole('button', { name: 'Stay and keep editing' }).click();
@@ -462,6 +487,43 @@ test('keys: / focuses Search, Esc clears it, a second Esc leaves it; / types nor
   await expect(box).not.toBeChecked();
 });
 
+test('? opens the key overlay: the shared Esc and the shell keys under Everywhere, / under Profiles; ? closes it again', async ({ page }) => {
+  type Row = { column: string; keys: string[]; action: string };
+  type Hook = { miditools: { keys: { test: { rows(): Row[]; isOpen(): boolean; hasStart(): boolean } } } };
+  await page.goto('/profiles/');
+  await expect(page.getByRole('table', { name: 'Devices' }).getByRole('link', { name: 'General MIDI Level 1' })).toBeVisible();
+  await page.locator('body').focus();
+  await page.keyboard.press('?');
+  const overlay = page.getByRole('dialog', { name: 'Keys' });
+  await expect(overlay).toBeVisible();
+  const rows = await page.evaluate(() => (window as unknown as Hook).miditools.keys.test.rows());
+  expect(rows).toEqual([
+    { column: 'Everywhere', keys: ['Esc'], action: 'Close the open popover' },
+    { column: 'Everywhere', keys: ['?'], action: 'Show these keys' },
+    { column: 'Everywhere', keys: ['['], action: 'Hide / show the left panel' },
+    { column: 'Profiles', keys: ['/'], action: 'Search' },
+  ]);
+  // Profiles has no start card: the list is the start.
+  expect(await page.evaluate(() => (window as unknown as Hook).miditools.keys.test.hasStart())).toBe(false);
+  await page.keyboard.press('?');
+  await expect(overlay).toBeHidden();
+  // The app bar's ? button opens the same overlay.
+  await page.getByRole('button', { name: 'Keys and help' }).click();
+  await expect(overlay).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(overlay).toBeHidden();
+
+  // A device page lists the same keys: Esc is the shared line, never Search's.
+  await page.goto('/profiles/#/device/tb3');
+  await expect(page.getByRole('complementary', { name: 'Sections' })).toBeVisible();
+  await page.getByRole('button', { name: 'Keys and help' }).click();
+  await expect(overlay).toBeVisible();
+  const deviceRows = await page.evaluate(() => (window as unknown as Hook).miditools.keys.test.rows());
+  expect(deviceRows.filter((r) => r.keys.includes('Esc'))).toEqual([{ column: 'Everywhere', keys: ['Esc'], action: 'Close the open popover' }]);
+  await expect(overlay).toContainText('Close the open popover');
+  await expect(overlay).not.toContainText('Clear the search');
+});
+
 test('the shared base look: a weak status is the shared chip, a strong one the shared badge, Start the primary button, Send a plain button', async ({ page }) => {
   // Expected values by hand from packages/ui/src/tokens.css and base.css: --frame-2 #2a2d31, --line #383c42, --text #e6e7e9,
   // --s1 4px, --font-num; .chip 20px high on --frame-2 without a border; .badge in --font-num with a 1px --line border and
@@ -503,6 +565,9 @@ test('the shared base look: a weak status is the shared chip, a strong one the s
 });
 
 type WithShell = { miditools: { shell: { test: { status(): { text: string; error: boolean }; collapsed(side: 'left' | 'right'): boolean; tab(): string | null } } } };
+/** Presses a key through the key registry's test hook, on the body; the id of the key that ran, or null. */
+const pressKey = (page: Page, chord: string) =>
+  page.evaluate((c) => (window as unknown as { miditools: { keys: { test: { press(c: string, t?: EventTarget): string | null } } } }).miditools.keys.test.press(c, document.body), chord);
 const shellStatus = (page: Page) => page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.status());
 
 test('every page has one h1, the app bar’s tool name; the page’s own heading is h2', async ({ page }) => {
@@ -538,8 +603,11 @@ test('the shared app shell: views, the Filters and Sections panel, and the statu
   await expect(status).toContainText('13 of 13 devices');
   // The repository's release version (package.json), the profile data version.
   await expect(status).toContainText('Profile data 0.2.0');
-  await expect(status).toContainText('/ search');
-  await expect(status).toContainText('[ filters');
+  expect(await pressKey(page, '/')).toBe('search');
+  await page.getByLabel('Search').blur();
+  // The list has one key of its own (/), so the hints are `? keys` alone (ui-conventions §2.6).
+  const hints = page.locator('#status .mt-shell-key');
+  await expect(hints).toHaveText(['? keys']);
 
   // [ hides the Filters panel; / opens it again to focus Search.
   const filters = page.getByRole('complementary', { name: 'Filters' });
@@ -556,13 +624,15 @@ test('the shared app shell: views, the Filters and Sections panel, and the statu
   // A device page is below the views: neither is current.
   await expect(views.locator('[aria-current]')).toHaveCount(0);
   await expect(status).toContainText('Roland TB-3');
-  await expect(status).toContainText('[ sections');
-  await expect(status).not.toContainText('/ search');
+  await expect(hints).toHaveText(['? keys']);
+  // / is the list's alone: on a device page no key runs.
+  expect(await pressKey(page, '/')).toBeNull();
 
   await views.getByRole('link', { name: 'My devices' }).click();
   await expect(views.getByRole('link', { name: 'My devices' })).toHaveAttribute('aria-current', 'page');
   await expect(status).toContainText('0 devices of your own');
   await expect(page.getByRole('complementary', { name: 'Back' })).toBeVisible();
+  await expect(hints).toHaveText(['? keys']);
 
   await page.goto('/profiles/#/device/nosuchdevice');
   await expect(status).toContainText('Unknown device');

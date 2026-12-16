@@ -6,6 +6,7 @@
 import { describe, expect, test } from 'vitest';
 import { MidiHub, Scheduler, SimulatedOutput, VirtualClock } from '@miditools/core';
 import type { DeviceProfile } from '@miditools/core';
+import { noticeBar } from '@miditools/ui';
 import { devicePage } from '../src/device';
 import { TestPanel } from '../src/test-panel';
 
@@ -34,10 +35,11 @@ const hex = (panel: TestPanel) => panel.sim.requests.map((r) => Array.from(r.dat
 function setup(p = profile()) {
   const clock = new VirtualClock();
   const hub = new MidiHub({ sysex: true });
-  const panel = new TestPanel(hub, p, { scheduler: new Scheduler({ clock, ticks: clock.ticks() }) });
+  const slot = document.createElement('div');
+  const panel = new TestPanel(hub, p, { scheduler: new Scheduler({ clock, ticks: clock.ticks() }), notice: slot });
   const page = devicePage(p, { test: panel });
-  document.body.replaceChildren(page);
-  return { clock, hub, panel, page };
+  document.body.replaceChildren(slot, page);
+  return { clock, hub, panel, page, slot };
 }
 
 function choose(page: HTMLElement, id: string, value: string) {
@@ -130,19 +132,20 @@ describe('Test on the device', () => {
     expect(hex(panel)).toHaveLength(2);
   });
 
-  test('an unplugged output gets the designed state and the controls go', () => {
-    const { hub, panel, page } = setup();
+  test('an unplugged output is a notice while it is gone, and the controls go', () => {
+    const { hub, panel, page, slot } = setup();
     choose(page, 'test-out', panel.sim.output.id);
     expect(page.hasAttribute('data-testing')).toBe(true);
     hub.remove(panel.sim.output);
     expect(page.hasAttribute('data-testing')).toBe(false);
-    const states = [...page.querySelectorAll('.midi-state')].map((s) => s.textContent);
-    expect(states.some((s) => s!.startsWith('Device unplugged') && s!.includes('Box, silent (simulated) is no longer connected.'))).toBe(true);
+    // ui-conventions §3.7, Device unplugged: a notice, not a box in the panel.
+    expect(noticeBar(slot).test.read()).toEqual({ id: 'unplugged', kind: 'problem', state: 'Box, silent (simulated) was unplugged.', text: 'Plug it back in, or choose another port.', actions: [] });
+    expect(page.textContent).not.toContain('Device unplugged');
     expect(page.querySelector<HTMLSelectElement>('#test-out')!.selectedOptions[0].textContent).toBe('Box, silent (simulated) (unplugged)');
     // Back again: the same choice works again.
     hub.add(panel.sim.output);
     expect(page.hasAttribute('data-testing')).toBe(true);
-    expect(page.querySelector('.midi-state h4')!.textContent).not.toBe('Device unplugged');
+    expect(noticeBar(slot).test.read()).toBeNull();
     panel.dispose();
   });
 
