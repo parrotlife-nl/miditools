@@ -40,7 +40,6 @@ export class Popover {
   setOpen(open: boolean) {
     this.panel.hidden = !open;
     this.button.setAttribute('aria-expanded', String(open));
-    this.button.classList.toggle('on', open);
     if (!open) return;
     this.onOpen();
     this.panel.focus();
