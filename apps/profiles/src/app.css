@@ -92,8 +92,8 @@ table.grid { border-collapse: collapse; width: 100%; }
 #status .msg { color: var(--text); }
 #status a { color: var(--text-dim); }
 
-/* Test on the device. The CC sliders carry the accent colour (Profiles proposal §10); the buttons are plain .btn, since a
-   note or a request stores nothing on the device. */
+/* Test on the device. The buttons are plain .btn and a CC slider's value is --data: a note, a CC or a request stores
+   nothing on the device, and --accent is for problems, loose and writes only (DESIGN.md). */
 .test .fields { display: flex; flex-wrap: wrap; gap: var(--s3); margin: var(--s3) 0; }
 .test .field { display: grid; gap: var(--s1); min-width: 200px; }
 .test .field label { font-size: var(--fs-label); color: var(--text-dim); }
@@ -102,7 +102,7 @@ table.grid { border-collapse: collapse; width: 100%; }
 .midi-state { border: 1px dashed var(--line); padding: var(--s2) var(--s3); margin: var(--s3) 0; }
 .midi-state h3 { margin-top: 0; }
 .midi-state p { margin: 0 0 var(--s2); }
-input[type='range'].send { accent-color: var(--accent); width: 140px; vertical-align: middle; }
+input[type='range'].send { accent-color: var(--data); width: 140px; vertical-align: middle; }
 .slider { display: inline-flex; align-items: center; gap: var(--s2); white-space: nowrap; }
 .slider output { min-width: 3ch; text-align: right; }
 .sent { list-style: none; margin: 0; padding: 0; font-size: var(--fs-label); }
