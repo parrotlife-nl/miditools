@@ -289,4 +289,7 @@ test('every main page has one h1, the app bar’s tool name; the page’s own he
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open an SD card or drive folder' }).click()]);
   await chooser.setFiles(dir);
   await onlyH1('Any device · USB');
+  // A screen that is only a state box gives it the page heading's level.
+  await page.goto('/librarian/#/device/nobody');
+  await onlyH1('Device unplugged');
 });

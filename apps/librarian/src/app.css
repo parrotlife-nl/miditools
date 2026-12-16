@@ -19,7 +19,7 @@ input[type='text'] { background: var(--frame-2); border: 1px solid var(--line); 
 input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14px; margin: 0; }
 
 .midi-state { border: 1px dashed var(--line); padding: var(--s2) var(--s3); margin: var(--s3) 0; max-width: 720px; }
-.midi-state h3 { margin-top: 0; }
+.midi-state h2, .midi-state h3 { margin-top: 0; }
 .midi-state p { margin: 0 0 var(--s2); }
 
 table.grid { border-collapse: collapse; width: 100%; }

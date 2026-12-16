@@ -35,10 +35,10 @@ function contents(m: BackupManifest): string {
 
 /** The designed state for a backup that can't be opened, by why. */
 function cannotOpen(r: Exclude<Loaded, { backup: Backup }>, what = 'This backup'): HTMLElement {
-  if (r.problem === 'missing') return state(`${what} is not in the library`, ['It may have been deleted.']);
-  if (r.problem === 'other-version') return state(`${what} was saved by another version of the Librarian`, ['This version can’t open it.']);
-  if (r.problem === 'old-card') return state(`${what} can’t be opened`, [OLD_CARD_TEXT]);
-  return state(`${what} is damaged`, ['Its record in this browser’s storage can’t be read as a backup, so it can’t be opened.']);
+  if (r.problem === 'missing') return state(`${what} is not in the library`, ['It may have been deleted.'], null, 'h2');
+  if (r.problem === 'other-version') return state(`${what} was saved by another version of the Librarian`, ['This version can’t open it.'], null, 'h2');
+  if (r.problem === 'old-card') return state(`${what} can’t be opened`, [OLD_CARD_TEXT], null, 'h2');
+  return state(`${what} is damaged`, ['Its record in this browser’s storage can’t be read as a backup, so it can’t be opened.'], null, 'h2');
 }
 
 export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) => void): Promise<HTMLElement> {
@@ -361,10 +361,10 @@ export async function compareView(ctx: Ctx, olderId: string, newerId: string): P
   if (!('backup' in b)) return h('div', { class: 'page' }, back, cannotOpen(b, 'One of these backups'));
   const [older, newer] = a.backup.manifest.created <= b.backup.manifest.created ? [a.backup.manifest, b.backup.manifest] : [b.backup.manifest, a.backup.manifest];
   if (older.device.profile !== newer.device.profile) {
-    return h('div', { class: 'page' }, back, state('These backups are of different devices', [`One is of the ${deviceName(older)}, the other of the ${deviceName(newer)}. Compare two backups of the same device.`]));
+    return h('div', { class: 'page' }, back, state('These backups are of different devices', [`One is of the ${deviceName(older)}, the other of the ${deviceName(newer)}. Compare two backups of the same device.`], null, 'h2'));
   }
   if ((older.route === 'files') !== (newer.route === 'files')) {
-    return h('div', { class: 'page' }, back, state('These backups are of different kinds', ['One is of a card or drive folder, the other of the device’s memory over MIDI. Compare two card backups, or two MIDI backups.']));
+    return h('div', { class: 'page' }, back, state('These backups are of different kinds', ['One is of a card or drive folder, the other of the device’s memory over MIDI. Compare two card backups, or two MIDI backups.'], null, 'h2'));
   }
   if (newer.route === 'files') return folderCompareView(older, newer, back);
   const profile = await ctx.profileFor(newer.device.profile);

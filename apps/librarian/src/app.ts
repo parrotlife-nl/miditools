@@ -404,20 +404,20 @@ export class App {
         heading.focus();
       }
     };
-    const fail = (e: unknown) => show(state('Something went wrong', [message(e)]));
+    const fail = (e: unknown) => show(state('Something went wrong', [message(e)], null, 'h2'));
     // Any other address shows the Devices screen.
     const sub = page === 'device' || page === 'card' || PAGE_WORDS.has(page);
     setCurrentView(this.shell, !sub ? '#/' : page === 'library' ? '#/library' : null);
     document.title = pageTitle(!sub ? null : page === 'device' ? (this.devices.get(parts[1] ?? '')?.name ?? 'Device unplugged') : page === 'card' ? (this.card ? cardTitle(this.card) : 'No folder open') : PAGE_WORDS.get(page)!);
     if (page === 'device') {
       const d = this.devices.get(parts[1] ?? '');
-      if (!d) return show(state('Device unplugged', ['This device is no longer connected. Plug it back in, or pick another on the Devices screen.'], h('a', { class: 'btn', href: '#/' }, '← Devices')));
+      if (!d) return show(state('Device unplugged', ['This device is no longer connected. Plug it back in, or pick another on the Devices screen.'], h('a', { class: 'btn', href: '#/' }, '← Devices'), 'h2'));
       const view: View = d.profile && receivesOnly(d.profile) ? new ReceiveView(d, this.ctx) : new DeviceView(d, this.ctx);
       this.view = view;
       show(view.el);
       void view.init();
     } else if (page === 'card') {
-      if (!this.card) return show(state('No folder open', ['Open an SD card or drive folder on the Devices screen first.'], h('a', { class: 'btn', href: '#/' }, '← Devices')));
+      if (!this.card) return show(state('No folder open', ['Open an SD card or drive folder on the Devices screen first.'], h('a', { class: 'btn', href: '#/' }, '← Devices'), 'h2'));
       const view = new CardView(this.card, this.ctx);
       this.view = view;
       show(view.el);
