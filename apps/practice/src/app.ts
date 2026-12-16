@@ -1035,6 +1035,8 @@ export class App {
   private startCard(): Node[] {
     const b = (t: string) => h('strong', {}, t);
     const disabled = this.transport.running;
+    // With no exercise to open (no pack could be read), the zero-setup start is left out rather than doing nothing.
+    const demo = this.demoExercise();
     return [
       h('h2', {}, 'Open a part to practise.'),
       h(
@@ -1047,8 +1049,8 @@ export class App {
       h(
         'div',
         { class: 'actions' },
-        h('button', { class: 'btn primary', type: 'button', id: 'try-demo', disabled, onclick: () => this.tryDemo() }, 'Try a demo exercise'),
-        h('button', { class: 'btn', type: 'button', id: 'start-open', disabled, onclick: () => this.els.file.click() }, 'Open a MIDI file…'),
+        demo ? h('button', { class: 'btn primary', type: 'button', id: 'try-demo', disabled, onclick: () => this.tryDemo() }, 'Try a demo exercise') : null,
+        h('button', { class: demo ? 'btn' : 'btn primary', type: 'button', id: 'start-open', disabled, onclick: () => this.els.file.click() }, 'Open a MIDI file…'),
         h('button', { class: 'btn', type: 'button', id: 'start-packs', disabled, onclick: () => this.togglePacks() }, 'Exercise packs…'),
       ),
       h('p', { class: 'small dim' }, 'You can also drop a .mid file anywhere on this page.'),
@@ -1057,13 +1059,19 @@ export class App {
 
   /** The zero-setup start: the first exercise of the first pack, played by the demo player. */
   private tryDemo() {
-    this.packs ??= loadPacks(bundledPacks());
-    const first = this.packs.packs[0];
-    const exercise = first?.pack.exercises[0];
-    if (!exercise) return;
+    const demo = this.demoExercise();
+    if (!demo) return;
     this.inputId = this.player.id;
     this.inputChosen = true;
-    this.exercisesOpening = Promise.all([this.exercisesOpening, this.openExercise({ pack: first, exercise })]);
+    this.exercisesOpening = Promise.all([this.exercisesOpening, this.openExercise(demo)]);
+  }
+
+  /** The first exercise of the first pack, as the Packs panel lists them with no filter; null when there is none. */
+  private demoExercise(): Listed | null {
+    this.packs ??= loadPacks(bundledPacks());
+    const pack = this.packs.packs[0];
+    const exercise = pack?.pack.exercises[0];
+    return pack && exercise ? { pack, exercise } : null;
   }
 
   /** Toggles the Packs panel; opened, the keyboard goes to its first filter. */
