@@ -6,8 +6,8 @@ test('the start page links to Score', async ({ page }) => {
   await page.getByRole('link', { name: 'Score' }).click();
   await expect(page).toHaveURL(/\/score\/$/);
   await expect(page).toHaveTitle('Score · Miditools');
-  // Score links back to the start page from its status line.
-  await page.locator('#status').getByRole('link', { name: 'Miditools' }).click();
+  // Score links back to the start page from the shared app bar.
+  await page.getByRole('banner').getByRole('link', { name: 'Miditools', exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
 });
 
