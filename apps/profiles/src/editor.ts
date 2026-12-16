@@ -358,7 +358,7 @@ export class DeviceEditor {
     this.summary.replaceChildren(
       ...(list.length
         ? [
-            h('h2', {}, list.length === 1 ? '1 problem to fix before saving' : `${list.length} problems to fix before saving`),
+            h('h3', {}, list.length === 1 ? '1 problem to fix before saving' : `${list.length} problems to fix before saving`),
             h('ul', { class: 'problems' }, ...list.map((p, n) => h('li', {}, loose.includes(p) ? this.say(p) : h('a', { href: `#problem-${n}`, onclick: (e: Event) => (e.preventDefault(), this.focusProblem(n)) }, this.say(p))))),
           ]
         : []),
@@ -427,7 +427,7 @@ export class DeviceEditor {
     this.holders.clear();
     this.holder('engine.note_range', rangeProblems, new Map<string, HTMLElement | HTMLElement[]>([['', [low, high]], ['0', low], ['1', high]]));
     const sec = (key: string, title: string, ...body: (HTMLElement | null)[]) =>
-      h('section', { class: 'esec', 'aria-labelledby': `e-${key}-h` }, h('h2', { id: `e-${key}-h` }, title), this.holder(key, h('p', { class: 'field-problems' })), ...body);
+      h('section', { class: 'esec', 'aria-labelledby': `e-${key}-h` }, h('h3', { id: `e-${key}-h` }, title), this.holder(key, h('p', { class: 'field-problems' })), ...body);
     this.renderControls();
     this.renderTriggers();
     this.renderVoices();

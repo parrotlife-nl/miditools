@@ -85,7 +85,7 @@ export async function allDevicesZip(devices: readonly MyDevice[], now: Date, get
 
 export function minePage(list: MyDeviceList, deps: MinePageDeps): MinePage {
   const said = h('p', { class: 'msg', role: 'status' });
-  const heading = h('h1', { tabindex: -1 }, 'My devices');
+  const heading = h('h2', { tabindex: -1 }, 'My devices');
   const rows = list.devices.map((d) => deviceRow(d, deps, said));
   const body: (HTMLElement | null)[] = [
     heading,
@@ -128,7 +128,7 @@ export function minePage(list: MyDeviceList, deps: MinePageDeps): MinePage {
       h(
         'div',
         { class: 'empty', role: 'status' },
-        h('h2', {}, 'No devices of your own yet'),
+        h('h3', {}, 'No devices of your own yet'),
         h('p', { class: 'dim' }, 'Start one below: change a device from the list, start from General MIDI, copy a similar device’s extension, import a MIDI Guide CSV file, or restore exported files.'),
       ),
     );
@@ -139,7 +139,7 @@ export function minePage(list: MyDeviceList, deps: MinePageDeps): MinePage {
       h(
         'section',
         { class: 'sec refused', 'aria-labelledby': 'refused-h' },
-        h('h2', { id: 'refused-h' }, 'Not opened'),
+        h('h3', { id: 'refused-h' }, 'Not opened'),
         h('p', { class: 'dim' }, 'Nothing is converted between versions, and this version can’t open these. Download a saved record to keep it exactly as it is stored, or delete it here.'),
         h(
           'ul',
@@ -376,7 +376,7 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
       h(
         'div',
         { class: 'state-box', role: 'alert' },
-        h('h3', {}, title),
+        h('h4', {}, title),
         h('ul', { class: 'problems' }, ...list.map((p) => h('li', {}, p.file ? h('span', { class: 'num' }, `${p.file}: `) : null, p.message))),
         h('p', { class: 'dim' }, 'Nothing was saved. Fix what is listed and start again.'),
       ),
@@ -450,7 +450,7 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
   const element = h(
     'section',
     { class: 'sec start', 'aria-labelledby': 'start-h' },
-    h('h2', { id: 'start-h' }, 'Start a new device'),
+    h('h3', { id: 'start-h' }, 'Start a new device'),
     h(
       'form',
       { class: 'start-form', onsubmit: start },

@@ -4,7 +4,7 @@
  */
 import { createScheduler, download, extensionFromProfile, formatBytes, GENERAL_MIDI_ID, MidiHub, noteExport, pageClock, ProfileError, PROFILES_VERSION, profileLoader } from '@miditools/core';
 import type { DeviceExtension, DeviceProfile, DeviceType, ProfileIndex, ProfileLoader, Scheduler, VerificationStatus } from '@miditools/core';
-import { exportReminderBanner, h, mountStorageView } from '@miditools/ui';
+import { exportReminderBanner, h, mountAppShell, mountStorageView, type AppShell, type ShellKey, type ShellPart } from '@miditools/ui';
 import { contributePanel } from './contribute-panel';
 import { devicePage, focusSection, listStatusChip, SECTION_NAV, STATUS_LEGEND, type MinePage } from './device';
 import { DeviceEditor } from './editor';
@@ -13,10 +13,20 @@ import { allDevicesZip, minePage, type MineFocus, type MinePage as MinePageHandl
 import { browse, deviceName, deviceTypes, EMPTY_BROWSE, FILTER_LABEL, KNOWN_LABEL, KNOWN_ORDER, statusesPresent, TYPE_LABEL, type BrowseState } from './model';
 import { BROWSE_HREF, deviceHref, MINE_HREF, mineEditHref, mineHref, parseRoute, type Route } from './route';
 import { SandboxPanel } from './sandbox-panel';
+import { revealMain, setCurrentView } from './shell-views';
 import { TestPanel } from './test-panel';
 
 const TITLE = 'Profiles · Miditools';
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** Left panel titles: the filters on the list, a device page's sections, and the way back on every other page. */
+type SideTitle = 'Filters' | 'Sections' | 'Pages';
+const SIDE_KEYS: Record<SideTitle, readonly ShellKey[]> = {
+  Filters: [['/', 'search'], ['[', 'filters']],
+  Sections: [['[', 'sections']],
+  Pages: [],
+};
+/** A count in the status bar's context: the number in the numeric font. */
+const counted = (n: number, one: string, many: string): ShellPart => [{ num: String(n) }, n === 1 ? one : many];
 
 export class App {
   private index: ProfileIndex | null = null;
@@ -25,15 +35,9 @@ export class App {
   private route: Route = { page: 'browse' };
   /** Bumped on every route change, so a slow profile load never paints over a newer page. */
   private ticket = 0;
-  private el = {
-    app: h('div', { id: 'app' }),
-    top: h('header', { id: 'top' }),
-    side: h('nav', { id: 'side' }),
-    main: h('main', { id: 'main', tabindex: -1 }),
-    status: h('footer', { id: 'status' }),
-  };
+  /** The shared app shell (ui-conventions §2): app bar, the left panel and the status bar; null until init. */
+  shell: AppShell | null = null;
   private list: HTMLElement | null = null;
-  private count: HTMLElement = h('span', { class: 'msg', role: 'status', 'aria-live': 'polite' });
   private readonly onHash = () => {
     const ed = this.editor;
     if (ed?.editor.dirty) {
@@ -54,10 +58,6 @@ export class App {
   };
   /** The My devices page on screen, to tell it the device list arrived without drawing it again. */
   private mine: MinePageHandle | null = null;
-  private nav = {
-    browse: h('a', { href: BROWSE_HREF }, 'All devices'),
-    mine: h('a', { href: MINE_HREF }, 'My devices'),
-  };
   /** Made on the first device page, kept for the page's life: MIDI access is asked for once. SysEx for Identity Requests. */
   private hub: MidiHub | null = null;
   /** The current device page's Test on the device section; disposed when the page goes. */
@@ -75,15 +75,17 @@ export class App {
   constructor(private readonly loader: ProfileLoader = profileLoader()) {}
 
   async init(root: HTMLElement): Promise<void> {
-    const { app, top, side, main, status } = this.el;
-    top.append(
-      h('a', { class: 'brand', href: BROWSE_HREF }, 'Profiles'),
-      h('span', { class: 'dim' }, 'What Miditools knows about each device'),
-      h('nav', { class: 'topnav', 'aria-label': 'Profiles' }, this.nav.browse, this.nav.mine),
-    );
-    status.append(h('a', { href: '/' }, 'Miditools'), this.count, h('span', { class: 'spacer' }), h('span', { class: 'num' }, `Profile data ${PROFILES_VERSION}`));
-    app.append(top, side, main, status);
-    root.replaceChildren(app);
+    // No right panel and no tool bar (ui-conventions §2.1, §2.3); the MIDI chip waits for the shared one (§8.0 #2).
+    this.shell = mountAppShell(root, {
+      tool: 'profiles',
+      main: { name: 'Profiles' },
+      left: { title: 'Filters', id: 'side' },
+      views: [
+        { label: 'All devices', href: BROWSE_HREF },
+        { label: 'My devices', href: MINE_HREF },
+      ],
+    });
+    this.shell.setFacts([['Profile data ', { num: PROFILES_VERSION }]]);
     window.addEventListener('hashchange', this.onHash);
     window.addEventListener('keydown', this.onKey);
     this.go(parseRoute(location.hash));
@@ -98,8 +100,42 @@ export class App {
     const search = document.getElementById('q');
     if (!(search instanceof HTMLInputElement)) return;
     e.preventDefault();
-    search.focus();
+    this.focusSearch(search);
   };
+
+  /** Search is in the left panel: open it first if it is collapsed, or show its tab below 1100px. */
+  private focusSearch(search: HTMLElement | null): void {
+    if (!search) return;
+    this.ui.reveal('left');
+    search.focus();
+  }
+
+  /** The mounted shell. */
+  private get ui(): AppShell {
+    if (!this.shell) throw new Error('Profiles: the app is not mounted');
+    return this.shell;
+  }
+
+  private get main(): HTMLElement {
+    return this.ui.main;
+  }
+
+  /** Fills the left panel, names it, and shows the keys that go with it. */
+  private side(title: SideTitle, ...content: Node[]): void {
+    this.ui.setPanelTitle('left', title);
+    this.ui.left!.replaceChildren(...content);
+    this.ui.setKeys(SIDE_KEYS[title]);
+  }
+
+  /** The status bar's context: what is open. */
+  private context(...parts: ShellPart[]): void {
+    this.ui.setContext(parts);
+  }
+
+  /** The status bar's message, for a page that could not be drawn: `Error:` first, as the page's alert says. */
+  private failed(text: string): void {
+    this.ui.say(text, true);
+  }
 
   /** Removes the page-lifetime listeners (tests, or a host that tears the app down). */
   dispose(): void {
@@ -109,6 +145,10 @@ export class App {
     this.endTest();
     this.scheduler?.stop();
     this.scheduler = null;
+    // A page still loading must not draw into a shell that is gone.
+    this.ticket++;
+    this.shell?.dispose();
+    this.shell = null;
   }
 
   /**
@@ -138,6 +178,7 @@ export class App {
   private async loadIndex(): Promise<void> {
     this.index = null;
     this.indexError = null;
+    this.ui.say('');
     this.renderIfIndexed();
     try {
       this.index = await this.loader.index();
@@ -149,6 +190,7 @@ export class App {
 
   /** Draws the page again for the device list, unless the page doesn't use it (a My device or its editor keeps its state). */
   private renderIfIndexed(): void {
+    if (!this.shell) return;
     if (this.route.page === 'mine') this.mine?.indexChanged(this.index, this.indexError);
     else if (this.route.page !== 'mine-device' && this.route.page !== 'mine-edit') this.render();
   }
@@ -165,18 +207,18 @@ export class App {
     this.mine = null;
     this.route = route;
     this.ticket++;
+    // An error belongs to the page that had it.
+    this.ui.say('');
     this.render();
     // A new page: keyboard and screen-reader users start at its content, not at the link they followed.
-    this.el.main.focus({ preventScroll: true });
+    revealMain(this.ui);
+    this.main.focus({ preventScroll: true });
   }
 
   private render(): void {
     const r = this.route;
     const mine = r.page === 'mine' || r.page === 'mine-device' || r.page === 'mine-edit';
-    this.nav.mine.toggleAttribute('aria-current', mine);
-    if (mine) this.nav.mine.setAttribute('aria-current', 'page');
-    this.nav.browse.toggleAttribute('aria-current', r.page === 'browse');
-    if (r.page === 'browse') this.nav.browse.setAttribute('aria-current', 'page');
+    setCurrentView(this.ui, mine ? MINE_HREF : r.page === 'browse' ? BROWSE_HREF : null);
     if (r.page === 'device') void this.renderDevice(r.id);
     else if (r.page === 'mine') void this.renderMine();
     else if (r.page === 'mine-device') void this.renderMineDevice(r.key);
@@ -186,21 +228,22 @@ export class App {
 
   // ---- shared states ----
 
-  private state_(title: string, lines: (string | Node)[], actions: Node[] = [], role = 'status'): HTMLElement {
-    return h('div', { class: 'empty', role }, h('h2', {}, title), ...lines.map((l) => h('p', { class: typeof l === 'string' ? 'dim' : '' }, l)), actions.length ? h('p', { class: 'actions' }, ...actions) : null);
+  /** A state in place of a page (its heading the page's h2), or in place of the device list under its heading (h3). */
+  private state_(title: string, lines: (string | Node)[], actions: Node[] = [], role = 'status', level: 'h2' | 'h3' = 'h2'): HTMLElement {
+    return h('div', { class: 'empty', role }, h(level, {}, title), ...lines.map((l) => h('p', { class: typeof l === 'string' ? 'dim' : '' }, l)), actions.length ? h('p', { class: 'actions' }, ...actions) : null);
   }
 
   private loadingIndex(): boolean {
     if (this.index) return false;
-    this.el.side.replaceChildren();
+    this.side(this.route.page === 'browse' ? 'Filters' : 'Pages');
+    this.context();
     if (this.indexError) {
-      this.count.textContent = 'Device list not loaded';
-      this.el.main.replaceChildren(
+      this.failed('Could not load the device list');
+      this.main.replaceChildren(
         this.state_('Could not load the device list', [this.indexError, 'Check the connection and try again. Nothing on this page needs Web MIDI.'], [h('button', { class: 'btn', onclick: () => void this.loadIndex() }, 'Try again')], 'alert'),
       );
     } else {
-      this.count.textContent = 'Loading…';
-      this.el.main.replaceChildren(this.state_('Loading the device list…', []));
+      this.main.replaceChildren(this.state_('Loading the device list…', []));
     }
     return true;
   }
@@ -271,8 +314,8 @@ export class App {
         ),
       ),
     );
-    this.el.side.setAttribute('aria-label', 'Filters');
-    this.el.side.replaceChildren(
+    this.side(
+      'Filters',
       h('label', { class: 'lbl', for: 'q' }, 'Search'),
       search,
       h('label', { class: 'lbl', for: 'f-type' }, 'Type'),
@@ -283,7 +326,7 @@ export class App {
       h('p', { class: 'lbl' }, 'Browsing needs no MIDI device and works in every browser.'),
     );
     this.list = h('div', { class: 'list' });
-    this.el.main.replaceChildren(h('h1', { class: 'sr-only' }, 'Devices'), this.list);
+    this.main.replaceChildren(h('h2', { class: 'sr-only' }, 'Devices'), this.list);
     this.updateList();
   }
 
@@ -291,7 +334,7 @@ export class App {
     if (!this.list || !this.index) return;
     const entries = this.index.profiles;
     const hits = browse(entries, this.state);
-    this.count.textContent = `${hits.length} of ${entries.length} devices`;
+    this.context([{ num: String(hits.length) }, ' of ', { num: String(entries.length) }, entries.length === 1 ? ' device' : ' devices']);
     if (hits.length === 0) {
       const q = this.state.query.trim();
       this.list.replaceChildren(
@@ -299,6 +342,8 @@ export class App {
           'No devices match',
           [q ? `Nothing in the list matches “${q}” with these filters.` : 'No device has everything these filters ask for.', 'General MIDI works for any device without its own profile.'],
           [h('button', { class: 'btn', onclick: () => this.clearFilters() }, 'Clear search and filters'), h('a', { class: 'btn', href: deviceHref(GENERAL_MIDI_ID) }, 'Open General MIDI')],
+          'status',
+          'h3',
         ),
       );
       return;
@@ -331,7 +376,7 @@ export class App {
   private clearFilters(): void {
     this.state = { ...EMPTY_BROWSE, known: [] };
     this.renderBrowse();
-    document.getElementById('q')?.focus();
+    this.focusSearch(document.getElementById('q'));
   }
 
   // ---- Device ----
@@ -341,27 +386,27 @@ export class App {
     this.list = null;
     if (this.loadingIndex()) return;
     const entry = this.index!.profiles.find((e) => e.id === id);
-    this.el.side.setAttribute('aria-label', 'Sections');
     const back = h('a', { class: 'back', href: BROWSE_HREF }, '← All devices');
     if (!entry) {
       document.title = `Unknown device · ${TITLE}`;
-      this.el.side.replaceChildren(back);
-      this.count.textContent = 'Unknown device';
-      this.el.main.replaceChildren(
+      this.side('Pages', back);
+      this.context('Unknown device');
+      this.main.replaceChildren(
         this.state_('No device with this id', [h('span', { class: 'num' }, id), 'The link may be old or mistyped. Find the device in the list, or use General MIDI.'], [h('a', { class: 'btn', href: BROWSE_HREF }, 'All devices'), h('a', { class: 'btn', href: deviceHref(GENERAL_MIDI_ID) }, 'Open General MIDI')]),
       );
       return;
     }
     document.title = `${entry.model} · ${TITLE}`;
-    this.el.side.replaceChildren(back);
-    this.count.textContent = deviceName(entry.manufacturer, entry.model);
-    this.el.main.replaceChildren(this.state_(`Loading ${deviceName(entry.manufacturer, entry.model)}…`, []));
+    this.side('Pages', back);
+    this.context(deviceName(entry.manufacturer, entry.model));
+    this.main.replaceChildren(this.state_(`Loading ${deviceName(entry.manufacturer, entry.model)}…`, []));
     let profile: DeviceProfile;
     try {
       profile = await this.loader.profile(id);
     } catch (e) {
       if (ticket !== this.ticket) return;
-      this.el.main.replaceChildren(
+      this.failed(`Could not load ${deviceName(entry.manufacturer, entry.model)}`);
+      this.main.replaceChildren(
         this.state_(`Could not load ${deviceName(entry.manufacturer, entry.model)}`, [message(e)], [h('button', { class: 'btn', onclick: () => this.go(this.route) }, 'Try again'), h('a', { class: 'btn', href: BROWSE_HREF }, 'All devices')], 'alert'),
       );
       return;
@@ -379,21 +424,26 @@ export class App {
     this.sandbox = new SandboxPanel(profile, { scheduler: this.scheduler, ports: () => test.sysexPorts(), channel: () => test.midiChannel });
     this.lastSim = this.test.sim;
     const contribute = contributePanel(profile, ext, { onCopy: opts.onCopy, onExport: opts.mine ? () => void noteExport('profiles').catch(() => undefined) : undefined });
-    this.el.side.replaceChildren(
+    const toSection = (s: (typeof SECTION_NAV)[number][0]) => {
+      revealMain(this.ui);
+      focusSection(s);
+    };
+    this.side(
+      'Sections',
       back,
-      h('ul', { class: 'toc' }, ...SECTION_NAV.map(([s, label]) => h('li', {}, h('button', { class: 'link', onclick: () => focusSection(s) }, label)))),
+      h('ul', { class: 'toc' }, ...SECTION_NAV.map(([s, label]) => h('li', {}, h('button', { class: 'link', onclick: () => toSection(s) }, label)))),
     );
-    this.el.main.replaceChildren(devicePage(profile, { test: this.test, sandbox: this.sandbox, contribute, mine: opts.mine }));
-    this.el.main.scrollTop = 0;
-    this.el.main.focus({ preventScroll: true });
+    this.main.replaceChildren(devicePage(profile, { test: this.test, sandbox: this.sandbox, contribute, mine: opts.mine }));
+    this.main.scrollTop = 0;
+    this.main.focus({ preventScroll: true });
   }
 
   // ---- My devices ----
 
   /** Storage refused (a private window, site data blocked): the designed state, with what still works. */
   private storageUnavailable(e: unknown): void {
-    this.count.textContent = 'Browser storage not available';
-    this.el.main.replaceChildren(
+    this.failed('Browser storage is not available');
+    this.main.replaceChildren(
       this.state_(
         'Browser storage is not available',
         [
@@ -420,8 +470,8 @@ export class App {
     const ticket = this.ticket;
     document.title = `My devices · ${TITLE}`;
     this.list = null;
-    this.el.side.setAttribute('aria-label', 'My devices');
-    this.el.side.replaceChildren(h('a', { class: 'back', href: BROWSE_HREF }, '← All devices'), h('p', { class: 'lbl' }, 'Your own devices, kept in this browser.'));
+    this.side('Pages', h('a', { class: 'back', href: BROWSE_HREF }, '← All devices'), h('p', { class: 'lbl' }, 'Your own devices, kept in this browser.'));
+    this.context();
     let list: MyDeviceList;
     try {
       list = await listMyDevices();
@@ -430,7 +480,7 @@ export class App {
       return;
     }
     if (ticket !== this.ticket) return;
-    this.count.textContent = list.devices.length === 1 ? '1 device of your own' : `${list.devices.length} devices of your own`;
+    this.context(counted(list.devices.length, ' device of your own', ' devices of your own'));
     const reminder = h('div', { class: 'reminder' });
     const storage = h('div', { class: 'storage' });
     // The banner's Export: the same complete export as Export all; the reminder only clears when nothing was skipped.
@@ -463,14 +513,15 @@ export class App {
         storage,
     });
     this.mine = page;
-    this.el.main.replaceChildren(page.element);
+    this.main.replaceChildren(page.element);
     if (focus) page.focus(focus);
   }
 
   /** Loads one My device, or draws the state that says why not; null then. */
   private async loadMine(key: string, ticket: number): Promise<MyDevice | null> {
     this.list = null;
-    this.el.side.replaceChildren(h('a', { class: 'back', href: MINE_HREF }, '← My devices'));
+    this.side('Pages', h('a', { class: 'back', href: MINE_HREF }, '← My devices'));
+    this.context();
     let d: MyDevice | undefined;
     try {
       d = await loadMyDevice(key);
@@ -478,8 +529,8 @@ export class App {
       if (ticket !== this.ticket) return null;
       if (e instanceof MyDeviceVersionError) {
         document.title = `Not opened · ${TITLE}`;
-        this.count.textContent = 'Saved by another version';
-        this.el.main.replaceChildren(
+        this.failed('This device was saved by another version');
+        this.main.replaceChildren(
           this.state_('This device was saved by another version', [e.message, 'Nothing is converted between versions, and this version can’t open it. In My devices you can download the saved record as it is stored, or delete it.'], [h('a', { class: 'btn', href: MINE_HREF }, 'My devices')], 'alert'),
         );
       } else this.storageUnavailable(e);
@@ -488,8 +539,8 @@ export class App {
     if (ticket !== this.ticket) return null;
     if (!d) {
       document.title = `Unknown device · ${TITLE}`;
-      this.count.textContent = 'Unknown device';
-      this.el.main.replaceChildren(
+      this.context('Unknown device');
+      this.main.replaceChildren(
         this.state_('No device of yours with this key', [h('span', { class: 'num' }, key), 'It may have been deleted, or made in another browser: My devices are kept in the browser that made them.'], [h('a', { class: 'btn', href: MINE_HREF }, 'My devices')]),
       );
       return null;
@@ -508,13 +559,15 @@ export class App {
     } catch (e) {
       const problems = e instanceof ProfileError ? e.problems.map((p) => p.message) : [message(e)];
       document.title = `${d.label} · ${TITLE}`;
-      this.el.main.replaceChildren(
+      this.context(`My device: ${d.label}`);
+      this.failed(`${d.label} does not resolve`);
+      this.main.replaceChildren(
         this.state_(`${d.label} does not resolve`, ['Its saved data no longer makes a profile:', h('ul', { class: 'problems' }, ...problems.map((p) => h('li', {}, p)))], [h('a', { class: 'btn', href: mineEditHref(key) }, 'Edit it'), h('a', { class: 'btn', href: MINE_HREF }, 'My devices')], 'alert'),
       );
       return;
     }
     document.title = `${d.label} · My devices · ${TITLE}`;
-    this.count.textContent = `My device: ${d.label}`;
+    this.context(`My device: ${d.label}`);
     this.showDevice(profile, back, d.extension, { mine: { label: d.label, started: d.started, editHref: mineEditHref(key), rows: rowsOrigin(d) } });
   }
 
@@ -523,8 +576,8 @@ export class App {
     const d = await this.loadMine(key, ticket);
     if (!d) return;
     document.title = `Edit ${d.label} · ${TITLE}`;
-    this.count.textContent = `Editing ${d.label}`;
-    this.el.side.replaceChildren(h('a', { class: 'back', href: mineHref(key) }, '← The device page'), h('a', { class: 'back', href: MINE_HREF }, '← My devices'));
+    this.context(`Editing ${d.label}`);
+    this.side('Pages', h('a', { class: 'back', href: mineHref(key) }, '← The device page'), h('a', { class: 'back', href: MINE_HREF }, '← My devices'));
     let stored = d;
     const editor = new DeviceEditor(d, {
       save: async (next) => (stored = await saveEdit(stored, next)),
@@ -533,9 +586,9 @@ export class App {
     });
     this.editor = { editor, href: mineEditHref(key) };
     window.addEventListener('beforeunload', this.onBeforeUnload);
-    this.el.main.replaceChildren(h('div', { class: 'edit-page' }, h('h1', {}, `Edit ${d.label}`), h('p', { class: 'dim' }, d.started), editor.element));
-    this.el.main.scrollTop = 0;
-    this.el.main.focus({ preventScroll: true });
+    this.main.replaceChildren(h('div', { class: 'edit-page' }, h('h2', {}, `Edit ${d.label}`), h('p', { class: 'dim' }, d.started), editor.element));
+    this.main.scrollTop = 0;
+    this.main.focus({ preventScroll: true });
   }
 }
 

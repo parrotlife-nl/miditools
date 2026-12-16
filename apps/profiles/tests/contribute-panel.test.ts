@@ -50,7 +50,7 @@ const served = (status: number, body: unknown) => async (url: string) => {
 };
 const fromFile = () => loadUpstreamTodo({ base: '/data/test/', fetch: served(200, TODO) });
 
-const section = (el: HTMLElement) => [...el.querySelectorAll('.group')].find((g) => g.querySelector('h3')?.textContent === 'Not in MIDI Guide yet') as HTMLElement;
+const section = (el: HTMLElement) => [...el.querySelectorAll('.group')].find((g) => g.querySelector('h4')?.textContent === 'Not in MIDI Guide yet') as HTMLElement;
 const button = (el: HTMLElement, name: string) => [...el.querySelectorAll('button')].find((b) => b.textContent === name)!;
 const panel = (upstreamTodo: () => Promise<UpstreamTodo>) => {
   const el = contributePanel(PROFILE, extensionFromProfile(PROFILE), { upstreamTodo, save: () => undefined });
@@ -117,7 +117,7 @@ describe('Contribute: not in MIDI Guide yet', () => {
     button(sec, 'Try again').click();
     await flush();
     expect(sec.querySelectorAll('li')).toHaveLength(4);
-    expect(document.activeElement).toBe(sec.querySelector('h3'));
+    expect(document.activeElement).toBe(sec.querySelector('h4'));
   });
 
   test('the list is fetched once per session; after a failure the next panel fetches again', async () => {

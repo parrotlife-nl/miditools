@@ -1,25 +1,21 @@
 /* Profiles: the dark studio variant of DESIGN.md. No paper; the device data is the hero in the middle. */
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--frame-0); color: var(--text); font: 400 var(--fs-body)/1.4 var(--font-ui); }
-/* Not .btn: the shared base CSS sets its type, weight included, and an unlayered rule here would undo it. */
-input, select, button:not(.btn) { font: inherit; color: inherit; }
+/* Not .btn: the shared base CSS sets its type, weight included, and an unlayered rule here would undo it. Not the
+   shell’s buttons either: they set their own colours. */
+input, select, button:not(.btn, .mt-shell-btn) { font: inherit; color: inherit; }
 a { color: var(--text); }
 .dim { color: var(--text-dim); }
 .lbl { display: block; font-size: var(--fs-label); color: var(--text-dim); margin: var(--s3) 0 var(--s1); }
-h1 { font-size: var(--fs-title); font-weight: 600; margin: 0; }
-h2 { font-size: var(--fs-title); font-weight: 600; margin: 0 0 var(--s1); }
-h3 { font-size: var(--fs-label); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); margin: var(--s4) 0 var(--s2); }
-h4 { font-size: var(--fs-label); font-weight: 600; margin: 0 0 var(--s1); }
+/* The app bar’s tool name is the page’s only h1 (ui-conventions §2.2): a page’s own heading is h2, its sections h3. */
+h2 { font-size: var(--fs-title); font-weight: 600; margin: 0; }
+h3 { font-size: var(--fs-title); font-weight: 600; margin: 0 0 var(--s1); }
+h4 { font-size: var(--fs-label); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); margin: var(--s4) 0 var(--s2); }
+h5 { font-size: var(--fs-label); font-weight: 600; margin: 0 0 var(--s1); }
 
-#app { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: 220px minmax(0, 1fr); height: 100vh; }
-
-/* top bar */
-#top { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); background: var(--frame-1); border-bottom: 1px solid var(--line); min-height: 48px; }
-.brand { font-size: var(--fs-title); font-weight: 600; text-decoration: none; }
-
-/* side panel: filters on Browse, sections on a device page */
-#side { background: var(--frame-1); border-right: 1px solid var(--line); overflow-y: auto; padding: var(--s3); }
-#side .lbl:first-child { margin-top: 0; }
+/* left panel (the shell’s): filters on Browse, sections on a device page */
+#side-body { padding: var(--s3); }
+#side-body .lbl:first-child { margin-top: 0; }
 input[type='search'], select { width: 100%; background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; }
 .multi { border: 1px solid var(--line); border-radius: var(--r); padding: var(--s2); margin: var(--s3) 0 0; display: grid; gap: var(--s1); }
 .multi legend { font-size: var(--fs-label); color: var(--text-dim); padding: 0 var(--s1); }
@@ -31,10 +27,10 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
 .link:hover { text-decoration: underline; }
 
 /* main */
-#main { overflow: auto; padding: var(--s4) var(--s5); min-height: 0; }
-#main:focus { outline: none; }
+#main { padding: var(--s4) var(--s5); }
 .empty { margin: var(--s6) auto; max-width: 480px; text-align: center; }
 .empty p { margin: 0 0 var(--s3); }
+.empty > h2 { margin: 0 0 var(--s1); }
 .empty .actions { display: flex; gap: var(--s2); justify-content: center; }
 
 table.grid { border-collapse: collapse; width: 100%; }
@@ -51,7 +47,7 @@ table.grid { border-collapse: collapse; width: 100%; }
 /* device page */
 .device { max-width: 1000px; }
 .dhead { display: flex; align-items: baseline; gap: var(--s3); margin-bottom: var(--s4); }
-.dhead h1 { font-size: var(--fs-big); }
+.dhead h2 { font-size: var(--fs-big); }
 .sec { border-top: 1px solid var(--line); padding: var(--s4) 0; }
 .vsum { margin: 0 0 var(--s4); font-size: var(--fs-label); }
 .vsum-overall { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); margin: 0 0 var(--s2); }
@@ -76,7 +72,7 @@ table.grid { border-collapse: collapse; width: 100%; }
 .srcs { list-style: none; margin: 0 0 var(--s3); padding: 0; font-size: var(--fs-label); color: var(--text-dim); }
 .srcs li { margin-bottom: 2px; }
 .srcs .about { color: var(--text); }
-.sec h2:focus-visible { outline-offset: 2px; }
+.sec h3:focus-visible { outline-offset: 2px; }
 .empty-sec { color: var(--text-dim); border-left: 2px dashed var(--line); padding-left: var(--s2); margin: var(--s2) 0; }
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s1) var(--s4); margin: 0; }
 .facts dt { font-size: var(--fs-label); color: var(--text-dim); padding-top: 1px; }
@@ -87,10 +83,6 @@ table.grid { border-collapse: collapse; width: 100%; }
 .notes li { margin-bottom: var(--s1); }
 .todo .tag { font-size: var(--fs-label); border: 1px dashed var(--text-dim); border-radius: var(--r); padding: 0 var(--s1); color: var(--text-dim); }
 
-/* status line */
-#status { grid-column: 1 / -1; display: flex; gap: var(--s4); align-items: center; padding: var(--s1) var(--s3); background: var(--frame-1); border-top: 1px solid var(--line); font-size: var(--fs-label); color: var(--text-dim); min-height: 26px; }
-#status .msg { color: var(--text); }
-#status a { color: var(--text-dim); }
 
 /* Test on the device. The buttons are plain .btn and a CC slider's value is --data: a note, a CC or a request stores
    nothing on the device, and --accent is for problems, loose and writes only (DESIGN.md). */
@@ -100,7 +92,7 @@ table.grid { border-collapse: collapse; width: 100%; }
 .test #test-ch { width: 72px; }
 .test .actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .midi-state { border: 1px dashed var(--line); padding: var(--s2) var(--s3); margin: var(--s3) 0; }
-.midi-state h3 { margin-top: 0; }
+.midi-state h4 { margin-top: 0; }
 .midi-state p { margin: 0 0 var(--s2); }
 input[type='range'].send { accent-color: var(--data); width: 140px; vertical-align: middle; }
 .slider { display: inline-flex; align-items: center; gap: var(--s2); white-space: nowrap; }
@@ -123,7 +115,7 @@ input[type='range'].send { accent-color: var(--data); width: 140px; vertical-ali
 .sandbox .problems { margin: var(--s2) 0; padding-left: var(--s4); }
 .sbx-result:not(:empty) { margin-top: var(--s3); }
 .answer { border: 1px solid var(--line); padding: var(--s2) var(--s3); margin-bottom: var(--s2); }
-.answer h4 { margin-top: var(--s1); }
+.answer h5 { margin-top: var(--s1); }
 .answer[data-state='none'] { border-style: dashed; }
 .reply-msg { margin-top: var(--s3); }
 .msg-head { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); align-items: baseline; margin: 0 0 var(--s1); }
@@ -146,7 +138,7 @@ table.hex { border-collapse: collapse; font-size: var(--fs-body); }
 
 /* My devices */
 .mine-page, .edit-page { max-width: 1000px; }
-.mine-page h1, .edit-page h1 { margin-bottom: var(--s3); }
+.mine-page h2, .edit-page h2 { margin-bottom: var(--s3); }
 .storage-note { border-left: 2px solid var(--line); padding-left: var(--s2); color: var(--text-dim); max-width: 70ch; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
 .row-actions { white-space: nowrap; }
@@ -156,7 +148,7 @@ table.hex { border-collapse: collapse; font-size: var(--fs-body); }
 .mine-label { margin: calc(-1 * var(--s3)) 0 var(--s3); }
 .dhead .btn { margin-left: auto; }
 .state-box { border: 1px dashed var(--text-dim); padding: var(--s2) var(--s3); margin: var(--s3) 0; }
-.state-box h3 { margin-top: 0; }
+.state-box h4 { margin-top: 0; }
 .problems { margin: var(--s2) 0; padding-left: var(--s4); }
 .problem { display: block; color: var(--text); border-left: 2px dashed var(--text-dim); padding-left: var(--s2); font-size: var(--fs-label); }
 
@@ -178,13 +170,13 @@ table.hex { border-collapse: collapse; font-size: var(--fs-body); }
 .grid.edit textarea { min-width: 160px; }
 .efield input.narrow { width: 80px; }
 .problems-summary:not(:empty) { border: 1px dashed var(--text-dim); padding: var(--s2) var(--s3); margin-bottom: var(--s3); }
-.problems-summary h2 { font-size: var(--fs-body); }
+.problems-summary h3 { font-size: var(--fs-body); }
 .problems-summary a { color: var(--text); }
 
 /* Contribute */
 pre.attribution { white-space: pre-wrap; font-family: var(--font-num); font-size: var(--fs-label); background: var(--frame-1); border: 1px solid var(--line); padding: var(--s2) var(--s3); margin: var(--s2) 0; }
 .contribute .msg:empty { display: none; }
-#side .back { display: block; }
+#side-body .back { display: block; }
 .esec > .efield, .start-form .efield { max-width: 420px; }
 .start-form select, .esec > .efield input[type='text'] { width: 100%; }
 .efield .flabel { font-size: var(--fs-label); color: var(--text-dim); }
