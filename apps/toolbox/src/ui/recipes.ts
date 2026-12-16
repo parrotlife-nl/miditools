@@ -293,7 +293,7 @@ export class RecipeUI {
       this.notice ? h('p', { class: 'notice', role: 'note' }, this.notice) : null,
       h('div', { class: 'row' },
         h('button', { class: 'btn small', onclick: () => this.importInput.click() }, 'Import .mtrecipe…'),
-        h('button', { class: `btn small ${this.host.centre === 'batch' ? 'on' : ''}`, onclick: () => { this.host.centre = 'batch'; this.host.render(); } }, 'Batch…'),
+        h('button', { class: 'btn small', 'aria-pressed': String(this.host.centre === 'batch'), onclick: () => { this.host.centre = 'batch'; this.host.render(); } }, 'Batch…'),
         this.saved.length ? h('button', { class: 'btn small', title: 'Download every saved recipe, so clearing browser data cannot lose them', onclick: () => void this.exportSaved() }, 'Export saved') : null),
       this.reminder,
       this.importInput, this.batchInput,
@@ -384,7 +384,7 @@ export class RecipeUI {
         h('span', { class: 'lbl ssum' }, stepText(st)),
         h('button', { class: 'btn small', 'data-k': `up-${i}`, disabled: i === 0, 'aria-label': `Move step ${i + 1} up`, onclick: () => move(i - 1, 'up') }, '↑'),
         h('button', { class: 'btn small', 'data-k': `down-${i}`, disabled: i === d.steps.length - 1, 'aria-label': `Move step ${i + 1} down`, onclick: () => move(i + 1, 'down') }, '↓'),
-        h('button', { class: `btn small ${open ? 'on' : ''}`, 'aria-expanded': String(open), 'aria-label': `Edit step ${i + 1} ${name}`, onclick: () => { this.openStep = open ? null : i; this.host.render(); } }, 'Edit'),
+        h('button', { class: 'btn small', 'aria-expanded': String(open), 'aria-label': `Edit step ${i + 1} ${name}`, onclick: () => { this.openStep = open ? null : i; this.host.render(); } }, 'Edit'),
         h('button', { class: 'btn small', 'aria-label': `Remove step ${i + 1} ${name}`, onclick: () => this.edit((r) => { r.steps.splice(i, 1); this.openStep = null; }) }, '×')));
     if (open && op) li.append(this.stepEditor(st, i));
     return li;
