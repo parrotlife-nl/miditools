@@ -31,6 +31,21 @@ const watch = (el: HTMLElement) => {
 };
 
 describe('stateCard', () => {
+  it('inside a section headed h2 its heading is an h3; the level stays as made', () => {
+    const c = stateCard({ heading: 'No backups yet', lines: ['Back up this device to see its sounds here.'], level: 3 });
+    document.body.append(c.el);
+    const h3 = c.el.querySelector('h3')!;
+    expect(h3.textContent).toBe('No backups yet');
+    expect(c.el.querySelector('h2')).toBeNull();
+    expect(c.card.getAttribute('aria-labelledby')).toBe(h3.id);
+    c.focus();
+    expect(document.activeElement).toBe(h3);
+    expect(() => c.update({ heading: 'No backups yet', lines: ['Back up this device.'], level: 2 })).toThrow(RangeError);
+    c.update({ heading: 'Backing up', lines: ['Reading 3 of 12.'], level: 3 });
+    expect(c.el.querySelector('h3')!.textContent).toBe('Backing up');
+    c.dispose();
+  });
+
   it('is a region named by its h2 heading, with lines, checks and buttons in that order', () => {
     const c = card({ heading: 'Nothing came back', lines: ['The loopback cable is missing.'], checks: ['Connect MIDI out to MIDI in.'], buttons: [{ label: 'Start again', onClick: () => {} }] });
     const el = c.card;
@@ -385,7 +400,7 @@ describe('designed states (ui-conventions §3.7, §3.2)', () => {
 
   it('Clock lost, Nothing coming in, Storage nearly full, Device unplugged', () => {
     expect(clockLostNotice('Digitakt', 'Still recording at the last tempo.')).toEqual({
-      id: 'clock-lost', kind: 'problem', state: 'Clock lost.', text: 'No MIDI clock from Digitakt for half a second. Still recording at the last tempo.',
+      id: 'clock-lost', kind: 'problem', state: 'Clock lost.', text: 'No MIDI clock from Digitakt. Still recording at the last tempo.',
     });
     expect(nothingComingInNotice()).toEqual({
       id: 'nothing-coming-in', kind: 'problem', state: 'Nothing coming in.', text: 'Check the cable, that the device sends MIDI out, and its MIDI channel.',

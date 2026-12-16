@@ -28,6 +28,11 @@ export interface StateCardContent {
   buttons?: readonly StateButton[];
   /** Id of the card element, for the tool's own tests. */
   id?: string;
+  /**
+   * The heading level, from where the card sits (one h1 per page): 2 when it fills the main area, 3 inside a section
+   * headed h2. Set when the card is made; a card doesn't move between those places.
+   */
+  level?: 2 | 3;
 }
 
 export interface StateCardReading {
@@ -60,7 +65,8 @@ export interface StateCard {
 const MAX_LINES = 3;
 const MAX_BUTTONS = 2;
 
-function checkCard(c: StateCardContent): void {
+function checkCard(c: StateCardContent, level?: 2 | 3): void {
+  if (level !== undefined && (c.level ?? 2) !== level) throw new RangeError(`stateCard: the level is ${level}, set when the card was made`);
   const n = (c.lines?.length ?? 0) + (c.checks?.length ?? 0);
   if (n < 1 || n > MAX_LINES) throw new RangeError(`stateCard: ${n} lines and checks; a card has one to three`);
   if ((c.buttons?.length ?? 0) > MAX_BUTTONS) throw new RangeError(`stateCard: ${c.buttons!.length} buttons; a card has at most two`);
@@ -99,8 +105,9 @@ let cardIds = 0;
  */
 export function stateCard(content: StateCardContent): StateCard {
   checkCard(content);
+  const level = content.level ?? 2;
   const headingId = `mt-state-h${++cardIds}`;
-  const heading = h('h2', { class: 'mt-state-heading', id: headingId, tabindex: -1 });
+  const heading = h(level === 3 ? 'h3' : 'h2', { class: 'mt-state-heading', id: headingId, tabindex: -1 });
   const lines = h('div', { class: 'mt-state-lines' });
   const checks = h('ul', { class: 'mt-state-checks' });
   const actions = h('div', { class: 'mt-state-actions' });
@@ -112,7 +119,7 @@ export function stateCard(content: StateCardContent): StateCard {
   let handlers: (() => void)[] = [];
 
   function update(c: StateCardContent): void {
-    checkCard(c);
+    checkCard(c, level);
     setAttr(card, 'id', c.id ?? null);
     setText(heading, c.heading);
     syncTexts(lines, 'p', 'mt-state-line', c.lines ?? []);
@@ -402,7 +409,7 @@ export const clockLostNotice = (port: string, meanwhile: string): Notice => ({
   id: 'clock-lost',
   kind: 'problem',
   state: 'Clock lost.',
-  text: `No MIDI clock from ${port} for half a second. ${meanwhile}`,
+  text: `No MIDI clock from ${port}. ${meanwhile}`,
 });
 
 export const nothingComingInNotice = (): Notice => ({
