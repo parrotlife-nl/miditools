@@ -1,5 +1,6 @@
-// Tokens first, then Timing's own styles on top of them.
+// Tokens and the shared base controls first, then Timing's own styles on top of them.
 import '@miditools/ui';
+import '@miditools/ui/base.css';
 import './app.css';
 import { App } from './app';
 
