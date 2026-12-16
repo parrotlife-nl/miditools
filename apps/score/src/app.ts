@@ -207,8 +207,7 @@ export class App {
   chip!: MidiChip;
   /** The picked input is unplugged: its name, for the status bar and to keep the clock-lost notice away. */
   private unpluggedInput: string | null = null;
-  /** The names of the input in use and of the picked output: the chip reports an unplug by name. */
-  private inputName = '';
+  /** The picked output's name: kept while it is unplugged, so the saved output survives until it is back. */
   private outputName = '';
   /** Record was pressed with no input: a refusal now concerns a take (ui-conventions §3.7). */
   private takeWaitsForMidi = false;
@@ -425,12 +424,10 @@ export class App {
     if (this.transport === 'recording' || this.transport === 'countin') return this.stopRecording();
     if (this.transport === 'playing') this.stopPlayback();
     if (!this.input.currentId) {
-      // Never fall back to the demo and never ask silently: the chip's popover asks, on the user's press.
+      // Never fall back to the demo and never ask silently: the MIDI popover opens, and it asks on the user's press.
       if (this.hub.status === 'denied') showNotice(this.shell.notice, refusedNotice(this.hub));
-      else {
-        this.takeWaitsForMidi = true;
-        this.flash('Pick a MIDI input first (the MIDI button at the top right).', true);
-      }
+      else this.takeWaitsForMidi = true;
+      this.chip.open();
       return;
     }
     if ((this.raw || this.score) && !confirm('Start a new take? The current recording and score will be replaced (download the project first to keep it).')) return;
@@ -1303,17 +1300,16 @@ export class App {
   private onMidiChange(sel: MidiChipSelection) {
     const input = sel.inputs[0];
     // An unplugged input reads as no input in use; Score keeps listening to it, so a take goes on once it is back.
-    const inputGone = !input && !!this.input.currentId && sel.unplugged !== null && sel.unplugged === this.inputName;
-    if (inputGone) {
-      if (this.unpluggedInput !== sel.unplugged) showNotice(this.shell.notice, unpluggedNotice(sel.unplugged!, 'Plug it back in or pick another input.'));
-      this.unpluggedInput = sel.unplugged;
+    const gone = sel.unplugged?.direction === 'input' && !input && !!this.input.currentId ? sel.unplugged.name : null;
+    if (gone) {
+      if (this.unpluggedInput !== gone) showNotice(this.shell.notice, unpluggedNotice(gone, 'Plug it back in or pick another input.'));
+      this.unpluggedInput = gone;
     } else {
       if (this.unpluggedInput) noticeBar(this.shell.notice).clear('unplugged');
       this.unpluggedInput = null;
       const id = input?.id ?? '';
       if (id !== this.input.currentId) {
         this.input.select(id);
-        this.inputName = input?.name ?? '';
         this.clockMon.times = [];
         // Kept by name for the next visit; an unplug or a saved port still pending keeps what was saved.
         if (input) localStorage.setItem(INPUT_KEY, input.name);
@@ -2026,7 +2022,7 @@ export class App {
     // Permission, refusal and a missing Web MIDI are the chip's to show (ui-conventions §3.2): step 1 points there.
     const steps = h('div', { class: 'steps' });
     const step = (n: string, ...c: (Node | string | false)[]) => steps.append(h('span', { class: 'n' }, n), h('div', {}, ...c));
-    step('1', h('p', {}, 'Connect your sequencer, drum machine or keyboard by USB or a MIDI interface, then pick it as Input under the MIDI button at the top right.'));
+    step('1', h('p', {}, 'Connect your sequencer, drum machine or keyboard by USB or a MIDI interface, then pick it as Input under MIDI at the top right.'));
     step('2', h('p', {}, 'Timing: if your device sends MIDI clock, tempo and bar 1 come from it (the clock indicator at the top shows it). Without clock, set BPM and time signature; the count-in (one bar unless you pick another) plays before recording.'));
     step('3', h('p', {}, 'Press ', h('kbd', {}, 'R'), ' or the record button, or just start your sequencer. Press ', h('kbd', {}, 'Esc'), ' or stop your sequencer to finish.'));
     sheet(

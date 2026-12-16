@@ -735,16 +735,15 @@ test('the MIDI chip: the demo without asking, kept across a reload, unplugged, a
   await expect(chip).toHaveAccessibleName('MIDI: Demo sequencer');
   await expect(notice).toHaveCount(0);
 
-  // With no input, Record asks for nothing and says where to pick one.
+  // With no input, Record opens the MIDI popover and asks for nothing.
   await pickInput(page, '');
   await expect(chip).toHaveAccessibleName('MIDI: No MIDI device');
   await page.getByRole('button', { name: 'Record' }).click();
-  await expect(page.locator('#status-message')).toHaveText('Error: Pick a MIDI input first (the MIDI button at the top right).');
+  await expect(page.getByRole('dialog', { name: 'MIDI devices' })).toBeVisible();
   await expect(page.locator('#roll')).toHaveCount(0);
   expect(await requests()).toBe(0);
 
   // Only Use MIDI devices asks; refused while the take waited, it is a notice with Ask again.
-  await chip.click();
   await page.getByRole('dialog', { name: 'MIDI devices' }).getByRole('button', { name: 'Use MIDI devices' }).click();
   await expect(chip).toHaveAccessibleName('MIDI: MIDI refused');
   expect(await requests()).toBe(1);
