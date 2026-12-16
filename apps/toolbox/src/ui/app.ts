@@ -151,6 +151,9 @@ export class App {
       output: true,
       worksWithoutMidi: 'Files open, change and play with the built-in sound here.',
       onChange: (sel) => {
+        // The chip reports every change of its state (a grant, a device plugged in); only another output restarts
+        // the player and the received count.
+        if ((sel.output?.id ?? '') === this.output.portId) return;
         this.output.portId = sel.output?.id ?? '';
         this.output.received = 0;
         const shown = this.view?.shown;
