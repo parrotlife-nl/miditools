@@ -75,10 +75,8 @@ export class App {
   inputs = new Inputs();
   /** The MIDI chip in the app bar: permission and the inputs in use (ui-conventions §3.2). */
   chip!: MidiChip;
-  /** Record was pressed with no input: a refusal now concerns a take, so it gets a notice (ui-conventions §3.7). */
+  /** Record was pressed with no input: until an input is in use or a file opens, a refusal concerns a take and gets a notice (ui-conventions §3.7). */
   private takeWaitsForMidi = false;
-  /** A take waited for MIDI and the browser refused: the refusal notice shows until the state ends. */
-  private refusedForTake = false;
   analysis: Analysis = createAnalysis();
   transport: Transport = 'idle';
   snap: Snapshot = emptySnapshot();
@@ -420,12 +418,6 @@ export class App {
   private onMidiChange(sel: MidiChipSelection) {
     this.inputs.use(sel.inputs);
     if (sel.inputs.length) this.takeWaitsForMidi = false;
-    // The hub, not the chip's state: an unplugged input wins the chip's text but the refusal still holds.
-    const refused = this.inputs.hub.status === 'denied';
-    if (refused && this.takeWaitsForMidi) {
-      this.takeWaitsForMidi = false;
-      this.refusedForTake = true;
-    } else if (!refused) this.refusedForTake = false;
     this.renderBar();
   }
 
@@ -445,7 +437,9 @@ export class App {
         },
       });
     // The chip shows every refusal; a notice only when a take was waiting for MIDI (ui-conventions §3.7).
-    if (this.refusedForTake) out.push(refusedNotice(this.inputs.hub));
+    // The hub, not the chip's state: an unplugged input wins the chip's text but the refusal still holds. Ask again
+    // passes through 'requesting', which ends the notice; a second refusal brings it back while the take still waits.
+    if (this.takeWaitsForMidi && this.inputs.hub.status === 'denied') out.push(refusedNotice(this.inputs.hub));
     if (this.fileWithoutNotes()) out.push(noNotesNotice(this.file!.name));
     const v = this.viewing;
     if (v)
@@ -684,8 +678,7 @@ export class App {
     if (this.transport === 'playing') this.stop();
     if (!this.inputs.selectedIds.length) {
       // Never fall back to the demo and never ask silently: the MIDI popover opens, and it asks on the user's press.
-      if (this.inputs.hub.status === 'denied') this.refusedForTake = true;
-      else this.takeWaitsForMidi = true;
+      this.takeWaitsForMidi = true;
       this.chip.open();
       this.renderNotice();
       return;
@@ -709,6 +702,7 @@ export class App {
     if (!evs.length) return;
     this.clearSession();
     this.source = 'file';
+    this.takeWaitsForMidi = false;
     // Shift the file's timeline onto performance.now() so the engine sees it as live MIDI at playback speed.
     const offset = performance.now() + 100 - evs[0].t;
     this.playback = { events: evs.map((e) => ({ port: e.port, t: e.t + offset, bytes: e.bytes })), next: 0 };
@@ -803,6 +797,7 @@ export class App {
     this.file = { name, events };
     this.clearSession();
     this.source = 'file';
+    this.takeWaitsForMidi = false;
     // A live clock choice means nothing for the file's own clock.
     if (this.options.clockPort) this.setOptions({ clockPort: null });
     for (const e of events) {
@@ -882,6 +877,7 @@ export class App {
     this.file = s.source === 'midifile' ? { name: s.name, events: s.events } : null;
     this.clearSession();
     this.source = s.source === 'midifile' ? 'file' : 'live';
+    this.takeWaitsForMidi = false;
     this.savedPorts = new Map(s.ports.map((p) => [p.id, p.name]));
     this.setOptions(s.options);
     // A committed change, so the restored layout is also the one the dashboard keeps.

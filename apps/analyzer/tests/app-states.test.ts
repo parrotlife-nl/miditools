@@ -142,6 +142,18 @@ test('a refusal with no take waiting shows in the chip only: no notice (ui-conve
   expect(noticeBar(a.shell.notice).current()).toBeNull();
 });
 
+test('Ask again refused once more: the notice comes back while the take still waits for MIDI', async () => {
+  const a = await app();
+  const bar = noticeBar(a.shell.notice);
+  midi(a, 'denied', null, true);
+  expect(bar.current()).toBe(REFUSED);
+  // Ask again: the browser is asked, and refuses again.
+  midi(a, 'requesting');
+  expect(bar.current()).toBeNull();
+  midi(a, 'denied');
+  expect(bar.current()).toBe(REFUSED);
+});
+
 test('a dismissed refusal stays away while it lasts, also after another notice came and went', async () => {
   const a = await app();
   const bar = noticeBar(a.shell.notice);
