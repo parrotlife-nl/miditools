@@ -27,7 +27,7 @@ export class Library {
   constructor(private dash: Dashboard) {
     this.toggle.addEventListener('click', () => this.setOpen(!this.open));
     const starts = STARTING.map((s) => {
-      const b = h('button', { class: 'seg', title: s.explain }, s.id === 'reset' ? 'Reset ★' : s.label);
+      const b = h('button', { type: 'button', title: s.explain }, s.id === 'reset' ? 'Reset ★' : s.label);
       b.addEventListener('click', () => dash.applyStarting(s.id));
       return b;
     });
@@ -57,7 +57,7 @@ export class Library {
         'section',
         { class: 'lib-sec', 'aria-labelledby': 'lib-layouts' },
         h('h2', { id: 'lib-layouts' }, 'Layout'),
-        h('div', { class: 'segs', role: 'group', 'aria-label': 'Starting layouts' }, ...starts),
+        h('div', { class: 'seg', role: 'group', 'aria-label': 'Starting layouts' }, ...starts),
         h('div', { class: 'lib-row' }, this.savedPick, this.openBtn, this.deleteBtn),
         h('div', { class: 'lib-row' }, this.nameIn, this.saveBtn),
       ),

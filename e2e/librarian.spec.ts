@@ -33,6 +33,10 @@ test('back up the demo synth twice, find both in the library and see the changed
   await expect(page.getByRole('heading', { level: 1, name: 'Demo synth (simulated)' })).toBeVisible();
   await expect(page.getByText('Nothing to set up: the demo synth lives in this page.')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Bank A' })).toBeVisible();
+  // Stop shows only during a run; the shared base CSS gives .btn a display that would otherwise beat [hidden].
+  // One Stop button, there but hidden: toBeHidden alone would also pass with none.
+  await expect(page.locator('button', { hasText: 'Stop' })).toHaveCount(1);
+  await expect(page.locator('button', { hasText: 'Stop' })).toBeHidden();
   await backUpEverything(page);
   // Names come from the dumps: slot 0 of bank A is "Warm Pad", slot 2 "Dark Pad".
   const a03 = page.locator('label.slot[data-slot="A03"]');
@@ -149,8 +153,8 @@ test('export a backup as .mtlib, import it back, compare it with itself, then de
   await nav(page, 'Library');
   await backups.getByRole('row').nth(1).getByRole('button', { name: 'Delete…' }).click();
   await expect(page.getByText('Delete this backup? It can’t be undone.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Keep it' })).toBeFocused();
-  await page.getByRole('button', { name: 'Keep it' }).click();
+  await expect(page.getByRole('button', { name: 'Keep', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Keep', exact: true }).click();
   await expect(backups.getByRole('row')).toHaveCount(3);
   await backups.getByRole('row').nth(1).getByRole('button', { name: 'Delete…' }).click();
   await page.getByRole('button', { name: 'Delete for good' }).click();
