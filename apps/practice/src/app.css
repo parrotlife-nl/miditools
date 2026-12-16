@@ -177,3 +177,9 @@ table.data thead th { color: var(--text-dim); font-weight: 400; }
 .pack-open { background: none; border: 0; padding: 0; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
 .pack-open:hover { text-decoration: underline; }
 .pack-open:disabled { color: var(--text-dim); cursor: default; text-decoration: none; }
+
+/* The start card (ui-conventions §3.8) over the empty stage; the card centres itself in its host. */
+#start { position: absolute; inset: 0; overflow: auto; }
+#start[hidden] { display: none; }
+/* Its checks are steps, done in order: numbered (§3.8). */
+#start .mt-state-checks { list-style: decimal; }
