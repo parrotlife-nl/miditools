@@ -33,7 +33,13 @@ async function caseRun(name: string, setupName = 'Direct'): Promise<Run> {
   };
 }
 
-describe('mtrun.schema.json', () => {
+/**
+ * Each test runs whole simulated cases on a virtual clock: up to 8.5 s alone, 30–39 s while other sessions' runs load
+ * the machine (past vitest's 30 s default). Two minutes fits that work.
+ */
+const CASE_TIMEOUT_MS = 120_000;
+
+describe('mtrun.schema.json', { timeout: CASE_TIMEOUT_MS }, () => {
   // One test per case, so each has its own time budget instead of all of them sharing one.
   test.each(CASES.map((c) => c.name))('the run file of simulated case %s matches', async (name) => {
     expect(schemaProblems(runFile(await caseRun(name)), SCHEMA)).toEqual([]);
