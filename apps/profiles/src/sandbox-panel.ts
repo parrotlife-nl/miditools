@@ -6,6 +6,7 @@
 import { decodeStorageItem, fillStorageRequest, fillStorageWrite, formatBytes, SIMULATED_DEVICE_ID, StorageRecipeError } from '@miditools/core';
 import type { DeviceProfile, Scheduler, StorageItemCheck, StorageParams, SysexPorts, TimedSysex } from '@miditools/core';
 import { h } from '@miditools/ui';
+import { inSection, stateCard } from './state-card';
 import {
   checkOk,
   checkProblems,
@@ -270,7 +271,7 @@ export class SandboxPanel {
                   )
                 : null,
             )
-          : h('div', { class: 'midi-state', role: 'status' }, h('h4', {}, 'Choose the ports first'), h('p', { class: 'dim' }, 'Choose an output and an input for replies in Test on the device above; the sandbox sends and listens through them.')),
+          : inSection(stateCard({ heading: 'Choose the ports first', lines: ['Choose an output and an input for replies in Test on the device above; the sandbox sends and listens through them.'], level: 4 }).el),
       );
     }
     this.updateRequest();
@@ -346,12 +347,14 @@ export class SandboxPanel {
     if (!this.recipes.length) {
       const files = (this.p.storage?.routes ?? []).some((r) => r.type === 'files');
       return [
-        h(
-          'div',
-          { class: 'midi-state', role: 'status', id: 'sbx-no-recipes' },
-          h('h4', {}, 'No SysEx storage recipes for this device'),
-          h('p', { class: 'dim' }, files ? 'Its profile keeps items as files on a card or drive, which are not read over MIDI.' : 'Its profile doesn’t say how to request a dump over SysEx yet.'),
-          h('p', { class: 'dim' }, 'Raw SysEx below still sends any message and shows what comes back.'),
+        inSection(
+          stateCard({
+            heading: 'No SysEx storage recipes for this device',
+            lines: [files ? 'Its profile keeps items as files on a card or drive, which are not read over MIDI.' : 'Its profile doesn’t say how to request a dump over SysEx yet.', 'Raw SysEx below still sends any message and shows what comes back.'],
+            id: 'sbx-no-recipes',
+            // Under the section's h3 (#7, 08:08 UTC).
+            level: 4,
+          }).el,
         ),
       ];
     }
