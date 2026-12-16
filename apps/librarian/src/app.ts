@@ -200,6 +200,8 @@ export class App {
 
   /** Removes the page-lifetime listeners and takes the demo synth off the port list. */
   dispose(): void {
+    // A library read still on its way must not write the context of a shell that is gone.
+    this.contextTicket++;
     window.removeEventListener('hashchange', this.onHash);
     window.removeEventListener('beforeunload', this.onBeforeUnload);
     this.shell.root.removeEventListener('click', this.onShellClick);
