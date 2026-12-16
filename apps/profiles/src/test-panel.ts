@@ -305,10 +305,10 @@ function identityView(r: Exclude<IdentityResult, { state: 'cancelled' }>, patter
     return h('div', { class: 'id-reply' }, h('h3', {}, 'No reply'), h('p', { class: 'dim' }, 'Nothing answered within a second. Check the input port, the cable back from the device, and that the device answers SysEx.'));
   const verdict =
     r.match === null
-      ? h('span', { class: 'status weak', 'data-match': 'unknown' }, 'This profile has no Identity Reply to compare with')
+      ? h('span', { class: 'status chip', 'data-match': 'unknown' }, 'This profile has no Identity Reply to compare with')
       : r.match
         ? h('span', { class: 'status', 'data-match': 'yes' }, 'Matches this profile')
-        : h('span', { class: 'status weak', 'data-match': 'no' }, 'Does not match this profile');
+        : h('span', { class: 'status chip', 'data-match': 'no' }, 'Does not match this profile');
   return h(
     'div',
     { class: 'id-reply' },

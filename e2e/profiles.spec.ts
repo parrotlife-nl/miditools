@@ -420,3 +420,27 @@ test('keys: / focuses Search, Esc clears it, a second Esc leaves it; / types nor
   await page.keyboard.press('Control+/');
   await expect(search).not.toBeFocused();
 });
+
+test('the shared base look: a weak status is the shared chip, a strong one is framed, Start is the primary button', async ({ page }) => {
+  // Expected values by hand from packages/ui/src/tokens.css and base.css: --frame-2 #2a2d31, --line #383c42, --text #e6e7e9,
+  // .chip 20px high on --frame-2 without a border, .btn --control-h (28px) high, .btn.primary border --text and weight 600.
+  await page.goto('/profiles/');
+  const devices = page.getByRole('table', { name: 'Devices' });
+  const chip = (name: string) => devices.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) }).locator('td.stat .status');
+  const weak = chip('Roland TR-8S');
+  await expect(weak).toHaveText('Community data, not checked');
+  await expect(weak).toHaveCSS('background-color', 'rgb(42, 45, 49)');
+  await expect(weak).toHaveCSS('border-top-style', 'none');
+  await expect(weak).toHaveCSS('height', '20px');
+  await expect(weak).toHaveCSS('color', 'rgb(230, 231, 233)');
+  const strong = chip('General MIDI Level 1');
+  await expect(strong).toHaveText('From documentation');
+  await expect(strong).toHaveCSS('border-top-style', 'solid');
+  await expect(strong).toHaveCSS('border-top-color', 'rgb(56, 60, 66)');
+
+  await page.getByRole('navigation', { name: 'Profiles' }).getByRole('link', { name: 'My devices' }).click();
+  const start = page.getByRole('button', { name: 'Start', exact: true });
+  await expect(start).toHaveCSS('font-weight', '600');
+  await expect(start).toHaveCSS('border-top-color', 'rgb(230, 231, 233)');
+  await expect(start).toHaveCSS('height', '28px');
+});

@@ -12,11 +12,11 @@ import { controlSpec, melodicTestNote, triggerNote } from './tester';
 type Child = Node | string | null | undefined | false;
 
 export function statusBadge(s: VerificationStatus): HTMLElement {
-  return h('span', { class: `status${isWeakStatus(s) ? ' weak' : ''}`, 'data-status': s }, STATUS_LABEL[s]);
+  return h('span', { class: `status${isWeakStatus(s) ? ' chip' : ''}`, 'data-status': s }, STATUS_LABEL[s]);
 }
 
 /** The chip for facts, or a device, that no source speaks about. */
-export const noSourceBadge = (): HTMLElement => h('span', { class: 'status weak', 'data-status': 'none' }, 'No source given');
+export const noSourceBadge = (): HTMLElement => h('span', { class: 'status chip', 'data-status': 'none' }, 'No source given');
 
 export const STATUS_LEGEND = 'Checked on hardware: someone played it on the device. From documentation: taken from the maker’s manual. Community data: from MIDI Guide, not checked yet.';
 

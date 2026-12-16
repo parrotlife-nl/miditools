@@ -283,7 +283,7 @@ export class App {
       h('p', { class: 'lbl' }, 'Browsing needs no MIDI device and works in every browser.'),
     );
     this.list = h('div', { class: 'list' });
-    this.el.main.replaceChildren(h('h1', { class: 'sr' }, 'Devices'), this.list);
+    this.el.main.replaceChildren(h('h1', { class: 'sr-only' }, 'Devices'), this.list);
     this.updateList();
   }
 

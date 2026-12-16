@@ -128,8 +128,8 @@ function messageBlock(i: number, of: number, reply: TimedSysex, gap: number, bud
       { class: 'msg-head' },
       h('span', { class: 'msg-n' }, `Message ${i + 1}`),
       h('span', { class: 'dim num' }, `${reply.data.length} bytes · ${when}`),
-      check ? h('span', { class: `status${check.match ? '' : ' weak'}`, 'data-match': check.match ? 'yes' : 'no' }, check.match ? 'Fits the response' : `Differs at byte ${check.mismatchAt}`) : null,
-      check?.checksum !== undefined ? h('span', { class: `status${check.checksum ? '' : ' weak'}`, 'data-checksum': check.checksum ? 'ok' : 'wrong' }, check.checksum ? 'Checksum right' : 'Wrong checksum') : null,
+      check ? h('span', { class: `status${check.match ? '' : ' chip'}`, 'data-match': check.match ? 'yes' : 'no' }, check.match ? 'Fits the response' : `Differs at byte ${check.mismatchAt}`) : null,
+      check?.checksum !== undefined ? h('span', { class: `status${check.checksum ? '' : ' chip'}`, 'data-checksum': check.checksum ? 'ok' : 'wrong' }, check.checksum ? 'Checksum right' : 'Wrong checksum') : null,
       limit < reply.data.length ? h('span', { class: 'dim' }, `first ${limit} bytes drawn`) : null,
     ),
     hexTable(reply.data, `Message ${i + 1} of ${of}, ${reply.data.length} bytes`, check && !check.match ? { at: check.mismatchAt!, expected: check.expected! } : undefined, limit),
@@ -520,7 +520,7 @@ export class SandboxPanel {
       h(
         'div',
         { class: 'answer', 'data-state': ok ? 'ok' : 'problem' },
-        h('p', {}, ok ? h('span', { class: 'status', 'data-verdict': 'ok' }, 'Fits the recipe') : h('span', { class: 'status weak', 'data-verdict': 'problem' }, 'Doesn’t fit the recipe')),
+        h('p', {}, ok ? h('span', { class: 'status', 'data-verdict': 'ok' }, 'Fits the recipe') : h('span', { class: 'status chip', 'data-verdict': 'problem' }, 'Doesn’t fit the recipe')),
         h(
           'dl',
           { class: 'facts' },
@@ -605,7 +605,7 @@ export class SandboxPanel {
   private writePart(): HTMLElement[] {
     const sw = h('input', { id: 'sbx-write', type: 'checkbox', role: 'switch', disabled: true, 'aria-describedby': 'sbx-write-why' });
     return [
-      h('label', { class: 'switch', for: 'sbx-write' }, sw, h('span', {}, 'Write mode'), h('span', { class: 'status weak' }, 'Off')),
+      h('label', { class: 'switch', for: 'sbx-write' }, sw, h('span', {}, 'Write mode'), h('span', { class: 'status chip' }, 'Off')),
       h('p', { class: 'dim', id: 'sbx-write-why' }, WRITE_OFF_REASON),
       this.writeView,
     ];
