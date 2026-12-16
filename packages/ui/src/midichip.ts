@@ -16,7 +16,10 @@ export type MidiChipHub = Pick<
   'status' | 'error' | 'sysex' | 'inputs' | 'outputs' | 'request' | 'requestIfGranted' | 'onStateChange' | 'onStatusChange'
 >;
 
-/** The chip's rows in ui-conventions §3.2. `demo`: a port in use before access was granted. */
+/**
+ * The chip's rows in ui-conventions §3.2, in the order they win: unplugged, asking, refused, no Web MIDI, connected
+ * (granted, a port in use), demo (not asked yet, a port in use), none. `none` also covers granted with nothing in use.
+ */
 export type MidiChipState = 'none' | 'demo' | 'asking' | 'connected' | 'refused' | 'unsupported' | 'unplugged';
 
 /** What the popover's permission part shows. `refused-firefox`: Firefox refused because it found no device. */
@@ -44,7 +47,10 @@ export interface MidiChipOptions {
 
 export interface MidiChipSelection {
   state: MidiChipState;
-  /** Inputs in use and connected: the picked ones, or every connected input with `inputs: 'all'`. */
+  /**
+   * Inputs in use and connected: the picked ones, or with `inputs: 'all'` every connected hardware input (the
+   * simulated ports a tool always lists are offered, not in use).
+   */
   inputs: MidiInputPort[];
   /** The picked output, when connected. */
   output: MidiOutputPort | null;
@@ -94,7 +100,10 @@ export interface MidiChip {
   /** The popover's Setup part (§3.2 #3): the tool fills it; it takes no space while empty. */
   readonly setup: HTMLElement;
   selection(): MidiChipSelection;
-  /** Picks ports by id without a user action (a setup's remembered ports). Ids not in the hub are ignored. */
+  /**
+   * Picks ports by id or by name (Core §4.1: devices are recognised by name) without a user action, such as a setup's
+   * remembered ports. A port the hub doesn't list yet is picked as soon as it appears (after a grant, a plug-in).
+   */
   setSelection(sel: { inputs?: readonly string[]; output?: string | null }): void;
   /** While a run, backup or restore needs its ports, the pickers are disabled. */
   setBusy(busy: boolean): void;
@@ -110,7 +119,10 @@ const GROUP_SIM = 'Simulated (no hardware)';
 const ASK_LINE = 'The browser asks once before this page may use MIDI devices.';
 const REFUSED_HEADING = 'MIDI access was refused';
 const REFUSED_LINE =
-  'Allow MIDI devices for this site: click the icon left of the address bar, then press Use MIDI devices again. In Firefox, the add-on asks first.';
+  'Allow MIDI devices for this site: click the icon left of the address bar, then press Ask again. In Firefox, the add-on asks first.';
+// The notice bar holds one line, so its texts are the short forms (PM ruling, #8).
+const REFUSED_NOTICE = 'Allow MIDI devices for this site with the icon left of the address bar, then press Ask again.';
+const FIREFOX_NOTICE = 'Firefox found no MIDI device: connect it, restart Firefox, then press Ask again.';
 const FIREFOX_LINE =
   'Firefox found no MIDI device, so it did not offer access. Connect and switch on your device, quit Firefox completely, start it again and try again. Or use Chrome or Edge.';
 // The designed states' wording lives once, in states.ts; the popover shows the no-devices card as one line.
@@ -126,15 +138,15 @@ const shortName = (name: string) => name.replace(/ \(simulated\)$/, '');
 // ---------------------------------------------------------------------------------------------------- refused notice
 
 /**
- * The notice for a refused MIDI request while a take waited for it (ui-conventions §3.7): §3.2's refused line, or
- * Firefox's no-device line; Ask again asks the hub again.
+ * The notice for a refused MIDI request while a take waited for it (ui-conventions §3.7): the short refused line, or
+ * the short Firefox no-device line; Ask again asks the hub again.
  */
 export function refusedNotice(hub: Pick<MidiChipHub, 'error' | 'request'>): Notice {
   return {
     id: 'midi-refused',
     kind: 'problem',
     state: 'MIDI access was refused.',
-    text: firefoxNoDevice(hub.error) ? FIREFOX_LINE : REFUSED_LINE,
+    text: firefoxNoDevice(hub.error) ? FIREFOX_NOTICE : REFUSED_NOTICE,
     actions: [{ label: 'Ask again', onClick: () => void hub.request() }],
   };
 }
@@ -157,6 +169,8 @@ export function midiChip(slot: HTMLElement, hub: MidiChipHub, options: MidiChipO
   const outputLabel = options.labels?.output ?? 'Output';
 
   const picked: { inputs: PortRef[]; output: PortRef | null } = { inputs: [], output: null };
+  /** setSelection's ids or names the hub doesn't list yet; bound when they appear. */
+  const pending: { inputs: string[]; output: string | null } = { inputs: [], output: null };
   let busy = false;
 
   // Chip.
@@ -167,6 +181,7 @@ export function midiChip(slot: HTMLElement, hub: MidiChipHub, options: MidiChipO
     { class: 'chip mt-midi-chip', type: 'button', 'aria-haspopup': 'dialog', title: 'MIDI devices and ports' },
     dot,
     text,
+    // DESIGN.md's app-bar drawing shows the chip as `● Demo sequencer ▾`: the caret says it opens something.
     h('span', { class: 'mt-midi-caret', 'aria-hidden': 'true' }, '▾'),
   );
 
@@ -222,23 +237,44 @@ export function midiChip(slot: HTMLElement, hub: MidiChipHub, options: MidiChipO
     }
   }
 
+  const find = (key: string, d: PortDirection) => listOf(d).find((p) => p.id === key) ?? listOf(d).find((p) => p.name === key);
+
+  /** Binds pending ids or names whose ports are listed now. */
+  function bindPending() {
+    pending.inputs = pending.inputs.filter((key) => {
+      const p = find(key, 'input');
+      if (!p) return true;
+      if (!picked.inputs.some((r) => r.id === p.id)) picked.inputs.push({ id: p.id, name: p.name, kind: p.kind });
+      return false;
+    });
+    if (pending.output) {
+      const p = find(pending.output, 'output');
+      if (p) {
+        picked.output = { id: p.id, name: p.name, kind: p.kind };
+        pending.output = null;
+      }
+    }
+  }
+
   function snapshot(): MidiChipSelection & { label: string | null } {
+    bindPending();
     for (const r of picked.inputs) rebind(r, 'input');
     if (picked.output) rebind(picked.output, 'output');
     const ins = hub.inputs();
     const outs = hub.outputs();
-    const inputs = mode === 'all' ? ins.filter(live) : picked.inputs.map((r) => ins.find((p) => p.id === r.id)).filter(live) as MidiInputPort[];
+    const inputs = mode === 'all' ? ins.filter((p) => p.kind === 'hardware' && live(p)) : picked.inputs.map((r) => ins.find((p) => p.id === r.id)).filter(live) as MidiInputPort[];
     const out = picked.output ? outs.find((p) => p.id === picked.output!.id) : undefined;
     const output = live(out) ? (out as MidiOutputPort) : null;
     const gone = [...picked.inputs.filter((r) => !live(ins.find((p) => p.id === r.id))), ...(picked.output && !output ? [picked.output] : [])][0];
     const label = inputs.length > 1 ? `${inputs.length} inputs` : inputs.length ? shortName(inputs[0]!.name) : output ? shortName(output.name) : null;
     let state: MidiChipState;
+    // §3.2's table, top row first: a demo in use doesn't hide a refusal or a missing Web MIDI.
     if (gone) state = 'unplugged';
     else if (hub.status === 'requesting') state = 'asking';
-    else if (label) state = hub.status === 'ready' ? 'connected' : 'demo';
     else if (hub.status === 'denied') state = 'refused';
     else if (hub.status === 'unsupported') state = 'unsupported';
-    else state = 'none';
+    else if (!label) state = 'none';
+    else state = hub.status === 'ready' ? 'connected' : 'demo';
     return { state, inputs, output, unplugged: gone ? gone.name : null, label: gone ? shortName(gone.name) : label };
   }
 
@@ -338,7 +374,9 @@ export function midiChip(slot: HTMLElement, hub: MidiChipHub, options: MidiChipO
     lines.replaceChildren(...ls.map((l) => h('p', { class: 'mt-midi-line' }, l)));
     permButton.hidden = !btn;
     permButton.textContent = btn ?? '';
-    permButton.disabled = p === 'asking';
+    // aria-disabled, not disabled: a disabled button drops focus to the page, and the user just pressed it.
+    if (p === 'asking') permButton.setAttribute('aria-disabled', 'true');
+    else permButton.removeAttribute('aria-disabled');
     noDevices.hidden = p !== 'no-devices';
   }
 
@@ -379,6 +417,7 @@ export function midiChip(slot: HTMLElement, hub: MidiChipHub, options: MidiChipO
 
   // Picking never asks for MIDI permission (§3.2): only the permission button calls request().
   function pickInput(id: string, on: boolean) {
+    pending.inputs = [];
     if (mode === 'one') picked.inputs = [];
     picked.inputs = picked.inputs.filter((r) => r.id !== id);
     const ref = on && id ? refFor(id, 'input') : null;
@@ -386,6 +425,7 @@ export function midiChip(slot: HTMLElement, hub: MidiChipHub, options: MidiChipO
     update();
   }
   function pickOutput(id: string) {
+    pending.output = null;
     picked.output = id ? refFor(id, 'output') : null;
     update();
   }
@@ -396,7 +436,10 @@ export function midiChip(slot: HTMLElement, hub: MidiChipHub, options: MidiChipO
     const box = e.target as HTMLInputElement;
     pickInput(box.value, box.checked);
   });
-  permButton.addEventListener('click', () => void hub.request());
+  const asking = () => permButton.getAttribute('aria-disabled') === 'true';
+  permButton.addEventListener('click', () => {
+    if (!asking()) void hub.request();
+  });
 
   const offStatus = hub.onStatusChange(() => update());
   const offPorts = hub.onStateChange(() => update());
@@ -416,10 +459,13 @@ export function midiChip(slot: HTMLElement, hub: MidiChipHub, options: MidiChipO
     selection,
     setSelection(sel) {
       if (sel.inputs && mode !== 'all') {
-        const ids = mode === 'one' ? sel.inputs.slice(0, 1) : sel.inputs;
-        picked.inputs = ids.map((id) => refFor(id, 'input')).filter((r): r is PortRef => !!r);
+        picked.inputs = [];
+        pending.inputs = [...(mode === 'one' ? sel.inputs.slice(0, 1) : sel.inputs)];
       }
-      if (sel.output !== undefined && options.output) picked.output = sel.output ? refFor(sel.output, 'output') : null;
+      if (sel.output !== undefined && options.output) {
+        picked.output = null;
+        pending.output = sel.output || null;
+      }
       update();
     },
     setBusy(b) {
@@ -432,7 +478,7 @@ export function midiChip(slot: HTMLElement, hub: MidiChipHub, options: MidiChipO
       dot: () => (dot.hidden ? null : (dot.dataset.dot as 'data' | 'accent')),
       panel: panelState,
       heading: () => (perm.hidden ? null : heading.textContent),
-      lines: () => [...(perm.hidden ? [] : [...lines.children].map((p) => p.textContent ?? '')), ...(noDevices.hidden ? [] : [NO_DEVICES_LINE])],
+      lines: () => [...(perm.hidden ? [] : [...lines.children].map((p) => p.textContent ?? '')), ...(noDevices.hidden ? [] : [noDevices.textContent ?? ''])],
       button: () => (perm.hidden || permButton.hidden ? null : permButton.textContent),
       isOpen: () => popover.isOpen(),
       open: () => popover.open(),
@@ -460,7 +506,7 @@ export function midiChip(slot: HTMLElement, hub: MidiChipHub, options: MidiChipO
         else pickOutput(port.id);
       },
       useMidi() {
-        if (perm.hidden || permButton.hidden || permButton.disabled) throw new Error('midiChip: no Use MIDI devices or Ask again button now');
+        if (perm.hidden || permButton.hidden || asking()) throw new Error('midiChip: no Use MIDI devices or Ask again button now');
         return hub.request();
       },
     },

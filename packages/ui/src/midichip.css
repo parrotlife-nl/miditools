@@ -5,8 +5,11 @@
 .mt-midi { position: relative; display: inline-flex; }
 .mt-midi [hidden] { display: none; }
 
-.mt-midi-chip { border: none; font: inherit; font-size: var(--fs-label); color: var(--text); cursor: pointer; }
-.mt-midi-chip:hover { color: var(--text); background: var(--line); }
+.mt-midi-chip {
+  box-sizing: border-box; border: 1px solid transparent; font: inherit; font-size: var(--fs-label); color: var(--text); cursor: pointer;
+}
+/* Like .btn: --line is the pressed background, so hover only shows the border. */
+.mt-midi-chip:hover { border-color: var(--text-dim); }
 .mt-midi-dot { width: var(--s2); height: var(--s2); border-radius: 50%; flex: none; }
 .mt-midi-dot[data-dot='data'] { background: var(--data); }
 .mt-midi-dot[data-dot='accent'] { background: var(--accent); }
@@ -40,5 +43,7 @@
 .mt-midi-heading { margin: 0; font-size: var(--fs-title); font-weight: 600; }
 .mt-midi-lines { display: flex; flex-direction: column; gap: var(--s1); }
 .mt-midi-line { margin: 0; color: var(--text-dim); }
+/* Asking…: shown as .btn:disabled, but still focusable (see midichip.ts). */
+.mt-midi-ask[aria-disabled='true'] { opacity: 0.4; cursor: default; }
 
 .mt-midi-setup:empty { display: none; }

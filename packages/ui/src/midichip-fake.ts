@@ -35,8 +35,14 @@ export class FakeMidiHub implements MidiChipHub {
     return new Promise((resolve) => (this.answer = resolve));
   }
 
-  /** Nothing was granted before in a test. */
+  /** How often requestIfGranted() was called. */
+  silentRequests = 0;
+  /** Set before a component calls requestIfGranted() to act as a page granted MIDI before: it grants at once. */
+  grantedBefore = false;
+
   requestIfGranted(): Promise<MidiStatus> {
+    this.silentRequests++;
+    if (this.grantedBefore && this.status === 'idle') this.setStatus('ready');
     return Promise.resolve(this.status);
   }
 

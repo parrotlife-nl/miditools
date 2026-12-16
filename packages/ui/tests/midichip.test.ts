@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SimulatedInput, SimulatedOutput, type MidiPort } from '@miditools/core';
-import { FakeMidiHub, midiChip, noticeBar, refusedNotice, showNotice, type MidiChipOptions, type MidiChipSelection } from '@miditools/ui';
+import { FakeMidiHub, midiChip, noticeBar, refusedNotice, showNotice, type MidiChip, type MidiChipOptions, type MidiChipSelection } from '@miditools/ui';
 
-// Expected texts are ui-conventions §3.2, §3.6 and §3.7, copied by hand.
+// Expected texts are ui-conventions §3.2, §3.6 and §3.7, copied by hand; the refused lines are the PM's ruling (#8).
 const ASK = 'The browser asks once before this page may use MIDI devices.';
 const FIREFOX_ADDON = 'Firefox asks you to add a site-permission add-on for MIDI.';
 const FIREFOX_ADDON_SYSEX = 'Firefox asks you to add a site-permission add-on for MIDI, and asks again for SysEx.';
-const REFUSED = 'Allow MIDI devices for this site: click the icon left of the address bar, then press Use MIDI devices again. In Firefox, the add-on asks first.';
+const REFUSED = 'Allow MIDI devices for this site: click the icon left of the address bar, then press Ask again. In Firefox, the add-on asks first.';
 const FIREFOX_NO_DEVICE =
   'Firefox found no MIDI device, so it did not offer access. Connect and switch on your device, quit Firefox completely, start it again and try again. Or use Chrome or Edge.';
+const REFUSED_NOTICE = 'Allow MIDI devices for this site with the icon left of the address bar, then press Ask again.';
+const FIREFOX_NOTICE = 'Firefox found no MIDI device: connect it, restart Firefox, then press Ask again.';
 const SAFARI = 'Safari and iPhone/iPad have no Web MIDI. Open this page in Chrome, Edge or Firefox to use your devices.';
 const NO_DEVICES = 'No MIDI devices found. Plug one in: the list updates by itself. Or try the demo.';
 const STILL_WORKS = 'The demo sequencer and MIDI files work here.';
@@ -25,11 +27,17 @@ beforeEach(() => {
   document.body.innerHTML = '';
   slot = document.body.appendChild(document.createElement('div'));
 });
-afterEach(() => vi.restoreAllMocks());
+// Every chip is disposed after its test, so no listener and no open popover carries over to the next one.
+const mounted: MidiChip[] = [];
+afterEach(() => {
+  for (const c of mounted.splice(0)) c.dispose();
+  vi.restoreAllMocks();
+});
 
-function mount(hub: FakeMidiHub, opts: Partial<MidiChipOptions> = {}) {
+function mount(hub: FakeMidiHub, opts: Partial<MidiChipOptions> = {}, into: HTMLElement = slot) {
   const changes: MidiChipSelection[] = [];
-  const chip = midiChip(slot, hub, { inputs: 'one', worksWithoutMidi: STILL_WORKS, onChange: (s) => changes.push(s), ...opts });
+  const chip = midiChip(into, hub, { inputs: 'one', worksWithoutMidi: STILL_WORKS, onChange: (s) => changes.push(s), ...opts });
+  mounted.push(chip);
   return { chip, changes };
 }
 const chipButton = () => slot.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
@@ -108,15 +116,59 @@ describe('MIDI chip states (§3.2)', () => {
     expect(chip.test.dot()).toBe('accent');
   });
 
-  it('a demo in use still shows after a refusal', () => {
+  it('refused wins over a demo in use; the popover still offers the demo', () => {
     const hub = new FakeMidiHub();
     hub.add(demo());
     const { chip } = mount(hub);
     chip.test.pick('Demo sequencer (simulated)');
     void chip.test.useMidi();
     hub.refuse();
+    expect(chip.test.state()).toBe('refused');
+    expect(chip.test.chipText()).toBe('MIDI refused');
+    expect(chip.test.dot()).toBe('accent');
+    expect(chip.test.options('input')).toEqual([{ group: 'Simulated (no hardware)', label: 'Demo sequencer (simulated)', picked: true }]);
+    expect(chip.selection().inputs.map((p) => p.name)).toEqual(['Demo sequencer (simulated)']);
+  });
+
+  it('no Web MIDI wins over a demo in use', () => {
+    const hub = new FakeMidiHub({ status: 'unsupported' });
+    hub.add(demo());
+    const { chip } = mount(hub);
+    chip.test.pick('Demo sequencer (simulated)');
+    expect(chip.test.state()).toBe('unsupported');
+    expect(chip.test.chipText()).toBe('No Web MIDI here');
+    expect(chip.test.dot()).toBeNull();
+  });
+
+  it('unplugged wins over refused', () => {
+    const hub = new FakeMidiHub();
+    const d = demo();
+    hub.add(d);
+    const { chip } = mount(hub);
+    chip.test.pick('Demo sequencer (simulated)');
+    void chip.test.useMidi();
+    hub.refuse();
+    hub.remove(d);
+    expect(chip.test.chipText()).toBe('Demo sequencer unplugged');
+  });
+
+  it('granted with nothing in use: No MIDI device', () => {
+    const hub = new FakeMidiHub({ status: 'ready' });
+    hub.device('MicroFreak', 'input');
+    const { chip } = mount(hub);
+    expect(chip.test.state()).toBe('none');
+    expect(chip.test.chipText()).toBe('No MIDI device');
+    expect(chip.test.dot()).toBeNull();
+  });
+
+  it('granted with the demo in use: connected, its short name', () => {
+    const hub = new FakeMidiHub({ status: 'ready' });
+    hub.add(demo());
+    const { chip } = mount(hub);
+    chip.test.pick('Demo sequencer (simulated)');
+    expect(chip.test.state()).toBe('connected');
     expect(chip.test.chipText()).toBe('Demo sequencer');
-    expect(chip.test.panel()).toBe('refused');
+    expect(chip.test.dot()).toBe('data');
   });
 
   it('a tool with only an output picked names the output', () => {
@@ -127,13 +179,28 @@ describe('MIDI chip states (§3.2)', () => {
     expect(chip.test.chipText()).toBe('Demo receiver');
   });
 
-  it('inputs: all counts every connected input, without a picker', () => {
+  it('inputs: all with only the demo: No MIDI device, before and after the grant', async () => {
+    const hub = new FakeMidiHub();
+    hub.add(new SimulatedInput({ id: 'sim-synth', name: 'Demo synth (simulated)' }));
+    const { chip } = mount(hub, { inputs: 'all' });
+    expect(chip.test.state()).toBe('none');
+    expect(chip.test.chipText()).toBe('No MIDI device');
+    const asked = chip.test.useMidi();
+    hub.grant();
+    await asked;
+    expect(chip.test.chipText()).toBe('No MIDI device');
+    expect(chip.selection().inputs).toEqual([]);
+  });
+
+  it('inputs: all counts connected hardware inputs only, without a picker', () => {
     const hub = new FakeMidiHub({ status: 'ready' });
     hub.add(new SimulatedInput({ id: 'sim-synth', name: 'Demo synth (simulated)' }));
     const { chip } = mount(hub, { inputs: 'all' });
-    expect(chip.test.chipText()).toBe('Demo synth');
     hub.device('JD-Xi', 'input');
+    expect(chip.test.chipText()).toBe('JD-Xi');
+    hub.device('TB-3', 'input');
     expect(chip.test.chipText()).toBe('2 inputs');
+    expect(chip.selection().inputs.map((p) => p.name)).toEqual(['JD-Xi', 'TB-3']);
     expect(chip.test.options('input')).toEqual([]);
     expect(() => chip.test.pick('JD-Xi')).toThrow();
   });
@@ -148,13 +215,21 @@ describe('MIDI popover states (§3.2)', () => {
     expect(chip.test.button()).toBe('Use MIDI devices');
   });
 
-  it('asking: the button reads Asking… and is disabled', () => {
+  it('asking: the button reads Asking…, is disabled for the user and keeps focus', () => {
     const hub = new FakeMidiHub();
     const { chip } = mount(hub);
-    void chip.test.useMidi();
+    chip.test.open();
+    const btn = dialog().querySelector<HTMLButtonElement>('.mt-midi-ask')!;
+    btn.focus();
+    btn.click();
     expect(chip.test.panel()).toBe('asking');
     expect(chip.test.button()).toBe('Asking…');
-    expect(dialog().querySelector<HTMLButtonElement>('.mt-midi-ask')!.disabled).toBe(true);
+    // aria-disabled, so focus stays on it (a disabled button drops focus to the page in Chromium).
+    expect(btn.getAttribute('aria-disabled')).toBe('true');
+    expect(btn.disabled).toBe(false);
+    expect(document.activeElement).toBe(btn);
+    btn.click();
+    expect(hub.requests).toBe(1);
     expect(() => chip.test.useMidi()).toThrow();
   });
 
@@ -203,6 +278,15 @@ describe('MIDI popover states (§3.2)', () => {
     expect(chip.test.heading()).toBeNull();
     expect(chip.test.lines()).toEqual([NO_DEVICES]);
     expect(chip.test.button()).toBeNull();
+  });
+
+  it('lines() reads the no-devices line from the page', () => {
+    const hub = new FakeMidiHub({ status: 'ready' });
+    const { chip } = mount(hub);
+    chip.test.open();
+    const shown = [...dialog().querySelectorAll('p')].find((p) => !p.closest('[hidden]') && p.textContent === NO_DEVICES)!;
+    shown.textContent = 'Changed in the page';
+    expect(chip.test.lines()).toEqual(['Changed in the page']);
   });
 
   it('ready with a device: no permission part and no lines', () => {
@@ -312,6 +396,49 @@ describe('port pickers', () => {
     expect(changes.map((c) => c.inputs.map((p) => p.id))).toEqual([['sim-demo'], ['sim-demo', 'sim-two'], ['sim-two']]);
   });
 
+  it('requestIfGranted is called once on mount; a page granted before connects silently', () => {
+    const hub = new FakeMidiHub();
+    hub.grantedBefore = true;
+    const { chip } = mount(hub);
+    expect(hub.silentRequests).toBe(1);
+    expect(hub.requests).toBe(0);
+    expect(chip.test.panel()).toBe('no-devices');
+  });
+
+  it('setSelection by name binds a remembered hardware port once the grant lists it', async () => {
+    const hub = new FakeMidiHub();
+    hub.device('MicroFreak', 'input');
+    const { chip, changes } = mount(hub);
+    chip.setSelection({ inputs: ['MicroFreak'] });
+    expect(chip.test.chipText()).toBe('No MIDI device');
+    const asked = chip.test.useMidi();
+    hub.grant();
+    await asked;
+    expect(chip.test.state()).toBe('connected');
+    expect(chip.test.chipText()).toBe('MicroFreak');
+    expect(changes.at(-1)!.inputs.map((p) => p.name)).toEqual(['MicroFreak']);
+  });
+
+  it('setSelection by name binds a device plugged in later; a user pick drops what is pending', () => {
+    const hub = new FakeMidiHub({ status: 'ready' });
+    hub.add(demo());
+    const { chip } = mount(hub, { output: true });
+    chip.setSelection({ inputs: ['MicroFreak'], output: 'TB-3' });
+    hub.device('TB-3', 'output');
+    expect(chip.test.options('output')).toEqual([{ group: 'MIDI devices', label: 'TB-3', picked: true }]);
+    chip.test.pick('Demo sequencer (simulated)');
+    hub.device('MicroFreak', 'input');
+    expect(chip.test.chipText()).toBe('Demo sequencer');
+  });
+
+  it('setBusy disables the checkboxes too', () => {
+    const hub = new FakeMidiHub();
+    hub.add(demo());
+    const { chip } = mount(hub, { inputs: 'several' });
+    chip.setBusy(true);
+    expect([...dialog().querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].map((b) => b.disabled)).toEqual([true]);
+  });
+
   it('setSelection picks by id and tells the tool; setBusy disables the pickers', () => {
     const hub = new FakeMidiHub();
     hub.add(demo());
@@ -353,6 +480,19 @@ describe('unplugging a picked port', () => {
     const back = hub.device('MicroFreak', 'input');
     expect(chip.test.chipText()).toBe('MicroFreak');
     expect(changes.at(-1)!.inputs).toEqual([back]);
+  });
+
+  it('an unplugged picked output (Profiles) is named on the chip and to the tool', () => {
+    const hub = new FakeMidiHub({ status: 'ready' });
+    const tb3 = hub.device('TB-3', 'output');
+    const { chip, changes } = mount(hub, { inputs: 'one', output: true, labels: { input: 'Input for replies' } });
+    chip.test.pick('TB-3', 'output');
+    hub.unplug(tb3);
+    expect(chip.test.state()).toBe('unplugged');
+    expect(chip.test.chipText()).toBe('TB-3 unplugged');
+    expect(chip.test.dot()).toBe('accent');
+    expect(chip.test.options('output')).toEqual([{ group: 'MIDI devices', label: 'TB-3 (unplugged)', picked: true }]);
+    expect(changes.at(-1)).toEqual({ state: 'unplugged', inputs: [], output: null, unplugged: 'TB-3' });
   });
 
   it('a simulated port removed shows its short name unplugged', () => {
@@ -416,13 +556,38 @@ describe('popover mechanics', () => {
 
   it('one popover open at a time', () => {
     const a = mount(new FakeMidiHub()).chip;
-    const other = document.body.appendChild(document.createElement('div'));
-    const b = midiChip(other, new FakeMidiHub(), { inputs: 'one', worksWithoutMidi: STILL_WORKS });
+    const b = mount(new FakeMidiHub(), {}, document.body.appendChild(document.createElement('div'))).chip;
     a.test.open();
     b.test.open();
     expect(a.test.isOpen()).toBe(false);
     expect(b.test.isOpen()).toBe(true);
-    b.dispose();
+  });
+
+  it('Tab out of the popover closes it', () => {
+    const { chip } = mount(new FakeMidiHub());
+    const after = document.body.appendChild(document.createElement('button'));
+    chip.test.open();
+    dialog().dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: after }));
+    expect(chip.test.isOpen()).toBe(false);
+  });
+
+  it('Escape in a text field, textarea or contenteditable is the field’s; elsewhere it closes', () => {
+    const { chip } = mount(new FakeMidiHub());
+    const field = document.createElement('input');
+    const area = document.createElement('textarea');
+    const editable = document.createElement('div');
+    editable.contentEditable = 'true';
+    // jsdom has no layout, so isContentEditable is false there; the attribute is what browsers go by.
+    Object.defineProperty(editable, 'isContentEditable', { value: true });
+    const select = document.createElement('select');
+    chip.setup.append(field, area, editable, select);
+    chip.test.open();
+    for (const t of [field, area, editable]) {
+      expect(key(t, 'Escape')).toBe(true); // not prevented
+      expect(chip.test.isOpen()).toBe(true);
+    }
+    key(select, 'Escape');
+    expect(chip.test.isOpen()).toBe(false);
   });
 
   it('the Setup slot takes the tool’s content', () => {
@@ -455,15 +620,15 @@ describe('refusedNotice (§3.7: a take was waiting for MIDI)', () => {
   it('the refused line, kind problem, and Ask again asking the hub', () => {
     const request = vi.fn(async () => 'denied' as const);
     const n = refusedNotice({ error: 'SecurityError: Permission denied', request });
-    expect(n).toEqual({ id: 'midi-refused', kind: 'problem', state: 'MIDI access was refused.', text: REFUSED, actions: [{ label: 'Ask again', onClick: expect.any(Function) }] });
+    expect(n).toEqual({ id: 'midi-refused', kind: 'problem', state: 'MIDI access was refused.', text: REFUSED_NOTICE, actions: [{ label: 'Ask again', onClick: expect.any(Function) }] });
     n.actions![0]!.onClick();
     expect(request).toHaveBeenCalledTimes(1);
   });
 
-  it('Firefox found no device: the Firefox line', () => {
+  it('Firefox found no device: the short Firefox line', () => {
     const n = refusedNotice({ error: FIREFOX_ERROR, request: async () => 'denied' });
     expect(n.state).toBe('MIDI access was refused.');
-    expect(n.text).toBe(FIREFOX_NO_DEVICE);
+    expect(n.text).toBe(FIREFOX_NOTICE);
     expect(n.actions!.map((a) => a.label)).toEqual(['Ask again']);
   });
 
@@ -472,7 +637,7 @@ describe('refusedNotice (§3.7: a take was waiting for MIDI)', () => {
     void hub.request();
     hub.refuse('SecurityError: Permission denied');
     const bar = showNotice(slot, refusedNotice(hub));
-    expect(bar.test.read()).toEqual({ id: 'midi-refused', kind: 'problem', state: 'MIDI access was refused.', text: REFUSED, actions: ['Ask again'] });
+    expect(bar.test.read()).toEqual({ id: 'midi-refused', kind: 'problem', state: 'MIDI access was refused.', text: REFUSED_NOTICE, actions: ['Ask again'] });
     expect(noticeBar(slot).current()).toBe('midi-refused');
     [...slot.querySelectorAll('button')].find((b) => b.textContent === 'Ask again')!.click();
     expect(hub.requests).toBe(2);

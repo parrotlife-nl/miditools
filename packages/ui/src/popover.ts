@@ -17,6 +17,15 @@ export interface PopoverOptions {
   onOpen?: () => void;
 }
 
+/** Fields where Escape belongs to the field: text-like inputs, textareas, contenteditable. */
+const NOT_TEXT = new Set(['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit']);
+function textField(t: EventTarget | null): boolean {
+  if (!(t instanceof HTMLElement)) return false;
+  if (t.isContentEditable) return true;
+  if (t instanceof HTMLInputElement) return !NOT_TEXT.has(t.type);
+  return t instanceof HTMLTextAreaElement;
+}
+
 /** The one open popover on the page. */
 let current: PopoverHandle | null = null;
 
@@ -35,6 +44,8 @@ export function attachPopover(button: HTMLButtonElement, panel: HTMLElement, box
 
   function onKey(e: KeyboardEvent) {
     if (e.key !== 'Escape') return;
+    // A text field takes Escape first, to clear itself (ui-conventions §5.4); a second Escape from elsewhere closes.
+    if (textField(e.target)) return;
     // Capture phase, so the tool's own Escape (stop, clear the selection) waits until no popover is open.
     e.preventDefault();
     e.stopPropagation();
