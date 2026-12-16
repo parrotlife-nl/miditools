@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import JSZip from 'jszip';
 
 test('the start page links to Timing', async ({ page }) => {
@@ -11,6 +11,27 @@ test('the start page links to Timing', async ({ page }) => {
   await page.getByRole('banner').getByRole('link', { name: 'Miditools', exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
 });
+
+const chipButton = (page: Page) => page.getByRole('button', { name: /^MIDI: / });
+
+/** The MIDI popover, opened from the chip in the app bar: it holds the setup and Timing's port pickers. */
+async function midiPopover(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'MIDI devices' });
+  if (!(await dialog.isVisible())) await chipButton(page).click();
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+async function closeMidi(page: Page) {
+  await chipButton(page).click();
+  await expect(page.getByRole('dialog', { name: 'MIDI devices' })).toBeHidden();
+}
+
+/** Picks a port in the popover, as the user would, and closes it. */
+async function pickPort(page: Page, label: 'Input' | 'Output', port: string) {
+  await (await midiPopover(page)).getByLabel(label, { exact: true }).selectOption({ label: port });
+  await closeMidi(page);
+}
 
 // Simulated ports need no Web MIDI permission; ?simspeed runs them faster than real time.
 test('self-test and clock stability on simulated ports', async ({ page }) => {
@@ -44,7 +65,7 @@ test('self-test and clock stability on simulated ports', async ({ page }) => {
 
   // Clock stability from the simulated master, started with Space.
   await page.getByRole('button', { name: /Clock stability/ }).click();
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Clock master (simulated)' });
+  await pickPort(page, 'Input', 'Clock master (simulated)');
   await page.getByLabel('Length').selectOption('quick');
   await page.locator('#panel h2').click();
   await page.keyboard.press('Space');
@@ -84,7 +105,7 @@ test('self-test and clock stability on simulated ports', async ({ page }) => {
 test('a run with the tab hidden is marked invalid', async ({ page }) => {
   await page.goto('/timing/?simspeed=20');
   await page.getByRole('button', { name: /Clock stability/ }).click();
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Clock master (simulated)' });
+  await pickPort(page, 'Input', 'Clock master (simulated)');
   // A long run (30 s of real time at 20×) is still going when the tab is hidden and Stop is pressed, even under load.
   await page.getByLabel('Length').selectOption('long');
   await page.getByRole('button', { name: 'Start' }).click();
@@ -110,16 +131,18 @@ test('round trips on two setups: compare and export the comparison', async ({ pa
 
   // Setup 1: round trip through the simulated loopback.
   await page.getByRole('button', { name: /Round-trip latency/ }).click();
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Loopback (simulated)' });
-  await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Loopback (simulated)' });
+  await pickPort(page, 'Input', 'Loopback (simulated)');
+  await pickPort(page, 'Output', 'Loopback (simulated)');
   await page.getByLabel('Length').selectOption('quick');
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(card.locator('.verdict-word')).toHaveText(verdict, { timeout: 45_000 });
 
   // Setup 2, named, same test again.
-  await page.locator('#setup-new').click();
-  await page.locator('#setup-name').fill('Through the hub');
-  await page.locator('#setup-name').press('Enter');
+  const midi = await midiPopover(page);
+  await midi.getByRole('button', { name: 'New' }).click();
+  await midi.getByLabel('Setup name').fill('Through the hub');
+  await midi.getByLabel('Setup name').press('Enter');
+  await closeMidi(page);
   await expect(card).toContainText('No round-trip latency run for this setup yet');
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(card.locator('.verdict-word')).toHaveText(verdict, { timeout: 45_000 });
@@ -313,6 +336,14 @@ test('Timing sits in the shared shell: tool switcher, [ and ] panels, Space stil
 
   // Space on the page still starts the run, and the status bar says what happened.
   await page.getByRole('button', { name: 'Try the demo loopback' }).click();
+  // The MIDI chip (§3.2) names the input in use; the tool bar keeps no pickers, the popover has the setup and ports.
+  await expect(chipButton(page)).toHaveAccessibleName(/Loopback/);
+  await expect(page.locator('.mt-shell-toolbar select')).toHaveCount(0);
+  const pop = await midiPopover(page);
+  await expect(pop.getByLabel('Setup', { exact: true })).toBeVisible();
+  await expect(pop.getByLabel('Input', { exact: true }).locator('option:checked')).toHaveText('Loopback (simulated)');
+  await expect(pop.getByLabel('Output', { exact: true }).locator('option:checked')).toHaveText('Loopback (simulated)');
+  await closeMidi(page);
   // Start carries its key, Space, from the key registry (ui-conventions §5.3).
   await expect(page.locator('#start')).toHaveAttribute('aria-keyshortcuts', 'Space');
   await expect(page.locator('#start')).toHaveAttribute('title', /Space/);
