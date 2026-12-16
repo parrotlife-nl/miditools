@@ -54,7 +54,7 @@ table.grid { border-collapse: collapse; width: 100%; }
 .slot[data-state='failed'] { border-left-color: var(--accent); }
 .slot[data-state='failed'] .slot-state { color: var(--text); }
 
-/* restore and send: a write wears the accent (.btn.write, shared base CSS; Librarian proposal §12) */
+/* restore and send: the extra confirmation beside a write (Librarian proposal §12) */
 .confirm-extra { display: flex; gap: var(--s2); align-items: baseline; max-width: 720px; margin: var(--s2) 0; border-left: 2px solid var(--accent); padding-left: var(--s2); cursor: pointer; }
 ul.plain { list-style: none; margin: 0; padding: 0; }
 ul.plain li { padding: var(--s1) 0; }

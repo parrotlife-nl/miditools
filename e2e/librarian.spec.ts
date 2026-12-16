@@ -34,6 +34,8 @@ test('back up the demo synth twice, find both in the library and see the changed
   await expect(page.getByText('Nothing to set up: the demo synth lives in this page.')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Bank A' })).toBeVisible();
   // Stop shows only during a run; the shared base CSS gives .btn a display that would otherwise beat [hidden].
+  // One Stop button, there but hidden: toBeHidden alone would also pass with none.
+  await expect(page.locator('button', { hasText: 'Stop' })).toHaveCount(1);
   await expect(page.locator('button', { hasText: 'Stop' })).toBeHidden();
   await backUpEverything(page);
   // Names come from the dumps: slot 0 of bank A is "Warm Pad", slot 2 "Dark Pad".
