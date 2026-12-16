@@ -463,7 +463,7 @@ describe('unplugging a picked port', () => {
     chip.test.pick('MicroFreak');
     hub.unplug(port);
     expect(chip.test.options('input')).toEqual([{ group: 'MIDI devices', label: 'MicroFreak (unplugged)', picked: true }]);
-    expect(changes.at(-1)).toEqual({ state: 'unplugged', inputs: [], output: null, unplugged: 'MicroFreak' });
+    expect(changes.at(-1)).toEqual({ state: 'unplugged', inputs: [], output: null, unplugged: { name: 'MicroFreak', direction: 'input' } });
     hub.plugIn(port);
     expect(chip.test.state()).toBe('connected');
     expect(chip.test.chipText()).toBe('MicroFreak');
@@ -492,7 +492,7 @@ describe('unplugging a picked port', () => {
     expect(chip.test.chipText()).toBe('TB-3 unplugged');
     expect(chip.test.dot()).toBe('accent');
     expect(chip.test.options('output')).toEqual([{ group: 'MIDI devices', label: 'TB-3 (unplugged)', picked: true }]);
-    expect(changes.at(-1)).toEqual({ state: 'unplugged', inputs: [], output: null, unplugged: 'TB-3' });
+    expect(changes.at(-1)).toEqual({ state: 'unplugged', inputs: [], output: null, unplugged: { name: 'TB-3', direction: 'output' } });
   });
 
   it('a simulated port removed shows its short name unplugged', () => {
@@ -517,6 +517,23 @@ describe('popover mechanics', () => {
     expect(chip.test.isOpen()).toBe(false);
     expect(chipButton().getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(chipButton());
+  });
+
+  it("the tool's own way in (Record with no input): open() opens it and focuses it without asking; close() returns focus", () => {
+    const hub = new FakeMidiHub();
+    const { chip } = mount(hub);
+    const record = document.createElement('button');
+    document.body.append(record);
+    record.focus();
+    chip.open();
+    expect(chip.test.isOpen()).toBe(true);
+    expect(chipButton().getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(dialog());
+    expect(hub.requests).toBe(0);
+    chip.close();
+    expect(chip.test.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(chipButton());
+    record.remove();
   });
 
   it('Escape stops there: the tool’s own Escape does not run while it closes the popover', () => {
