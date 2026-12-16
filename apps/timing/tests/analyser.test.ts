@@ -56,7 +56,13 @@ const KINDS: [string, TestId][] = [
 ];
 const caseRaw = async (name: string): Promise<RawData> => (await CASES.find((c) => c.name === name)!.run()).raw!;
 
-describe('packing for the worker', () => {
+/**
+ * Each test runs whole simulated cases on a virtual clock: up to 8.5 s alone, 30–39 s while other sessions' runs load
+ * the machine (past vitest's 30 s default). Two minutes fits that work.
+ */
+const CASE_TIMEOUT_MS = 120_000;
+
+describe('packing for the worker', { timeout: CASE_TIMEOUT_MS }, () => {
   test('counts samples per raw kind', () => {
     const pings: PingRaw = { kind: 'pings', pings: [{ sent: 0, note: 60, velocity: 1, returned: 2 }], loadPerSecond: 0, unmatched: 0 };
     expect(rawSamples(clock(5))).toBe(5);
@@ -84,7 +90,7 @@ describe('packing for the worker', () => {
   });
 });
 
-describe('the worker’s handler', () => {
+describe('the worker’s handler', { timeout: CASE_TIMEOUT_MS }, () => {
   test.each(KINDS)('%s: the handler across the boundary gives what inline analysis gives', async (name, testId) => {
     const raw = await caseRaw(name);
     const packed = packRaw(raw);

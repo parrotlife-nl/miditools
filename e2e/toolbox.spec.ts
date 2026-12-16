@@ -662,3 +662,20 @@ test('the status bar names a file with the extension it was opened with', async 
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'song.midi', mimeType: 'audio/midi', buffer: faulty() });
   await expect(page.locator('#status')).toContainText('song.midi · 6 notes · 2 tracks');
 });
+
+test('a result without notes shows no key hints, and the page has one h1', async ({ page }) => {
+  await page.goto('/toolbox/');
+  // ui-conventions §2.2: the tool name in the app bar is the page's only h1.
+  await expect(page.locator('h1')).toHaveCount(1);
+  // Format 0, one track holding only a tempo (120 BPM) and the end of the track.
+  const noNotes = Buffer.from([
+    0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xe0,
+    0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, 11, 0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20, 0x00, 0xff, 0x2f, 0x00,
+  ]);
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'tempo-only.mid', mimeType: 'audio/midi', buffer: noNotes });
+  await expect(page.getByRole('heading', { name: 'No notes' })).toBeVisible();
+  await expect(page.locator('#status .mt-shell-key')).toHaveCount(0);
+  await expect(page.locator('h1')).toHaveCount(1);
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
+  await expect(page.locator('#status .mt-shell-key')).toHaveCount(4);
+});
