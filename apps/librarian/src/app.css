@@ -1,12 +1,10 @@
 /* Librarian: the dark studio variant of DESIGN.md. The device's slots are the hero in the middle. */
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--frame-0); color: var(--text); font: 400 var(--fs-body)/1.4 var(--font-ui); }
-button, input, select { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* Not .btn: the shared base CSS sets its type, and an unlayered rule here would undo it. */
+input, select, button:not(.btn) { font: inherit; color: inherit; }
 a { color: var(--text); }
-.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 .dim { color: var(--text-dim); }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 h1 { font-size: var(--fs-big); font-weight: 600; margin: 0 0 var(--s2); }
 h2 { font-size: var(--fs-title); font-weight: 600; margin: var(--s4) 0 var(--s2); }
 
@@ -22,9 +20,9 @@ h2 { font-size: var(--fs-title); font-weight: 600; margin: var(--s4) 0 var(--s2)
 #main:focus { outline: none; }
 .page { max-width: 1100px; }
 .back { display: inline-block; margin-bottom: var(--s3); color: var(--text-dim); }
-.btn { display: inline-block; background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: var(--s1) var(--s3); cursor: pointer; min-height: 28px; text-decoration: none; }
-.btn:hover:not(:disabled) { border-color: var(--text-dim); }
-.btn:disabled { color: var(--text-dim); cursor: default; }
+/* Links and file-picker labels wear the button look too; the shared base CSS doesn't undo a link's underline. */
+.btn { text-decoration: none; }
+/* The shared .btn sets a display, which would otherwise beat the hidden attribute. */
 .btn[hidden] { display: none; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin: var(--s3) 0; }
 .row-actions { display: flex; gap: var(--s2); }
@@ -56,10 +54,7 @@ table.grid { border-collapse: collapse; width: 100%; }
 .slot[data-state='failed'] { border-left-color: var(--accent); }
 .slot[data-state='failed'] .slot-state { color: var(--text); }
 
-/* restore and send: anything that writes to a device wears the accent (Librarian proposal §12) */
-.btn.write { border-color: var(--accent); color: var(--text); }
-.btn.write:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); }
-.btn.write:disabled { border-color: var(--line); }
+/* restore and send: a write wears the accent (.btn.write, shared base CSS; Librarian proposal §12) */
 .confirm-extra { display: flex; gap: var(--s2); align-items: baseline; max-width: 720px; margin: var(--s2) 0; border-left: 2px solid var(--accent); padding-left: var(--s2); cursor: pointer; }
 ul.plain { list-style: none; margin: 0; padding: 0; }
 ul.plain li { padding: var(--s1) 0; }
@@ -73,6 +68,5 @@ select { background: var(--frame-2); border: 1px solid var(--line); border-radiu
 #status { display: flex; gap: var(--s4); align-items: center; padding: var(--s1) var(--s3); background: var(--frame-1); border-top: 1px solid var(--line); font-size: var(--fs-label); color: var(--text-dim); min-height: 26px; }
 #status .msg { color: var(--text); }
 #status a { color: var(--text-dim); }
-.spacer { flex: 1; }
 .drop-zone { border: 1px dashed var(--line); border-radius: 4px; padding: var(--s3); text-align: center; }
 .drop-zone.over { border-color: var(--focus); color: var(--text); }
