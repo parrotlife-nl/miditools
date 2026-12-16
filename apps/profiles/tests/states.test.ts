@@ -4,11 +4,11 @@
  * where it sits, and the My devices problems the work goes on through are notices in the shell's slot.
  */
 import { describe, expect, test } from 'vitest';
-import { noticeBar } from '@miditools/ui';
+import { noticeBar, stateCard } from '@miditools/ui';
 import JSZip from 'jszip';
 import { fromFiles, recordFile, type MyDevice } from '../src/mine';
 import { minePage, type MinePageDeps } from '../src/mine-page';
-import { stateCard, withLinks } from '../src/state-card';
+import { withLinks } from '../src/state-card';
 
 const CSV = 'manufacturer,device,section,parameter_name,parameter_description,cc_msb,cc_lsb,cc_min_value,cc_max_value,cc_default_value,nrpn_msb,nrpn_lsb,nrpn_min_value,nrpn_max_value,nrpn_default_value,orientation,notes,usage\nAcme,Box,Filter,Cutoff,,74,,0,127,,,,,,,,,\n';
 
@@ -52,36 +52,7 @@ const flush = async () => {
 
 const levelOf = (heading: Element) => Number(heading.tagName.slice(1));
 
-describe('state card level (the PM ruling in #7: h2 filling the main area, h3 inside a section headed h2)', () => {
-  test('level 2 by default, 3 when asked; another level on update is refused', () => {
-    const page = stateCard({ heading: 'No device with this id', lines: ['dnone'] });
-    expect(levelOf(page.card.querySelector('.mt-state-heading')!)).toBe(2);
-    const inner = stateCard({ heading: 'No devices match', lines: ['General MIDI works for any device without its own profile.'], level: 3 });
-    expect(levelOf(inner.card.querySelector('.mt-state-heading')!)).toBe(3);
-    inner.update({ heading: 'No devices match', lines: ['Nothing in the list matches “x” with these filters.'], level: 3 });
-    expect(inner.test.read().lines).toEqual(['Nothing in the list matches “x” with these filters.']);
-    expect(() => inner.update({ heading: 'No devices match', lines: ['x'] })).toThrow(RangeError);
-    expect(() => page.update({ heading: 'No device with this id', lines: ['x'], level: 3 })).toThrow(RangeError);
-    // The h3 is the card's name and its focus target, and follows an update.
-    document.body.replaceChildren(inner.el);
-    const h3 = inner.card.querySelector('h3')!;
-    expect(inner.card.querySelector('h2')).toBeNull();
-    expect(inner.card.getAttribute('aria-labelledby')).toBe(h3.id);
-    inner.update({ heading: 'Still nothing', lines: ['x'], level: 3 });
-    expect(h3.textContent).toBe('Still nothing');
-    expect(inner.test.read().heading).toBe('Still nothing');
-    inner.focus();
-    expect(document.activeElement).toBe(h3);
-  });
-});
-
-describe('state card level 4 and links next to a card (#7, 08:08 UTC)', () => {
-  test('level 4 for a card in a section headed h3', () => {
-    const c = stateCard({ heading: 'Choose the ports first', lines: ['x'], level: 4 });
-    expect(c.card.querySelector('h2, h3')).toBeNull();
-    expect(c.card.querySelector('h4')!.textContent).toBe('Choose the ports first');
-  });
-
+describe('links next to a card (#7, 08:08 UTC)', () => {
   test('a page to go to stays a real link after the card; the card holds the buttons only', () => {
     const c = stateCard({ heading: 'No device with this id', lines: ['dnone'], buttons: [{ label: 'Try again', onClick: () => undefined }] });
     const group = withLinks(c.el, [
