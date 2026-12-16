@@ -259,6 +259,50 @@ describe('narrow windows', () => {
   });
 });
 
+describe('reveal', () => {
+  it('opens a collapsed panel in a wide window, and keeps an open one open', () => {
+    fakeMedia(false);
+    const s = full();
+    s.setCollapsed('right', true);
+    s.reveal('right');
+    expect(s.collapsed('right')).toBe(false);
+    s.reveal('right');
+    expect(s.collapsed('right')).toBe(false);
+    expect(s.collapsed('left')).toBe(false);
+  });
+
+  it("selects the panel's tab below 1100px, leaving the stored collapse state alone", () => {
+    fakeMedia(true);
+    const s = full();
+    s.setCollapsed('right', true);
+    s.reveal('right');
+    expect(s.test.tab()).toBe('right');
+    expect(s.collapsed('right')).toBe(true);
+    s.reveal('right');
+    expect(s.test.tab()).toBe('right');
+  });
+
+  it('moves focus to the new tab only when the hidden column held it', () => {
+    fakeMedia(true);
+    const s = full();
+    const inMain = s.main.appendChild(document.createElement('button'));
+    inMain.focus();
+    s.reveal('right');
+    expect(document.activeElement).toBe(document.querySelector('#mt-shell-tab-right'));
+    const outside = document.body.appendChild(document.createElement('button'));
+    outside.focus();
+    s.reveal('left');
+    expect(s.test.tab()).toBe('left');
+    expect(document.activeElement).toBe(outside);
+    outside.remove();
+  });
+
+  it('refuses a panel the tool did not ask for', () => {
+    const s = mount({ left: { title: 'Voices' } });
+    expect(() => s.reveal('right')).toThrow();
+  });
+});
+
 describe('status bar', () => {
   it('shows one message, errors with Error: first, never cleared on its own', () => {
     const s = full();
