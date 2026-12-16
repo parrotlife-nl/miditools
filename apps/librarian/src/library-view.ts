@@ -20,7 +20,8 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
  * An action on a backup failed (import, export, delete, a note saved): the page goes on, so it is a notice, not a card
- * (ui-conventions §3.7). `what` names it in the bold state, the browser's message follows.
+ * (ui-conventions §3.7). `what` names it in the bold state, the browser's message follows. The next save or export
+ * that works ends the state, so it clears its notice.
  */
 const failed = (ctx: Ctx, id: string, what: string) => (e: unknown) => ctx.notify({ id, kind: 'problem', state: `${what}.`, text: message(e) });
 
@@ -154,18 +155,18 @@ function deviceGroup(ctx: Ctx, list: LibraryEntry[], rerender: (focusHeading?: b
       sync();
     });
     const note = h('input', { type: 'text', value: m.note, 'aria-label': `Note for backup of ${label}`, placeholder: 'Note' });
-    note.addEventListener('change', () => void updateBackup(e.id, { note: note.value }).catch(failed(ctx, 'save-failed', 'The note could not be saved')));
+    note.addEventListener('change', () => void updateBackup(e.id, { note: note.value }).then(() => ctx.clearNotice('save-failed'), failed(ctx, 'save-failed', 'The note could not be saved')));
     const tags = h('input', { type: 'text', value: m.tags.join(', '), 'aria-label': `Tags for backup of ${label}`, placeholder: 'gig set, before firmware 3.0' });
     tags.addEventListener('change', () => {
       const t = parseTags(tags.value);
       tags.value = t.join(', ');
-      void updateBackup(e.id, { tags: t }).catch(failed(ctx, 'save-failed', 'The tags could not be saved'));
+      void updateBackup(e.id, { tags: t }).then(() => ctx.clearNotice('save-failed'), failed(ctx, 'save-failed', 'The tags could not be saved'));
     });
     const actions = h('td', { class: 'row-actions' });
     const normal = () =>
       actions.replaceChildren(
         h('a', { class: 'btn', href: `#/backup/${encodeURIComponent(e.id)}` }, 'Open'),
-        h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(e.id).catch(failed(ctx, 'export-failed', 'This backup could not be exported')) }, 'Export .mtlib'),
+        h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(e.id).then(() => ctx.clearNotice('export-failed'), failed(ctx, 'export-failed', 'This backup could not be exported')) }, 'Export .mtlib'),
         h('button', { class: 'btn', type: 'button', onclick: confirm }, 'Delete…'),
       );
     // Deleting is never one click: later restores make a safety backup first, and that one must go only on purpose.
@@ -223,7 +224,7 @@ export async function backupView(ctx: Ctx, id: string): Promise<HTMLElement> {
     h(
       'div',
       { class: 'actions' },
-      h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(id).catch(failed(ctx, 'export-failed', 'This backup could not be exported')) }, 'Export .mtlib'),
+      h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(id).then(() => ctx.clearNotice('export-failed'), failed(ctx, 'export-failed', 'This backup could not be exported')) }, 'Export .mtlib'),
       // Only a SysEx route with a write recipe can be restored (Librarian §11).
       m.route === 'sysex' && m.items.length && profile && restorableTypes(profile).length ? h('a', { class: 'btn write', href: `#/restore/${encodeURIComponent(id)}` }, 'Restore…') : null,
     ),
@@ -257,8 +258,8 @@ function folderBackupView(ctx: Ctx, id: string, b: Backup, back: HTMLElement): H
     h(
       'div',
       { class: 'actions' },
-      h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(id).catch(failed(ctx, 'export-failed', 'This backup could not be exported')) }, 'Export .mtlib'),
-      h('button', { class: 'btn', type: 'button', onclick: () => void zip().catch(failed(ctx, 'zip-failed', 'The ZIP could not be made')) }, 'Download as ZIP'),
+      h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(id).then(() => ctx.clearNotice('export-failed'), failed(ctx, 'export-failed', 'This backup could not be exported')) }, 'Export .mtlib'),
+      h('button', { class: 'btn', type: 'button', onclick: () => void zip().then(() => ctx.clearNotice('zip-failed'), failed(ctx, 'zip-failed', 'The ZIP could not be made')) }, 'Download as ZIP'),
     ),
     h('p', { class: 'dim' }, NO_CARD_WRITES),
     m.failedFiles?.length ? state('A partial backup', [`These files are not in it: ${m.failedFiles.map((f) => `${f.path} (${f.reason})`).join(', ')}.`]) : null,

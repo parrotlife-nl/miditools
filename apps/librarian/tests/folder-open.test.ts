@@ -21,13 +21,18 @@ function harness(picker?: Parameters<typeof folderSection>[0]['picker']) {
   const opened: OpenCard[] = [];
   // The notice showing, as the shell's notice line keeps it: one at a time, cleared by its id.
   let shown: Notice | null = null;
+  // Every notice asked for, so a test sees that each attempt said its own, not one left over from the attempt before.
+  const notices: Notice[] = [];
   const el = folderSection({
     profiles: Promise.resolve([profile]),
     choice: null,
     onChoice: () => {},
     onOpen: (c) => opened.push(c),
     picker,
-    notify: (n) => void (shown = n),
+    notify: (n) => {
+      notices.push(n);
+      shown = n;
+    },
     clearNotice: (id) => void (shown?.id === id && (shown = null)),
   });
   document.body.replaceChildren(el);
@@ -38,7 +43,11 @@ function harness(picker?: Parameters<typeof folderSection>[0]['picker']) {
     zone.dispatchEvent(e);
     return e;
   };
-  return { el, opened, profile, drop, zone, shown: () => shown && { state: shown.state, text: shown.text, kind: shown.kind } };
+  const read = (n: Notice | null | undefined) => n && { state: n.state, text: n.text, kind: n.kind };
+  /** The notices asked for since the last call: what each attempt said. */
+  let seen = 0;
+  const added = () => notices.slice(seen, (seen = notices.length)).map(read);
+  return { el, opened, profile, drop, zone, shown: () => read(shown), added };
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -86,6 +95,7 @@ describe('folder section', () => {
     for (const data of [one, two, null]) {
       h.drop(data);
       await flush();
+      expect(h.added()).toEqual([{ kind: 'problem', state: 'Drop one folder.', text: 'Drop one folder here, the card or drive itself or a folder on it: not single files, and not several at once.' }]);
       expect(h.shown()).toEqual({ kind: 'problem', state: 'Drop one folder.', text: 'Drop one folder here, the card or drive itself or a folder on it: not single files, and not several at once.' });
     }
     expect(h.opened).toEqual([]);
@@ -109,9 +119,10 @@ describe('folder section', () => {
     await flush();
     h.el.querySelector('button')!.click();
     await flush();
-    expect(h.shown()).toEqual({ kind: 'problem', state: 'The folder could not be opened.', text: 'This folder is empty: nothing to back up.' });
+    expect(h.added()).toEqual([{ kind: 'problem', state: 'The folder could not be opened.', text: 'This folder is empty: nothing to back up.' }]);
     h.drop(simulatedDrop([]));
     await flush();
+    expect(h.added()).toEqual([{ kind: 'problem', state: 'The folder could not be opened.', text: 'This folder is empty: nothing to back up.' }]);
     expect(h.shown()).toEqual({ kind: 'problem', state: 'The folder could not be opened.', text: 'This folder is empty: nothing to back up.' });
     expect(h.opened).toEqual([]);
   });

@@ -49,8 +49,11 @@ export interface Ctx {
    * address is undone with `message` shown, and closing the tab asks first. Null lets go. Stop is the way out.
    */
   blockLeaving(message: string | null): void;
-  /** Shows a notice in the shell's notice line (ui-conventions §3.7): one at a time, the newer replaces it. */
-  notify(notice: Notice): void;
+  /**
+   * Shows a notice in the shell's notice line (ui-conventions §3.7): one at a time, the newer replaces it. With
+   * `until`, the notice clears itself once that device is listed again (it was unplugged).
+   */
+  notify(notice: Notice, until?: Device): void;
   /** The state ended: clears the notice `id` if it is the one showing. */
   clearNotice(id: string): void;
 }

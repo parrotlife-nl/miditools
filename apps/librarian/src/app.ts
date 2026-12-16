@@ -52,6 +52,12 @@ function focusOn(heading: HTMLElement | null): void {
   heading.focus();
 }
 
+/** What makes a control the same one when a screen is drawn anew: its id, else its tag, role and accessible name. */
+function controlKey(el: HTMLElement): string {
+  if (el.id) return `#${el.id}`;
+  return [el.tagName, el.getAttribute('role') ?? '', el.getAttribute('type') ?? '', el.getAttribute('aria-label') ?? el.textContent?.trim() ?? ''].join('|');
+}
+
 /** The Devices screen's start card (ui-conventions §3.8), decisions in #239. */
 const START_HEADING = 'Back up what is stored in your devices.';
 const START_STEPS = ['Click Use MIDI devices and allow MIDI with SysEx when the browser asks.', 'Open a device and click Back up everything.', 'Find every backup under Library.'];
@@ -109,6 +115,10 @@ export class App {
   private startCard: StateCard | null = null;
   /** The next screen drawn takes focus on its heading once drawn (set by a button that leaves for it). */
   private focusNext = false;
+  /** The notice showing ends when the device `key` is listed again (it was unplugged); null for any other notice. */
+  private noticeUntil: { id: string; key: string } | null = null;
+  /** The receive-only profiles once loaded, so the Devices screen draws its by-hand choice at once when drawn again. */
+  private receiveOnlyList: DeviceProfile[] | null = null;
   /** The frame (ui-conventions §2): app bar with the switcher and the Devices | Library nav, main area, status bar. */
   shell!: AppShell;
   private main!: HTMLElement;
@@ -180,7 +190,10 @@ export class App {
       }
       this.shell.setNavigationLocked(!!message);
     },
-    notify: (n) => void showNotice(this.shell.notice, n),
+    notify: (n, until) => {
+      showNotice(this.shell.notice, n);
+      this.noticeUntil = until ? { id: n.id, key: until.key } : null;
+    },
     clearNotice: (id) => noticeBar(this.shell.notice).clear(id),
   };
   private portListeners = new Set<() => void>();
@@ -327,7 +340,7 @@ export class App {
       this.receiveOnly = this.loader
         .index()
         .then((idx) => Promise.all(idx.profiles.filter((p) => p.known.storage).map((p) => this.loader.profile(p.id).catch(() => null))))
-        .then((list) => list.filter((p): p is DeviceProfile => !!p && receivesOnly(p)))
+        .then((list) => (this.receiveOnlyList = list.filter((p): p is DeviceProfile => !!p && receivesOnly(p))))
         .catch(() => {
           this.receiveOnly = null;
           return [];
@@ -355,6 +368,11 @@ export class App {
     for (const p of pairs) {
       seen.add(p.key);
       if (this.devices.has(p.key)) continue;
+      // Plugged back in: its unplugged notice has ended (ui-conventions §3.7).
+      if (this.noticeUntil?.key === p.key) {
+        noticeBar(this.shell.notice).clear(this.noticeUntil.id);
+        this.noticeUntil = null;
+      }
       const d: Device = { ...p, state: p.profile ? 'found' : p.ports ? 'asking' : 'no-input', profile: p.profile ?? null, deviceId: 0x7f };
       this.devices.set(p.key, d);
       if (d.ports && !d.profile) void this.identify(d);
@@ -424,7 +442,12 @@ export class App {
       this.main.replaceChildren(el);
       if (focusHeading) focusOn(el.querySelector('h2'));
     };
-    const fail = (e: unknown) => show(state('Something went wrong', [message(e)], { level: 2 }));
+    const fail = (e: unknown) => {
+      // Focus that was in the screen, or was to go to its heading, goes to the error's heading, never to the page.
+      const focus = focusHeading || this.main.contains(document.activeElement);
+      show(state('Something went wrong', [message(e)], { level: 2 }));
+      if (focus && ticket === this.ticket) focusOn(this.main.querySelector('h2'));
+    };
     // Any other address shows the Devices screen.
     const sub = page === 'device' || page === 'card' || PAGE_WORDS.has(page);
     setCurrentView(this.shell, !sub ? '#/' : page === 'library' ? '#/library' : null);
@@ -438,7 +461,7 @@ export class App {
       // The device's heading is drawn by init: focus waits for it.
       void view.init().then(() => {
         if (focusHeading && ticket === this.ticket) focusOn(view.el.querySelector('h2'));
-      });
+      }, fail);
     } else if (page === 'card') {
       if (!this.card) return show(state('No folder open', ['Open an SD card or drive folder on the Devices screen first.'], { level: 2, link: h('a', { class: 'btn', href: '#/' }, '← Devices') }));
       const view = new CardView(this.card, this.ctx);
@@ -467,6 +490,7 @@ export class App {
     if (this.page() !== 'devices') return;
     // The screen is drawn anew: a control that had the keyboard is put back, or the keyboard stays in the screen.
     const had = this.main.contains(document.activeElement) && document.activeElement !== this.main ? (document.activeElement as HTMLElement) : null;
+    const was = had && controlKey(had);
     const s = this.hub.status;
     const rows = [...this.devices.values()].sort((a, b) => Number(a.simulated) - Number(b.simulated));
     const hardware = rows.filter((d) => !d.simulated);
@@ -513,9 +537,11 @@ export class App {
         this.folderSection(),
       ),
     );
-    // The control pressed is gone (Use MIDI devices, Ask again): focus goes to what it led to, the MIDI state's card.
-    if (had && !this.main.contains(document.activeElement)) {
-      if (had.isConnected) had.focus();
+    if (had && was && !this.main.contains(document.activeElement)) {
+      // The same control drawn again (a table's Open, the folder's device choice) takes the keyboard back.
+      const again = had.isConnected ? had : [...this.main.querySelectorAll<HTMLElement>(had.tagName)].find((el) => controlKey(el) === was);
+      if (again) again.focus();
+      // The control pressed is gone (Use MIDI devices, Ask again): focus goes to what it led to, the MIDI state's card.
       else focusOn(boxes[0]?.querySelector<HTMLElement>('.mt-state-heading') ?? start?.querySelector<HTMLElement>('.mt-state-heading') ?? this.main.querySelector('h2'));
     }
   }
@@ -569,7 +595,7 @@ export class App {
   private pickByHand(d: Device): HTMLElement | null {
     if (d.simulated || d.profile || (d.state !== 'silent' && d.state !== 'no-input')) return null;
     const box = h('span', { class: 'by-hand' });
-    void this.receiveOnlyProfiles().then((list) => {
+    const fill = (list: DeviceProfile[]) => {
       if (!list.length) return;
       const pick = h(
         'select',
@@ -588,7 +614,10 @@ export class App {
         list.map((p) => h('option', { value: p.id }, `${p.manufacturer} ${p.model}`)),
       );
       box.replaceChildren(' ', pick);
-    });
+    };
+    // Loaded before: drawn at once, so a choice that had the keyboard is there again when the screen is redrawn.
+    if (this.receiveOnlyList) fill(this.receiveOnlyList);
+    else void this.receiveOnlyProfiles().then(fill);
     return box;
   }
 

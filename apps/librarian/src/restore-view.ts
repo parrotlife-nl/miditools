@@ -148,7 +148,7 @@ export class RestoreView {
       this.dry.replaceChildren();
       this.result.replaceChildren(state('Device unplugged', ['The device is no longer connected, so nothing can be restored. Plug it back in and open it again from the Devices screen.']));
       // Nothing was running, so nothing moves focus here: the notice line says it (ui-conventions §3.7).
-      this.ctx.notify(unpluggedNotice(this.dev.name, 'Plug it back in and open it again from the Devices screen.'));
+      this.ctx.notify(unpluggedNotice(this.dev.name, 'Plug it back in and open it again from the Devices screen.'), this.dev);
     }
     this.setBusy(false);
   }

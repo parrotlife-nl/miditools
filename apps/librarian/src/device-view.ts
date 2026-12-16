@@ -119,7 +119,7 @@ export class DeviceView {
     else {
       this.el.replaceChildren(h('a', { class: 'back', href: '#/' }, '← Devices'), h('h2', {}, this.device.name), unpluggedState());
       // Nothing was running, so nothing moves focus here: the notice line says it (ui-conventions §3.7).
-      this.ctx.notify(unpluggedNotice(this.device.name, 'Plug it back in and open it again from the Devices screen.'));
+      this.ctx.notify(unpluggedNotice(this.device.name, 'Plug it back in and open it again from the Devices screen.'), this.device);
     }
   }
 

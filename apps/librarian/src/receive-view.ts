@@ -80,7 +80,7 @@ export class ReceiveView {
       this.loaded.replaceChildren();
       this.result.replaceChildren(state('Device unplugged', ['The device is no longer connected. Plug it back in and open it again from the Devices screen.']));
       // Nothing was running, so nothing moves focus here: the notice line says it (ui-conventions §3.7).
-      this.ctx.notify(unpluggedNotice(this.device.name, 'Plug it back in and open it again from the Devices screen.'));
+      this.ctx.notify(unpluggedNotice(this.device.name, 'Plug it back in and open it again from the Devices screen.'), this.device);
     }
   }
 
