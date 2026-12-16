@@ -11,9 +11,10 @@ import { DeviceView } from '../src/device-view';
 import type { LibraryEntry } from '../src/library';
 import { programs, testProfile } from './helpers';
 
-function harness(library: Promise<LibraryEntry[]> = Promise.resolve([])) {
+function harness(library: Promise<LibraryEntry[]> = Promise.resolve([]), banks?: string[]) {
   const clock = new VirtualClock();
   const profile = testProfile(8);
+  if (banks) profile.storage!.item_types = [{ type: 'program', banks, slots: 8 / banks.length }];
   const dev = simulatedDeviceFor(profile, { program: programs(8) }, { clock, sysex: true, writable: false });
   const device: Device = { key: 't', name: 'Testbox', ports: { input: dev.input, output: dev.output }, output: dev.output, simulated: true, state: 'found', profile, deviceId: 0x10 };
   let connected = true;
@@ -88,5 +89,33 @@ describe('device screen, unplugged', () => {
     box.dispatchEvent(new Event('change'));
     expect(button(h.view.el, 'Back up selected').disabled).toBe(true);
     h.view.dispose();
+  });
+
+  test('Ctrl+A in a bank ticks all its slots and only those; other keys, Ctrl+Shift+A and a disabled box are left alone', async () => {
+    const h = harness(Promise.resolve([]), ['A', 'B']);
+    await h.view.init();
+    document.body.replaceChildren(h.view.el);
+    const [a, b] = [...h.view.el.querySelectorAll('fieldset.bank')] as HTMLFieldSetElement[];
+    expect([a!.querySelector('legend')!.textContent, b!.querySelector('legend')!.textContent]).toEqual(['Bank A', 'Bank B']);
+    const ticks = () => [...h.view.el.querySelectorAll<HTMLInputElement>('fieldset.bank input[type=checkbox]')].map((x) => (x.checked ? 1 : 0));
+    const press = (on: Element, init: KeyboardEventInit) => {
+      const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+      on.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    const boxB = b!.querySelector('input')!;
+    boxB.focus();
+    expect(press(boxB, { key: 'a' })).toBe(false);
+    expect(press(boxB, { key: 'A', ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(ticks()).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    b!.querySelectorAll('input')[3]!.disabled = true;
+    expect(press(boxB, { key: 'a', ctrlKey: true })).toBe(true);
+    expect(ticks()).toEqual([0, 0, 0, 0, 1, 1, 1, 0]);
+    expect(button(h.view.el, 'Back up selected').textContent).toBe('Back up selected (3)');
+    expect(press(a!.querySelector('input')!, { key: 'a', metaKey: true })).toBe(true);
+    expect(ticks()).toEqual([1, 1, 1, 1, 1, 1, 1, 0]);
+    expect(button(h.view.el, 'Back up selected').textContent).toBe('Back up selected (7)');
+    h.view.dispose();
+    document.body.replaceChildren();
   });
 });
