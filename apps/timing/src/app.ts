@@ -30,7 +30,7 @@ import {
   type SetupFloor,
   type TimerClock,
 } from '@miditools/core';
-import { h, mountAppShell, mountStorageView, select, type AppShell, type StorageView } from '@miditools/ui';
+import { h, mountAppShell, mountStorageView, registerKeys, select, type AppShell, type Keys, type StorageView } from '@miditools/ui';
 import { plannedDuration, RUNNERS } from './runners/index';
 import type { Progress, RunHandle } from './runners/api';
 import { createSimulatedRig, SIMULATED_PORT_NAMES, type SimulatedRig } from './sim/rig';
@@ -97,6 +97,8 @@ const isBusyError = (e: unknown) => e instanceof Error && (e.name === 'InvalidAc
 export class App {
   /** The frame: tool bar (setup, ports, Export), Tests (left), the chosen test (main), Report (right), status bar. */
   shell!: AppShell;
+  /** Timing's one key, Space (ui-conventions §5.2), with its titles and the `?` overlay. */
+  keys!: Keys;
   private els!: { top: HTMLElement; tests: HTMLElement; panel: HTMLElement; report: HTMLElement };
   /** The status-bar message last handed to the shell, so a redraw does not announce it again. */
   private said = '';
@@ -199,6 +201,13 @@ export class App {
       left: { title: 'Tests', id: 'tests' },
       // A results panel with charts (ui-conventions §2.4).
       right: { title: 'Report', id: 'report', wide: true },
+      help: () => this.keys.toggleOverlay(),
+    });
+    // One key, so no status-bar hints (they come 2–4 at a time, §2.6): the bar shows `? keys`, the buttons their key.
+    this.keys = registerKeys({
+      tool: 'timing',
+      shell: this.shell,
+      keys: [{ id: 'play', shared: 'play', label: 'Start / stop the test', run: () => (this.running ? this.stop() : this.start()) }],
     });
     this.els = { top: this.shell.toolbar!, tests: this.shell.left!, panel: this.shell.main, report: this.shell.right! };
 
@@ -215,7 +224,6 @@ export class App {
       this.renderTop();
     }, 50);
 
-    document.addEventListener('keydown', (e) => this.onKey(e));
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden' && this.running && !this.running.analysing) {
         this.running.hidden = true;
@@ -1048,7 +1056,7 @@ export class App {
       h(
         'div',
         { class: 'startrow' },
-        h('button', { id: 'start', class: 'btn primary big', type: 'button', onclick: () => this.start() }, 'Start'),
+        this.linked(h('button', { id: 'start', class: 'btn primary big', type: 'button', onclick: () => this.start() }, 'Start')),
         h('span', { class: 'dim' }, `about ${durationText(planned)}`),
         h('span', { class: 'dim small' }, h('kbd', {}, 'Space'), ' starts and stops'),
       ),
@@ -1173,16 +1181,10 @@ export class App {
 
   // ---------------------------------------------------------------- running
 
-  private onKey(e: KeyboardEvent): void {
-    // The shell's own keys (the tool menu, the panel tabs) are done once it has prevented the default.
-    if (e.defaultPrevented) return;
-    if (e.key !== ' ' || e.ctrlKey || e.metaKey || e.altKey) return;
-    const t = e.target as HTMLElement | null;
-    // Space keeps its own meaning in fields and on buttons (it presses the focused button).
-    if (t && t.closest('input, select, textarea, button, summary, a, [contenteditable]')) return;
-    e.preventDefault();
-    if (this.running) this.stop();
-    else this.start();
+  /** Start and Stop do what Space does: their title and `aria-keyshortcuts` say so. */
+  private linked(btn: HTMLElement): HTMLElement {
+    this.keys.link('play', btn);
+    return btn;
   }
 
   stop(): void {
@@ -1285,7 +1287,7 @@ export class App {
       h(
         'div',
         { class: 'startrow' },
-        h('button', { id: 'stop', class: 'btn primary big', type: 'button', onclick: () => this.stop() }, 'Stop'),
+        this.linked(h('button', { id: 'stop', class: 'btn primary big', type: 'button', onclick: () => this.stop() }, 'Stop')),
         h('span', { class: 'dim small' }, 'Stopping early marks the run short.'),
       ),
       h('p', { class: 'dim small' }, 'Keep this tab visible: background tabs are throttled and the run becomes invalid.'),
@@ -1439,6 +1441,5 @@ export class App {
       this.said = this.message;
       this.shell.say(this.message);
     }
-    this.shell.setKeys([['Space', this.running ? 'stop' : 'start']]);
   }
 }
