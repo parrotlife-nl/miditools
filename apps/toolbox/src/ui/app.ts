@@ -612,9 +612,9 @@ export class App {
     this.renderKeys();
   }
 
-  /** The keys act only in the file view with a file shown (onKey), so the hints show only there (ui-conventions §2.6). */
+  /** The keys act only in the file view on a result with notes (onKey, togglePlay), so the hints show only there (ui-conventions §2.6). */
   private renderKeys() {
-    this.shell.setKeys(this.centre === 'file' && this.view?.shown ? this.keyHints() : []);
+    this.shell.setKeys(this.centre === 'file' && this.view?.shown && this.view.notes.length ? this.keyHints() : []);
   }
 
   private summaryEl(v: View) {

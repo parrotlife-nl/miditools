@@ -18,8 +18,6 @@ h3 { font-size: var(--fs-label); font-weight: 600; text-transform: uppercase; le
 .filelist { list-style: none; margin: var(--s3) 0 0; padding: 0; }
 .file { width: 100%; display: flex; justify-content: space-between; gap: var(--s2); background: none; border: 1px solid transparent; border-radius: var(--r); padding: var(--s1) var(--s2); cursor: pointer; text-align: left; }
 .file:hover { background: var(--frame-2); }
-/* base.css gives .btn a display, which beats the hidden attribute; the operation filter hides buttons with it. */
-.btn[hidden] { display: none; }
 /* An open step editor looks like a pressed button; it is a disclosure, so aria-expanded, not aria-pressed. */
 .btn[aria-expanded='true'] { background: var(--line); border-color: var(--text); }
 .file.on { border-color: var(--line); background: var(--frame-2); }
