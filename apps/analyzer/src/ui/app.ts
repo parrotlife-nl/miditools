@@ -8,6 +8,7 @@ import {
   clockLostNotice,
   h,
   ICON,
+  midiChip,
   mountAppShell,
   mountShelf,
   noMidiDevicesCard,
@@ -19,6 +20,8 @@ import {
   unpluggedNotice,
   type AppShell,
   type KeyDef,
+  type MidiChip,
+  type MidiChipSelection,
   type Keys,
   type Notice,
   type ShelfView,
@@ -65,9 +68,15 @@ const CLOCK_LOST_MS = 600;
 const ROLL_NOTES = 4000;
 /** Largest project file opened; a dense 60-minute take is a few tens of MB as JSON. */
 const PROJECT_MAX_BYTES = 100e6;
+/** The MIDI popover's line under the no-Web-MIDI text: what the Analyzer still does without it (ui-conventions §3.2). */
+const WORKS_WITHOUT_MIDI = 'The demo sequencer and MIDI files work here.';
 
 export class App {
   inputs = new Inputs();
+  /** The MIDI chip in the app bar: permission and the inputs in use (ui-conventions §3.2). */
+  chip!: MidiChip;
+  /** Record was pressed with no input: until an input is in use or a file opens, a refusal concerns a take and gets a notice (ui-conventions §3.7). */
+  private takeWaitsForMidi = false;
   analysis: Analysis = createAnalysis();
   transport: Transport = 'idle';
   snap: Snapshot = emptySnapshot();
@@ -148,10 +157,6 @@ export class App {
     meter: h('span', { class: 'lbl num', 'aria-label': 'Meter' }, ''),
     clock: h('span', { class: 'clock', title: 'MIDI clock status' }),
     clockPick: h('select', { 'aria-label': 'Clock source', title: 'Several inputs send MIDI clock: pick the one that drives timing' }) as HTMLSelectElement,
-    inputs: h('details', { class: 'inputs' }) as HTMLDetailsElement,
-    inputsSummary: h('summary', { class: 'btn', title: 'Pick one or more MIDI inputs' }),
-    inputsList: h('div', { class: 'inputs-panel', role: 'group', 'aria-label': 'MIDI inputs' }),
-    chips: h('span', { class: 'chips' }),
     windows: [] as HTMLButtonElement[],
     marker: h('button', { class: 'btn', 'aria-label': 'Drop marker' }),
     note: h('input', { type: 'text', class: 'marker-note', maxlength: String(NOTE_MAX), hidden: true }) as HTMLInputElement,
@@ -164,6 +169,7 @@ export class App {
       tool: 'analyzer',
       main: { name: 'Dashboard' },
       toolbar: true,
+      midi: true,
       right: { title: 'Card library', id: 'library' },
       help: () => this.keys.toggleOverlay(),
     });
@@ -187,6 +193,12 @@ export class App {
     });
     this.inputs.onMessage = (port, t, bytes) => this.onMidi(port, t, bytes);
     this.inputs.onChange = () => this.renderBar();
+    // Mounting asks the browser silently, so a page granted before connects without a prompt.
+    this.chip = midiChip(this.shell.midi!, this.inputs.hub, {
+      inputs: 'several',
+      worksWithoutMidi: WORKS_WITHOUT_MIDI,
+      onChange: (sel) => this.onMidiChange(sel),
+    });
     this.analysis.onMessage = (m) => this.onAnalysis(m);
     this.setupHandle();
     window.addEventListener('resize', () => (this.rollDirty = true));
@@ -211,7 +223,6 @@ export class App {
     this.renderSnapshot();
     this.renderBar();
     this.renderStatus();
-    void this.autoConnect();
     void this.restoreDashboard();
   }
 
@@ -260,12 +271,6 @@ export class App {
     this.settings.saved();
   }
 
-  /** Connect straight away when MIDI was allowed before, so no prompt appears on load. */
-  private async autoConnect() {
-    await this.inputs.requestIfGranted();
-    this.renderBar();
-  }
-
   // ------------------------------------------------------------------ tool bar
 
   private buildBar() {
@@ -286,7 +291,6 @@ export class App {
       }
     });
     b.clockPick.addEventListener('change', () => this.setOptions({ clockPort: b.clockPick.value || null }));
-    b.inputs.append(b.inputsSummary, b.inputsList);
     b.windows = WINDOWS.map(([w, label, title]) => {
       const btn = h('button', { type: 'button', title, 'aria-pressed': String(this.options.window === w) }, label);
       btn.addEventListener('click', () => this.setWindow(w));
@@ -310,8 +314,6 @@ export class App {
       b.pos,
       b.meter,
       h('span', { class: 'sep' }),
-      h('div', { class: 'tgroup' }, b.inputs, b.chips),
-      h('span', { class: 'sep' }),
       h('div', { class: 'tgroup' }, b.clock, b.clockPick),
       h('span', { class: 'sep' }),
       h('div', { class: 'segs' }, h('span', { class: 'lbl' }, 'Window'), h('div', { class: 'seg', role: 'group', 'aria-label': 'Analysis window' }, ...b.windows)),
@@ -333,8 +335,6 @@ export class App {
     for (const p of panels) p.button.addEventListener('click', () => p.open && panels.forEach((o) => o !== p && o.open && o.setOpen(false)));
   }
 
-  private lastInputsSig = '';
-
   renderBar() {
     const b = this.bar;
     const s = this.snap;
@@ -348,57 +348,6 @@ export class App {
     const m = s.meter;
     b.meter.textContent = m ? `${m.count}/${m.unit}` : '';
     b.meter.title = m ? `Meter from the notes${m.grouping ? `, grouped ${m.grouping.join('+')}` : ''}; confidence ${Math.round(m.confidence * 100)} %` : 'Meter';
-
-    // Inputs: the list is rebuilt only when it changes, so a focused checkbox keeps focus.
-    const ports = this.inputs.ports();
-    const st = this.inputs.status;
-    const sig = JSON.stringify([st, ports.map((p) => [p.id, p.selected, p.connected])]);
-    if (sig !== this.lastInputsSig) {
-      this.lastInputsSig = sig;
-      const list = b.inputsList;
-      // The rebuild replaces the focused control (a ticked checkbox, Use MIDI devices → Ask again); keyboard users keep
-      // their place: the same checkbox by id, or the list's new button.
-      const focused = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement : null;
-      list.replaceChildren();
-      for (const p of ports) {
-        const id = `in-${p.id.replace(/[^\w-]/g, '_')}`;
-        const cb = h('input', { type: 'checkbox', id, checked: p.selected }) as HTMLInputElement;
-        cb.addEventListener('change', () => void this.inputs.setSelected(p.id, cb.checked).then(() => this.renderBar()));
-        list.append(h('div', { class: 'inrow' }, cb, h('label', { for: id }, p.name), p.connected ? '' : h('span', { class: 'warnword' }, 'unplugged')));
-      }
-      // Only this button asks for MIDI permission: opening the list or ticking the demo never does (ui-conventions §3.2).
-      const ask = (label: string) => {
-        // aria-disabled, not disabled, so the button can keep focus while asking; a second request then does nothing.
-        const btn = h('button', { class: 'btn small', type: 'button', 'aria-disabled': st === 'requesting' ? 'true' : null }, st === 'requesting' ? 'Asking…' : label);
-        btn.addEventListener('click', () => void this.inputs.request().then(() => this.renderBar()));
-        return btn;
-      };
-      if (st === 'idle' || st === 'requesting')
-        list.append(
-          h('p', { class: 'lbl' }, h('strong', {}, 'Connect your devices')),
-          h('p', { class: 'lbl' }, 'The browser asks once before this page may use MIDI devices.'),
-          h('p', { class: 'lbl' }, 'Firefox asks you to add a site-permission add-on for MIDI.'),
-          ask('Use MIDI devices'),
-        );
-      else if (st === 'unsupported') list.append(h('p', { class: 'lbl' }, 'This browser has no Web MIDI; only the demo sequencer is offered.'));
-      else if (st === 'denied')
-        list.append(h('p', { class: 'lbl' }, h('strong', { class: 'warnword' }, 'MIDI access was refused')), h('p', { class: 'lbl' }, this.refused().text), ask('Ask again'));
-      if (focused) ((focused.id && list.querySelector<HTMLElement>(`#${CSS.escape(focused.id)}`)) || list.querySelector<HTMLElement>('button') || list.querySelector<HTMLElement>('input') || b.inputsSummary).focus();
-    }
-    const selected = ports.filter((p) => p.selected);
-    b.inputsSummary.textContent = selected.length ? `Inputs (${selected.length})` : 'Inputs';
-    const now = performance.now();
-    const chipSig = selected.map((p) => `${p.id}|${p.connected}|${now - p.lastMessage < 300}`).join(',');
-    if (b.chips.dataset.sig !== chipSig) {
-      b.chips.dataset.sig = chipSig;
-      b.chips.replaceChildren(
-        ...selected.map((p) => {
-          const active = now - p.lastMessage < 300;
-          const state = !p.connected ? 'unplugged' : active ? 'receiving' : 'connected';
-          return h('span', { class: `chip ${p.connected ? '' : 'gone'}`, title: `${p.name}: ${state}` }, h('span', { class: `led ${active ? 'on' : ''}`, 'aria-hidden': 'true' }), this.portName(p.id), p.connected ? '' : h('span', { class: 'warnword' }, ' unplugged'));
-        }),
-      );
-    }
 
     // Clock status and source.
     // A file brings its own clock port; the live inputs' clock only counts for live sessions.
@@ -460,19 +409,20 @@ export class App {
 
   private startButtons(): StateButton[] {
     return [
-      { label: 'Try the demo sequencer', onClick: () => void this.tryDemo() },
+      { label: 'Try the demo sequencer', onClick: () => this.tryDemo() },
       { label: 'Open a MIDI file…', onClick: () => this.el.file.click() },
     ];
   }
 
-  /** The shared refusal (ui-conventions §3.2): the notice and, until the MIDI popover, the Inputs list. */
-  private refused(): Notice {
-    return refusedNotice({ error: this.inputs.error, request: () => this.inputs.request().then((s) => (this.renderBar(), s)) });
+  /** The MIDI chip changed: a pick, a permission answer, an unplug or a replug. */
+  private onMidiChange(sel: MidiChipSelection) {
+    this.inputs.use(sel.inputs);
+    if (sel.inputs.length) this.takeWaitsForMidi = false;
+    this.renderBar();
   }
 
   /** The states the work goes on through, in the order they win when they begin together (last wins). */
   private activeNotices(): Notice[] {
-    const st = this.inputs.status;
     const now = performance.now();
     const out: Notice[] = [];
     if (this.layoutNotice)
@@ -486,8 +436,10 @@ export class App {
           this.renderNotice();
         },
       });
-    // The Inputs list says it too; the notice keeps the refusal in view once the list is closed.
-    if (st === 'denied') out.push(this.refused());
+    // The chip shows every refusal; a notice only when a take was waiting for MIDI (ui-conventions §3.7).
+    // The hub, not the chip's state: an unplugged input wins the chip's text but the refusal still holds. Ask again
+    // passes through 'requesting', which ends the notice; a second refusal brings it back while the take still waits.
+    if (this.takeWaitsForMidi && this.inputs.hub.status === 'denied') out.push(refusedNotice(this.inputs.hub));
     if (this.fileWithoutNotes()) out.push(noNotesNotice(this.file!.name));
     const v = this.viewing;
     if (v)
@@ -498,13 +450,14 @@ export class App {
         text: `${v.note ? `“${v.note}”. ` : ''}The dashboard shows the analysis as it was at this marker.`,
         actions: [{ label: 'Back to live', onClick: () => this.closeMarker() }],
       });
-    // One state per port: a second unplugged input is news of its own.
-    for (const gone of this.inputs.unplugged())
+    // One state per port: a second unplugged input is news of its own once the chip names it.
+    const gone = this.chip?.selection().unplugged;
+    if (gone?.direction === 'input')
       out.push({ ...unpluggedNotice(gone.name, 'The other inputs keep running; it rejoins when you plug it back in.'), id: `unplugged:${gone.name}` });
     if (this.transport === 'recording' && now - Math.max(this.lastMessage, this.startedAt) > SILENCE_MS) out.push(nothingComingInNotice());
     const source = this.snap.clock.port ?? [...this.lastClock.keys()][0] ?? null;
     if (this.clockLost(source)) {
-      const name = this.inputs.ports().find((p) => p.id === source)?.name ?? this.portName(source!);
+      const name = this.inputs.nameOf(source!) ?? this.portName(source!);
       out.push(clockLostNotice(name, 'Tempo is estimated from the notes until it comes back.'));
     }
     return out;
@@ -541,26 +494,24 @@ export class App {
     const show = this.transport === 'idle' && !this.source;
     const card = this.startCard;
     if (!show) return card.el.remove();
-    const st = this.inputs.status;
+    const st = this.inputs.hub.status;
     const buttons = this.startButtons();
     // Granted with no device: the shared no-devices card (ui-conventions §3.7), one card at a time.
-    card.update(st === 'ready' && this.inputs.devices().length === 0 ? { ...noMidiDevicesCard(buttons), id: 'start-card' } : startCard(buttons));
+    card.update(st === 'ready' && this.inputs.devices() === 0 ? { ...noMidiDevicesCard(buttons), id: 'start-card' } : startCard(buttons));
     if (!card.card.contains(this.ownDevice)) card.card.append(this.ownDevice);
     if (card.el.parentElement !== this.el.dash) this.el.dash.prepend(card.el);
   }
 
-  /** The start card's third way in (ui-conventions §3.8): opens the Inputs list, where the devices are picked. */
+  /** The start card's third way in (ui-conventions §3.8): opens the MIDI popover, where the devices are picked. */
   private ownDevice = (() => {
     const b = h('button', { type: 'button', class: 'start-link' }, 'Use your own device');
-    b.addEventListener('click', () => {
-      this.bar.inputs.open = true;
-      this.bar.inputsList.querySelector<HTMLElement>('button, input')?.focus();
-    });
+    b.addEventListener('click', () => this.chip.open());
     return b;
   })();
 
-  private async tryDemo() {
-    await this.inputs.setSelected(DEMO, true);
+  private tryDemo() {
+    // Added to the inputs in use; the chip's onChange starts it before the take does.
+    this.chip.setSelection({ inputs: [...this.chip.selection().inputs.map((p) => p.id), this.inputs.demo.id] });
     this.record();
   }
 
@@ -726,8 +677,10 @@ export class App {
   record() {
     if (this.transport === 'playing') this.stop();
     if (!this.inputs.selectedIds.length) {
-      this.bar.inputs.open = true;
-      this.flash('Pick an input first: open Inputs and tick one (the demo sequencer needs no hardware).', true);
+      // Never fall back to the demo and never ask silently: the MIDI popover opens, and it asks on the user's press.
+      this.takeWaitsForMidi = true;
+      this.chip.open();
+      this.renderNotice();
       return;
     }
     this.clearSession();
@@ -749,6 +702,7 @@ export class App {
     if (!evs.length) return;
     this.clearSession();
     this.source = 'file';
+    this.takeWaitsForMidi = false;
     // Shift the file's timeline onto performance.now() so the engine sees it as live MIDI at playback speed.
     const offset = performance.now() + 100 - evs[0].t;
     this.playback = { events: evs.map((e) => ({ port: e.port, t: e.t + offset, bytes: e.bytes })), next: 0 };
@@ -843,6 +797,7 @@ export class App {
     this.file = { name, events };
     this.clearSession();
     this.source = 'file';
+    this.takeWaitsForMidi = false;
     // A live clock choice means nothing for the file's own clock.
     if (this.options.clockPort) this.setOptions({ clockPort: null });
     for (const e of events) {
@@ -922,6 +877,7 @@ export class App {
     this.file = s.source === 'midifile' ? { name: s.name, events: s.events } : null;
     this.clearSession();
     this.source = s.source === 'midifile' ? 'file' : 'live';
+    this.takeWaitsForMidi = false;
     this.savedPorts = new Map(s.ports.map((p) => [p.id, p.name]));
     this.setOptions(s.options);
     // A committed change, so the restored layout is also the one the dashboard keeps.
@@ -1094,7 +1050,7 @@ export class App {
 
   /** What is connected or open (ui-conventions §2.6): the selected inputs, and the opened file. */
   private statusContext(): string[] {
-    const names = this.inputs.ports().filter((p) => p.selected).map((p) => p.name);
+    const names = this.inputs.names();
     const input = names.length ? `${names.length > 1 ? 'Inputs' : 'Input'}: ${names.join(', ')}` : 'Input: no input';
     return this.source === 'file' && this.file ? [input, `File: ${this.file.name}`] : [input];
   }
