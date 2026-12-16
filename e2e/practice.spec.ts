@@ -853,18 +853,37 @@ test('Practice sits in the shared shell: tool switcher, ] for the Take panel, st
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
 
-  // No song: the status bar names the input and offers the metronome key; the Take panel says what will show there.
+  // No song: the status bar names the input; one key alone is no hint (2–4, ui-conventions §2.6), so it offers only
+  // the key overlay. The Take panel says what will show there.
   const status = page.locator('#status');
   await expect(status).toContainText('Input: Demo player (simulated)');
-  await expect(status).toContainText('K metronome');
+  await expect(status).toContainText('? keys');
+  await expect(status).not.toContainText('K metronome');
   await expect(status).not.toContainText('Space play');
   // Groove mode plays against the grid without a file, so Space plays there.
   await page.locator('#mode-timing').click();
   await expect(status).toContainText('Space play');
+  await expect(status).toContainText('Enter restart');
+  await expect(status).toContainText('K metronome');
   await page.locator('#mode-notes').click();
   await expect(status).not.toContainText('Space play');
   const panel = page.getByRole('complementary', { name: 'Take' });
   await expect(panel).toContainText('No take yet. Press Play: each take’s score, timing and worst bars show here.');
+
+  // ? opens the key overlay with Practice's own keys (§5.2) beside the shared ones; Esc closes it.
+  await page.locator('#main').click();
+  await page.keyboard.press('?');
+  const overlay = page.getByRole('dialog', { name: 'Keys' });
+  await expect(overlay).toBeVisible();
+  for (const words of ['Restart the take', 'Speed up / down 5 %', 'Wait for me on / off', 'Notation / falling notes', 'Choose a bar (overview strip)', 'Choose more bars (overview strip)'])
+    await expect(overlay).toContainText(words);
+  await page.keyboard.press('Escape');
+  await expect(overlay).toBeHidden();
+  // The linked controls carry their key in the title and in aria-keyshortcuts (§4).
+  await expect(page.locator('#play')).toHaveAttribute('title', 'Play / stop (Space)');
+  await expect(page.locator('#play')).toHaveAttribute('aria-keyshortcuts', 'Space');
+  await expect(page.locator('#metronome')).toHaveAttribute('title', 'Metronome (K)');
+  await expect(page.locator('#wait')).toHaveAttribute('aria-keyshortcuts', 'W');
 
   // ] hides the Take panel and shows it again; the panel keeps its id.
   await page.locator('#main').click();
@@ -911,7 +930,7 @@ test('Practice sits in the shared shell: tool switcher, ] for the Take panel, st
   // practice aids, Practice's own controls, and after the spacer the rest. Each child by its id, else its aria-label,
   // else the id of the control inside it, else its class.
   const bar = await page.evaluate(() =>
-    [...document.getElementById('play')!.parentElement!.children].map((el) => el.id || el.getAttribute('aria-label') || el.querySelector('[id]')?.id || el.className),
+    [...document.getElementById('play')!.closest('.transport')!.parentElement!.children].flatMap((el) => (el.classList.contains('transport') ? [...el.children] : [el])).map((el) => el.id || el.getAttribute('aria-label') || el.querySelector('[id]')?.id || el.className),
   );
   expect(bar).toEqual([
     'play', 'stop', 'loop', 'sep',
