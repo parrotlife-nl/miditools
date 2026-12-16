@@ -194,7 +194,7 @@ export class CardView {
     const bar = h('progress', { max: 1, value: 0, 'aria-label': 'Read so far' });
     const line = h('span', {}, '');
     // Spoken: the count of files now and then (progressAnnouncer); shown: every report.
-    const spoken = h('span', { class: 'sr', role: 'status', 'aria-live': 'polite' }, '');
+    const spoken = h('span', { class: 'sr-only', role: 'status', 'aria-live': 'polite' }, '');
     // Made on the first progress, when the count of files actually read (not those left out) is known.
     let speak: ((done: number) => boolean) | null = null;
     let lastDone = -1;
