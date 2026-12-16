@@ -146,13 +146,6 @@ export class App {
       help: () => this.keys.toggleOverlay(),
     });
     this.keys = registerKeys({ tool: 'toolbox', shell: this.shell, transport: this.tb.group, start: () => this.showStart(), keys: this.keyDefs() });
-    const t = this.tb;
-    this.keys.link('home', t.start, 'To start (Home): the start, or the loop’s start. Click the bar ruler to start somewhere else.');
-    this.keys.link('play', t.play, 'Play / stop (Space). Click the bar ruler to move the playhead.');
-    this.keys.link('escape', t.stop, 'Stop');
-    this.keys.link('loop', t.loop, 'Loop (L): the selection, the bar range or the whole file. Or drag along the bar ruler to set a loop; drag its markers to change it.');
-    this.keys.link('undo', this.undoBtn);
-    this.keys.link('redo', this.redoBtn);
     // Outside the regions, which are re-rendered with replaceChildren.
     root.append(input);
     this.shell.setFacts(['Works without Web MIDI']);
@@ -470,7 +463,7 @@ export class App {
       { id: 'home', shared: 'home', when: play, run: () => this.toStart(), hint: 'start' },
       { id: 'undo', shared: 'undo', when: () => !!this.cur?.history.canUndo, run: () => this.undo() },
       { id: 'redo', shared: 'redo', when: () => !!this.cur?.history.canRedo, run: () => this.redo() },
-      { id: 'open', shared: 'open', run: () => this.el.input.click() },
+      { id: 'open', shared: 'open', run: () => (this.centre === 'batch' ? this.recipes.pickBatchFiles() : this.el.input.click()) },
       { id: 'arrows', shared: 'arrows', label: 'Move the selected notes (Shift+↑/↓: an octave)', when: () => false, run: () => {} },
       { id: 'delete', shared: 'delete', label: 'Delete the selected notes', when: () => false, run: () => {} },
       { id: 'ab', key: 'B', label: 'Hear the original or the edited file (A/B)', when: play, run: () => this.toggleAB(), hint: 'A/B' },
@@ -484,11 +477,35 @@ export class App {
     ];
   }
 
+  /** Links the made-once controls to their keys, once they are in the page (registerKeys drops detached ones). */
+  private linked = false;
+  private openLinked = new WeakSet<Element>();
+  private linkControls() {
+    this.linked = true;
+    this.renderTransport();
+    const t = this.tb;
+    this.keys.link('home', t.start, 'To start (Home): the start, or the loop’s start. Click the bar ruler to start somewhere else.');
+    this.keys.link('play', t.play, 'Play / stop (Space). Click the bar ruler to move the playhead.');
+    this.keys.link('escape', t.stop, 'Stop');
+    this.keys.link('loop', t.loop, 'Loop (L): the selection, the bar range or the whole file. Or drag along the bar ruler to set a loop; drag its markers to change it.');
+    this.keys.link('undo', this.undoBtn);
+    this.keys.link('redo', this.redoBtn);
+  }
+
   /** `?` → Getting started (ui-conventions §3.8): the start card, until a file is picked or opened. */
   private showStart() {
+    if (this.player.playing) this.togglePlay(); // its keys rest while the card shows
     this.centre = 'file';
     this.startShown = true;
+    this.startAt = this.workState();
     this.render();
+  }
+
+  /** What the start card hides: any change to it (another file or view, an applied or undone step) ends the card. */
+  private workState(): string {
+    const c = this.cur;
+    const st = c?.history.steps ?? [];
+    return `${this.centre}|${c?.id}|${this.outIndex}|${st.length}|${st.filter((x) => x.off).length}|${c?.history.canUndo}|${c?.history.canRedo}`;
   }
 
   // ── rendering ──
@@ -504,6 +521,7 @@ export class App {
   }
 
   render() {
+    if (this.startShown && this.workState() !== this.startAt) this.startShown = false;
     this.view = this.compute();
     if (this.cur && this.rollFile !== this.cur.id) {
       this.rollFile = this.cur.id;
@@ -522,6 +540,13 @@ export class App {
     this.renderSide();
     this.renderStatus();
     this.recipes.afterRender();
+    // The Open files buttons say their key (§5.3) once they are in the page; each is linked once.
+    for (const b of [this.openBtn, this.cards.start?.el.querySelector('button')]) {
+      if (b?.isConnected && !this.openLinked.has(b)) {
+        this.openLinked.add(b);
+        this.keys.link('open', b);
+      }
+    }
   }
 
   /**
@@ -595,6 +620,7 @@ export class App {
       h('button', { class: 'btn primary', disabled: !shown, onclick: () => this.exportShown() }, 'Export'),
     );
     this.undoBtn.disabled = !c?.history.canUndo;
+    if (!this.linked) this.linkControls();
     this.redoBtn.disabled = !c?.history.canRedo;
     this.renderTransport(); // the transport groups show from the start, disabled until a result has notes
   }
@@ -611,7 +637,7 @@ export class App {
     this.shell.left!.replaceChildren(
       h('div', { class: 'drop' },
         h('p', {}, 'Drop .mid files here'),
-        h('button', { class: 'btn', onclick: () => this.el.input.click() }, 'Open files…')),
+        this.openBtn),
       this.files.length
         ? h('ul', { class: 'filelist', 'aria-label': 'Opened files' },
             ...this.files.map((f) => h('li', {},
@@ -685,11 +711,13 @@ export class App {
 
   private rollPointerDown = false;
   /** Made once, so their key titles (registerKeys) stay. */
+  private openBtn = h('button', { class: 'btn', type: 'button', onclick: () => this.el.input.click() }, 'Open files…') as HTMLButtonElement;
   private undoBtn = h('button', { class: 'btn', type: 'button', onclick: () => this.undo() }, 'Undo') as HTMLButtonElement;
   private redoBtn = h('button', { class: 'btn', type: 'button', onclick: () => this.redo() }, 'Redo') as HTMLButtonElement;
   private keys!: Keys;
   /** Getting started was asked for: the start card shows although files are open. */
   private startShown = false;
+  private startAt = '';
 
   /** The transport's buttons, made once and updated in place, so a press keeps its focus (ui-conventions §3.4). */
   private tb = (() => {

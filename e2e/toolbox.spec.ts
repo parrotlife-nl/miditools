@@ -776,3 +776,42 @@ test('the ? overlay lists Toolbox keys, and Getting started brings back the star
   await expect(page.getByRole('region', { name: 'Open a MIDI file to inspect it.' })).toHaveCount(0);
   await expect(page.locator('#status .mt-shell-key')).toHaveCount(5);
 });
+
+test('Getting started ends with any change, and Ctrl+O opens the file picker of the view', async ({ page }) => {
+  await page.goto('/toolbox/');
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
+  await expect(page.locator('#status')).toContainText('faulty.mid');
+  const start = page.getByRole('region', { name: 'Open a MIDI file to inspect it.' });
+  const steps = page.getByRole('list', { name: 'Steps' });
+  await page.getByRole('region', { name: 'Problems' }).getByRole('button', { name: /^Fix:/ }).first().click();
+  await expect(steps.getByRole('listitem')).toHaveCount(1);
+  // Playing when Getting started is asked for: playback stops, as its keys rest under the card.
+  const state = page.getByRole('status', { name: 'Playback state' });
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(state).toHaveText(/^Playing/);
+  await page.locator('body').press('?');
+  await page.getByRole('dialog', { name: 'Keys' }).getByRole('button', { name: 'Getting started' }).click();
+  await expect(start).toBeVisible();
+  await expect(state).toHaveText('Stopped');
+  // An undone step ends the card.
+  await page.locator('body').press('Control+z');
+  await expect(page.locator('#status-message')).toContainText('Undone:');
+  await expect(start).toHaveCount(0);
+  // So does a trip to Batch and back.
+  await page.locator('body').press('?');
+  await page.getByRole('dialog', { name: 'Keys' }).getByRole('button', { name: 'Getting started' }).click();
+  await expect(start).toBeVisible();
+  await page.getByRole('button', { name: 'Batch…' }).click();
+  await page.locator('#files').getByRole('button', { name: /^faulty/ }).click();
+  await expect(start).toHaveCount(0);
+  // Ctrl+O and the Open files button's title (§5.3).
+  await expect(page.locator('#files').getByRole('button', { name: 'Open files…' })).toHaveAttribute('title', 'Open files… (Ctrl+O)');
+  let chooser = page.waitForEvent('filechooser');
+  await page.locator('body').press('Control+o');
+  expect(await (await chooser).element().getAttribute('aria-label')).toBe('Open MIDI files');
+  // In the Batch view it adds files to the batch.
+  await page.getByRole('button', { name: 'Batch…' }).click();
+  chooser = page.waitForEvent('filechooser');
+  await page.locator('body').press('Control+o');
+  expect(await (await chooser).element().getAttribute('aria-label')).toBe('Add files to the batch');
+});
