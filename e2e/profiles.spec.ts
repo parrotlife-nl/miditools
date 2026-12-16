@@ -487,7 +487,7 @@ test('keys: / focuses Search, Esc clears it, a second Esc leaves it; / types nor
   await expect(box).not.toBeChecked();
 });
 
-test('? opens the key overlay: the shell keys and Esc under Everywhere, / under Profiles; ? closes it again', async ({ page }) => {
+test('? opens the key overlay: the shared Esc and the shell keys under Everywhere, / under Profiles; ? closes it again', async ({ page }) => {
   type Row = { column: string; keys: string[]; action: string };
   type Hook = { miditools: { keys: { test: { rows(): Row[]; isOpen(): boolean; hasStart(): boolean } } } };
   await page.goto('/profiles/');
@@ -498,7 +498,7 @@ test('? opens the key overlay: the shell keys and Esc under Everywhere, / under 
   await expect(overlay).toBeVisible();
   const rows = await page.evaluate(() => (window as unknown as Hook).miditools.keys.test.rows());
   expect(rows).toEqual([
-    { column: 'Everywhere', keys: ['Esc'], action: 'Clear the search, again to leave it' },
+    { column: 'Everywhere', keys: ['Esc'], action: 'Close the open popover' },
     { column: 'Everywhere', keys: ['?'], action: 'Show these keys' },
     { column: 'Everywhere', keys: ['['], action: 'Hide / show the left panel' },
     { column: 'Profiles', keys: ['/'], action: 'Search' },
@@ -512,6 +512,16 @@ test('? opens the key overlay: the shell keys and Esc under Everywhere, / under 
   await expect(overlay).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(overlay).toBeHidden();
+
+  // A device page lists the same keys: Esc is the shared line, never Search's.
+  await page.goto('/profiles/#/device/tb3');
+  await expect(page.getByRole('complementary', { name: 'Sections' })).toBeVisible();
+  await page.getByRole('button', { name: 'Keys and help' }).click();
+  await expect(overlay).toBeVisible();
+  const deviceRows = await page.evaluate(() => (window as unknown as Hook).miditools.keys.test.rows());
+  expect(deviceRows.filter((r) => r.keys.includes('Esc'))).toEqual([{ column: 'Everywhere', keys: ['Esc'], action: 'Close the open popover' }]);
+  await expect(overlay).toContainText('Close the open popover');
+  await expect(overlay).not.toContainText('Clear the search');
 });
 
 test('the shared base look: a weak status is the shared chip, a strong one the shared badge, Start the primary button, Send a plain button', async ({ page }) => {

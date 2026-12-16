@@ -112,14 +112,13 @@ export class App {
 
   /**
    * Profiles' keys (ui-conventions §5.2). Only the device list has any: a device page has the shell's `[` alone, the
-   * other pages none. registerKeys keeps single keys out of text fields, so Esc in Search is the field's own
-   * (`onSearchKey`); the entry here puts it in the overlay.
+   * other pages none. Esc in Search is the field's own, as in any text field (PM ruling in #7): Profiles doesn't claim
+   * the shared Esc, and the registry has no display-only row to list it.
    */
   private keyDefs() {
-    const onList = () => this.route.page === 'browse' && !!searchField();
+    // Search exists on the list alone.
     return [
-      { id: 'search', key: '/', label: 'Search', when: onList, run: () => this.focusSearch(searchField()) },
-      { id: 'clear-search', shared: 'escape' as const, label: 'Clear the search, again to leave it', when: () => onList() && document.activeElement === searchField(), run: () => this.clearSearch(searchField()!) },
+      { id: 'search', key: '/', label: 'Search', when: () => !!searchField(), run: () => this.focusSearch(searchField()) },
     ];
   }
 
