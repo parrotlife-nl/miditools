@@ -282,6 +282,8 @@ test('the shared shelf: put the score on it, open it back, delete the saved proj
   await shelf.getByRole('button', { name: 'Open bassline' }).click();
   await expect(page.locator('#status-message')).toContainText('Opened bassline');
   await expectNotation(page);
+  // Opening a file goes back to the Selection view, title and all.
+  await expect(page.locator('#inspector').getByRole('heading', { name: 'Selection', exact: true })).toBeVisible();
 
   // The auto-saved project shows in Score's storage view (the open panel follows each save) and can be deleted there,
   // even while the save queued by opening from the shelf is still to come.
@@ -417,6 +419,27 @@ type ShellHook = { status(): { text: string; error: boolean }; collapsed(side: '
 // The shell's supported test hook (packages/ui README, App shell, Tests), reached through Score's window.miditools.
 type WithShell = { miditools: { shell: { test: ShellHook } } };
 
+test('the shell keys leave the score alone: arrows in the tool menu do not transpose the selected note', async ({ page }) => {
+  await page.goto('/score/');
+  await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
+  await expectNotation(page);
+  await page.locator('#score g.note').first().dispatchEvent('click');
+  const inspector = page.locator('#inspector');
+  await expect(inspector.getByText('Click a note or rest.')).toHaveCount(0);
+  const before = await inspector.innerText();
+  const switcher = page.getByRole('button', { name: 'Score', exact: true });
+  await switcher.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menu')).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toBeHidden();
+  // Same note, same pitch, and nothing to undo.
+  expect(await inspector.innerText()).toBe(before);
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
+});
+
 test('Score sits in the shared shell: tool switcher, [ and ] panels, status message, About & licences', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/score/');
@@ -456,13 +479,13 @@ test('Score sits in the shared shell: tool switcher, [ and ] panels, status mess
   await expect(page.locator('#inspector').getByRole('heading', { name: 'About', exact: true })).toBeVisible();
   await expect(page.locator('#inspector')).toContainText('About Miditools Score');
   await page.keyboard.press('Escape');
-  await expect(page.locator('#inspector').getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+  await expect(page.locator('#inspector').getByRole('heading', { name: 'Selection', exact: true })).toBeVisible();
 });
 
-test('below 1100px the columns are the tabs Voices | Score | Settings', async ({ page }) => {
+test('below 1100px the columns are the tabs Voices | Score | Selection', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto('/score/');
-  await expect(page.getByRole('tablist', { name: 'Panels' }).getByRole('tab')).toHaveText(['Voices', 'Score', 'Settings']);
+  await expect(page.getByRole('tablist', { name: 'Panels' }).getByRole('tab')).toHaveText(['Voices', 'Score', 'Selection']);
   await page.locator('#main').focus();
   await page.keyboard.press('[');
   expect(await page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.tab())).toBe('left');

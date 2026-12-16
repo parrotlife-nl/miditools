@@ -64,7 +64,7 @@ import { Autosaver, PROJECT_EXTENSION, loadAutosave, makeProject, parseProject }
 type Transport = 'idle' | 'countin' | 'armed' | 'recording' | 'playing';
 type Side = 'inspect' | 'export' | 'shelf' | 'about';
 /** The right panel's title for each of its views (ui-conventions §2.4: a panel whose content switches says which). */
-const SIDE_TITLES: Record<Side, string> = { inspect: 'Settings', export: 'Export', shelf: 'Shelf', about: 'About' };
+const SIDE_TITLES: Record<Side, string> = { inspect: 'Selection', export: 'Export', shelf: 'Shelf', about: 'About' };
 
 /** Inputs that take no typing: single-key shortcuts still work while one of these has focus. */
 const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file']);
@@ -176,7 +176,7 @@ export class App {
   private liveBusy = false;
   private cursorFrame: number | null = null;
 
-  /** The frame: tool bar, Voices (left), the score (main), Settings and its other views (right), status bar. */
+  /** The frame: tool bar, Voices (left), the score (main), Selection and its other views (right), status bar. */
   shell!: AppShell;
   el = {
     score: h('div', { id: 'score' }),
@@ -709,7 +709,7 @@ export class App {
     const t0 = raw.timing.tempoMap?.[0];
     if (t0) s.bpm = Math.round(t0.bpm * 10) / 10;
     this.settings = s;
-    this.side = 'inspect';
+    this.setSide('inspect');
     this.retranscribe(true);
     if (skipped.length) this.flash(`Opened ${fileName} as far as it could be read; skipped: ${skipped.join('; ')}`, true);
     else this.flash(`Opened ${fileName}.`);
@@ -741,7 +741,7 @@ export class App {
     if (score.measures[0]?.tempo) s.bpm = score.measures[0].tempo;
     this.settings = s;
     this.history = new C.History(score);
-    this.side = 'inspect';
+    this.setSide('inspect');
     this.renderAll();
     this.queueSave();
     const opened = `Opened ${fileName}: ${score.parts.length} part${score.parts.length === 1 ? '' : 's'}, ${score.measures.length} bars.`;
@@ -951,7 +951,7 @@ export class App {
     s.meter = this.settings.meter;
     s.bpm = this.settings.bpm;
     this.settings = s;
-    this.side = 'inspect';
+    this.setSide('inspect');
     this.queueSave();
     this.flash('Cleared. Ready for a new recording.');
     this.renderAll();
@@ -980,6 +980,8 @@ export class App {
   // ------------------------------------------------------------------ keyboard
   private onKey(e: KeyboardEvent) {
     // A key dispatched on the document itself (a script, a test) has no element to look at.
+    // The shell's own keys (the tool menu, the panel tabs) are done once it has prevented the default.
+    if (e.defaultPrevented) return;
     const tgt = e.target instanceof HTMLElement ? e.target : null;
     // UI conventions §5.4: single keys are off while typing; on a focused control, Space and Enter (and a select's
     // arrows) keep their own meaning, except Space on the transport buttons, which plays.
@@ -1368,9 +1370,14 @@ export class App {
     }
   }
 
+  /** The right panel's view and its title change together. */
+  private setSide(s: Side) {
+    this.side = s;
+    this.shell.setPanelTitle('right', SIDE_TITLES[s]);
+  }
+
   private toggleSide(s: Side) {
-    this.side = this.side === s ? 'inspect' : s;
-    this.shell.setPanelTitle('right', SIDE_TITLES[this.side]);
+    this.setSide(this.side === s ? 'inspect' : s);
     // A view opened from the tool bar or the status bar must be seen, even with the panel hidden.
     if (this.side !== 'inspect') this.shell.setCollapsed('right', false);
     this.renderTransport();
@@ -1579,7 +1586,7 @@ export class App {
     // selection
     const loc = this.selection ? C.locate(s, this.selection) : null;
     if (loc) root.append(this.selectionPanel(s, loc));
-    else root.append(h('h2', {}, 'Selection'), h('p', { class: 'dim' }, 'Click a note or rest. Click a bar to play from there; shift-click to loop.'));
+    else root.append(h('p', { class: 'dim' }, 'Click a note or rest. Click a bar to play from there; shift-click to loop.'));
 
     // staff
     const pi = loc?.pi ?? 0;
@@ -1779,7 +1786,7 @@ export class App {
     else what = `${this.noteName(part.drum, e.notes[0])}, ${dname}`;
     const twoVoices = part.staves[loc.si].measures[loc.mi].voices.length > 1;
     const voice = twoVoices ? (loc.vi ? ' · lower voice' : ' · upper voice') : '';
-    box.append(h('h2', {}, 'Selection'), h('p', {}, what), h('p', { class: 'lbl' }, `${part.name} · bar ${loc.mi + 1}, beat ${beat}${voice}`));
+    box.append(h('p', {}, what), h('p', { class: 'lbl' }, `${part.name} · bar ${loc.mi + 1}, beat ${beat}${voice}`));
     const id = this.selection!;
     const b = (label: string, title: string, fn: () => ScoreModel | string, disabled = false) => h('button', { class: 'btn', title, disabled, onclick: () => this.edit(fn()) }, label);
     if (e.kind === 'note') {
@@ -1889,7 +1896,7 @@ export class App {
   private renderAbout(root: HTMLElement) {
     root.append(
       h('div', { class: 'about' },
-        h('h2', {}, 'About Miditools Score'),
+        h('h3', {}, 'About Miditools Score'),
         h('p', {}, 'Turns MIDI from sequencers, drum machines and keyboards into editable sheet music. Runs entirely in your browser; nothing is uploaded.'),
         h('p', { class: 'lbl' }, `Engraving: Verovio ${this.engraver?.version() ?? ''}`),
         h('h3', {}, 'Licences'),
