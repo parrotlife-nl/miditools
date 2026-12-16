@@ -75,7 +75,7 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
 .edtabs { display: flex; align-items: center; gap: var(--s1); flex-wrap: wrap; flex-shrink: 0; border-bottom: 1px solid var(--line); }
 .tab { background: none; border: 1px solid transparent; border-bottom: 0; border-radius: var(--r) var(--r) 0 0; padding: var(--s1) var(--s3); cursor: pointer; color: var(--text-dim); min-height: 28px; }
 .tab.on { color: var(--text); border-color: var(--line); background: var(--frame-1); }
-.transport, .position, .playto { display: inline-flex; align-items: center; gap: var(--s1); }
+.transport, .tbtns, .position, .playto { display: inline-flex; align-items: center; gap: var(--s1); }
 .transport .ab { margin-left: var(--s1); }
 .position .pos { font-size: var(--fs-big); font-family: var(--font-num); min-width: 3.5em; }
 .position .state { margin: 0; min-width: 96px; }

@@ -176,7 +176,8 @@ const chip = midiChip(shell.midi!, hub, {
 chip.setup.append(setupSelect);      // the popover's Setup part; takes no space while empty
 chip.setSelection({ inputs: ['MicroFreak'], output: null }); // a setup's remembered ports, by name or id
 chip.setBusy(true);                  // during a run, backup or restore the pickers are disabled
-chip.selection();                    // { state, inputs, output, unplugged } now
+chip.selection();                    // { state, inputs, output, unplugged: { name, direction } | null } now
+chip.open();                         // the tool's own way in (Record with no input, `Use your own device`); never asks
 showNotice(shell.notice, refusedNotice(hub)); // a take was waiting for MIDI
 chip.dispose();                      // removes the chip and its hub and document listeners
 ```

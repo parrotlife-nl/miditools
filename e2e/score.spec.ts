@@ -9,10 +9,20 @@ async function expectNotation(page: Page) {
   await expect(score.locator('g.note').first()).toBeAttached();
 }
 
+/** Picks an input in the MIDI chip's popover, as the user would, and closes the popover. '' is `Choose…`. */
+async function pickInput(page: Page, label: string) {
+  await page.getByRole('button', { name: /^MIDI: / }).click();
+  const input = page.getByRole('dialog', { name: 'MIDI devices' }).getByLabel('Input', { exact: true });
+  if (label) await input.selectOption({ label });
+  else await input.selectOption('');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'MIDI devices' })).toBeHidden();
+}
+
 test('records the demo sequencer and engraves it', async ({ page }) => {
   await page.goto('/score/');
   // The demo input is always offered, with or without Web MIDI, so no hardware or permission is involved.
-  await page.getByLabel('MIDI input').selectOption('demo');
+  await pickInput(page, 'Demo sequencer (simulated)');
   await page.getByRole('button', { name: 'Record' }).click();
   // The demo sends Start on its own; the live piano roll appears once the take is running.
   await expect(page.locator('#roll')).toBeVisible({ timeout: 10_000 });
@@ -504,6 +514,9 @@ test('the shell keys leave the score alone: arrows in the tool menu do not trans
 test('Score sits in the shared shell: tool switcher, [ and ] panels, status message, About & licences', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/score/');
+  // The tool name in the app bar is the page's only h1 (ui-conventions §2.2).
+  await expect(page.locator('h1')).toHaveCount(1);
+  await expect(page.locator('h1').getByRole('button', { name: 'Score', exact: true })).toBeVisible();
   // App bar: Miditools / Score, the switcher a menu button that lists Score as the current tool.
   await expect(page.getByRole('link', { name: 'Miditools', exact: true })).toHaveAttribute('href', '/');
   const switcher = page.getByRole('button', { name: 'Score', exact: true });
@@ -571,7 +584,7 @@ test('a lost clock while recording is one notice, cleared with Clock back. or by
   await page.clock.install({ time: 0 });
   await page.clock.pauseAt(1000);
   await page.goto('/score/');
-  await page.getByLabel('MIDI input').selectOption('demo');
+  await pickInput(page, 'Demo sequencer (simulated)');
   // Count each notice put into the slot: the lost clock is announced once however long it stays away.
   const pulses = () =>
     page.evaluate(() => {
@@ -622,7 +635,7 @@ test('an input unplugged during a clock take keeps its notice: the lost clock do
   await page.clock.install({ time: 0 });
   await page.clock.pauseAt(1000);
   await page.goto('/score/');
-  await page.getByLabel('MIDI input').selectOption('demo');
+  await pickInput(page, 'Demo sequencer (simulated)');
   await page.evaluate(() => {
     const w = window as unknown as TakeHook;
     w.miditools.beginRecording(performance.now(), true);
@@ -644,7 +657,7 @@ test('an input unplugged during a clock take keeps its notice: the lost clock do
 
 test('an unplugged input is a notice, cleared when it comes back or another input is picked', async ({ page }) => {
   await page.goto('/score/');
-  await page.getByLabel('MIDI input').selectOption('demo');
+  await pickInput(page, 'Demo sequencer (simulated)');
   const plug = (connected: boolean) =>
     page.evaluate((c) => {
       const { hub, input } = (window as unknown as PlugHook).miditools;
@@ -664,8 +677,65 @@ test('an unplugged input is a notice, cleared when it comes back or another inpu
 
   await plug(false);
   await expect(notice).toHaveAttribute('data-notice-id', 'unplugged');
-  await page.getByLabel('MIDI input').selectOption('');
+  await pickInput(page, '');
   await expect(notice).toHaveCount(0);
+});
+
+// Headless Chromium answers the MIDI permission prompt with a refusal, so any ask would show as "MIDI refused".
+test('the MIDI chip: the demo without asking, kept across a reload, unplugged, and Record with no input', async ({ page }) => {
+  await page.goto('/score/');
+  const chip = page.getByRole('button', { name: /^MIDI: / });
+  const status = page.locator('#status');
+  const notice = page.locator('#notice .mt-notice');
+
+  // Before access, nothing in use. The tool bar has no port selects of its own.
+  await expect(chip).toHaveAccessibleName('MIDI: No MIDI device');
+  await expect(page.getByLabel('MIDI input')).toHaveCount(0);
+  await expect(page.getByLabel('Playback output')).toHaveCount(0);
+  await expect(status).toContainText('Input: no input');
+
+  // The demo is picked in the popover without any permission request.
+  await pickInput(page, 'Demo sequencer (simulated)');
+  await expect(chip).toHaveAccessibleName('MIDI: Demo sequencer');
+  await expect(status).toContainText('Input: Demo sequencer (simulated)');
+  await expect(chip).not.toHaveAccessibleName('MIDI: MIDI refused');
+
+  // A reload keeps the input.
+  await page.reload();
+  await expect(chip).toHaveAccessibleName('MIDI: Demo sequencer');
+  await expect(status).toContainText('Input: Demo sequencer (simulated)');
+
+  // Unplugged: the chip says so, the notice too; the replug ends both.
+  const plug = (connected: boolean) =>
+    page.evaluate((c) => {
+      const { hub, input } = (window as unknown as PlugHook).miditools;
+      input.demo.state = c ? 'connected' : 'disconnected';
+      if (c) hub.add(input.demo);
+      else hub.remove(input.demo);
+    }, connected);
+  await plug(false);
+  await expect(chip).toHaveAccessibleName('MIDI: Demo sequencer unplugged');
+  await expect(notice).toHaveAttribute('data-notice-id', 'unplugged');
+  await expect(status).toContainText('Input: Demo sequencer (simulated) (unplugged)');
+  await plug(true);
+  await expect(chip).toHaveAccessibleName('MIDI: Demo sequencer');
+  await expect(notice).toHaveCount(0);
+
+  // With no input, Record opens the MIDI popover and asks for nothing.
+  await pickInput(page, '');
+  await expect(chip).toHaveAccessibleName('MIDI: No MIDI device');
+  await page.getByRole('button', { name: 'Record' }).click();
+  await expect(page.getByRole('dialog', { name: 'MIDI devices' })).toBeVisible();
+  await expect(page.locator('#roll')).toHaveCount(0);
+  // Not asked: the popover still offers Use MIDI devices, where an ask would have left Ask again.
+  await expect(page.getByRole('dialog', { name: 'MIDI devices' }).getByRole('button', { name: 'Use MIDI devices' })).toBeVisible();
+
+  // Only Use MIDI devices asks; refused while the take waited, it is a notice with Ask again.
+  await page.getByRole('dialog', { name: 'MIDI devices' }).getByRole('button', { name: 'Use MIDI devices' }).click();
+  await expect(chip).toHaveAccessibleName('MIDI: MIDI refused');
+  await expect(notice).toHaveAttribute('data-notice-id', 'midi-refused');
+  await expect(notice).toHaveAttribute('data-kind', 'problem');
+  await expect(notice.getByRole('button', { name: 'Ask again' })).toBeVisible();
 });
 
 test('the engraver: a loading line after 300 ms, then a state card when it could not load', async ({ page }) => {
@@ -698,4 +768,34 @@ test('the engraver: a loading line after 300 ms, then a state card when it could
   await expect(card.locator('.mt-state-line')).toHaveCount(2);
   await expect(card.getByRole('button', { name: 'Reload' })).toHaveClass(/primary/);
   await expect(loading).toHaveCount(0);
+});
+
+test('the saved output survives an unplug, and Choose… forgets it for the next visit', async ({ page }) => {
+  await page.goto('/score/');
+  // A simulated output port that the test can plug and unplug, as Web MIDI reports one.
+  const plugOut = (connected: boolean) =>
+    page.evaluate((c) => {
+      const w = window as unknown as PlugHook & { testOut?: { state: string } };
+      w.testOut ??= { id: 'test-out', name: 'Test synth (simulated)', manufacturer: '', kind: 'simulated', direction: 'output', state: 'connected', send() {}, clear: () => true } as unknown as { state: string };
+      w.testOut.state = c ? 'connected' : 'disconnected';
+      if (c) w.miditools.hub.add(w.testOut);
+      else w.miditools.hub.remove(w.testOut);
+    }, connected);
+  const chip = page.getByRole('button', { name: /^MIDI: / });
+  const output = page.getByRole('dialog', { name: 'MIDI devices' }).getByLabel('Output', { exact: true });
+  await plugOut(true);
+  await chip.click();
+  await output.selectOption({ label: 'Test synth (simulated)' });
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => localStorage.getItem('miditools.score.output'))).toBe('Test synth (simulated)');
+
+  // Unplugged: the saved name stays, so the output comes back with the device.
+  await plugOut(false);
+  expect(await page.evaluate(() => localStorage.getItem('miditools.score.output'))).toBe('Test synth (simulated)');
+
+  // Choose… while it is unplugged: the user chose none, so the next visit starts without it.
+  await chip.click();
+  await output.selectOption('');
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => localStorage.getItem('miditools.score.output'))).toBeNull();
 });

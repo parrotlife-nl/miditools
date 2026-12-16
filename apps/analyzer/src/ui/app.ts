@@ -14,11 +14,13 @@ import {
   noticeBar,
   nothingComingInNotice,
   refusedNotice,
+  registerKeys,
   stateCard,
   unpluggedNotice,
   type AppShell,
+  type KeyDef,
+  type Keys,
   type Notice,
-  type ShellKey,
   type ShelfView,
   type StateButton,
   type StateCard,
@@ -125,6 +127,10 @@ export class App {
 
   /** The frame: tool bar, the dashboard and the roll (main), the card library (right), status bar. */
   shell!: AppShell;
+  /** The Analyzer's keys (ui-conventions §5): run, titles, status-bar hints and the `?` overlay; tests read `keys.test`. */
+  keys!: Keys;
+  /** Record, play and stop: Space on one of them stays play / stop (§5.4). */
+  private transportGroup = h('div', { class: 'tgroup', role: 'group', 'aria-label': 'Transport' });
 
   el = {
     dash: h('div', { id: 'dash-scroll' }),
@@ -135,9 +141,9 @@ export class App {
   };
 
   private bar = {
-    rec: h('button', { class: 'btn tbtn rec', 'aria-pressed': 'false', title: 'Record: listen live and keep the take (R)', 'aria-label': 'Record', html: ICON.rec }),
-    play: h('button', { class: 'btn tbtn', 'aria-pressed': 'false', title: 'Play the opened MIDI file through the analysis (Space)', 'aria-label': 'Play', html: ICON.play }),
-    stop: h('button', { class: 'btn tbtn', title: 'Stop (Space)', 'aria-label': 'Stop', html: ICON.stop }),
+    rec: h('button', { class: 'btn tbtn rec', 'aria-pressed': 'false', 'aria-label': 'Record', html: ICON.rec }),
+    play: h('button', { class: 'btn tbtn', 'aria-pressed': 'false', 'aria-label': 'Play', html: ICON.play }),
+    stop: h('button', { class: 'btn tbtn', 'aria-label': 'Stop', html: ICON.stop }),
     pos: h('span', { class: 'pos num', 'aria-label': 'Position (bar:beat)', title: 'Position (bar:beat)' }, '–:–'),
     meter: h('span', { class: 'lbl num', 'aria-label': 'Meter' }, ''),
     clock: h('span', { class: 'clock', title: 'MIDI clock status' }),
@@ -147,7 +153,7 @@ export class App {
     inputsList: h('div', { class: 'inputs-panel', role: 'group', 'aria-label': 'MIDI inputs' }),
     chips: h('span', { class: 'chips' }),
     windows: [] as HTMLButtonElement[],
-    marker: h('button', { class: 'btn', title: 'Drop a marker at the current bar (M)', 'aria-label': 'Drop marker' }),
+    marker: h('button', { class: 'btn', 'aria-label': 'Drop marker' }),
     note: h('input', { type: 'text', class: 'marker-note', maxlength: String(NOTE_MAX), hidden: true }) as HTMLInputElement,
     floor: h('span', { class: 'floor', title: 'Precision floor: the smallest time step this browser’s timestamps can show. Timing verdicts finer than this read “can’t tell”.' }),
   };
@@ -159,7 +165,9 @@ export class App {
       main: { name: 'Dashboard' },
       toolbar: true,
       right: { title: 'Card library', id: 'library' },
+      help: () => this.keys.toggleOverlay(),
     });
+    this.keys = registerKeys({ tool: 'analyzer', shell: this.shell, transport: this.transportGroup, keys: this.keyDefs() });
     rollWrap.append(roll);
     this.el.dash.append(this.dashboard.el);
     this.shell.main.append(this.el.dash, handle, rollWrap, this.dashboard.live, file);
@@ -180,12 +188,6 @@ export class App {
     this.inputs.onMessage = (port, t, bytes) => this.onMidi(port, t, bytes);
     this.inputs.onChange = () => this.renderBar();
     this.analysis.onMessage = (m) => this.onAnalysis(m);
-    document.addEventListener('keydown', (e) => this.onKey(e));
-    // A focused button or summary activates on Space keyup; Space belongs to play/stop, so cancel that (Enter still works).
-    document.addEventListener('keyup', (e) => {
-      const t = e.target as HTMLElement | null;
-      if (e.key === ' ' && (t instanceof HTMLButtonElement || t?.tagName === 'SUMMARY')) e.preventDefault();
-    });
     this.setupHandle();
     window.addEventListener('resize', () => (this.rollDirty = true));
 
@@ -272,7 +274,8 @@ export class App {
     b.play.addEventListener('click', () => this.play());
     b.stop.addEventListener('click', () => this.stop());
     b.marker.addEventListener('click', () => this.dropMarker());
-    // The note field is optional and never takes focus by itself, so Space and R keep working while it waits.
+    // The note field is optional and never takes focus by itself, so Space and R keep working while it waits; typed
+    // in, it keeps every single key (registerKeys leaves text fields alone).
     b.note.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -301,8 +304,9 @@ export class App {
     });
     this.openMenu.panel.classList.add('open-panel');
     this.openMenu.panel.append(pick, this.reopen, h('h2', { class: 'pop-title' }, 'From the shelf'), h('div', { class: 'open-shelf' }));
+    this.transportGroup.append(b.rec, b.play, b.stop);
     this.shell.toolbar!.append(
-      h('div', { class: 'tgroup', role: 'group', 'aria-label': 'Transport' }, b.rec, b.play, b.stop),
+      this.transportGroup,
       b.pos,
       b.meter,
       h('span', { class: 'sep' }),
@@ -319,6 +323,11 @@ export class App {
       h('span', { class: 'spacer' }),
       this.settings.wrap(),
     );
+    // Titles and aria-keyshortcuts from the key map (ui-conventions §5.3), once the controls are in the page.
+    this.keys.link('record', b.rec, 'Record: listen live and keep the take');
+    this.keys.link('play', b.play, 'Play the opened MIDI file through the analysis');
+    this.keys.link('play', b.stop, 'Stop');
+    this.keys.link('marker', b.marker, 'Drop a marker at the current bar');
     // One drop-down panel at a time: they open in the same place under the bar and would cover each other.
     const panels = [this.exportMenu.pop, this.openMenu, this.settings];
     for (const p of panels) p.button.addEventListener('click', () => p.open && panels.forEach((o) => o !== p && o.open && o.setOpen(false)));
@@ -986,30 +995,31 @@ export class App {
     this.flash(this.transport === 'idle' ? 'Back to the take result.' : 'Back to live.');
   }
 
-  private onKey(e: KeyboardEvent) {
-    // The shell's own keys ([ and ], the tool menu, the panel tabs) are done once it has prevented the default.
-    if (e.defaultPrevented) return;
-    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-    const tgt = e.target as HTMLElement | null;
-    if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'SELECT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return;
-    if (tgt === this.el.handle && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) return;
-    if (e.key === ' ') {
-      // Space is play/stop everywhere (Core spec §7); buttons still activate with Enter.
-      e.preventDefault();
-      if (this.transport !== 'idle') this.stop();
-      else this.play();
-    } else if (e.key === 'r' || e.key === 'R') {
-      e.preventDefault();
-      this.toggleRecord();
-    } else if (e.key === 'm' || e.key === 'M') {
-      e.preventDefault();
-      this.dropMarker();
-    } else if (e.key === 'Home' && this.transport === 'playing') {
-      // A focused groove strip or list uses Home to move to its first item and prevents the default.
-      e.preventDefault();
-      this.toStart();
-    } else if (e.key === 'Escape' && this.viewing) this.closeMarker();
-    else if (e.key === 'Escape' && this.transport !== 'idle') this.stop();
+  /**
+   * Every key of the Analyzer, in the overlay's order. registerKeys owns when a key runs: not while typing in a field
+   * (the marker note) or in an open menu or dialog, Space and Enter on a focused control stay the control's (Space on
+   * the transport plays or stops), and a held key runs once. `when` lets the press go on to the page when there is
+   * nothing to act on, so a focused groove strip or list keeps Home.
+   */
+  private keyDefs(): KeyDef[] {
+    const running = () => this.transport !== 'idle';
+    return [
+      { id: 'play', shared: 'play', run: () => (running() ? this.stop() : this.play()), hint: () => (running() ? 'stop' : 'play') },
+      { id: 'record', shared: 'record', run: () => this.toggleRecord(), hint: () => (this.transport === 'recording' ? 'stop' : 'record') },
+      {
+        id: 'escape', shared: 'escape', when: () => !!this.viewing || running(),
+        run: () => (this.viewing ? this.closeMarker() : this.stop()),
+      },
+      { id: 'marker', shared: 'marker', run: () => this.dropMarker(), hint: 'marker' },
+      { id: 'home', shared: 'home', when: () => this.transport === 'playing', run: () => this.toStart(), hint: 'to start' },
+      // The focused card (dashboard.ts) and the roll handle (setupHandle) take these keys themselves before they reach
+      // the document; they are registered for the overlay and never run from here.
+      { id: 'card-move', shared: 'arrows', label: 'Move the focused card; on the roll handle, resize the roll', when: () => false, run: () => {} },
+      {
+        id: 'card-resize', key: ['Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowUp', 'Shift+ArrowDown'], label: 'Resize the focused card',
+        when: () => false, run: () => {},
+      },
+    ];
   }
 
   // ------------------------------------------------------------------ roll
@@ -1073,12 +1083,13 @@ export class App {
   /** Context and key hints; renderBar calls this often, so the status bar is only rebuilt when they change. */
   private renderStatus() {
     const context = this.statusContext();
-    const keys = this.keyHints();
-    const sig = JSON.stringify([context, keys]);
+    // The hint words follow the transport, so the transport is part of the signature.
+    const keys = this.hintIds();
+    const sig = JSON.stringify([context, keys, this.transport]);
     if (sig === this.statusSig) return;
     this.statusSig = sig;
     this.shell.setContext(context);
-    this.shell.setKeys(keys);
+    this.keys.hints(keys);
   }
 
   /** What is connected or open (ui-conventions §2.6): the selected inputs, and the opened file. */
@@ -1088,15 +1099,18 @@ export class App {
     return this.source === 'file' && this.file ? [input, `File: ${this.file.name}`] : [input];
   }
 
-  /** The 2–4 keys that matter now (ui-conventions §2.6, §5.3), as onKey handles them. */
-  private keyHints(): ShellKey[] {
+  /**
+   * The 2–4 keys that matter now (ui-conventions §2.6, §5.3); the overlay lists the rest. Idle with no file only R
+   * acts, and a lone hint is refused, so that state shows `? keys` alone.
+   */
+  private hintIds(): string[] {
     switch (this.transport) {
       case 'recording':
-        return [['R', 'stop'], ['M', 'marker']];
+        return ['record', 'marker'];
       case 'playing':
-        return [['Space', 'stop'], ['Home', 'to start'], ['M', 'marker']];
+        return ['play', 'home', 'marker'];
       case 'idle':
-        return this.file ? [['Space', 'play'], ['R', 'record']] : [['R', 'record']];
+        return this.file ? ['play', 'record'] : [];
     }
   }
 }
