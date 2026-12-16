@@ -69,6 +69,11 @@ test('opens a MIDI file, shows the whole-file result, and plays it through the a
   // Play replays it at playback speed through the same engine; the position advances.
   await page.getByRole('button', { name: 'Play' }).click();
   await expect(page.getByLabel('Position (bar:beat)')).toHaveText(/^([2-9]|\d{2,}):[1-4]$/, { timeout: 15_000 });
+  // Home plays the file again from its start (ui-conventions §5.1).
+  await page.keyboard.press('Home');
+  await expect(page.locator('#status')).toContainText('Back to the start of progression.mid.');
+  await expect(page.getByLabel('Position (bar:beat)')).toHaveText(/^(–:–|1:[1-4])$/);
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeEnabled();
   await page.keyboard.press(' ');
   await expect(page.locator('#status')).toContainText('Stopped.');
 });
