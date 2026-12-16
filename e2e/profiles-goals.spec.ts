@@ -485,7 +485,7 @@ test('goal 4: import a 560-row CSV and a 128-row note map, edit, save, reopen af
   await editorField(page, 'CC default, row 2').fill('99');
   await timed('559 rows checked and saved', async () => {
     await page.locator('form[aria-label="Edit device"] button[type=submit]', { hasText: 'Save' }).click();
-    await expect(page.locator('[role=status]', { hasText: /^Saved\.$/ })).toBeVisible();
+    await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('Saved.');
   });
 
   // What was saved survives a reload of the whole page.
@@ -594,7 +594,7 @@ test('goal 5: Export all with three large devices, restored in a fresh browser a
     await expect(other.getByText('These files hold saved devices: they are restored as they were, with their own credits.')).toBeVisible();
     await timed('3 devices restored', async () => {
       await other.getByRole('button', { name: 'Start', exact: true }).click();
-      await expect(other.getByRole('status').filter({ hasText: '3 of 3 devices restored.' })).toBeVisible();
+      await expect(other.getByRole('contentinfo').getByRole('status')).toHaveText('3 of 3 devices restored.');
     });
     const list = other.getByRole('table', { name: 'My devices' });
     for (const x of devs) await expect(list.getByRole('link', { name: x.label, exact: true })).toBeVisible();

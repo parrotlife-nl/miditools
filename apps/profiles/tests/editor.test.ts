@@ -19,7 +19,7 @@ function device(): MyDevice {
 
 function editor(builtInIds?: ReadonlyMap<string, string>, start: MyDevice = device()) {
   const saved: MyDevice[] = [];
-  const ed = new DeviceEditor(start, { save: async (d) => (saved.push(d), d), cancelHref: '#/mine/dedit', builtInIds });
+  const ed = new DeviceEditor(start, { save: async (d) => (saved.push(d), d), cancelHref: '#/mine/dedit', say: () => undefined, builtInIds });
   document.body.replaceChildren(ed.element);
   const set = (label: string, value: string) => {
     const el = [...ed.element.querySelectorAll<HTMLInputElement>('input, textarea')].find((i) => i.getAttribute('aria-label') === label || (i.id && ed.element.querySelector(`label[for="${i.id}"]`)?.textContent === label))!;
@@ -188,6 +188,7 @@ describe('a restore that stops partway', () => {
     const deps = {
       index: null,
       indexError: null,
+      say: () => undefined,
       profile: async () => {
         throw new Error('not used');
       },
@@ -251,6 +252,7 @@ describe('a record this version refuses', () => {
       {
         index: null,
         indexError: null,
+        say: () => undefined,
         profile: async () => {
           throw new Error('not used');
         },

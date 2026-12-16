@@ -130,12 +130,6 @@ table.hex { border-collapse: collapse; font-size: var(--fs-body); }
 .sbx-summary:empty { display: none; }
 .sbx-summary { margin: var(--s3) 0 var(--s2); }
 
-/* top bar links */
-.topnav { display: flex; gap: var(--s3); margin-left: auto; }
-.topnav a { color: var(--text-dim); text-decoration: none; padding: var(--s1) 0; }
-.topnav a:hover { color: var(--text); text-decoration: underline; }
-.topnav a[aria-current] { color: var(--text); border-bottom: 2px solid var(--text-dim); }
-
 /* My devices */
 .mine-page, .edit-page { max-width: 1000px; }
 .mine-page h2, .edit-page h2 { margin-bottom: var(--s3); }

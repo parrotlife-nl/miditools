@@ -338,7 +338,9 @@ test('My devices: import a CSV, edit a CC name, open its page, export CSV and .m
   await expect(unsaved).toBeHidden();
   await expect(page.getByLabel('Parameter name, row 1')).toHaveValue('Filter cutoff');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+  // What happened and needs nothing is the status bar's message (ui-conventions §3.7), not a line by the button.
+  await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('Saved.');
+  await expect(page.getByRole('main').getByText('Saved.', { exact: true })).toHaveCount(0);
 
   await page.getByRole('navigation', { name: 'Profiles pages' }).getByRole('link', { name: 'My devices' }).click();
   const mine = page.getByRole('table', { name: 'My devices' });
@@ -355,6 +357,7 @@ test('My devices: import a CSV, edit a CC name, open its page, export CSV and .m
   const contribute = page.locator('#sec-contribute');
   const [csv] = await Promise.all([page.waitForEvent('download'), contribute.getByRole('button', { name: 'CC rows (.csv)' }).click()]);
   expect(csv.suggestedFilename()).toBe('Box Two.csv');
+  await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('Saved Box Two.csv.');
   expect(readFileSync((await csv.path())!, 'utf8')).toBe(`${CSV_HEADER}\nAcme,Box Two,Filter,Filter cutoff,,74,,0,127,,,,,,,,,\nAcme,Box Two,Filter,Resonance,,71,,0,127,,,,,,,,,\n`);
   await expect(contribute.getByRole('button', { name: 'Note rows (.triggers.csv)' })).toBeDisabled();
 
@@ -378,12 +381,14 @@ test('My devices: import a CSV, edit a CC name, open its page, export CSV and .m
   await page.getByRole('link', { name: '← My devices' }).click();
   const [all] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export all (.zip)' }).click()]);
   expect(all.suggestedFilename()).toBe('My devices.zip');
-  await expect(page.getByRole('status').filter({ hasText: 'Saved My devices.zip.' })).toBeVisible();
+  await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('Saved My devices.zip.');
+  await expect(page.getByRole('main').getByText('Saved My devices.zip.', { exact: true })).toHaveCount(0);
   const zip = readFileSync((await all.path())!);
   await row.getByRole('button', { name: 'Delete Acme Box Two' }).click();
   await row.getByRole('group', { name: 'Confirm delete' }).getByRole('button', { name: 'Delete Acme Box Two' }).click();
   await expect(page.getByRole('heading', { name: 'No devices of your own yet' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'My devices' })).toBeFocused();
+  await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('Deleted Acme Box Two.');
 
   // The ZIP restores the device as it was.
   await page.getByLabel('Start from').selectOption({ label: 'Exported files (.zip, or a .mtdevice with its CSVs)' });
@@ -392,7 +397,7 @@ test('My devices: import a CSV, edit a CC name, open its page, export CSV and .m
   await expect(page.getByText('These files hold saved devices: they are restored as they were, with their own credits.')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Where do the CC and note rows come from?' })).toBeHidden();
   await page.getByRole('button', { name: 'Start', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: '1 of 1 device restored.' })).toBeVisible();
+  await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('1 of 1 device restored.');
   await expect(row).toContainText('Imported from Box Two.csv');
   await row.getByRole('link', { name: 'Acme Box Two', exact: true }).click();
   await expect(page.locator('#sec-controls').getByRole('group', { name: 'Filter' }).getByRole('row').filter({ hasText: 'Filter cutoff' })).toBeVisible();
@@ -448,6 +453,13 @@ test('keys: / focuses Search, Esc clears it, a second Esc leaves it; / types nor
   // With a modifier the key is not the shortcut.
   await page.keyboard.press('Control+/');
   await expect(search).not.toBeFocused();
+
+  // A checkbox is not a text field: "/" on a Known filter still goes to Search, and leaves the box as it was.
+  const box = page.getByRole('checkbox').first();
+  await box.focus();
+  await page.keyboard.press('/');
+  await expect(search).toBeFocused();
+  await expect(box).not.toBeChecked();
 });
 
 test('the shared base look: a weak status is the shared chip, a strong one the shared badge, Start the primary button, Send a plain button', async ({ page }) => {
@@ -524,7 +536,8 @@ test('the shared app shell: views, the Filters and Sections panel, and the statu
   await expect(views.getByRole('link')).toHaveText(['All devices', 'My devices']);
   await expect(views.getByRole('link', { name: 'All devices' })).toHaveAttribute('aria-current', 'page');
   await expect(status).toContainText('13 of 13 devices');
-  await expect(status).toContainText('Profile data ');
+  // The repository's release version (package.json), the profile data version.
+  await expect(status).toContainText('Profile data 0.2.0');
   await expect(status).toContainText('/ search');
   await expect(status).toContainText('[ filters');
 
@@ -576,4 +589,19 @@ test('below 1100px the panel is a tab; a section link shows the device page agai
   await page.getByRole('complementary', { name: 'Sections' }).getByRole('button', { name: 'Sources' }).click();
   expect(await tab()).toBe('main');
   await expect(page.getByRole('heading', { level: 3, name: 'Sources', exact: true })).toBeFocused();
+});
+
+test('the skip link jumps to the main area and keeps the page and its address', async ({ page }) => {
+  await page.goto('/profiles/#/device/tb3');
+  const heading = page.getByRole('heading', { level: 2, name: 'Roland TB-3' });
+  await expect(heading).toBeVisible();
+  // The page focuses its main area on load, so Tab would start after it: focus the skip link as the first Tab from the top does.
+  const skip = page.getByRole('link', { name: 'Skip to Profiles' });
+  await skip.focus();
+  await expect(skip).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
+  await expect(heading).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('#/device/tb3');
+  await expect(page.getByRole('table', { name: 'Devices' })).toHaveCount(0);
 });

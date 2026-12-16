@@ -6,6 +6,8 @@ import { chartText, contributionFiles, contributionNames, contributionZip, missi
 import { sectionId } from './device';
 
 export interface ContributeOptions {
+  /** The status bar message: an export happened and needs nothing (ui-conventions §3.7). */
+  say: (text: string) => void;
   /** Called after every export (My devices: the export reminder's bookkeeping). */
   onExport?: () => void;
   /** A built-in device: start a My device from it, to change it before contributing. */
@@ -85,15 +87,17 @@ function notInGuide(load: () => Promise<UpstreamTodo>): HTMLElement {
 
 const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
-export function contributePanel(p: DeviceProfile, ext: DeviceExtension, opts: ContributeOptions = {}): HTMLElement {
+export function contributePanel(p: DeviceProfile, ext: DeviceExtension, opts: ContributeOptions): HTMLElement {
   const now = opts.now ?? (() => new Date());
   const save = opts.save ?? download;
   const names = contributionNames(p);
   const said = h('p', { class: 'msg', role: 'status' });
   const csv = controlsCsvOf(p);
   const trig = triggersCsvOf(p);
+  // A failure stays here, next to the button to try again; a done export is the status bar's.
   const done = (what: string) => {
-    said.textContent = what;
+    said.textContent = '';
+    opts.say(what);
     opts.onExport?.();
   };
   const fail = (e: unknown) => {

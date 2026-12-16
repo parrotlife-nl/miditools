@@ -25,6 +25,14 @@ const SIDE_KEYS: Record<SideTitle, readonly ShellKey[]> = {
   Sections: [['[', 'sections']],
   Pages: [],
 };
+/** Text and number fields take `/` as typing (ui-conventions §5.4), as the shell's own keys do; these input types don't. */
+const NOT_TYPING = new Set(['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit']);
+function typing(t: EventTarget | null): boolean {
+  if (!(t instanceof HTMLElement)) return false;
+  if (t.isContentEditable) return true;
+  if (t instanceof HTMLInputElement) return !NOT_TYPING.has(t.type);
+  return t instanceof HTMLTextAreaElement;
+}
 /** A count in the status bar's context: the number in the numeric font. */
 const counted = (n: number, one: string, many: string): ShellPart => [{ num: String(n) }, n === 1 ? one : many];
 
@@ -38,7 +46,15 @@ export class App {
   /** The shared app shell (ui-conventions §2): app bar, the left panel and the status bar; null until init. */
   shell: AppShell | null = null;
   private list: HTMLElement | null = null;
+  /** The address of the page on screen, to put back when a hash is not a route. */
+  private address = '';
   private readonly onHash = () => {
+    // The shell's skip link (#main) is a jump to the main area, not a page: keep the page and its address.
+    if (location.hash === `#${this.main.id}`) {
+      history.replaceState(null, '', this.address || location.pathname + location.search);
+      this.main.focus({ preventScroll: true });
+      return;
+    }
     const ed = this.editor;
     if (ed?.editor.dirty) {
       // Leaving the editor with unsaved changes: keep its address and ask inline first.
@@ -47,6 +63,7 @@ export class App {
       ed.editor.askLeave(() => (location.hash = target));
       return;
     }
+    this.address = location.hash;
     this.go(parseRoute(location.hash));
   };
   /** The open editor and its address, while a My device is edited. */
@@ -88,15 +105,14 @@ export class App {
     this.shell.setFacts([['Profile data ', { num: PROFILES_VERSION }]]);
     window.addEventListener('hashchange', this.onHash);
     window.addEventListener('keydown', this.onKey);
+    this.address = location.hash;
     this.go(parseRoute(location.hash));
     await this.loadIndex();
   }
 
   /** `/` focuses Search on the device list (ui-conventions §5.2); single keys never fire while typing or with a modifier (§5.4). */
   private readonly onKey = (e: KeyboardEvent): void => {
-    if (e.key !== '/' || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
-    const t = e.target as HTMLElement | null;
-    if (t && (t.isContentEditable || t.closest('input, textarea, select, [contenteditable]'))) return;
+    if (e.key !== '/' || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented || e.repeat || typing(e.target)) return;
     const search = document.getElementById('q');
     if (!(search instanceof HTMLInputElement)) return;
     e.preventDefault();
@@ -135,7 +151,17 @@ export class App {
   /** The status bar's message, for a page that could not be drawn: `Error:` first, as the page's alert says. */
   private failed(text: string): void {
     this.ui.say(text, true);
+    this.errorShown = true;
   }
+
+  /** Whether the status bar message is a page's error, which goes with that page. */
+  private errorShown = false;
+
+  /** The status bar's message for what happened and needs nothing (ui-conventions §3.7): `Saved.`, an export, a restore. */
+  private readonly said = (text: string): void => {
+    this.ui.say(text);
+    this.errorShown = false;
+  };
 
   /** Removes the page-lifetime listeners (tests, or a host that tears the app down). */
   dispose(): void {
@@ -178,7 +204,7 @@ export class App {
   private async loadIndex(): Promise<void> {
     this.index = null;
     this.indexError = null;
-    this.ui.say('');
+    if (this.errorShown) this.said('');
     this.renderIfIndexed();
     try {
       this.index = await this.loader.index();
@@ -207,8 +233,8 @@ export class App {
     this.mine = null;
     this.route = route;
     this.ticket++;
-    // An error belongs to the page that had it.
-    this.ui.say('');
+    // An error belongs to the page that had it; what happened stays the last thing that happened.
+    if (this.errorShown) this.said('');
     this.render();
     // A new page: keyboard and screen-reader users start at its content, not at the link they followed.
     revealMain(this.ui);
@@ -423,7 +449,7 @@ export class App {
     this.test = test;
     this.sandbox = new SandboxPanel(profile, { scheduler: this.scheduler, ports: () => test.sysexPorts(), channel: () => test.midiChannel });
     this.lastSim = this.test.sim;
-    const contribute = contributePanel(profile, ext, { onCopy: opts.onCopy, onExport: opts.mine ? () => void noteExport('profiles').catch(() => undefined) : undefined });
+    const contribute = contributePanel(profile, ext, { say: this.said, onCopy: opts.onCopy, onExport: opts.mine ? () => void noteExport('profiles').catch(() => undefined) : undefined });
     const toSection = (s: (typeof SECTION_NAV)[number][0]) => {
       revealMain(this.ui);
       focusSection(s);
@@ -435,6 +461,7 @@ export class App {
     );
     this.main.replaceChildren(devicePage(profile, { test: this.test, sandbox: this.sandbox, contribute, mine: opts.mine }));
     this.main.scrollTop = 0;
+    revealMain(this.ui);
     this.main.focus({ preventScroll: true });
   }
 
@@ -498,6 +525,7 @@ export class App {
     const page = minePage(list, {
         index: this.index,
         indexError: this.indexError,
+        say: this.said,
         profile: (id) => this.loader.profile(id),
         save: (d) => saveMyDevice(d),
         remove: (key) => deleteMyDevice(key),
@@ -582,6 +610,7 @@ export class App {
     const editor = new DeviceEditor(d, {
       save: async (next) => (stored = await saveEdit(stored, next)),
       cancelHref: mineHref(key),
+      say: this.said,
       builtInIds: new Map((this.index?.profiles ?? []).map((e) => [e.id, deviceName(e.manufacturer, e.model)])),
     });
     this.editor = { editor, href: mineEditHref(key) };

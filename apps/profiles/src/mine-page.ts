@@ -23,12 +23,15 @@ export const START_LABEL: Record<StartKind, string> = {
 };
 
 /** What to focus after the list is drawn again. */
+/** `said`: a problem to show under the list once it is drawn again (a restore that stopped midway). */
 export type MineFocus = { kind: 'heading'; said?: string } | { kind: 'rename'; key: string };
 
 export interface MinePageDeps {
   /** The device list; null while it loads or when it failed (the two list-based starts are then unavailable). */
   index: ProfileIndex | null;
   indexError: string | null;
+  /** The status bar message: what happened and needs nothing (ui-conventions §3.7). A problem stays on the page. */
+  say(text: string): void;
   profile(id: string): Promise<DeviceProfile>;
   /** Stores a new device. */
   save(d: MyDevice): Promise<MyDevice>;
@@ -106,7 +109,8 @@ export function minePage(list: MyDeviceList, deps: MinePageDeps): MinePage {
         if (skipped.length) said.textContent = `Saved My devices.zip without ${skipped.join(', ')}: open them to see what is wrong. The export reminder stays until every device is exported.`;
         else {
           await deps.exported();
-          said.textContent = 'Saved My devices.zip.';
+          said.textContent = '';
+          deps.say('Saved My devices.zip.');
         }
       } catch (e) {
         said.textContent = `Not exported: ${e instanceof Error ? e.message : String(e)}. Nothing was saved; try again.`;
@@ -215,7 +219,7 @@ function deviceRow(d: MyDevice, deps: MinePageDeps, said: HTMLElement): HTMLElem
       ' ',
       confirmDelete(d.label, async () => {
         await deps.remove(d.key);
-        said.textContent = `Deleted ${d.label}.`;
+        deps.say(`Deleted ${d.label}.`);
         deps.refresh({ kind: 'heading' });
       }),
     );
@@ -399,7 +403,8 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
         else showProblems([{ file: null, message: r.said }], 'Not every device was restored');
         return null;
       }
-      deps.refresh({ kind: 'heading', said: r.said });
+      deps.say(r.said);
+      deps.refresh({ kind: 'heading' });
       return 'restored';
     }
     // A contribution ZIP: its .mtdevice, CSVs and credits, without the text and licence files that travel with them.

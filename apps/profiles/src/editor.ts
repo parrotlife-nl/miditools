@@ -89,6 +89,8 @@ export interface EditorOptions {
   /** Stores the device and returns it as stored; rejects when storage fails. */
   save(d: MyDevice): Promise<MyDevice>;
   cancelHref: string;
+  /** The status bar message: saving and saved (ui-conventions §3.7). A refused save stays in the editor. */
+  say: (text: string) => void;
   /** Ids of the built-in profiles, with their names: a My device may share one, but is warned. */
   builtInIds?: ReadonlyMap<string, string>;
 }
@@ -275,12 +277,13 @@ export class DeviceEditor {
       return all;
     }
     this.saving = true;
-    this.said.textContent = 'Saving…';
+    this.said.textContent = '';
+    this.opts.say('Saving…');
     try {
       this.device = await this.opts.save(device);
       this.dirty = false;
       this.leave.replaceChildren();
-      this.said.textContent = 'Saved.';
+      this.opts.say('Saved.');
     } catch (e) {
       this.said.textContent = `Not saved: ${e instanceof Error ? e.message : String(e)}`;
     } finally {
