@@ -31,6 +31,36 @@ const watch = (el: HTMLElement) => {
 };
 
 describe('stateCard', () => {
+  it('inside a section headed h3 its heading is an h4', () => {
+    const c = stateCard({ heading: 'Nothing came back', lines: ['The device did not answer the Identity Request.'], level: 4 });
+    document.body.append(c.el);
+    const h4 = c.el.querySelector('h4')!;
+    expect(h4.textContent).toBe('Nothing came back');
+    expect(c.el.querySelector('h2, h3')).toBeNull();
+    expect(c.card.getAttribute('aria-labelledby')).toBe(h4.id);
+    c.focus();
+    expect(document.activeElement).toBe(h4);
+    // An update that leaves the level out keeps it.
+    c.update({ heading: 'Still nothing', lines: ['Try again.'] });
+    expect(c.el.querySelector('h4')!.textContent).toBe('Still nothing');
+    c.dispose();
+  });
+
+  it('inside a section headed h2 its heading is an h3; the level stays as made', () => {
+    const c = stateCard({ heading: 'No backups yet', lines: ['Back up this device to see its sounds here.'], level: 3 });
+    document.body.append(c.el);
+    const h3 = c.el.querySelector('h3')!;
+    expect(h3.textContent).toBe('No backups yet');
+    expect(c.el.querySelector('h2')).toBeNull();
+    expect(c.card.getAttribute('aria-labelledby')).toBe(h3.id);
+    c.focus();
+    expect(document.activeElement).toBe(h3);
+    expect(() => c.update({ heading: 'No backups yet', lines: ['Back up this device.'], level: 2 })).toThrow(RangeError);
+    c.update({ heading: 'Backing up', lines: ['Reading 3 of 12.'], level: 3 });
+    expect(c.el.querySelector('h3')!.textContent).toBe('Backing up');
+    c.dispose();
+  });
+
   it('is a region named by its h2 heading, with lines, checks and buttons in that order', () => {
     const c = card({ heading: 'Nothing came back', lines: ['The loopback cable is missing.'], checks: ['Connect MIDI out to MIDI in.'], buttons: [{ label: 'Start again', onClick: () => {} }] });
     const el = c.card;
