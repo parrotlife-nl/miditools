@@ -23,7 +23,7 @@ test('the page loads with its designed states', async ({ page }) => {
   await expect(page).toHaveTitle('Practice · Miditools');
   // No file yet: the main view says what to do; Play is disabled.
   await expect(page.locator('#view-state')).toContainText('Open a part to practise');
-  await expect(page.getByRole('button', { name: 'Play' })).toBeDisabled();
+  await expect(page.locator('#play')).toBeDisabled();
   // No latency calibration stored: the warning shows in the top bar.
   await expect(page.locator('#calibration')).toHaveText('Not calibrated');
   // No MIDI access asked for yet: the simulated player is the input.
@@ -39,8 +39,8 @@ test('a take of scale-late through the simulated player gives the fixture’s sc
   await page.goto(URL);
   await open(page, 'scale-late.mid');
   // One track with notes: it is the part you play.
-  const row = page.getByRole('radiogroup', { name: 'Keys' });
-  await expect(row.getByLabel('Play')).toBeChecked();
+  const row = page.getByRole('group', { name: 'Keys' });
+  await expect(row.getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#partbar')).toContainText('125 BPM');
   await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
   await useTake(page, 'scale-late.take.mid');
@@ -73,6 +73,22 @@ test('a take of scale-late through the simulated player gives the fixture’s sc
   await expect(panel.locator('#take-score')).toHaveText('100');
   await page.getByLabel('Strictness').selectOption('normal');
   await expect(panel.locator('#take-score')).toHaveText('70');
+  // Pressing the role the track already has changes nothing: the take stays judged.
+  await row.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(panel.locator('#take-score')).toHaveText('70');
+
+  // The look of the controls comes from the shared base CSS (@miditools/ui/base.css): the primary button is bold,
+  // a pressed segment has the --line fill.
+  await expect(page.locator('#play')).toHaveCSS('font-weight', '600');
+  const fill = await row.getByRole('button', { name: 'Play', exact: true }).evaluate((b) => {
+    const probe = document.createElement('div');
+    probe.style.background = 'var(--line)';
+    document.body.append(probe);
+    const want = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return [getComputedStyle(b).backgroundColor, want];
+  });
+  expect(fill[0]).toBe(fill[1]);
 
   if (SHOTS) {
     mkdirSync(SHOTS, { recursive: true });
@@ -84,10 +100,10 @@ test('a take of scale-late through the simulated player gives the fixture’s sc
 test('a part without notes on the chosen track, and Enter restarting a take', async ({ page }) => {
   await page.goto(URL);
   await open(page, 'scale-late.mid');
-  await page.getByRole('radiogroup', { name: 'Keys' }).getByText('Mute').click();
+  await page.getByRole('group', { name: 'Keys' }).getByText('Mute').click();
   await expect(page.locator('#view-state')).toContainText('No notes to play on the chosen track');
-  await expect(page.getByRole('button', { name: 'Play' })).toBeDisabled();
-  await page.getByRole('radiogroup', { name: 'Keys' }).getByText('Play').click();
+  await expect(page.locator('#play')).toBeDisabled();
+  await page.getByRole('group', { name: 'Keys' }).getByText('Play').click();
   await expect(page.locator('#view-state')).toBeHidden();
 
   await useTake(page, 'scale-late.take.mid');
@@ -164,7 +180,7 @@ test('a keys part in Groove mode gets one groove strip row for the whole part; N
     });
   await page.goto(URL);
   await open(page, 'chords-spread.mid');
-  await expect(page.getByRole('radiogroup', { name: 'Keys' }).getByLabel('Play')).toBeChecked();
+  await expect(page.getByRole('group', { name: 'Keys' }).getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#mode').selectOption('timing');
   await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
   await useTake(page, 'chords-spread.take.mid');
@@ -205,19 +221,19 @@ test('a part of two keys tracks in Groove mode: one groove strip row named after
   await page.goto(URL);
   // goal1-bass (apps/practice/tests/goals.build.ts): tracks Drums, Keys, Bass, Lead in that order, 112 bars.
   await open(page, 'goal1-bass.mid');
-  const row = (name: string) => page.getByRole('radiogroup', { name, exact: true });
+  const row = (name: string) => page.getByRole('group', { name, exact: true });
   await row('Bass').getByText('Play', { exact: true }).click();
   await row('Drums').getByText('Mute', { exact: true }).click();
   await row('Lead').getByText('Mute', { exact: true }).click();
-  await expect(row('Keys').getByLabel('Play')).toBeChecked();
-  await expect(row('Bass').getByLabel('Play')).toBeChecked();
+  await expect(row('Keys').getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(row('Bass').getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#mode').selectOption('timing');
   await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
   // The demo take plays both parts.
   await page.locator('#main').click();
   await page.keyboard.press('Space');
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible({ timeout: 90_000 });
+  await expect(page.locator('#play')).toHaveText('Play', { timeout: 90_000 });
   const panel = page.getByRole('complementary', { name: 'Take' });
   await expect(panel.locator('#take-groove-strip')).toBeVisible();
   // One row for the whole part, its tracks' names in file order joined with " + ".
@@ -237,8 +253,11 @@ test('unplugging the input mid-take stops it without judging', async ({ page }) 
     hook.unplugPlayer();
   });
   await expect(page.locator('#notice')).toContainText('Player (simulated) was unplugged during the take');
-  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
-  await expect(page.getByRole('complementary', { name: 'Take' })).toBeHidden();
+  await expect(page.locator('#play')).toHaveText('Play');
+  // Not judged: the Take panel still has no take.
+  const panel = page.getByRole('complementary', { name: 'Take' });
+  await expect(panel.locator('#take-score')).toHaveCount(0);
+  await expect(panel).toContainText('No take yet.');
 });
 
 test('Space and Enter on a focused control do that control’s action, not the take’s', async ({ page }) => {
@@ -270,11 +289,10 @@ test('keyboard focus stays on the control being changed', async ({ page }) => {
   await page.keyboard.press('ArrowDown');
   await expect(page.locator('#strictness')).toHaveValue('strict');
   await expect(page.locator('#strictness')).toBeFocused();
-  const backing = page.getByRole('radiogroup', { name: 'Keys' }).getByLabel('Backing');
-  await backing.focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(page.getByRole('radiogroup', { name: 'Keys' }).getByLabel('Mute')).toBeChecked();
-  await expect(page.getByRole('radiogroup', { name: 'Keys' }).getByLabel('Mute')).toBeFocused();
+  await page.getByRole('group', { name: 'Keys' }).getByRole('button', { name: 'Mute', exact: true }).focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('group', { name: 'Keys' }).getByRole('button', { name: 'Mute', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('group', { name: 'Keys' }).getByRole('button', { name: 'Mute', exact: true })).toBeFocused();
 });
 
 test('with backing and click on a MIDI output, no audio latency applies and no calibration warning shows', async ({ page }) => {
@@ -358,13 +376,13 @@ test('a two-bar loop of loop-speed-trainer with the speed trainer: each pass jud
   // not scored, and the fourth stays on screen; with no score the tempo stays. At 20× a silent pass lasts about
   // 200 ms, so which one is named by the time this is read depends on the machine's load: any from the fifth on.
   await expect(panel.locator('#take-silent')).toHaveText(/^Nothing played in pass ([5-9]|[1-9]\d+)\.$/);
-  await expect(panel.locator('h2')).toHaveText('Pass 4');
+  await expect(panel.locator('#take-head')).toHaveText('Pass 4');
   await page.keyboard.press('Space');
-  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  await expect(page.locator('#play')).toHaveText('Play');
   expect(await hook(page, (h) => h.passes().length)).toBe(4);
   await expect(rows).toHaveCount(4);
   // After the loop the panel keeps the last pass played, at its tempo; the strip keeps its colours.
-  await expect(panel.locator('h2')).toHaveText('Pass 4');
+  await expect(panel.locator('#take-head')).toHaveText('Pass 4');
   await expect(panel.locator('#take-tempo')).toHaveText('90%');
   await expect(page.locator('#tempo')).toHaveValue('95');
   await expect(page.locator('.ov-bar.judged')).toHaveCount(2);
@@ -416,7 +434,7 @@ test('a view update that throws during a loop: a notice, the passes go on, and t
   await expect.poll(() => hook(page, (h) => h.passes().length), { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
   await expect(page.locator('#notice')).toContainText('The page could not be updated during the take');
   await page.keyboard.press('Space');
-  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  await expect(page.locator('#play')).toHaveText('Play');
   // The next take starts without it.
   await page.keyboard.press('Space');
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
@@ -455,7 +473,7 @@ test('the strip chooses bars with the keyboard, and Loop these bars loops a wors
   await expect.poll(() => hook(page, (h) => h.running())).toBe(true);
   await page.locator('#main').click();
   await page.keyboard.press('Space');
-  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  await expect(page.locator('#play')).toHaveText('Play');
 });
 
 test('a wait-mode take of wait-mode scores notes only, as expected.json', async ({ page }) => {
@@ -562,7 +580,7 @@ test('K turns the metronome on and off when no take runs; the keys say so in the
   await page.keyboard.press('k');
   await expect(metronome).toBeChecked();
   await page.keyboard.press('Space');
-  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  await expect(page.locator('#play')).toHaveText('Play');
   await page.keyboard.press('k');
   await expect(metronome).not.toBeChecked();
 });
@@ -595,7 +613,7 @@ test('Home takes the falling notes back to where the next take starts; on the st
   expect(await hook(page, (h) => h.running())).toBe(true);
   expect(await hook(page, (h) => h.started())).toBe(started);
   await page.keyboard.press('Space');
-  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  await expect(page.locator('#play')).toHaveText('Play');
   expect(await restAt()).toBe(1920);
   // Loop off: the next take starts at bar 1, but the views still show where the last one started until Home.
   await page.keyboard.press('l');
@@ -649,7 +667,7 @@ test('Home after a loop keeps its passes through a strictness change', async ({ 
   await page.keyboard.press('Space');
   await expect.poll(() => hook(page, (h) => h.passes().length), { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
   await page.keyboard.press('Space');
-  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  await expect(page.locator('#play')).toHaveText('Play');
   const passes = (await hook(page, (h) => h.passes())).length;
   await expect(page.locator('#take-passes')).toBeVisible();
   // Loop off: the next take starts at bar 1, the loop started at bar 2.
@@ -678,4 +696,86 @@ test('W after Home: Wait turns the loop off, so the views go back to where the l
   await expect(page.locator('#loop')).not.toBeChecked();
   // No take yet: the next one, in wait mode, starts at bar 1.
   expect(await hook(page, (h) => h.restAt())).toBe(0);
+});
+
+type ShellHook = { collapsed(side: 'left' | 'right'): boolean };
+const shellHook = (page: Page) => page.evaluate(() => (window as unknown as { __practice: { shell(): ShellHook } }).__practice.shell().collapsed('right'));
+
+test('Practice sits in the shared shell: tool switcher, ] for the Take panel, status bar context and keys', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(URL);
+  // App bar: Miditools / Practice, the switcher a menu button that lists Practice as the current tool.
+  await expect(page.getByRole('link', { name: 'Miditools', exact: true })).toHaveAttribute('href', '/');
+  const switcher = page.getByRole('button', { name: 'Practice', exact: true });
+  await expect(switcher).toHaveAttribute('aria-haspopup', 'menu');
+  await switcher.click();
+  const menu = page.getByRole('menu', { name: 'Miditools tools' });
+  await expect(menu.locator('[aria-current="page"]')).toContainText('Practice');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+
+  // No song: the status bar names the input and offers the metronome key; the Take panel says what will show there.
+  const status = page.locator('#status');
+  await expect(status).toContainText('Input: Player (simulated)');
+  await expect(status).toContainText('K metronome');
+  await expect(status).not.toContainText('Space play');
+  // Groove mode plays against the grid without a file, so Space plays there.
+  await page.getByLabel('Mode').selectOption('timing');
+  await expect(status).toContainText('Space play');
+  await page.getByLabel('Mode').selectOption('notes');
+  await expect(status).not.toContainText('Space play');
+  const panel = page.getByRole('complementary', { name: 'Take' });
+  await expect(panel).toContainText('No take yet. Press Play: each take’s score, timing and worst bars show here.');
+
+  // ] hides the Take panel and shows it again; the panel keeps its id.
+  await page.locator('#main').click();
+  await page.keyboard.press(']');
+  await expect(page.locator('#take')).toHaveAttribute('data-collapsed', '');
+  expect(await shellHook(page)).toBe(true);
+  await page.keyboard.press(']');
+  await expect(page.locator('#take')).not.toHaveAttribute('data-collapsed');
+  expect(await shellHook(page)).toBe(false);
+
+  // A song open: its bars join the context, and the keys are the idle ones; scale-late has 2 bars.
+  await open(page, 'scale-late.mid');
+  await expect(status).toContainText('Input: Player (simulated) · 2 bars');
+  await expect(status).toContainText('Space play');
+  await expect(status).toContainText('L loop');
+  await expect(status).toContainText('W wait');
+  // Keys typed in the open tool menu stay there: L turns no loop on, Space on its current item starts no take.
+  // L first: once a take runs, Practice ignores L, so after Space it could not show anything.
+  await switcher.click();
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('l');
+  await page.keyboard.press('Space');
+  expect(await page.evaluate(() => (window as unknown as { __practice: { started(): number } }).__practice.started())).toBe(0);
+  await expect(page.locator('#play')).toHaveText('Play');
+  await expect(page.locator('#loop')).not.toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  // While a take runs the hints are its own: read in the same task that starts it, so it surely still runs.
+  const running = await page.evaluate(() => {
+    const hook = (window as unknown as { __practice: { running(): boolean } }).__practice;
+    const space = () => document.getElementById('main')!.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }));
+    space();
+    const r = { running: hook.running(), status: document.getElementById('status')!.textContent };
+    space();
+    return r;
+  });
+  expect(running.running).toBe(true);
+  expect(running.status).toContain('Space stop');
+  expect(running.status).toContain('Enter restart');
+  expect(running.status).not.toContain('Space play');
+  await expect(page.locator('#play')).toHaveText('Play');
+  await useTake(page, 'scale-late.take.mid');
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  // The whole take, not the one stopped early above.
+  await expect(panel.locator('#take-score')).toHaveText('70');
+  await expect(panel.locator('#take-head')).toHaveCount(0);
+  await expect(panel).not.toContainText('No take yet');
+  if (SHOTS) {
+    mkdirSync(SHOTS, { recursive: true });
+    await page.screenshot({ path: `${SHOTS}/practice-shell.png` });
+  }
 });

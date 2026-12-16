@@ -211,12 +211,12 @@ export class Dashboard {
     const viewButtons = new Map<string, HTMLButtonElement[]>();
     const switches = mod.views.map((g) => {
       const btns = g.options.map(([value, label]) => {
-        const b = h('button', { class: 'seg', 'aria-pressed': String(p.views[g.id] === value), 'data-value': value }, label);
+        const b = h('button', { type: 'button', 'aria-pressed': String(p.views[g.id] === value), 'data-value': value }, label);
         b.addEventListener('click', () => this.setView(mod.id, g.id, value));
         return b;
       });
       viewButtons.set(g.id, btns);
-      return h('div', { class: 'segs', role: 'group', 'aria-label': `${mod.title}: ${g.label}` }, ...btns);
+      return h('div', { class: 'seg', role: 'group', 'aria-label': `${mod.title}: ${g.label}` }, ...btns);
     });
     const close = h('button', { class: 'card-close', 'aria-label': `Remove ${mod.title}`, title: 'Remove this card; it goes back to the card library' }, '×');
     close.addEventListener('click', () => this.remove(mod.id, close.matches(':focus-visible')));

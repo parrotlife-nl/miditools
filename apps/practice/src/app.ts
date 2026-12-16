@@ -35,7 +35,7 @@ import {
   type Tapper,
   type TimerClock,
 } from '@miditools/core';
-import { GrooveStrip, type GrooveStripOptions, exportReminderBanner, formatBytes, h, mountShelf, mountStorageView, noteName, putOnShelfButton, select, type ShelfView } from '@miditools/ui';
+import { GrooveStrip, type GrooveStripOptions, exportReminderBanner, formatBytes, h, mountAppShell, mountShelf, mountStorageView, noteName, putOnShelfButton, select, type AppShell, type ShelfView, type ShellKey, type ShellTestHook } from '@miditools/ui';
 import { TAP_CLICKS, TapTest, type TapResult } from './calibration/taptest';
 import { takeEvents } from './files';
 import { TEMPO_MAX_PCT, TEMPO_MIN_PCT, clampTempoPct, grooveSteps, nextTempoPct, type Key, type Subdivision, type TakeResult, type WaitResult } from './judge';
@@ -114,6 +114,8 @@ export interface PracticeTestHook {
   groove(): { steps: number; beats: number[]; stepLabels: string[] | null; rows: { id: string; label: string; offsetMs: (number | null)[]; hits: (number | null)[] | null }[]; hasZone(row: string, step: number): boolean } | null;
   /** Piece time (ms at 100 %) the views rest at while no take runs. */
   restAt(): number;
+  /** The shared shell's own test hook: panels collapsed, status message. */
+  shell(): ShellTestHook;
 }
 
 export class App {
@@ -206,20 +208,19 @@ export class App {
   private viewNotes: ViewNote[] = [];
   private palette: Palette | null = null;
   private frameId: number | null = null;
+  /** The frame: tool bar, notice slot, main area (strip, part bar, stage), the Take panel (right), status bar. */
+  private shell!: AppShell;
   private els!: {
-    app: HTMLElement;
-    top: HTMLElement;
-    notice: HTMLElement;
     strip: HTMLElement;
     bars: HTMLElement;
     head: HTMLElement;
     part: HTMLElement;
-    main: HTMLElement;
+    /** The view area: falling notes or notation, with the state card and the panels over them. */
+    stage: HTMLElement;
     canvas: HTMLCanvasElement;
     state: HTMLElement;
     why: HTMLElement;
     panel: HTMLElement;
-    take: HTMLElement;
     file: HTMLInputElement;
     importFile: HTMLInputElement;
   };
@@ -287,6 +288,7 @@ export class App {
         this.hub.remove(this.player);
       },
       restAt: () => this.restAt,
+      shell: () => this.shell.test,
     };
   }
 
@@ -304,20 +306,17 @@ export class App {
       importFile.value = '';
     });
     const canvas = h('canvas', { id: 'falling', 'aria-label': 'Falling notes', role: 'img' });
+    this.shell = mountAppShell(root, { tool: 'practice', main: { name: 'Practice' }, toolbar: true, right: { title: 'Take', id: 'take', wide: true } });
     this.els = {
-      app: h('div', { id: 'app' }),
-      top: h('header', { class: 'top' }),
-      notice: h('div', { id: 'notice', role: 'status' }),
       strip: h('div', { id: 'overview', tabindex: 0, role: 'group', 'aria-keyshortcuts': 'ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home End Escape' }),
       bars: h('div', { class: 'ov-bars' }),
       head: h('div', { class: 'ov-head', 'aria-hidden': 'true', hidden: true }),
       part: h('section', { id: 'partbar', 'aria-label': 'Part' }),
-      main: h('main', { id: 'main' }),
+      stage: h('div', { id: 'stage' }),
       canvas,
       state: h('div', { id: 'view-state' }),
       why: h('p', { id: 'notation-why', role: 'status', hidden: true }),
       panel: h('section', { id: 'panel', hidden: true }),
-      take: h('aside', { id: 'take', 'aria-label': 'Take', hidden: true }),
       file,
       importFile,
     };
@@ -325,11 +324,10 @@ export class App {
     this.notation.el.hidden = true;
     this.notation.onChange = () => this.render();
     this.notation.busy = () => this.transport.running;
-    e.main.append(canvas, this.notation.el, e.why, e.state, e.panel);
+    e.stage.append(canvas, this.notation.el, e.why, e.state, e.panel);
     e.strip.append(e.bars);
     this.stripEvents();
-    e.app.append(e.top, e.notice, e.strip, e.part, e.main, e.take, file, importFile);
-    root.append(e.app);
+    this.shell.main.append(e.strip, e.part, e.stage, file, importFile);
 
     this.hub.onStatusChange(() => this.render());
     this.hub.onStateChange((port) => {
@@ -340,10 +338,10 @@ export class App {
       this.render();
     });
     document.addEventListener('keydown', (ev) => this.onKey(ev));
-    e.app.addEventListener('dragover', (ev) => {
+    this.shell.root.addEventListener('dragover', (ev) => {
       if (ev.dataTransfer?.types.includes('Files')) ev.preventDefault();
     });
-    e.app.addEventListener('drop', (ev) => {
+    this.shell.root.addEventListener('drop', (ev) => {
       const f = ev.dataTransfer?.files[0];
       if (!f) return;
       ev.preventDefault();
@@ -352,7 +350,7 @@ export class App {
     new ResizeObserver(() => {
       this.notation.relayout();
       this.paint();
-    }).observe(e.main);
+    }).observe(e.stage);
 
     this.render();
     void this.hub.requestIfGranted();
@@ -437,6 +435,8 @@ export class App {
   }
 
   private setRole(id: string, role: Role) {
+    // Pressing the role a track already has keeps the judged take.
+    if (this.roles[id] === role) return;
     this.roles = { ...this.roles, [id]: role };
     this.last = null;
     this.partChanged();
@@ -517,7 +517,7 @@ export class App {
   }
 
   private width() {
-    this.columnsWidth = this.els?.main.clientWidth || 800;
+    this.columnsWidth = this.els?.stage.clientWidth || 800;
     return this.columnsWidth;
   }
 
@@ -827,10 +827,13 @@ export class App {
   }
 
   private onKey(e: KeyboardEvent) {
+    // The shell's own keys ([ and ], the tool menu) are done once it has prevented the default.
+    if (e.defaultPrevented) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target as HTMLElement | null;
     // Space and Enter keep their own meaning on controls (they press the focused button, tick the box), as in Timing.
-    if (t?.closest?.('input, select, textarea, button, summary, a, label, [contenteditable]')) return;
+    // The shell's tool menu keeps its keys too: its current item is a span, not a link.
+    if (t?.closest?.('input, select, textarea, button, summary, a, label, [contenteditable], [role="menu"]')) return;
     // The overview strip has its own Home (bar 1) and arrow keys.
     if (t instanceof Node && this.els.strip.contains(t) && (e.key === 'Home' || e.key === 'End' || e.key.startsWith('Arrow'))) return;
     if (e.code === 'Space') {
@@ -891,7 +894,7 @@ export class App {
     this.renderPanel();
     this.render();
     // The control that had the keyboard went with the panel: give it to the panel's own button, not the page.
-    if (v === 'play' && was !== 'play' && (panelFocus || document.activeElement === document.body)) document.getElementById(PANEL_BUTTONS[was])?.focus();
+    if (v === 'play' && was !== 'play' && (panelFocus || document.activeElement === document.body || document.activeElement === this.shell.main)) document.getElementById(PANEL_BUTTONS[was])?.focus();
   }
 
   /** Rebuilt only when its content changes (not on every render), so a running storage view or replay stays put. */
@@ -1158,7 +1161,7 @@ export class App {
   private replaySection(t: FullTake): HTMLElement {
     const n = (this.history?.takes.findIndex((x) => x.id === t.id) ?? -1) + 1;
     const r = judgeData(t.data, t.strictness, t.drums);
-    const close = h('button', { class: 'btn small-btn', type: 'button', id: 'replay-close', onclick: () => ((this.replay = null), this.renderPanel()) }, 'Close replay');
+    const close = h('button', { class: 'btn small', type: 'button', id: 'replay-close', onclick: () => ((this.replay = null), this.renderPanel()) }, 'Close replay');
     const head = h('div', { class: 'replay-head' }, h('h3', {}, `Replay: ${takeName(n, t)}`), close);
     const canvas = h('canvas', { id: 'replay-canvas', role: 'img', 'aria-label': 'Your notes (filled) over the expected ones (outlined), joined by their offsets; the table below lists every note.' });
     if (isWaitResult(r)) {
@@ -1258,7 +1261,7 @@ export class App {
   private takeExports(t: FullTake, name: string, cell: HTMLElement) {
     const base = `${this.stem()} ${name.replace(/ · /g, ' ')}`;
     const r = () => judgeData(t.data, t.strictness, t.drums);
-    const btn = (label: string, aria: string, run: () => void) => h('button', { class: 'btn small-btn', type: 'button', 'aria-label': `${aria} of ${name}`, onclick: run }, label);
+    const btn = (label: string, aria: string, run: () => void) => h('button', { class: 'btn small', type: 'button', 'aria-label': `${aria} of ${name}`, onclick: run }, label);
     cell.append(
       btn('MIDI', 'MIDI file', () => void this.save(`${base}.mid`, takeMidi(t, this.pieceName()), 'audio/midi')),
       btn('CSV', 'Results as CSV', () => void this.save(`${base}.csv`, takeCsv(r(), t), 'text/csv')),
@@ -1406,8 +1409,8 @@ export class App {
       this.notation.paint(frame, loop ? { start: loop.start, end: loop.end } : null, follow);
       return;
     }
-    const w = this.els.main.clientWidth;
-    const hgt = this.els.main.clientHeight;
+    const w = this.els.stage.clientWidth;
+    const hgt = this.els.stage.clientHeight;
     if (!w || !hgt) return;
     const dpr = window.devicePixelRatio || 1;
     if (c.width !== Math.round(w * dpr) || c.height !== Math.round(hgt * dpr)) {
@@ -1419,7 +1422,7 @@ export class App {
     if (this.columnsWidth !== w) this.layoutColumns();
     const ctx = c.getContext('2d');
     if (!ctx) return;
-    this.palette ??= readPalette(this.els.app);
+    this.palette ??= readPalette(this.shell.root);
     const look = this.lookAheadS * 1000;
     const now = this.transport.running ? this.transport.position(this.clock.now()) : this.restAt - look * 0.1;
     this.paintHead(now);
@@ -1440,8 +1443,29 @@ export class App {
     this.renderPart();
     this.renderState();
     this.renderTake();
+    this.renderStatus();
     if (focused && document.activeElement?.id !== focused) document.getElementById(focused)?.focus();
     this.paint();
+  }
+
+  /** Status bar: the input and the piece's size, and the keys that matter now (ui-conventions §2.6). */
+  private renderStatus() {
+    const input = this.hub.input(this.inputId);
+    this.shell.setContext([`Input: ${input?.name ?? 'none'}`, ...(this.song ? [[{ num: String(this.barCount()) }, ' bars'] as const] : [])]);
+    this.shell.setKeys(this.keyHints());
+  }
+
+  /** Each key here does that in onKey in this state. */
+  private keyHints(): ShellKey[] {
+    if (this.transport.running) return [['Space', 'stop'], ['Enter', 'restart']];
+    // As play() decides: nothing to play (no file and no grid, no notes on the track) or a tap test under way.
+    const play: ShellKey[] = this.canPlay() && !this.tapTest ? [['Space', 'play'], ['Enter', 'restart']] : [];
+    const loop: ShellKey[] = this.song ? [['L', 'loop']] : [];
+    // Wait mode is for Notes and timing only (setWait).
+    const wait: ShellKey[] = this.song && this.mode === 'notes' ? [['W', 'wait']] : [];
+    // At most four (ui-conventions §2.6): the metronome goes first when the others fill them.
+    const keys: ShellKey[] = [...play, ...loop, ...wait, ['K', 'metronome']];
+    return keys.slice(0, 4);
   }
 
   private inputs(): MidiInputPort[] {
@@ -1495,10 +1519,7 @@ export class App {
       { class: 'btn big primary', type: 'button', id: 'play', disabled: !running && !this.canPlay(), 'aria-keyshortcuts': 'Space', onclick: () => (running ? this.stop() : this.play()) },
       running ? 'Stop' : 'Play',
     );
-    this.els.top.replaceChildren(...nodes(
-      h('a', { class: 'brand', href: '/' }, 'Miditools'),
-      h('h1', { class: 'tool' }, 'Practice'),
-      h('span', { class: 'sep' }),
+    this.shell.toolbar!.replaceChildren(...nodes(
       play,
       h('span', { class: 'sep' }),
       field('Input', 'input', inputSel),
@@ -1757,8 +1778,7 @@ export class App {
     else if (status === 'idle') lines.push(notice('No MIDI device connected yet', 'Press Use MIDI devices to play from your own keyboard or pads. The simulated player works without one.'));
     else if (status === 'ready' && !hw.length)
       lines.push(notice('No MIDI devices found', 'Check the USB cable and that the device is switched on; the list updates by itself. The simulated player works without hardware.'));
-    this.els.notice.replaceChildren(...lines);
-    this.els.notice.hidden = !lines.length;
+    this.shell.notice.replaceChildren(...lines);
   }
 
   private renderStrip() {
@@ -1819,15 +1839,14 @@ export class App {
     const rows = song.rows.map((r) =>
       h(
         'div',
-        { class: 'prow', role: 'radiogroup', 'aria-label': r.name, 'data-row': r.id },
+        { class: 'prow', 'data-row': r.id },
         h('span', { class: 'pname' }, r.name),
         h('span', { class: 'dim small num' }, r.drums ? `drums · ${r.notes} notes` : `ch ${r.channel + 1} · ${r.notes} notes`),
-        ...ROLES.map((role) =>
-          h(
-            'label',
-            { class: 'seg' },
-            h('input', { type: 'radio', id: `role-${r.id}-${role}`, name: `role-${r.id}`, value: role, checked: this.roles[r.id] === role, disabled: running, onchange: () => this.setRole(r.id, role) }),
-            ROLE_LABELS[role],
+        h(
+          'div',
+          { class: 'seg', role: 'group', 'aria-label': r.name },
+          ...ROLES.map((role) =>
+            h('button', { type: 'button', id: `role-${r.id}-${role}`, 'aria-pressed': String(this.roles[r.id] === role), disabled: running, onclick: () => this.setRole(r.id, role) }, ROLE_LABELS[role]),
           ),
         ),
       ),
@@ -1853,14 +1872,14 @@ export class App {
       this.paint();
     });
     const out = h('span', { class: 'num small' }, `${this.lookAheadS} s`);
-    this.els.main.querySelector('.look')?.remove();
-    this.els.main.querySelector('.legend')?.remove();
+    this.els.stage.querySelector('.look')?.remove();
+    this.els.stage.querySelector('.legend')?.remove();
     const score = this.mainView === 'notation' && this.notation.ready;
     // In notation the fallback (or the engraving under way) is said in plain words over the falling notes (§16).
     const why = this.mainView !== 'notation' ? null : this.notation.waiting ? 'The score is written out when you stop; falling notes show until then.' : this.notation.loading ? 'Writing out the score…' : this.notation.fallback ? `Notation can’t show this part. ${this.notation.fallback} Falling notes show it instead.` : null;
     this.els.why.textContent = why ?? '';
     this.els.why.hidden = !why || !!msg;
-    this.els.main.append(
+    this.els.stage.append(
       ...(score ? [] : [h('div', { class: 'look' }, h('label', { for: 'look-ahead', class: 'small dim' }, 'Look-ahead'), look, out)]),
       h(
         'div',
@@ -1891,22 +1910,19 @@ export class App {
 
   private renderTakePanel() {
     const last = this.last;
-    const el = this.els.take;
+    const el = this.shell.right!;
     // A loop shows each pass as it ends; a plain take waits until it is over (§13: numbers come after the take).
     // A silent pass is not a take (§13): it is named, and the last pass played stays on screen.
     const silent = this.silentPass !== null && this.transport.setup?.loop ? h('p', { class: 'note', id: 'take-silent' }, `Nothing played in pass ${this.silentPass}.`) : null;
     if ((!last && !silent) || (this.transport.running && !this.transport.setup?.loop)) {
       this.dropGroove();
-      el.hidden = true;
-      el.replaceChildren();
-      this.els.app.classList.remove('with-take');
+      // While a plain take runs its numbers wait for its end (§13); "Press Play" would be wrong then.
+      el.replaceChildren(...(this.transport.running ? [] : [h('p', { class: 'dim', id: 'take-none' }, 'No take yet. Press Play: each take’s score, timing and worst bars show here.')]));
       return;
     }
-    el.hidden = false;
-    this.els.app.classList.add('with-take');
     if (!last) {
       this.dropGroove();
-      el.replaceChildren(h('h2', {}, 'Loop'), silent!);
+      el.replaceChildren(h('h3', { id: 'take-head' }, 'Loop'), silent!);
       return;
     }
     if (last.kind === 'wait') {
@@ -1932,7 +1948,7 @@ export class App {
         ? h(
             'button',
             {
-              class: 'btn small-btn',
+              class: 'btn small',
               type: 'button',
               disabled: running,
               'aria-label': `Loop ${rangeText({ from: r.from - 1, to: r.to - 1 })}`,
@@ -1946,7 +1962,8 @@ export class App {
           )
         : null;
     el.replaceChildren(...nodes(
-      h('h2', {}, last.pass !== null ? `Pass ${last.pass}` : last.partial ? 'Take (stopped early)' : 'Take'),
+      // The panel's title says Take already; only a pass or an early stop needs saying.
+      last.pass !== null || last.partial ? h('h3', { id: 'take-head' }, last.pass !== null ? `Pass ${last.pass}` : 'Take (stopped early)') : null,
       silent,
       h('div', { class: 'score' }, h('span', { class: 'readout num', id: 'take-score' }, rep.score), h('span', { class: 'dim' }, 'Score')),
       h('p', { class: 'small dim', id: 'take-score-why' }, EXPLAIN.score),
@@ -2053,8 +2070,8 @@ export class App {
   /** A wait-mode take: notes only, no timing verdict (§8). */
   private renderWaitTake(r: WaitResult, partial: boolean, tempoPct: number) {
     const pct = (x: number | null) => (x === null ? '–' : `${Math.round(x)}`);
-    this.els.take.replaceChildren(
-      h('h2', {}, partial ? 'Take in wait mode (stopped early)' : 'Take in wait mode'),
+    this.shell.right!.replaceChildren(
+      h('h3', { id: 'take-head' }, partial ? 'Take in wait mode (stopped early)' : 'Take in wait mode'),
       h('div', { class: 'score' }, h('span', { class: 'readout num', id: 'take-score' }, pct(r.score)), h('span', { class: 'dim' }, 'Score')),
       h('p', { class: 'small dim', id: 'take-score-why' }, 'Expected notes played, over all expected and wrong notes, out of 100.'),
       h('p', { class: 'small', id: 'take-wait' }, 'Wait mode scores notes only: playback waited for you, so timing is not judged.'),

@@ -429,7 +429,7 @@ export class App {
     const table = h(
       'table',
       { class: 'grid devices', 'aria-label': 'Devices' },
-      h('thead', {}, h('tr', {}, h('th', {}, 'Device'), h('th', {}, 'Recognised as'), h('th', {}, 'Can back up'), h('th', {}, 'Last backup'), h('th', {}, h('span', { class: 'sr' }, 'Open')))),
+      h('thead', {}, h('tr', {}, h('th', {}, 'Device'), h('th', {}, 'Recognised as'), h('th', {}, 'Can back up'), h('th', {}, 'Last backup'), h('th', {}, h('span', { class: 'sr-only' }, 'Open')))),
       h(
         'tbody',
         {},

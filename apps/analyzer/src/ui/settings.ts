@@ -47,7 +47,6 @@ export class Settings {
   setOpen(open: boolean) {
     this.el.hidden = !open;
     this.button.setAttribute('aria-expanded', String(open));
-    this.button.classList.toggle('on', open);
     if (!open) return;
     // Mounted on first open so a page that never opens Settings never reads storage usage.
     if (this.view) void this.view.refresh();

@@ -1,47 +1,32 @@
 /* Practice: dark studio variant (DESIGN.md). Colours, spacing and radii only from the tokens. */
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--frame-0); color: var(--text); font: 400 var(--fs-body)/1.4 var(--font-ui); }
-button, input, select { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 .dim { color: var(--text-dim); }
 .small { font-size: var(--fs-label); }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 h2 { font-size: var(--fs-title); font-weight: 600; margin: 0 0 var(--s2); }
 h3 { font-size: var(--fs-label); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); margin: var(--s5) 0 var(--s2); }
 p { margin: 0 0 var(--s2); }
+/* Not .btn or a segment: the shared base CSS sets their type, weight included, and an unlayered rule here would undo it.
+   No specificity, so any class rule (a dimmed disabled title, a label-size shelf button) still wins. */
+:where(input, select, button:not(.btn, .seg > button)) { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
 
-#app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto minmax(0, 1fr); height: 100vh; }
-#app.with-take { grid-template-columns: minmax(0, 1fr) 320px; }
-#app > :not(#main):not(#take) { grid-column: 1 / -1; }
-/* The last row takes the free height whichever bars above it are hidden; auto-placement would put a hidden bar's row
-   in the main area's place and leave main at its minimum height. */
-#main, #take { grid-row: 5; }
+/* The shell's main area: the strip and the part bar on top, the stage taking the rest of the height. */
+#main { display: flex; flex-direction: column; }
+#main > #overview, #main > #partbar { flex: none; }
 
-/* top bar */
-.top { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); background: var(--frame-1); border-bottom: 1px solid var(--line); min-height: 52px; flex-wrap: wrap; }
-.brand { color: var(--text-dim); text-decoration: none; font-size: var(--fs-label); }
-.brand:hover { color: var(--text); }
-.tool { font-size: var(--fs-title); font-weight: 600; margin: 0; }
-.sep { width: 1px; align-self: stretch; background: var(--line); }
-.spacer { flex: 1; }
+/* tool bar */
 .field { display: flex; align-items: center; gap: var(--s2); }
 .field label { font-size: var(--fs-label); color: var(--text-dim); }
 .check { display: flex; align-items: center; gap: var(--s1); font-size: var(--fs-label); color: var(--text-dim); }
-.btn { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: var(--s1) var(--s3); cursor: pointer; min-height: 28px; white-space: nowrap; }
-.btn:hover:not(:disabled) { border-color: var(--text-dim); }
-.btn:disabled { opacity: 0.4; cursor: default; }
-.btn.primary { border-color: var(--text); }
-.btn.big { min-height: 32px; padding: var(--s1) var(--s5); font-weight: 600; min-width: 80px; }
+.btn.big { height: 32px; padding: 0 var(--s5); min-width: 80px; }
 select { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; max-width: 180px; }
 select:disabled, input:disabled { opacity: 0.5; }
 input[type='checkbox'], input[type='radio'] { accent-color: var(--text-dim); margin: 0; }
-.badge { font-size: var(--fs-label); padding: 2px var(--s2); border: 1px solid var(--line); border-radius: var(--r); white-space: nowrap; }
-.badge.warn { border-color: var(--accent); }
 
 /* designed states */
-#notice { display: grid; gap: var(--s1); padding: var(--s2) var(--s3); background: var(--frame-1); border-bottom: 1px solid var(--line); }
+/* Practice can have several notes at once (a problem and the MIDI state): the slot grows to show each in full. */
+#notice:not(:empty) { display: grid; gap: var(--s1); height: auto; padding: var(--s2) var(--s3); }
 .note { border-left: 2px solid var(--line); padding-left: var(--s2); }
 .note.warn { border-left-color: var(--accent); }
 
@@ -59,13 +44,10 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--text-dim); mar
 .ptitle { font-weight: 600; }
 .prow { display: flex; align-items: center; gap: var(--s2); }
 .pname { font-weight: 600; }
-.seg { display: inline-flex; align-items: center; gap: var(--s1); font-size: var(--fs-label); padding: 2px var(--s2); border: 1px solid var(--line); border-radius: var(--r); cursor: pointer; }
-.seg:has(input:checked) { border-color: var(--text); background: var(--frame-2); }
-.seg:has(input:focus-visible) { outline: 2px solid var(--focus); }
-.seg input { position: absolute; opacity: 0; width: 0; height: 0; }
 
-/* main view */
-#main { position: relative; overflow: hidden; min-height: 200px; }
+/* the stage: falling notes or notation */
+/* Several notices and a wrapped tool bar never squeeze it away: the main area scrolls instead. */
+#stage { position: relative; overflow: hidden; flex: 1; min-height: 200px; }
 #falling { display: block; position: absolute; inset: 0; }
 #view-state { position: absolute; left: 50%; top: 35%; transform: translate(-50%, -50%); max-width: 460px; padding: var(--s4) var(--s5); background: var(--frame-1); border: 1px solid var(--line); }
 .look { position: absolute; right: var(--s3); top: var(--s2); display: flex; align-items: center; gap: var(--s2); background: var(--frame-1); padding: var(--s1) var(--s2); border: 1px solid var(--line); border-radius: var(--r); }
@@ -124,7 +106,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--text-dim); mar
 .lg-nt-tick { border-right: 2px solid var(--nt-close); border-top: 2px solid var(--nt-close); width: 6px; height: 8px; }
 
 /* take panel */
-#take { background: var(--frame-1); border-left: 1px solid var(--line); overflow-y: auto; padding: var(--s4); }
+#take-body { padding: var(--s4); }
+/* The take's own heading (Pass 3, Take in wait mode): a title, not a label. */
+#take-head { font-size: var(--fs-title); font-weight: 600; text-transform: none; letter-spacing: normal; color: var(--text); margin: 0 0 var(--s2); }
 .score { display: flex; align-items: baseline; gap: var(--s3); }
 .readout { font-size: var(--fs-readout); font-weight: 600; line-height: 1.1; }
 .kv { display: grid; grid-template-columns: 80px 1fr; gap: var(--s2) var(--s3); margin: var(--s3) 0; }
@@ -143,7 +127,8 @@ table.data thead th { color: var(--text-dim); font-weight: 400; }
 #tempo { width: 64px; background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; }
 
 /* the strip: focusable, a range chosen by dragging or the keys, a playhead during a take */
-#overview:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+/* The strip clips an outer ring. */
+#overview:focus-visible { outline-offset: -2px; }
 .ov-bars { position: relative; display: flex; gap: 1px; flex: 1; cursor: col-resize; touch-action: none; }
 .ov-bar[data-loop]::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 3px; }
 /* chosen but not looping: a dashed line over the bars; looping: a solid bar with closed ends, so the two differ in shape */
@@ -160,7 +145,6 @@ table.data thead th { color: var(--text-dim); font-weight: 400; }
 .lg-pending { background: color-mix(in srgb, var(--frame-1), var(--data) 35%); border-bottom: 3px solid var(--data); }
 
 .worst li { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
-.btn.small-btn { min-height: 24px; padding: 0 var(--s2); font-size: var(--fs-label); }
 #take-passes { margin-top: var(--s3); }
 
 /* Panels in the main area, in place of the falling notes: calibration, progress, the shelf. */
@@ -168,7 +152,6 @@ table.data thead th { color: var(--text-dim); font-weight: 400; }
 #panel[hidden] { display: none; }
 #panel > * { max-width: 880px; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: var(--s3) 0; }
-.small-btn { min-height: 24px; padding: 0 var(--s2); font-size: var(--fs-label); }
 .line { font-size: var(--fs-title); margin: var(--s2) 0 var(--s3); }
 .pc-wrap { background: var(--frame-1); border: 1px solid var(--line); padding: var(--s2); }
 #progress-chart { display: block; width: 100%; height: auto; }
@@ -191,10 +174,8 @@ table.data thead th { color: var(--text-dim); font-weight: 400; }
 .replay-scroll { overflow-x: auto; border: 1px solid var(--line); }
 #replay-canvas { display: block; }
 .replay-table { max-height: 240px; overflow-y: auto; }
-.btn[aria-pressed='true'] { border-color: var(--text); background: var(--frame-0); }
 
 /* The Packs panel: each exercise's title opens it. */
 .pack-open { background: none; border: 0; padding: 0; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
 .pack-open:hover { text-decoration: underline; }
-.pack-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .pack-open:disabled { color: var(--text-dim); cursor: default; text-decoration: none; }

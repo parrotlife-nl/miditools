@@ -56,8 +56,8 @@ test('open a pack, filter, pick an exercise and play the demo take to a score', 
   await expect(page.locator('#panel')).toBeHidden();
   await expect(page.locator('.ptitle')).toHaveText('House bass: off-beat 8ths');
   // The bass plays, the drums back it; Notes and timing at the start tempo (the file is written at it: 100 %).
-  await expect(page.getByRole('radiogroup', { name: 'Bass' }).getByLabel('Play')).toBeChecked();
-  await expect(page.getByRole('radiogroup', { name: 'Drums' }).getByLabel('Backing')).toBeChecked();
+  await expect(page.getByRole('group', { name: 'Bass' }).getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('group', { name: 'Drums' }).getByRole('button', { name: 'Backing', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByLabel('Mode')).toHaveValue('notes');
   await expect(page.locator('#tempo')).toHaveValue('100');
   await expect(page.locator('#partbar')).toContainText('100 BPM');
@@ -136,20 +136,20 @@ test('a file at another tempo than the start tempo opens at the % that plays the
 test('a part chosen for an exercise wins when it is opened again', async ({ page }) => {
   await page.goto(URL);
   await choose(page, 'Keys', 'House bass: off-beat 8ths');
-  const drums = page.getByRole('radiogroup', { name: 'Drums' });
-  await expect(drums.getByLabel('Backing')).toBeChecked();
-  // The role radios are chosen as a person does: focus one, arrow to the next (Play, Backing, Mute).
-  await drums.getByLabel('Backing').focus();
-  await page.keyboard.press('ArrowLeft');
-  await expect(drums.getByLabel('Play')).toBeChecked();
+  const drums = page.getByRole('group', { name: 'Drums' });
+  await expect(drums.getByRole('button', { name: 'Backing', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  // The role is chosen as a person does with the keyboard: focus its button, press Space.
+  await drums.getByRole('button', { name: 'Play', exact: true }).focus();
+  await page.keyboard.press('Space');
+  await expect(drums.getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
   // Another exercise in between, then the house bassline again.
   await choose(page, 'Keys', 'Disco bass: octaves');
   await expect(page.locator('.ptitle')).toHaveText('Disco bass: octaves');
-  await expect(page.getByRole('radiogroup', { name: 'Drums' }).getByLabel('Backing')).toBeChecked();
+  await expect(page.getByRole('group', { name: 'Drums' }).getByRole('button', { name: 'Backing', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await choose(page, 'Keys', 'House bass: off-beat 8ths');
   await expect(page.locator('.ptitle')).toHaveText('House bass: off-beat 8ths');
-  await expect(page.getByRole('radiogroup', { name: 'Drums' }).getByLabel('Play')).toBeChecked();
-  await expect(page.getByRole('radiogroup', { name: 'Bass' }).getByLabel('Play')).toBeChecked();
+  await expect(page.getByRole('group', { name: 'Drums' }).getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('group', { name: 'Bass' }).getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('a file opened while an exercise still loads stays open, with its own mode and tempo', async ({ page }) => {

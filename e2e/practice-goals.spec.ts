@@ -72,13 +72,12 @@ async function openSong(page: Page, name: string) {
   await expect(page.locator('.ptitle')).toHaveText(`${name}.mid`);
 }
 
-const row = (page: Page, name: string) => page.getByRole('radiogroup', { name, exact: true });
+const row = (page: Page, name: string) => page.getByRole('group', { name, exact: true });
 const ROLE = { play: 'Play', backing: 'Backing', mute: 'Mute' } as const;
 
 async function setRoles(page: Page, roles: Case['settings']['roles']) {
-  // The radios are drawn as segments; the label is what is clicked.
   for (const [name, role] of Object.entries(roles)) await row(page, name).getByText(ROLE[role], { exact: true }).click();
-  for (const [name, role] of Object.entries(roles)) await expect(row(page, name).getByLabel(ROLE[role])).toBeChecked();
+  for (const [name, role] of Object.entries(roles)) await expect(row(page, name).getByRole('button', { name: ROLE[role], exact: true })).toHaveAttribute('aria-pressed', 'true');
 }
 
 async function useTake(page: Page, name: string) {
@@ -97,7 +96,7 @@ async function playTake(page: Page) {
   await page.locator('#main').click();
   await page.keyboard.press('Space');
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible({ timeout: TAKE_TIMEOUT });
+  await expect(page.locator('#play')).toHaveText('Play', { timeout: TAKE_TIMEOUT });
   const panel = page.getByRole('complementary', { name: 'Take' });
   await expect(panel.locator('#take-score')).toBeVisible();
   return panel;
@@ -145,9 +144,9 @@ test('goal 1: open a song, pick the bassline, play it at 70 % and see which bars
   await openSong(page, 'goal1-bass');
   // Four parts; the first that isn't drums (Keys) plays by default, the rest back it.
   await expect(page.locator('#partbar .prow')).toHaveCount(4);
-  await expect(row(page, 'Keys').getByLabel('Play')).toBeChecked();
-  await expect(row(page, 'Bass')).toContainText('ch 2 · 868 notes');
-  await expect(row(page, 'Drums')).toContainText('drums · 1344 notes');
+  await expect(row(page, 'Keys').getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#partbar .prow').filter({ has: row(page, 'Bass') })).toContainText('ch 2 · 868 notes');
+  await expect(page.locator('#partbar .prow').filter({ has: row(page, 'Drums') })).toContainText('drums · 1344 notes');
   await expect(page.locator('#partbar')).toContainText('120 BPM');
   await expect(page.locator('.ov-bar')).toHaveCount(want.bars as number);
 
@@ -325,8 +324,8 @@ test('goal 3: loop the worst four bars with the speed trainer until they are rig
   await expect(panel.locator('#take-silent')).toHaveText(/^Nothing played in pass (1\d|[2-9]\d|\d{3,})\.$/);
   await page.locator('#main').click();
   await page.keyboard.press('Space');
-  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
-  await expect(panel.locator('h2')).toHaveText(`Pass ${tempos.length}`);
+  await expect(page.locator('#play')).toHaveText('Play');
+  await expect(panel.locator('#take-head')).toHaveText(`Pass ${tempos.length}`);
   await expect(panel.locator('#take-tempo')).toHaveText('100%');
   await expect(panel.locator('#take-score')).toHaveText('100');
   expect(errors).toEqual([]);
@@ -373,7 +372,7 @@ test('goal 4: calibrate once through browser audio, come back later, and see pro
   await expect(page.locator('#calibration')).toHaveText(`calibrated: ${lat} ms`);
   expect(await hook(page, (h) => h.latency())).toBe(lat);
   await openSong(page, 'goal4-visit1');
-  for (const [name, role] of Object.entries(two.settings.roles)) await expect(row(page, name).getByLabel(ROLE[role])).toBeChecked();
+  for (const [name, role] of Object.entries(two.settings.roles)) await expect(row(page, name).getByRole('button', { name: ROLE[role], exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
   await setTempo(page, two.settings.tempo_pct);
   await useTake(page, 'goal4-visit2.take.mid');

@@ -44,7 +44,7 @@ function cannotOpen(r: Exclude<Loaded, { backup: Backup }>, what = 'This backup'
 export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) => void): Promise<HTMLElement> {
   const { entries, otherVersion, damaged, oldCards } = await listBackups();
   const notice = h('div', { role: 'alert', class: 'notice' });
-  const file = h('input', { type: 'file', accept: '.mtlib', id: 'import', class: 'sr' });
+  const file = h('input', { type: 'file', accept: '.mtlib', id: 'import', class: 'sr-only' });
   file.addEventListener('change', async () => {
     const f = file.files?.[0];
     file.value = '';
@@ -94,7 +94,7 @@ function oldCardsLine(ids: readonly string[], notice: HTMLElement, rerender: (fo
   const actions = h('span', {});
   const normal = () => actions.replaceChildren(h('button', { class: 'btn', type: 'button', onclick: confirm }, n === 1 ? 'Delete it…' : 'Delete them…'));
   function confirm() {
-    const keep = h('button', { class: 'btn', type: 'button', onclick: () => (normal(), void 0) }, n === 1 ? 'Keep it' : 'Keep them');
+    const keep = h('button', { class: 'btn', type: 'button', onclick: () => (normal(), void 0) }, 'Keep');
     actions.replaceChildren(
       h('span', { class: 'confirm', role: 'group', 'aria-label': 'Delete the old card backups?' }, `Delete ${n === 1 ? 'this backup' : `these ${n} backups`}? It can’t be undone.`),
       h(
@@ -167,7 +167,7 @@ function deviceGroup(ctx: Ctx, list: LibraryEntry[], notice: HTMLElement, rerend
       );
     // Deleting is never one click: later restores make a safety backup first, and that one must go only on purpose.
     function confirm() {
-      const keep = h('button', { class: 'btn', type: 'button', onclick: () => (normal(), void 0) }, 'Keep it');
+      const keep = h('button', { class: 'btn', type: 'button', onclick: () => (normal(), void 0) }, 'Keep');
       actions.replaceChildren(
         h('span', { class: 'confirm', role: 'group', 'aria-label': `Delete backup of ${label}?` }, `Delete this backup? It can’t be undone.`),
         h(
@@ -197,7 +197,7 @@ function deviceGroup(ctx: Ctx, list: LibraryEntry[], notice: HTMLElement, rerend
     h(
       'table',
       { class: 'grid', 'aria-label': `Backups of ${name}` },
-      h('thead', {}, h('tr', {}, h('th', {}, 'Compare'), h('th', {}, 'Made'), h('th', {}, 'Holds'), h('th', {}, 'Note'), h('th', {}, 'Tags'), h('th', {}, h('span', { class: 'sr' }, 'Actions')))),
+      h('thead', {}, h('tr', {}, h('th', {}, 'Compare'), h('th', {}, 'Made'), h('th', {}, 'Holds'), h('th', {}, 'Note'), h('th', {}, 'Tags'), h('th', {}, h('span', { class: 'sr-only' }, 'Actions')))),
       h('tbody', {}, rows),
     ),
     h('div', { class: 'actions' }, compare),
