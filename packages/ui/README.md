@@ -163,7 +163,7 @@ chip.dispose();                      // removes the chip and its hub and documen
   (`idle`, `asking`, `refused`, `refused-firefox`, `unsupported`, `no-devices`, `ready`), `heading()`, `lines()`,
   `button()`, `isOpen()`, `open()`, `close()`, `options(direction)` (`{ group, label, picked }`), `pick(name |
   null, direction?)` by full port name, as the user would, and `useMidi()` (presses the permission button).
-- `FakeMidiHub` drives the permission answer by hand: `request()` stays `requesting` until `grant()` or
+- `FakeMidiHub` is for tests only; a tool never ships it. It drives the permission answer by hand: `request()` stays `requesting` until `grant()` or
   `refuse(error)`; `device(name, direction)` adds a hardware port (listed once granted), `add`/`remove` a simulated
   one, `unplug`/`plugIn` a port; `requests` counts real requests, `silentRequests` the `requestIfGranted()` calls,
   `grantedBefore = true` makes `requestIfGranted()` grant at once, `listeners` the hub's listeners. Use
