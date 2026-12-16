@@ -3,7 +3,7 @@
  * The centre area shows the current file, a recipe being edited, or the Batch view (see recipes.ts).
  */
 import { download, readMidiFile, Scheduler, writeMidiFile, type ShelfDevice, type ShelfPut } from '@miditools/core';
-import { EditableRoll, barRange, bbt, h, mountAppShell, mountShelf, mountStorageView, noticeBar, putOnShelfButton, rollBars, showNotice, stateCard, type AppShell, type Notice, type RollBar, type RollEdit, type RollMerge, type RollNote, type ShellKey, type StateCard } from '@miditools/ui';
+import { EditableRoll, ICON, barRange, bbt, h, midiChip, registerKeys, type MidiChip, type KeyDef, type Keys, mountAppShell, mountShelf, mountStorageView, noticeBar, putOnShelfButton, rollBars, showNotice, stateCard, type AppShell, type Notice, type RollBar, type RollEdit, type RollMerge, type RollNote, type StateCard } from '@miditools/ui';
 import { isEditStep, type Edit, type EditStep } from '../edit';
 import { History } from '../history';
 import { findProblems } from '../inspect/problems';
@@ -58,6 +58,11 @@ const GROUPS: [OpGroup, string][] = [
 ];
 /** Above these the page says the file is large and the roll may be cut short. */
 const LARGE_NOTES = 20_000;
+
+/** The position readout: bar and beat only (ui-conventions §3.4); the ticks inside the beat would only flicker. */
+function barBeat(bars: RollBar[], tick: number): string {
+  return bbt(bars, Math.round(tick)).split(':').slice(0, 2).join(':');
+}
 const LARGE_BYTES = 2_000_000;
 
 /** A note as it should be selected after an edit: where it ends up. */
@@ -111,7 +116,9 @@ export class App {
   shell!: AppShell;
   el = {
     input: h('input', { type: 'file', accept: '.mid,.midi,audio/midi', multiple: true, hidden: true, 'aria-label': 'Open MIDI files' }) as HTMLInputElement,
-    transport: h('div', { class: 'transport', role: 'toolbar', 'aria-label': 'Playback' }),
+    // Tool bar groups 1, 2 and the player's output in 4 (ui-conventions §2.3, §3.4); made once, filled by renderTransport.
+    transport: h('div', { class: 'transport', role: 'group', 'aria-label': 'Transport' }),
+    position: h('div', { class: 'position', role: 'group', 'aria-label': 'Position and playback' }),
     preview: h('p', { class: 'preview', role: 'status', 'aria-live': 'polite', 'aria-label': 'Preview' }),
     // Mounted once and moved into the Files panel on every render, so they keep their state and listeners.
     shelf: h('div', { 'aria-label': 'Shared shelf' }),
@@ -133,9 +140,28 @@ export class App {
       tool: 'toolbox',
       main: { name: 'Editor' },
       toolbar: true,
+      midi: true,
       left: { title: 'Files', id: 'files' },
       right: { title: 'Operations', id: 'side' },
+      help: () => this.keys.toggleOverlay(),
     });
+    // ui-conventions §3.2: where playback goes is picked in the MIDI chip; Toolbox listens to no input.
+    this.chip = midiChip(this.shell.midi!, this.output.hub, {
+      inputs: 'none',
+      output: true,
+      worksWithoutMidi: 'Files open, change and play with the built-in sound here.',
+      onChange: (sel) => {
+        // The chip reports every change of its state (a grant, a device plugged in); only another output restarts
+        // the player and the received count.
+        if ((sel.output?.id ?? '') === this.output.portId) return;
+        this.output.portId = sel.output?.id ?? '';
+        this.output.received = 0;
+        const shown = this.view?.shown;
+        if (shown) this.player.output = this.output.out(shown.file);
+        this.renderTransport();
+      },
+    });
+    this.keys = registerKeys({ tool: 'toolbox', shell: this.shell, transport: this.tb.group, start: () => this.showStart(), keys: this.keyDefs() });
     // Outside the regions, which are re-rendered with replaceChildren.
     root.append(input);
     this.shell.setFacts(['Works without Web MIDI']);
@@ -157,7 +183,10 @@ export class App {
       app.classList.remove('dragging');
       void this.openFiles([...(e.dataTransfer?.files ?? [])]);
     });
-    document.addEventListener('keydown', (e) => this.onKey(e));
+    // A drag in the roll holds a mouse button; Esc then only cancels the drag (onKey).
+    this.roll.el.addEventListener('pointerdown', () => (this.rollPointerDown = true));
+    document.addEventListener('pointerup', () => (this.rollPointerDown = false));
+    document.addEventListener('pointercancel', () => (this.rollPointerDown = false));
     devices.onChange = () => this.render();
     void devices.init();
     mountShelf(this.el.shelf, { onOpen: (entry, data) => this.openData(entry.name.replace(/\.midi?$/i, ''), data, { device: entry.device, slot: entry.slot }, true, entry.name) });
@@ -203,6 +232,7 @@ export class App {
   }
 
   select(o: Opened, render = true) {
+    this.startShown = false;
     this.cur = o;
     this.outIndex = 0;
     this.centre = 'file';
@@ -376,8 +406,7 @@ export class App {
     this.roll.playing = this.player.playing;
     if (this.player.playing) this.roll.follow();
     this.roll.draw();
-    const pos = this.el.transport.querySelector('.pos');
-    if (pos && this.view) pos.textContent = bbt(this.view.bars, Math.round(tick));
+    if (this.view) this.tb.pos.textContent = barBeat(this.view.bars, tick);
   }
 
   undo() {
@@ -433,33 +462,66 @@ export class App {
     this.shell.say(text, err);
   }
 
-  private onKey(e: KeyboardEvent) {
-    const t = e.target as HTMLElement;
-    // Text fields keep their own undo.
-    if (t.matches('input[type=text], input[type=number], input[type=search], textarea')) return;
-    const mod = e.ctrlKey || e.metaKey;
-    const k = e.key.toLowerCase();
-    const inField = t.matches('select, input');
-    if (e.defaultPrevented) return; // the roll used the key
+  /**
+   * Every key of Toolbox, in the overlay's order (ui-conventions §5.1, §5.2). registerKeys owns when a key runs: not
+   * while typing in a field, and Space on a button other than the transport's presses it. The transport keys act only
+   * where their hints show: the file view, on a result with notes.
+   */
+  private keyDefs(): KeyDef[] {
+    const play = () => this.centre === 'file' && this.playable;
+    // The roll runs these itself while it has focus (and marks the key as used); they are listed for the overlay.
+    const roll = (id: string, key: string[], label: string): KeyDef => ({ id, key, label, when: () => false, run: () => {} });
+    return [
+      { id: 'play', shared: 'play', when: play, run: () => this.togglePlay(), hint: () => (this.player.playing ? 'stop' : 'play') },
+      // Esc while the mouse is down in the roll cancelled its drag (the roll doesn't mark that key as used); it stops nothing.
+      { id: 'escape', shared: 'escape', when: () => play() && this.player.playing && !this.rollPointerDown, run: () => this.togglePlay() },
+      { id: 'loop', shared: 'loop', when: play, run: () => this.toggleLoop(), hint: 'loop' },
+      { id: 'home', shared: 'home', when: play, run: () => this.toStart(), hint: 'start' },
+      { id: 'undo', shared: 'undo', when: () => !!this.cur?.history.canUndo, run: () => this.undo() },
+      { id: 'redo', shared: 'redo', when: () => !!this.cur?.history.canRedo, run: () => this.redo() },
+      { id: 'open', shared: 'open', run: () => (this.centre === 'batch' ? this.recipes.pickBatchFiles() : this.el.input.click()) },
+      { id: 'arrows', shared: 'arrows', label: 'Move the selected notes (Shift+↑/↓: an octave)', when: () => false, run: () => {} },
+      { id: 'delete', shared: 'delete', label: 'Delete the selected notes', when: () => false, run: () => {} },
+      { id: 'ab', key: 'B', label: 'Hear the original or the edited file (A/B)', when: play, run: () => this.toggleAB(), hint: 'A/B' },
+      { id: 'filter', key: '/', label: 'Find an operation', when: () => this.centre === 'file', run: () => this.focusOpFilter(), controls: [this.opFilter] },
+      roll('selectAll', ['Mod+A'], 'Select all notes'),
+      roll('copy', ['Mod+C', 'Mod+X', 'Mod+V'], 'Copy, cut, paste notes'),
+      roll('duplicate', ['Mod+D'], 'Duplicate the selected notes'),
+      roll('fine', ['Alt+ArrowLeft', 'Alt+ArrowRight'], 'Move by one tick'),
+      roll('length', ['Mod+ArrowLeft', 'Mod+ArrowRight'], 'Shorten or lengthen'),
+      roll('velocity', ['Alt+ArrowUp', 'Alt+ArrowDown'], 'Velocity'),
+    ];
+  }
 
-    if (!mod && !e.altKey && !inField && this.centre === 'file') {
-      // The transport keys act only where their hints show (renderKeys), so they never swallow a key for nothing.
-      const play = this.playable;
-      const act = play && e.key === ' ' ? () => this.togglePlay() : play && e.key === 'Home' ? () => this.toStart() : play && k === 'b' ? () => this.toggleAB() : play && k === 'l' ? () => this.toggleLoop() : e.key === '/' ? () => this.focusOpFilter() : null;
-      if (act) {
-        e.preventDefault();
-        act();
-        return;
-      }
-    }
-    if (mod && k === 'z') {
-      e.preventDefault();
-      if (e.shiftKey) this.redo();
-      else this.undo();
-    } else if (e.ctrlKey && k === 'y') {
-      e.preventDefault();
-      this.redo();
-    }
+  /** Links the made-once controls to their keys, once they are in the page (registerKeys drops detached ones). */
+  private linked = false;
+  private openLinked = new WeakSet<Element>();
+  private linkControls() {
+    this.linked = true;
+    this.renderTransport();
+    const t = this.tb;
+    this.keys.link('home', t.start, 'To start (Home): the start, or the loop’s start. Click the bar ruler to start somewhere else.');
+    this.keys.link('play', t.play, 'Play / stop (Space). Click the bar ruler to move the playhead.');
+    this.keys.link('escape', t.stop, 'Stop');
+    this.keys.link('loop', t.loop, 'Loop (L): the selection, the bar range or the whole file. Or drag along the bar ruler to set a loop; drag its markers to change it.');
+    this.keys.link('undo', this.undoBtn);
+    this.keys.link('redo', this.redoBtn);
+  }
+
+  /** `?` → Getting started (ui-conventions §3.8): the start card, until a file is picked or opened. */
+  private showStart() {
+    if (this.player.playing) this.togglePlay(); // its keys rest while the card shows
+    this.centre = 'file';
+    this.startShown = true;
+    this.startAt = this.workState();
+    this.render();
+  }
+
+  /** What the start card hides: any change to it (another file or view, an applied or undone step) ends the card. */
+  private workState(): string {
+    const c = this.cur;
+    const st = c?.history.steps ?? [];
+    return `${this.centre}|${c?.id}|${this.outIndex}|${st.length}|${st.filter((x) => x.off).length}|${c?.history.canUndo}|${c?.history.canRedo}`;
   }
 
   // ── rendering ──
@@ -475,6 +537,7 @@ export class App {
   }
 
   render() {
+    if (this.startShown && this.workState() !== this.startAt) this.startShown = false;
     this.view = this.compute();
     if (this.cur && this.rollFile !== this.cur.id) {
       this.rollFile = this.cur.id;
@@ -493,6 +556,13 @@ export class App {
     this.renderSide();
     this.renderStatus();
     this.recipes.afterRender();
+    // The Open files buttons say their key (§5.3) once they are in the page; each is linked once.
+    for (const b of [this.openBtn, this.cards.start?.el.querySelector('button')]) {
+      if (b?.isConnected && !this.openLinked.has(b)) {
+        this.openLinked.add(b);
+        this.keys.link('open', b);
+      }
+    }
   }
 
   /**
@@ -549,16 +619,25 @@ export class App {
     const c = this.cur;
     const shown = this.view?.shown;
     this.shell.toolbar!.replaceChildren(
-      // ui-conventions §2.3 group order: tool controls (4), spacer (5), Undo and Redo (6), export (7).
+      // ui-conventions §2.3 group order: transport (1), position (2), tool controls (4), spacer (5), Undo and Redo (6),
+      // export (7).
+      this.el.transport,
+      h('span', { class: 'sep' }),
+      this.el.position,
+      h('span', { class: 'sep' }),
       devices.pickerEl(),
       h('span', { class: 'spacer' }),
-      h('button', { class: 'btn', disabled: !c?.history.canUndo, title: 'Undo (Ctrl+Z)', onclick: () => this.undo() }, 'Undo'),
-      h('button', { class: 'btn', disabled: !c?.history.canRedo, title: 'Redo (Ctrl+Shift+Z)', onclick: () => this.redo() }, 'Redo'),
+      this.undoBtn,
+      this.redoBtn,
       h('span', { class: 'sep' }),
       (this.view?.outputs.length ?? 0) > 1 ? h('button', { class: 'btn', onclick: () => this.exportShown(true) }, `Export all (${this.view!.outputs.length})`) : '',
       this.shelfSlotFor(!!shown),
       h('button', { class: 'btn primary', disabled: !shown, onclick: () => this.exportShown() }, 'Export'),
     );
+    this.undoBtn.disabled = !c?.history.canUndo;
+    if (!this.linked) this.linkControls();
+    this.redoBtn.disabled = !c?.history.canRedo;
+    this.renderTransport(); // the transport groups show from the start, disabled until a result has notes
   }
 
   private shelfSlotFor(enabled: boolean): HTMLElement {
@@ -573,7 +652,7 @@ export class App {
     this.shell.left!.replaceChildren(
       h('div', { class: 'drop' },
         h('p', {}, 'Drop .mid files here'),
-        h('button', { class: 'btn', onclick: () => this.el.input.click() }, 'Open files…')),
+        this.openBtn),
       this.files.length
         ? h('ul', { class: 'filelist', 'aria-label': 'Opened files' },
             ...this.files.map((f) => h('li', {},
@@ -591,7 +670,7 @@ export class App {
     const v = this.view;
     const m = this.shell.main;
     if (this.centre !== 'file') return void m.replaceChildren(this.recipes.mainEl());
-    if (!this.cur || !v) {
+    if (!this.cur || !v || this.startShown) {
       m.replaceChildren(this.card('start', () => {
         const c = stateCard({
           id: 'start-card',
@@ -621,7 +700,7 @@ export class App {
       ...([['roll', 'Piano roll'], ['events', 'Event list']] as const).map(([id, label]) => h('button', {
         class: `tab ${this.tab === id ? 'on' : ''}`, role: 'tab', 'aria-selected': String(this.tab === id), onclick: () => { this.tab = id; this.renderMain(); },
       }, label)),
-      h('span', { class: 'spacer' }), this.el.transport);
+    );
     if (!v.outputs.length) stage = this.card('empty', () => stateCard({ heading: 'The result is empty', lines: ['The last operation left no file. Undo it, switch it off in History, or change its options.'] }));
     else if (this.tab === 'events') stage = this.events.el(v.shown!.file, v.bars);
     else if (!v.notes.length) stage = this.card('noNotes', () => stateCard({ heading: 'No notes', lines: ['This result holds no notes. Tempo, controller and other events are still kept: see the event list.'] }));
@@ -645,35 +724,83 @@ export class App {
     if (hadFocus && stage === this.roll.el) this.roll.focus();
   }
 
+  private rollPointerDown = false;
+  /** Made once, so their key titles (registerKeys) stay. */
+  private openBtn = h('button', { class: 'btn', type: 'button', onclick: () => this.el.input.click() }, 'Open files…') as HTMLButtonElement;
+  private undoBtn = h('button', { class: 'btn', type: 'button', onclick: () => this.undo() }, 'Undo') as HTMLButtonElement;
+  private redoBtn = h('button', { class: 'btn', type: 'button', onclick: () => this.redo() }, 'Redo') as HTMLButtonElement;
+  private keys!: Keys;
+  private chip!: MidiChip;
+  /** Getting started was asked for: the start card shows although files are open. */
+  private startShown = false;
+  private startAt = '';
+
+  /** The transport's buttons, made once and updated in place, so a press keeps its focus (ui-conventions §3.4). */
+  private tb = (() => {
+    // Their titles and aria-keyshortcuts come from registerKeys (link, in init).
+    const tbtn = (label: string, svg: string, onclick: () => void) => {
+      const b = h('button', { class: 'btn tbtn', type: 'button', 'aria-label': label, onclick }) as HTMLButtonElement;
+      b.innerHTML = svg;
+      return b;
+    };
+    const seg = (label: string, text: string, onclick: () => void) => h('button', { type: 'button', 'aria-label': label, onclick }, text) as HTMLButtonElement;
+    const r = {
+      start: h('button', { class: 'btn tbtn', type: 'button', 'aria-label': 'To start', onclick: () => this.toStart() }, '⏮') as HTMLButtonElement,
+      play: tbtn('Play', ICON.play, () => this.togglePlay()),
+      stop: tbtn('Stop', ICON.stop, () => this.player.playing && this.togglePlay()),
+      loop: tbtn('Loop', ICON.loop, () => this.toggleLoop()),
+      a: seg('A: original', 'A', () => this.player.which !== 'a' && this.toggleAB()),
+      b: seg('B: edited', 'B', () => this.player.which !== 'b' && this.toggleAB()),
+      pos: h('span', { class: 'pos num', 'aria-label': 'Position (bar:beat)' }),
+      state: h('span', { class: 'lbl state', role: 'status', 'aria-label': 'Playback state' }),
+    };
+    // Space on these is play / stop (§5.4); the A/B segment after them keeps its own press.
+    return { ...r, group: h('span', { class: 'tbtns' }, r.start, r.play, r.stop, r.loop) };
+  })();
+
   private renderTransport() {
     const p = this.player;
     const v = this.view;
-    const ok = !!v?.shown && v.notes.length > 0;
-    this.el.transport.replaceChildren(
-      h('button', { class: 'btn small', disabled: !ok, 'aria-label': 'To start', title: 'Back to the start, or to the loop’s start (Home). Click the bar ruler to start somewhere else.', onclick: () => this.toStart() }, '⏮'),
-      h('button', { class: 'btn small', disabled: !ok, 'aria-pressed': String(p.playing), title: 'Play or stop (Space). Click the bar ruler to move the playhead.', onclick: () => this.togglePlay() }, p.playing ? 'Stop' : 'Play'),
-      h('button', { class: 'btn small', disabled: !ok, 'aria-pressed': String(!!p.loop), title: 'Loop the selection, the bar range or the whole file (L). Or drag along the bar ruler to set a loop; drag its markers to change it.', onclick: () => this.toggleLoop() }, 'Loop'),
-      h('span', { class: 'ab', role: 'group', 'aria-label': 'Before and after', title: 'Hear the original (A) or the edited file (B) from the same position (B key toggles)' },
-        h('button', { class: 'btn small', disabled: !ok, 'aria-pressed': String(p.which === 'a'), 'aria-label': 'A: original', onclick: () => p.which !== 'a' && this.toggleAB() }, 'A'),
-        h('button', { class: 'btn small', disabled: !ok, 'aria-pressed': String(p.which === 'b'), 'aria-label': 'B: edited', onclick: () => p.which !== 'b' && this.toggleAB() }, 'B')),
-      this.output.el(v?.shown?.file ?? null, () => {
+    const t = this.tb;
+    if (!this.el.transport.childElementCount) {
+      this.el.transport.append(t.group,
+        h('div', { class: 'seg ab', role: 'group', 'aria-label': 'Before and after', title: 'Hear the original (A) or the edited file (B) from the same position (B key toggles)' }, t.a, t.b));
+      this.el.position.append(t.pos, t.state);
+    }
+    // Only the file view has a roll to play from; Stop stays usable wherever playback was left running.
+    const ok = this.centre === 'file' && this.playable;
+    for (const b of [t.start, t.play, t.loop, t.a, t.b]) b.disabled = !ok;
+    t.stop.disabled = !p.playing;
+    t.play.setAttribute('aria-pressed', String(p.playing));
+    t.loop.setAttribute('aria-pressed', String(!!p.loop));
+    t.a.setAttribute('aria-pressed', String(p.which === 'a'));
+    t.b.setAttribute('aria-pressed', String(p.which === 'b'));
+    const pos = v?.bars.length ? barBeat(v.bars, this.roll.playhead) : '';
+    if (t.pos.textContent !== pos) t.pos.textContent = pos;
+    const state = p.playing ? `Playing ${p.which === 'a' ? 'original' : 'edited'}${p.output ? ` to ${p.output.port.name}` : ''}` : 'Stopped';
+    if (t.state.textContent !== state) t.state.textContent = state;
+    // The channel pickers in the chip's popover are rebuilt (tracks and output change); a picker that had focus gets it back.
+    const setup = this.chip?.setup;
+    if (setup) {
+      const focused = setup.contains(document.activeElement) ? document.activeElement?.getAttribute('aria-label') : null;
+      const part = this.output.setupEl(v?.shown?.file ?? null, () => {
         if (v?.shown) this.player.output = this.output.out(v.shown.file);
         this.renderTransport();
-      }),
-      h('span', { class: 'pos num', 'aria-label': 'Position' }, v?.bars.length ? bbt(v.bars, Math.round(this.roll.playhead)) : ''),
-      h('span', { class: 'lbl state', role: 'status', 'aria-label': 'Playback state' }, p.playing ? `Playing ${p.which === 'a' ? 'original' : 'edited'}${p.output ? ` to ${p.output.port.name}` : ''}` : 'Stopped'),
-    );
+      });
+      setup.replaceChildren(...(part.childElementCount ? [part] : [])); // empty, the Setup part takes no space
+      if (focused) setup.querySelector<HTMLElement>(`[aria-label="${CSS.escape(focused)}"]`)?.focus();
+    }
     this.renderKeys();
   }
 
   /** The keys act only in the file view on a result with notes (onKey, togglePlay), so the hints show only there (ui-conventions §2.6). */
   private renderKeys() {
-    this.shell.setKeys(this.centre === 'file' && this.playable ? this.keyHints() : []);
+    this.keys?.hints(this.centre === 'file' && this.playable ? ['play', 'home', 'ab', 'loop'] : []);
   }
 
   /** The shown result has notes, so the transport has something to play. */
   private get playable(): boolean {
-    return !!this.view?.shown && this.view.notes.length > 0;
+    return !this.startShown && !!this.view?.shown && this.view.notes.length > 0;
   }
 
   private summaryEl(v: View) {
@@ -715,7 +842,7 @@ export class App {
 
   /** Kept across renders of the side panel, so typing isn't interrupted and the text survives an Apply. */
   private opFilter = h('input', {
-    type: 'search', class: 'opfilter', placeholder: 'Find an operation', 'aria-label': 'Find an operation', 'aria-keyshortcuts': '/', title: 'Find an operation (/)',
+    type: 'search', class: 'opfilter', placeholder: 'Find an operation', 'aria-label': 'Find an operation',
     oninput: () => this.filterOps(),
     onkeydown: (e: Event) => {
       if ((e as KeyboardEvent).key !== 'Escape') return;
@@ -840,8 +967,4 @@ export class App {
     ]);
   }
 
-  /** The keys of the editor (ui-conventions §2.6: 2–4 of them); they work while a file's notes can play. */
-  private keyHints(): ShellKey[] {
-    return [['Space', this.player.playing ? 'stop' : 'play'], ['Home', 'start'], ['B', 'A/B'], ['L', 'loop']];
-  }
 }

@@ -1,8 +1,8 @@
 /**
- * Timing: the page, in the shared app shell. Tool bar (setup, ports, export), test list, run panel and report card
- * (Timing §5), and the precision floor in the status bar; the
- * centre also shows the run list with storage, and compare. Runners do the measuring (src/runners); this file wires
- * ports, settings, storage and files to them and draws the states.
+ * Timing: the page, in the shared app shell. MIDI chip with the setup in its popover, tool bar (ports, export), test
+ * list, run panel and report card (Timing §5), and the precision floor in the status bar; the centre also shows the
+ * run list with storage, and compare. Runners do the measuring (src/runners); this file wires ports, settings, storage
+ * and files to them and draws the states.
  */
 import {
   browserName,
@@ -24,13 +24,12 @@ import {
   simSpeed,
   type MidiInputPort,
   type MidiOutputPort,
-  type MidiStatus,
   type Scheduler,
   type Setup,
   type SetupFloor,
   type TimerClock,
 } from '@miditools/core';
-import { h, mountAppShell, mountStorageView, select, type AppShell, type StorageView } from '@miditools/ui';
+import { h, midiChip, mountAppShell, mountStorageView, registerKeys, select, type AppShell, type Keys, type MidiChip, type StorageView } from '@miditools/ui';
 import { plannedDuration, RUNNERS } from './runners/index';
 import type { Progress, RunHandle } from './runners/api';
 import { createSimulatedRig, SIMULATED_PORT_NAMES, type SimulatedRig } from './sim/rig';
@@ -95,8 +94,16 @@ function needs(test: TestId, s: TestSettings): { input: boolean; output: boolean
 const isBusyError = (e: unknown) => e instanceof Error && (e.name === 'InvalidAccessError' || /busy|in use|already open|InvalidAccess/i.test(e.message));
 
 export class App {
-  /** The frame: tool bar (setup, ports, Export), Tests (left), the chosen test (main), Report (right), status bar. */
+  /** The frame: MIDI chip (setup), tool bar (ports, Export), Tests (left), the chosen test (main), Report (right), status bar. */
   shell!: AppShell;
+  /** Timing's one key, Space (ui-conventions §5.2), with its titles and the `?` overlay. */
+  keys!: Keys;
+  /**
+   * The MIDI chip (ui-conventions §3.2): permission, the no-device and unplugged states; its popover's Setup part holds
+   * the setup. Timing's port pickers stay in the tool bar (§8.4 #3: a test can need two inputs); the chip is told the
+   * inputs in use with setSelection.
+   */
+  chip!: MidiChip;
   private els!: { top: HTMLElement; tests: HTMLElement; panel: HTMLElement; report: HTMLElement };
   /** The status-bar message last handed to the shell, so a redraw does not announce it again. */
   private said = '';
@@ -174,16 +181,15 @@ export class App {
     const rig = createSimulatedRig(this.simClock);
     this.rig = rig;
     for (const p of [...rig.inputs, ...rig.outputs]) this.hub.add(p);
-    this.hub.onStatusChange(() => this.renderTop());
+    this.hub.onStatusChange(() => {
+      if (!this.running) this.render();
+    });
     // Plugging and unplugging updates the port lists; a running test keeps its ports and reports what it sees.
     this.hub.onStateChange(() => {
       if (!this.running) this.render();
     });
   }
 
-  get midiStatus(): MidiStatus {
-    return this.hub.status;
-  }
   get hwInputs(): MidiInputPort[] {
     return this.hub.inputs().filter((p) => p.kind !== 'simulated');
   }
@@ -199,6 +205,15 @@ export class App {
       left: { title: 'Tests', id: 'tests' },
       // A results panel with charts (ui-conventions §2.4).
       right: { title: 'Report', id: 'report', wide: true },
+      help: () => this.keys.toggleOverlay(),
+      midi: true,
+    });
+    this.chip = midiChip(this.shell.midi!, this.hub, { inputs: 'none', worksWithoutMidi: 'The simulated ports run every test without hardware.' });
+    // One key, so no status-bar hints (they come 2–4 at a time, §2.6): the bar shows `? keys`, the buttons their key.
+    this.keys = registerKeys({
+      tool: 'timing',
+      shell: this.shell,
+      keys: [{ id: 'play', shared: 'play', label: 'Start / stop the test', run: () => (this.running ? this.stop() : this.start()) }],
     });
     this.els = { top: this.shell.toolbar!, tests: this.shell.left!, panel: this.shell.main, report: this.shell.right! };
 
@@ -215,7 +230,6 @@ export class App {
       this.renderTop();
     }, 50);
 
-    document.addEventListener('keydown', (e) => this.onKey(e));
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden' && this.running && !this.running.analysing) {
         this.running.hidden = true;
@@ -370,10 +384,19 @@ export class App {
     return this.hub.outputs();
   }
 
-  /** Request Web MIDI (shows the browser's permission prompt the first time). */
-  async useMidi(): Promise<void> {
-    await this.hub.request();
-    this.render();
+  private toldChip: string | null = null;
+
+  /**
+   * The chip names the inputs the current test uses and says when one is unplugged. Told only when they change: each
+   * setSelection picks again, which would drop the unplugged state of a port the hub no longer lists.
+   */
+  private tellChip(): void {
+    const need = needs(this.test, this.settings[this.test]);
+    const inputs = [need.input ? this.sel.input : undefined, need.inputB ? this.sel.inputB : undefined].filter((id): id is string => !!id);
+    const key = JSON.stringify(inputs);
+    if (key === this.toldChip) return;
+    this.toldChip = key;
+    this.chip.setSelection({ inputs });
   }
 
   private portName(id: string | undefined, list: { id: string; name: string }[]): string | undefined {
@@ -382,6 +405,7 @@ export class App {
 
   private choosePort(which: 'input' | 'output' | 'inputB', id: string): void {
     this.sel[which] = id || undefined;
+    this.tellChip();
     const list = which === 'output' ? this.outputs : this.inputs;
     const p = list.find((x) => x.id === id);
     // A setup with runs keeps the ports it was measured with; other ports bring the suggestion of a new setup.
@@ -444,23 +468,20 @@ export class App {
       this.keepFocus(() => this.renderTop());
     });
 
-    const midiBtn =
-      this.midiStatus === 'unsupported'
-        ? h('span', { class: 'badge', title: PORT_STATES.unsupported.checks[0] }, 'No Web MIDI here')
-        : this.midiStatus === 'ready'
-          ? null
-          : h('button', { id: 'use-midi', class: 'btn', type: 'button', disabled: this.midiStatus === 'requesting', onclick: () => void this.useMidi() }, this.midiStatus === 'requesting' ? 'Asking…' : 'Use MIDI devices');
-
+    // The MIDI popover's Setup part (ui-conventions §3.2, §8.4 #1); the ports stay in the tool bar (§8.4 #3).
+    this.chip.setup.replaceChildren(
+      h('div', { class: 'field' }, h('label', { for: 'setup-pick' }, 'Setup'), setupSel),
+      h('div', { class: 'setup-row' }, name, h('button', { id: 'setup-new', class: 'btn', type: 'button', disabled: !!this.running, onclick: () => void this.createSetup() }, 'New')),
+    );
     this.els.top.replaceChildren(
-      h('div', { class: 'field' }, h('label', { for: 'setup-pick' }, 'Setup'), setupSel, name, h('button', { id: 'setup-new', class: 'btn', type: 'button', disabled: !!this.running, onclick: () => void this.createSetup() }, 'New')),
-      h('div', { class: 'sep' }),
       this.portSelect('port-in', 'input', this.inputs, need.inputB ? 'Input A' : 'Input'),
       need.inputB ? this.portSelect('port-in-b', 'inputB', this.inputs, 'Input B') : '',
       this.portSelect('port-out', 'output', this.outputs, 'Output'),
-      midiBtn ?? '',
       h('div', { class: 'spacer' }),
       this.exportMenu(),
     );
+    // Every change of setup, test, setting or port draws the tool bar again: the chip follows from here.
+    this.tellChip();
     this.renderFacts();
   }
 
@@ -1015,9 +1036,6 @@ export class App {
     const hint = this.setupHint();
     if (hint) states.push(hint);
     if (this.problem) states.push(this.stateBox(PORT_STATES[this.problem], 'warn'));
-    if (this.midiStatus === 'unsupported') states.push(this.stateBox(PORT_STATES.unsupported));
-    if (this.midiStatus === 'denied') states.push(this.stateBox({ ...PORT_STATES.denied, checks: [...PORT_STATES.denied.checks, ...(this.hub.error ? [`MIDI access was refused: ${this.hub.error}`] : [])] }));
-    if (this.midiStatus === 'ready' && this.hwInputs.length === 0 && this.hwOutputs.length === 0) states.push(this.stateBox(PORT_STATES['no-devices']));
 
     const planned = plannedDuration(this.test, s);
     const need = needs(this.test, s);
@@ -1048,7 +1066,7 @@ export class App {
       h(
         'div',
         { class: 'startrow' },
-        h('button', { id: 'start', class: 'btn primary big', type: 'button', onclick: () => this.start() }, 'Start'),
+        this.linked(h('button', { id: 'start', class: 'btn primary big', type: 'button', onclick: () => this.start() }, 'Start')),
         h('span', { class: 'dim' }, `about ${durationText(planned)}`),
         h('span', { class: 'dim small' }, h('kbd', {}, 'Space'), ' starts and stops'),
       ),
@@ -1173,16 +1191,10 @@ export class App {
 
   // ---------------------------------------------------------------- running
 
-  private onKey(e: KeyboardEvent): void {
-    // The shell's own keys (the tool menu, the panel tabs) are done once it has prevented the default.
-    if (e.defaultPrevented) return;
-    if (e.key !== ' ' || e.ctrlKey || e.metaKey || e.altKey) return;
-    const t = e.target as HTMLElement | null;
-    // Space keeps its own meaning in fields and on buttons (it presses the focused button).
-    if (t && t.closest('input, select, textarea, button, summary, a, [contenteditable]')) return;
-    e.preventDefault();
-    if (this.running) this.stop();
-    else this.start();
+  /** Start and Stop do what Space does: their title and `aria-keyshortcuts` say so. */
+  private linked(btn: HTMLElement): HTMLElement {
+    this.keys.link('play', btn);
+    return btn;
   }
 
   stop(): void {
@@ -1209,6 +1221,9 @@ export class App {
     this.problem = missing ? 'missing-port' : new Set(used.map((p) => p.kind === 'simulated')).size > 1 ? 'mixed-ports' : null;
     if (this.problem) {
       this.renderPanel();
+      // The way in: the picker that is still empty (the pickers are in the tool bar, §8.4 #3).
+      const empty = need.input && !input ? 'port-in' : need.inputB && !inputB ? 'port-in-b' : need.output === true && !output ? 'port-out' : null;
+      if (empty) document.getElementById(empty)?.focus();
       return;
     }
     const simulated = used.every((p) => p.kind === 'simulated');
@@ -1285,7 +1300,7 @@ export class App {
       h(
         'div',
         { class: 'startrow' },
-        h('button', { id: 'stop', class: 'btn primary big', type: 'button', onclick: () => this.stop() }, 'Stop'),
+        this.linked(h('button', { id: 'stop', class: 'btn primary big', type: 'button', onclick: () => this.stop() }, 'Stop')),
         h('span', { class: 'dim small' }, 'Stopping early marks the run short.'),
       ),
       h('p', { class: 'dim small' }, 'Keep this tab visible: background tabs are throttled and the run becomes invalid.'),
@@ -1439,6 +1454,5 @@ export class App {
       this.said = this.message;
       this.shell.say(this.message);
     }
-    this.shell.setKeys([['Space', this.running ? 'stop' : 'start']]);
   }
 }

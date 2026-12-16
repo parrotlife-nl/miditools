@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import JSZip from 'jszip';
 
 test('the start page links to Timing', async ({ page }) => {
@@ -11,6 +11,25 @@ test('the start page links to Timing', async ({ page }) => {
   await page.getByRole('banner').getByRole('link', { name: 'Miditools', exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
 });
+
+type ChipHook = { chipText(): string; open(): void; close(): void; isOpen(): boolean };
+// The MIDI chip's supported test hook (packages/ui, midiChip), reached through Timing's window.miditools.
+const chip = (page: Page) => ({
+  text: () => page.evaluate(() => (window as unknown as { miditools: { chip: { test: ChipHook } } }).miditools.chip.test.chipText()),
+  open: async () => {
+    await page.evaluate(() => (window as unknown as { miditools: { chip: { test: ChipHook } } }).miditools.chip.test.open());
+    await expect(page.getByLabel('Setup', { exact: true })).toBeVisible();
+  },
+  close: async () => {
+    await page.evaluate(() => (window as unknown as { miditools: { chip: { test: ChipHook } } }).miditools.chip.test.close());
+    await expect(page.getByLabel('Setup', { exact: true })).toBeHidden();
+  },
+});
+
+/** Picks a port in the tool bar (Timing keeps its pickers there, ui-conventions §8.4 #3). */
+async function pickPort(page: Page, label: 'Input' | 'Output', port: string) {
+  await page.getByLabel(label, { exact: true }).selectOption({ label: port });
+}
 
 // Simulated ports need no Web MIDI permission; ?simspeed runs them faster than real time.
 test('self-test and clock stability on simulated ports', async ({ page }) => {
@@ -44,7 +63,7 @@ test('self-test and clock stability on simulated ports', async ({ page }) => {
 
   // Clock stability from the simulated master, started with Space.
   await page.getByRole('button', { name: /Clock stability/ }).click();
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Clock master (simulated)' });
+  await pickPort(page, 'Input', 'Clock master (simulated)');
   await page.getByLabel('Length').selectOption('quick');
   await page.locator('#panel h2').click();
   await page.keyboard.press('Space');
@@ -84,7 +103,7 @@ test('self-test and clock stability on simulated ports', async ({ page }) => {
 test('a run with the tab hidden is marked invalid', async ({ page }) => {
   await page.goto('/timing/?simspeed=20');
   await page.getByRole('button', { name: /Clock stability/ }).click();
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Clock master (simulated)' });
+  await pickPort(page, 'Input', 'Clock master (simulated)');
   // A long run (30 s of real time at 20×) is still going when the tab is hidden and Stop is pressed, even under load.
   await page.getByLabel('Length').selectOption('long');
   await page.getByRole('button', { name: 'Start' }).click();
@@ -110,16 +129,19 @@ test('round trips on two setups: compare and export the comparison', async ({ pa
 
   // Setup 1: round trip through the simulated loopback.
   await page.getByRole('button', { name: /Round-trip latency/ }).click();
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Loopback (simulated)' });
-  await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Loopback (simulated)' });
+  await pickPort(page, 'Input', 'Loopback (simulated)');
+  await pickPort(page, 'Output', 'Loopback (simulated)');
   await page.getByLabel('Length').selectOption('quick');
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(card.locator('.verdict-word')).toHaveText(verdict, { timeout: 45_000 });
 
   // Setup 2, named, same test again.
-  await page.locator('#setup-new').click();
-  await page.locator('#setup-name').fill('Through the hub');
-  await page.locator('#setup-name').press('Enter');
+  // The setup lives in the MIDI chip's popover (ui-conventions §8.4 #1).
+  await chip(page).open();
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByLabel('Setup name').fill('Through the hub');
+  await page.getByLabel('Setup name').press('Enter');
+  await chip(page).close();
   await expect(card).toContainText('No round-trip latency run for this setup yet');
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(card.locator('.verdict-word')).toHaveText(verdict, { timeout: 45_000 });
@@ -279,8 +301,9 @@ type ShellHook = {
   collapsed(side: 'left' | 'right'): boolean;
   setCollapsed(side: 'left' | 'right', collapsed: boolean): void;
 };
-// The shell's supported test hook (packages/ui README, App shell, Tests), reached through Timing's window.miditools.
-type WithShell = { miditools: { shell: { test: ShellHook } } };
+type KeysHook = { isOpen(): boolean; rows(): { column: string; keys: string[]; action: string }[] };
+// The shell's and the key registry's supported test hooks (packages/ui README), reached through Timing's window.miditools.
+type WithShell = { miditools: { shell: { test: ShellHook }; keys: { test: KeysHook } } };
 
 test('Timing sits in the shared shell: tool switcher, [ and ] panels, Space still runs, status and floor', async ({ page }) => {
   const errors: string[] = [];
@@ -312,12 +335,42 @@ test('Timing sits in the shared shell: tool switcher, [ and ] panels, Space stil
 
   // Space on the page still starts the run, and the status bar says what happened.
   await page.getByRole('button', { name: 'Try the demo loopback' }).click();
+  // The MIDI chip (§3.2) names the input in use; the setup is in its popover, the ports stay in the tool bar.
+  await expect.poll(() => chip(page).text()).toContain('Loopback');
+  await expect(page.getByLabel('Setup', { exact: true })).toBeHidden();
+  await expect(page.locator('.mt-shell-toolbar').getByLabel('Input', { exact: true })).toBeVisible();
+  // Start carries its key, Space, from the key registry (ui-conventions §5.3).
+  await expect(page.locator('#start')).toHaveAttribute('aria-keyshortcuts', 'Space');
+  await expect(page.locator('#start')).toHaveAttribute('title', /Space/);
   await page.locator('#panel').focus();
   await page.keyboard.press('Space');
   await expect(page.getByRole('region', { name: 'Report card' }).locator('.verdict-word')).toContainText('±', { timeout: 45_000 });
   await expect
     .poll(() => page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.status()))
     .toEqual({ text: 'Self-test finished', error: false });
+
+  // ? opens the key overlay, which lists Timing's Space with its words; Esc closes it.
+  const keys = () => page.evaluate(() => {
+    const t = (window as unknown as WithShell).miditools.keys.test;
+    return { open: t.isOpen(), rows: t.rows() };
+  });
+  await page.locator('#panel').focus();
+  await page.keyboard.press('?');
+  await expect.poll(async () => (await keys()).open).toBe(true);
+  expect((await keys()).rows).toContainEqual(expect.objectContaining({ keys: ['Space'], action: 'Start / stop the test' }));
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await keys()).open).toBe(false);
+
+  // A second setup through the clock master: the chip follows the input, and follows a switch back to the first setup.
+  await chip(page).open();
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await chip(page).close();
+  await pickPort(page, 'Input', 'Clock master (simulated)');
+  await expect.poll(() => chip(page).text()).toContain('Clock master');
+  await chip(page).open();
+  await page.getByLabel('Setup', { exact: true }).selectOption({ index: 0 });
+  await chip(page).close();
+  await expect.poll(() => chip(page).text()).toContain('Loopback');
 
   // A chart follows its column's width when that changes without a window resize: here the narrow layout's tab.
   const chartFits = () =>

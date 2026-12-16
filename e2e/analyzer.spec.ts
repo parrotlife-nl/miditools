@@ -45,8 +45,7 @@ test('the demo input shows tempo from clock, a key and chords', async ({ page })
   await expect(pressedWindow).toHaveCount(1);
   await expect(pressedWindow).toHaveCSS('background-color', await tokenBackground(page, '--line'));
   // The demo input is always offered, with or without Web MIDI, so no hardware or permission is involved.
-  await page.locator('summary', { hasText: 'Inputs' }).click();
-  await page.getByLabel('Demo sequencer (simulated)').check();
+  await tickInput(page, 'Demo sequencer (simulated)');
   const record = page.getByRole('button', { name: 'Record' });
   await expect(record).toHaveAttribute('aria-pressed', 'false');
   await record.click();
@@ -179,9 +178,10 @@ test.describe('dashboard', () => {
     await expect(page.locator('#dash-live')).toHaveText('Tempo resized to 3 columns by 4 rows.');
     expect(await place(page, 'tempo')).toEqual([1, 0, 3, 4]);
     await expect(card(page, 'tempo')).toBeFocused();
-    // The shared keys still work while a card has focus: R asks for an input, and the card stays put.
+    // The shared keys still work while a card has focus: R opens the MIDI popover for an input, and the card stays put.
     await page.keyboard.press('r');
-    await expect(page.locator('#status-message')).toContainText('Pick an input first');
+    await expect(page.getByRole('dialog', { name: 'MIDI devices' })).toBeVisible();
+    await page.keyboard.press('Escape');
     expect(await place(page, 'tempo')).toEqual([1, 0, 3, 4]);
     await card(page, 'chord').getByRole('button', { name: 'Numerals' }).click();
     await page.getByRole('button', { name: 'Remove Which notes?' }).click();
@@ -243,6 +243,8 @@ test.describe('dashboard', () => {
     await page.mouse.move(x + key!.x - tempo!.x, y, { steps: 10 });
     await page.mouse.up();
     expect((await place(page, 'tempo')).slice(0, 2)).toEqual([4, 0]);
+    // The start card above the dashboard can push the corner below the roll: bring it into view first.
+    await card(page, 'tempo').locator('.card-resize').scrollIntoViewIfNeeded();
     const grip = await card(page, 'tempo').locator('.card-resize').boundingBox();
     await page.mouse.move(grip!.x + 8, grip!.y + 8);
     await page.mouse.down();
@@ -252,42 +254,128 @@ test.describe('dashboard', () => {
   });
 });
 
-test('only Use MIDI devices asks for MIDI permission; opening Inputs and the demo never do', async ({ page }) => {
+test('only Use MIDI devices asks for MIDI permission; opening the MIDI popover and the demo never do', async ({ page }) => {
   // Headless Chromium answers the permission prompt with a refusal, so any ask shows as "refused".
   await page.goto('/analyzer/');
-  const list = page.getByRole('group', { name: 'MIDI inputs' });
-  await page.locator('summary', { hasText: 'Inputs' }).click();
-  // Ticking from the keyboard: the list is rebuilt, and focus stays on the same checkbox.
-  await page.getByLabel('Demo sequencer (simulated)').focus();
+  const chip = page.getByRole('button', { name: /^MIDI: / });
+  const pop = page.getByRole('dialog', { name: 'MIDI devices' });
+  await chip.click();
+  // Ticking from the keyboard: focus stays on the same checkbox.
+  const demo = pop.getByLabel('Demo sequencer (simulated)');
+  // Its accessible name is the port's name, from the label around it (not its value, demo).
+  await expect(pop.getByRole('checkbox', { name: 'Demo sequencer (simulated)', exact: true })).toHaveCount(1);
+  await demo.focus();
   await page.keyboard.press('Space');
-  await expect(page.getByLabel('Demo sequencer (simulated)')).toBeChecked();
-  await expect(page.getByLabel('Demo sequencer (simulated)')).toBeFocused();
+  await expect(demo).toBeChecked();
+  await expect(demo).toBeFocused();
+  await expect(chip).toHaveAccessibleName('MIDI: Demo sequencer');
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Record' }).click();
   await expect(page.getByLabel('Position (bar:beat)')).toHaveText(/^\d+:[1-4]$/, { timeout: 15_000 });
-  await expect(list.getByRole('button', { name: 'Use MIDI devices' })).toBeVisible();
-  await expect(list).not.toContainText('refused');
+  await chip.click();
+  await expect(pop.getByRole('button', { name: 'Use MIDI devices' })).toBeVisible();
+  await expect(pop).not.toContainText('refused');
   await expect(page.locator('#notice')).not.toContainText('refused');
 
-  // From the keyboard: focus stays on the list's button while it changes to Asking… and Ask again.
-  await list.getByRole('button', { name: 'Use MIDI devices' }).focus();
+  // From the keyboard: focus stays on the popover's button while it changes to Asking… and Ask again.
+  await pop.getByRole('button', { name: 'Use MIDI devices' }).focus();
   await page.keyboard.press('Enter');
-  await expect(list).toContainText('MIDI access was refused');
-  await expect(list.getByRole('button', { name: 'Ask again' })).toBeFocused();
-  // The notice says what to do, not the browser's own error text.
-  await expect(page.locator('#notice')).toContainText('click the icon left of the address bar');
-  await expect(page.locator('#notice')).not.toContainText('NotAllowedError');
-  await expect(list.getByRole('button', { name: 'Ask again' })).toBeEnabled();
+  await expect(pop).toContainText('MIDI access was refused');
+  await expect(pop.getByRole('button', { name: 'Ask again' })).toBeFocused();
+  await expect(chip).toHaveAccessibleName('MIDI: MIDI refused');
+  // The take had its input, so the refusal is the chip's alone: no notice (ui-conventions §3.7). Never the browser's
+  // own error text.
+  await expect(page.locator('#notice')).not.toContainText('refused');
+  await expect(pop).not.toContainText('NotAllowedError');
+  await expect(pop.getByRole('button', { name: 'Ask again' })).toBeEnabled();
   // The demo kept running throughout.
-  await expect(page.getByLabel('Demo sequencer (simulated)')).toBeChecked();
+  await expect(demo).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Record' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-/** Start the demo sequencer through the Inputs list and record it. */
+test('R with no input opens the MIDI popover; the demo ticked there is the one input; Use your own device opens it', async ({ page }) => {
+  await page.goto('/analyzer/');
+  const chip = page.getByRole('button', { name: /^MIDI: / });
+  const pop = page.getByRole('dialog', { name: 'MIDI devices' });
+  const record = page.getByRole('button', { name: 'Record' });
+  const card = page.getByRole('region', { name: 'Play something, see what it is.' });
+  await expect(chip).toHaveAccessibleName('MIDI: No MIDI device');
+  // The tool bar has no inputs list of its own.
+  await expect(page.locator('summary', { hasText: 'Inputs' })).toHaveCount(0);
+
+  // The start card's third way in opens the popover.
+  await card.getByRole('button', { name: 'Use your own device' }).click();
+  await expect(pop).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(pop).toBeHidden();
+
+  // R with no input: the popover opens, nothing records, and nothing was asked (Use MIDI devices is still offered).
+  await page.keyboard.press('r');
+  await expect(pop).toBeVisible();
+  await expect(record).toHaveAttribute('aria-pressed', 'false');
+  await expect(pop.getByRole('button', { name: 'Use MIDI devices' })).toBeVisible();
+
+  // Ticking the demo there: the chip reads one input, and the status bar names it.
+  await pop.getByLabel('Demo sequencer (simulated)').check();
+  await expect(chip).toHaveAccessibleName('MIDI: Demo sequencer');
+  await expect(page.locator('#status')).toContainText('Input: Demo sequencer (simulated)');
+  await pop.getByLabel('Demo sequencer (simulated)').uncheck();
+  await expect(chip).toHaveAccessibleName('MIDI: No MIDI device');
+  await page.keyboard.press('Escape');
+
+  // R again with no input, then refused while the take waited: now it is a notice with Ask again.
+  await page.keyboard.press('r');
+  await pop.getByRole('button', { name: 'Use MIDI devices' }).click();
+  await expect(chip).toHaveAccessibleName('MIDI: MIDI refused');
+  const notice = page.locator('#notice .mt-notice');
+  await expect(notice).toHaveAttribute('data-notice-id', 'midi-refused');
+  await expect(notice.getByRole('button', { name: 'Ask again' })).toBeVisible();
+});
+
+test('a fresh page shows the start card; it goes once something plays or a file opens', async ({ page }) => {
+  await page.goto('/analyzer/');
+  const card = page.getByRole('region', { name: 'Play something, see what it is.' });
+  await expect(card).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Try the demo sequencer' })).toHaveClass(/primary/);
+  await expect(card.getByRole('button', { name: 'Open a MIDI file…' })).toBeVisible();
+  // The start card is the only state shown: no notice with it.
+  await expect(page.locator('#notice .mt-notice')).toHaveCount(0);
+
+  // Use your own device opens the MIDI popover.
+  await card.getByRole('button', { name: 'Use your own device' }).click();
+  await expect(page.getByRole('dialog', { name: 'MIDI devices' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Open a MIDI file… opens the file picker; the opened file takes the card's place.
+  const chooser = page.waitForEvent('filechooser');
+  await card.getByRole('button', { name: 'Open a MIDI file…' }).click();
+  await (await chooser).setFiles({ name: 'progression.mid', mimeType: 'audio/midi', buffer: Buffer.from(progression()) });
+  await expect(page.locator('#status-message')).toContainText('Opened progression.mid');
+  await expect(card).toHaveCount(0);
+  await expect(readout(page, 'key')).not.toHaveText('–');
+});
+
+test('the start card\'s Try the demo sequencer records the demo, and the card goes', async ({ page }) => {
+  await page.goto('/analyzer/');
+  const card = page.getByRole('region', { name: 'Play something, see what it is.' });
+  await card.getByRole('button', { name: 'Try the demo sequencer' }).click();
+  await expect(page.getByRole('button', { name: 'Record' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(card).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^MIDI: / })).toHaveAccessibleName('MIDI: Demo sequencer');
+});
+
+/** Ticks (or unticks) an input in the MIDI chip's popover, as the user would, and closes the popover. */
+async function tickInput(page: Page, label: string, on = true) {
+  const pop = page.getByRole('dialog', { name: 'MIDI devices' });
+  await page.getByRole('button', { name: /^MIDI: / }).click();
+  await pop.getByLabel(label).setChecked(on);
+  await page.keyboard.press('Escape');
+  await expect(pop).toBeHidden();
+}
+
+/** Start the demo sequencer through the MIDI popover and record it. */
 async function recordDemo(page: Page) {
-  const inputs = page.locator('summary', { hasText: 'Inputs' });
-  await inputs.click();
-  await page.getByLabel('Demo sequencer (simulated)').check();
-  // Close the list again: it lies over the notice area.
-  await inputs.click();
+  await tickInput(page, 'Demo sequencer (simulated)');
   await page.getByRole('button', { name: 'Record' }).click();
 }
 
@@ -536,39 +624,76 @@ test('Analyzer sits in the shared shell: tool switcher, ] card library, error me
   await expect(page.locator('#library')).not.toHaveAttribute('data-collapsed');
   await expect(library.getByRole('button', { name: 'Add Chord progression' })).toBeVisible();
 
-  // Idle, nothing opened: R is the only key; the context says no input is picked; the floor is a fact.
-  const keys = page.locator('#status kbd');
-  await expect(keys).toHaveText(['R']);
-  await expect(page.locator('#status')).toContainText('R record');
+  // Idle, nothing opened: only R acts, and a lone hint isn't shown (2–4), so just the overlay's; the context says no
+  // input is picked; the floor is a fact.
+  const hints = page.locator('#status .mt-shell-key');
+  await expect(hints).toHaveText(['? keys']);
   await expect(page.locator('#status')).toContainText('Input: no input');
   await expect(page.locator('#status')).toContainText(/Floor \d\.\d{2,3} ms/);
 
-  // R with no input picked is an error, shown as one in the status bar.
+  // R with no input picked opens the MIDI popover; nothing records.
   await page.keyboard.press('r');
+  const pop = page.getByRole('dialog', { name: 'MIDI devices' });
+  await expect(pop).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Record' })).toHaveAttribute('aria-pressed', 'false');
   const message = page.locator('#status-message');
-  await expect(message).toHaveText('Error: Pick an input first: open Inputs and tick one (the demo sequencer needs no hardware).');
-  await expect(message).toHaveAttribute('data-error', '');
-  expect((await shellTest(page)).status).toEqual({ text: 'Error: Pick an input first: open Inputs and tick one (the demo sequencer needs no hardware).', error: true });
 
   // Recording: R stops, M drops a marker.
-  await page.getByLabel('Demo sequencer (simulated)').check();
-  await page.locator('summary', { hasText: 'Inputs' }).click();
+  await pop.getByLabel('Demo sequencer (simulated)').check();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Record' }).click();
   await expect(message).toHaveText('Listening. Press R or Stop to end the take.');
   await expect(message).not.toHaveAttribute('data-error');
-  await expect(keys).toHaveText(['R', 'M']);
-  await expect(page.locator('#status')).toContainText('R stop');
+  await expect(hints).toHaveText(['R stop', 'M marker', '? keys']);
   await expect(page.locator('#status')).toContainText('Input: Demo sequencer (simulated)');
   await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(keys).toHaveText(['R']);
+  await expect(hints).toHaveText(['? keys']);
 
   // A file opened: Space plays it; playing: Space stops, Home goes to the start, M drops a marker.
   await page.locator('input[type=file]').setInputFiles({ name: 'progression.mid', mimeType: 'audio/midi', buffer: Buffer.from(progression()) });
-  await expect(keys).toHaveText(['Space', 'R']);
+  await expect(hints).toHaveText(['Space play', 'R record', '? keys']);
   await expect(page.locator('#status')).toContainText('File: progression.mid');
   await page.getByRole('button', { name: 'Play' }).click();
-  await expect(keys).toHaveText(['Space', 'Home', 'M']);
-  await expect(page.locator('#status')).toContainText('Home to start');
+  await expect(hints).toHaveText(['Space stop', 'Home to start', 'M marker', '? keys']);
   await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(keys).toHaveText(['Space', 'R']);
+  await expect(hints).toHaveText(['Space play', 'R record', '? keys']);
+});
+
+test('? lists the Analyzer keys; the transport and Marker buttons carry their keys; R in a text field is typed', async ({ page }) => {
+  type Row = { column: string; keys: string[]; action: string };
+  type Hook = { miditools: { keys: { test: { rows(): Row[] } } } };
+  await page.goto('/analyzer/');
+  const overlay = page.getByRole('dialog', { name: 'Keys' });
+  await page.locator('#main').focus();
+  await page.keyboard.press('?');
+  await expect(overlay).toBeVisible();
+  const rows = await page.evaluate(() => (window as unknown as Hook).miditools.keys.test.rows());
+  // §5.1's keys the Analyzer has, in §5.1's order: the shell's ? and only ] (no left panel) sit before the arrows.
+  expect(rows.filter((r) => r.column === 'Everywhere').map((r) => r.keys)).toEqual([
+    ['Space'], ['R'], ['Esc'], ['M'], ['Home'], ['?'], [']'], ['←', '→', '↑', '↓'],
+  ]);
+  expect(rows.find((r) => r.keys.includes('←'))!.action).toBe('Move the focused card; on the roll handle, resize the roll');
+  expect(rows.filter((r) => r.column === 'Analyzer')).toEqual([
+    { column: 'Analyzer', keys: ['Shift+←', 'Shift+→', 'Shift+↑', 'Shift+↓'], action: 'Resize the focused card' },
+  ]);
+  await expect(overlay.getByRole('heading', { name: 'Analyzer' })).toBeVisible();
+  await expect(overlay.locator('kbd', { hasText: /^M$/ })).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(overlay).toBeHidden();
+
+  const record = page.getByRole('button', { name: 'Record' });
+  await expect(record).toHaveAttribute('aria-keyshortcuts', 'R');
+  await expect(record).toHaveAttribute('title', 'Record: listen live and keep the take (R)');
+  await expect(page.getByRole('button', { name: 'Play' })).toHaveAttribute('title', 'Play the opened MIDI file through the analysis (Space)');
+  await expect(page.getByRole('button', { name: 'Stop' })).toHaveAttribute('title', 'Stop (Space)');
+  await expect(page.getByRole('button', { name: 'Drop marker' })).toHaveAttribute('aria-keyshortcuts', 'M');
+
+  // With an input picked R would record; typed in a text field it is a letter.
+  await tickInput(page, 'Demo sequencer (simulated)');
+  const name = page.getByRole('textbox', { name: 'Layout name' });
+  await name.click();
+  await page.keyboard.type('Rr');
+  await expect(name).toHaveValue('Rr');
+  await expect(record).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#status-message')).not.toContainText('Listening');
 });

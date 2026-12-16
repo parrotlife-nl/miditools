@@ -1,5 +1,5 @@
 /** Designed states that depend only on what was opened, kept apart from the App so they can be tested alone. */
-import { h } from '@miditools/ui';
+import type { Notice, StateButton, StateCardContent } from '@miditools/ui';
 import type { EngineInput } from '../engine';
 
 export const NOTHING_PLAYING = 'Nothing playing yet.';
@@ -12,5 +12,17 @@ export const hasNotes = (events: readonly EngineInput[]): boolean => events.some
 export const idleText = (file: { events: readonly EngineInput[] } | null): string => (file && !hasNotes(file.events) ? NO_NOTES_IN_FILE : NOTHING_PLAYING);
 
 /** The notice for a file that holds MIDI (tempo, controllers, SysEx) but no notes. */
-export const noNotesNotice = (name: string): HTMLElement =>
-  h('p', {}, h('strong', {}, `No notes in ${name}. `), 'It holds MIDI, but no notes to analyse (only tempo, controllers or SysEx, for example). Open another file or record from an input.');
+export const noNotesNotice = (name: string): Notice => ({
+  id: 'no-notes',
+  kind: 'info',
+  state: `No notes in ${name}.`,
+  text: 'It holds MIDI, but no notes to analyse (only tempo, controllers or SysEx, for example).',
+});
+
+/** The start card (ui-conventions §3.8): what the Analyzer gives, and the zero-setup start first. */
+export const startCard = (buttons: readonly StateButton[]): StateCardContent => ({
+  id: 'start-card',
+  heading: 'Play something, see what it is.',
+  lines: ['Pick an input under MIDI at the top right and press Record (R), or open a MIDI file.'],
+  buttons,
+});

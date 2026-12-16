@@ -38,7 +38,7 @@ const shell = mountAppShell(document.getElementById('app')!, {
   right: { title: 'Selection', id: 'inspector' },  // wide: true for --panel-right-wide
   views: [{ label: 'Devices', href: '/librarian/', current: true }], // tools with several pages
   midi: true,                                      // the MIDI chip's slot (live tools)
-  help: () => overlay.open(),                      // the ? button, the ? key and the "? keys" hint
+  help: () => keys.toggleOverlay(),                // the ? button, the ? key and the "? keys" hint (registerKeys)
 });
 shell.toolbar!.append(transport, sep, position);   // shell.left, shell.right, shell.main, shell.midi likewise
 shell.notice.append(noticeEl);                     // takes no space while empty
@@ -78,7 +78,9 @@ shell.dispose();                                   // removes the shell and its 
   It holds one notice line (`--notice-h`, overflow hidden); fill it with `showNotice` (below), which keeps one notice
   at a time. With no children, or only `hidden` or empty ones, the slot collapses to no height and no border: it takes no
   space but stays in the accessibility tree, so a notice put in it is announced.
-- The switcher menu closes on Esc, on a press outside it, and when focus moves to another element by keyboard.
+- The switcher menu closes on Esc, on a press outside it, and when focus moves to another element by keyboard. While
+  it has focus it takes every single-key press, so Space or a letter never starts something behind it. `[`, `]` and `?`
+  are ignored while focus is in an open `role="menu"` or `role="dialog"`.
 - `TOOLS` is the list of tools: id, name, path, one-liner.
 
 ### Tests
@@ -89,6 +91,70 @@ shell.dispose();                                   // removes the shell and its 
   each panel is its `id` (default `mt-shell-left` / `mt-shell-right`) with `data-collapsed` when collapsed, and its
   buttons are found by role and name (`Hide Voices`, `Show Voices`). `e2e/ui-shell.spec.ts` checks the geometry.
 - The shell has two `role="status"` regions, the notice (`#notice`) and the message (`#status-message`), so `getByRole('status')` without a name is ambiguous: use those ids.
+
+## Keys and the shortcut overlay (`src/keys.ts`)
+
+The key registry each tool fills, and the shortcut overlay (ui-conventions §5, §8.0 #5). One document listener runs
+the tool's keys; the registry also writes the linked controls' titles and `aria-keyshortcuts` (§4), feeds the
+status-bar hints (§2.6) and lists everything in the overlay (§5.3).
+
+```ts
+import { mountAppShell, registerKeys } from '@miditools/ui';
+
+let keys: Keys;
+const shell = mountAppShell(host, { tool: 'score', /* … */ help: () => keys.toggleOverlay() });
+keys = registerKeys({
+  tool: 'score',
+  shell,                                            // hints, the shell's ? [ ] in the overlay, the overlay's place
+  transport: transportGroup,                        // Space on these buttons is play / stop (§5.4)
+  start: () => showStartCard(),                     // the overlay's last line, Getting started
+  keys: [
+    { id: 'play', shared: 'play', run: play, controls: [playBtn], hint: () => (playing ? 'stop' : 'play') },
+    { id: 'select', shared: 'arrows', key: ['ArrowLeft', 'ArrowRight'], label: 'Select note', repeat: true, run: select },
+    { id: 'octave', key: ['Mod+ArrowUp', 'Mod+ArrowDown'], label: 'Octave', when: () => !!selection, run: octave },
+    { id: 'tie', key: 'T', label: 'Tie', when: () => !!selection, run: tie, controls: [tieBtn] },
+  ],
+});
+keys.hints(['play', 'record', 'select', 'undo']);   // 2–4 ids for the current state, [] clears; "? keys" follows
+const unlink = keys.link('loop', loopBtn, 'Loop bars 3–4'); // a re-rendered control; title "Loop bars 3–4 (L)"
+keys.dispose();                                     // listeners, overlay, hints, titles and aria-keyshortcuts
+```
+
+- `SHARED_KEYS` is §5.1's map with a short label in the user's words for each (`Record / stop`, `Open a file`,
+  `Close, clear the selection or stop`). A key there is registered with `shared: '<id>'`; `label` refines its words
+  (Score's `Turn into a rest`, Timing's run). Any other use of a reserved chord, or two keys on one chord, throws at
+  registration. `help` (`?`) and `panels` (`[`, `]`) are the shell's and can't be registered.
+- Chords: `R`, `Space`, `Escape`, `ArrowUp`, `?`, `Alt+ArrowUp`, `Shift+ArrowLeft`, `Mod+Z` (Ctrl, or Cmd on a Mac),
+  `Ctrl+Y`. Ctrl, Alt and Meta must match exactly (AltGr counts as none). With no Ctrl, Cmd or Alt held, a letter,
+  digit or Space also runs with Shift unless its Shift chord is registered (`Shift+Space` plays); `?` and `+` carry
+  their own Shift.
+- In text and number fields, textareas, contenteditable, and while focus is in an open menu or dialog (`role="menu"`,
+  `role="dialog"`, `<dialog open>`), keys without Ctrl or Cmd are the field's, and so are the text-editing chords
+  (Ctrl/Cmd with Z, Y, A, C, V, X, the arrows, Home, End, Backspace, Delete). Other Ctrl/Cmd chords, such as
+  Ctrl/Cmd+O, still run, so the browser's own dialog doesn't open.
+- Space and Enter keep their meaning on buttons, checkboxes, selects, summaries, links and the button-like roles
+  (switch, radio, option, tab, menu item), except on `transport` buttons and on a key's own linked controls, where
+  Space runs the key. Arrows, Home and End stay with a select, radio or slider.
+- Escape: an open popover takes it first (capture phase), then the overlay, then the tool's `escape` key.
+- A held key runs once unless `repeat`; the press is still taken. While `when()` is false the press goes on.
+- Link a control once it is in the page: each `link()` drops linked controls that are no longer in the page, so a
+  re-rendered control doesn't keep the old one alive.
+- `controls` and `link(id, el, title?)`: the title is `title`, or the control's `aria-label` or text, or the key's
+  label, with the first chord added once (`Record (R)`, `Undo (Ctrl+Z)`; `Loop bars 3–4 (L or click to clear)` is
+  kept as it is), and `aria-keyshortcuts` has every chord (`Control+Z Meta+Z`). Unlink and dispose put back what was
+  there before the first link.
+- Overlay: a `role="dialog"` named `Keys`, a popover's look at most 640px wide, under the app bar at the right, two
+  columns that stack when the window is narrow: `Everywhere` (§5.1 keys the tool registered, Esc always, plus the
+  shell's `?` and panels, in §5.1 order) and the tool's name (its own keys, in registration order), each key a
+  `<kbd>`. Focus moves into it; Escape, `?`, `Close`, a press outside or focus leaving close it, and focus goes back
+  where it was. It counts as the page's one open popover: opening it closes a popover, and opening a popover closes it.
+
+### Tests
+
+- `keys.test.press(chord, target?)` dispatches a chord as written in a KeyDef and returns the id that ran (or null);
+  `list()` gives every registered key; `open()`, `close()`, `isOpen()` and `rows()` (`{ column, keys, action }` as
+  shown) read the overlay.
+- Playwright: the overlay is `getByRole('dialog', { name: 'Keys' })`; `e2e/ui-keys.spec.ts` checks its look.
 
 ## MIDI chip and popover (`src/midichip.ts`)
 
@@ -110,7 +176,8 @@ const chip = midiChip(shell.midi!, hub, {
 chip.setup.append(setupSelect);      // the popover's Setup part; takes no space while empty
 chip.setSelection({ inputs: ['MicroFreak'], output: null }); // a setup's remembered ports, by name or id
 chip.setBusy(true);                  // during a run, backup or restore the pickers are disabled
-chip.selection();                    // { state, inputs, output, unplugged } now
+chip.selection();                    // { state, inputs, output, unplugged: { name, direction } | null } now
+chip.open();                         // the tool's own way in (Record with no input, `Use your own device`); never asks
 showNotice(shell.notice, refusedNotice(hub)); // a take was waiting for MIDI
 chip.dispose();                      // removes the chip and its hub and document listeners
 ```
@@ -187,6 +254,7 @@ const card = stateCard({
   lines: ['The device sends no clock.'],             // lines and checks together: one to three
   checks: ['Is Clock Out on?', 'Is its transport running?'], // a list, in order (Timing's checks)
   buttons: [{ label: 'Stop', onClick: stop }],       // at most two; the first is the primary button
+  level: 2,                                          // 3 inside a section headed h2, 4 inside one headed h3; fixed once made (update() may leave it out)
 });
 shell.main.replaceChildren(card.el);                 // el is the .mt-state-host; card.card is the .mt-state
 card.focus();                                        // after an action that replaced the main area (§4)

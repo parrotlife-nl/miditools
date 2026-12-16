@@ -6,6 +6,7 @@
 import { describe, expect, test } from 'vitest';
 import { MidiHub, Scheduler, SimulatedOutput, VirtualClock } from '@miditools/core';
 import type { DeviceProfile } from '@miditools/core';
+import { noticeBar } from '@miditools/ui';
 import { devicePage } from '../src/device';
 import { TestPanel } from '../src/test-panel';
 
@@ -34,10 +35,11 @@ const hex = (panel: TestPanel) => panel.sim.requests.map((r) => Array.from(r.dat
 function setup(p = profile()) {
   const clock = new VirtualClock();
   const hub = new MidiHub({ sysex: true });
-  const panel = new TestPanel(hub, p, { scheduler: new Scheduler({ clock, ticks: clock.ticks() }) });
+  const slot = document.createElement('div');
+  const panel = new TestPanel(hub, p, { scheduler: new Scheduler({ clock, ticks: clock.ticks() }), notice: slot });
   const page = devicePage(p, { test: panel });
-  document.body.replaceChildren(page);
-  return { clock, hub, panel, page };
+  document.body.replaceChildren(slot, page);
+  return { clock, hub, panel, page, slot };
 }
 
 function choose(page: HTMLElement, id: string, value: string) {
@@ -50,10 +52,10 @@ describe('Test on the device', () => {
   test('without Web MIDI it says which browsers can test, and the simulated device is still offered', () => {
     const { panel, page } = setup();
     const sec = page.querySelector('#sec-test')!;
-    expect(sec.querySelector('.midi-state h3')!.textContent).toBe('Testing on a device needs Chrome, Edge or Firefox');
+    expect(sec.querySelector('.midi-state h4')!.textContent).toBe('Testing on a device needs Chrome, Edge or Firefox');
     expect([...sec.querySelectorAll('#test-out option')].map((o) => o.textContent)).toEqual(['Choose…', 'Box, silent (simulated)']);
     // The rest of the page is there as before.
-    expect(page.querySelector('#sec-voices h2')!.textContent).toBe('Voices');
+    expect(page.querySelector('#sec-voices h3')!.textContent).toBe('Voices');
     panel.dispose();
   });
 
@@ -92,7 +94,7 @@ describe('Test on the device', () => {
     expect(result.querySelector('dd.num')!.textContent).toBe('F0 7E 10 06 02 7D 00 F7');
     expect(result.querySelector('[data-match]')!.textContent).toBe('Matches this profile');
     // A simulated answer says so once, where the identity is shown (ui-conventions §3.6).
-    expect(result.querySelector('h3 + p.dim')!.textContent).toBe('Acme Box · simulated in this page');
+    expect(result.querySelector('h4 + p.dim')!.textContent).toBe('Acme Box · simulated in this page');
     panel.dispose();
   });
 
@@ -106,7 +108,7 @@ describe('Test on the device', () => {
     clock.advance(1100);
     for (let i = 0; i < 10; i++) await Promise.resolve();
     const result = page.querySelector('[aria-label="Identity Reply"]')!;
-    expect(result.querySelector('h3')!.textContent).toBe('No reply');
+    expect(result.querySelector('h4')!.textContent).toBe('No reply');
     expect(result.querySelector('p')!.textContent).toBe(
       'This profile gives no Identity Reply pattern or SysEx manufacturer id, so the demo device has nothing to answer with. A real device may still answer.',
     );
@@ -130,19 +132,20 @@ describe('Test on the device', () => {
     expect(hex(panel)).toHaveLength(2);
   });
 
-  test('an unplugged output gets the designed state and the controls go', () => {
-    const { hub, panel, page } = setup();
+  test('an unplugged output is a notice while it is gone, and the controls go', () => {
+    const { hub, panel, page, slot } = setup();
     choose(page, 'test-out', panel.sim.output.id);
     expect(page.hasAttribute('data-testing')).toBe(true);
     hub.remove(panel.sim.output);
     expect(page.hasAttribute('data-testing')).toBe(false);
-    const states = [...page.querySelectorAll('.midi-state')].map((s) => s.textContent);
-    expect(states.some((s) => s!.startsWith('Device unplugged') && s!.includes('Box, silent (simulated) is no longer connected.'))).toBe(true);
+    // ui-conventions §3.7, Device unplugged: a notice, not a box in the panel.
+    expect(noticeBar(slot).test.read()).toEqual({ id: 'unplugged', kind: 'problem', state: 'Box, silent (simulated) was unplugged.', text: 'Plug it back in, or choose another port.', actions: [] });
+    expect(page.textContent).not.toContain('Device unplugged');
     expect(page.querySelector<HTMLSelectElement>('#test-out')!.selectedOptions[0].textContent).toBe('Box, silent (simulated) (unplugged)');
     // Back again: the same choice works again.
     hub.add(panel.sim.output);
     expect(page.hasAttribute('data-testing')).toBe(true);
-    expect(page.querySelector('.midi-state h3')!.textContent).not.toBe('Device unplugged');
+    expect(noticeBar(slot).test.read()).toBeNull();
     panel.dispose();
   });
 
@@ -169,7 +172,7 @@ describe('Test on the device', () => {
     for (let i = 0; i < 5; i++) await Promise.resolve();
     clock.advance(10);
     for (let i = 0; i < 10; i++) await Promise.resolve();
-    expect(page.querySelector('[aria-label="Identity Reply"] h3')!.textContent).toBe('Profile problem');
+    expect(page.querySelector('[aria-label="Identity Reply"] h4')!.textContent).toBe('Profile problem');
     panel.dispose();
   });
 });

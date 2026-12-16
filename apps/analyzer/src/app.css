@@ -18,31 +18,17 @@ input, select, button:not(.btn, .seg > button) { font: inherit; color: inherit; 
 select { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; max-width: 200px; }
 .floor { font-family: var(--font-num); }
 
-.inputs { position: relative; }
-.inputs > summary { list-style: none; }
-.inputs > summary::-webkit-details-marker { display: none; }
-.inputs > summary::after { content: '▾'; color: var(--text-dim); margin-left: var(--s1); }
-.inputs-panel { position: absolute; top: calc(100% + var(--s1)); left: 0; min-width: 280px; background: var(--frame-1); border: 1px solid var(--line); padding: var(--s3); display: flex; flex-direction: column; gap: var(--s2); z-index: 5; }
-.inputs-panel p { margin: 0; }
 .settings { position: relative; }
 .settings-panel { position: absolute; top: calc(100% + var(--s1)); right: 0; width: 360px; max-width: calc(100vw - 2 * var(--s3)); background: var(--frame-1); border: 1px solid var(--line); padding: var(--s3); z-index: 5; }
 .settings-title { font-size: var(--fs-label); font-weight: 600; color: var(--text-dim); margin: 0 0 var(--s2); }
 .settings-stored .mt-storage { padding: 0; }
-.inrow { display: flex; align-items: center; gap: var(--s2); }
-.inrow input { width: 14px; height: 14px; accent-color: var(--text-dim); margin: 0; }
-.chips { display: flex; gap: var(--s2); flex-wrap: wrap; }
-/* The base chip has no border; an unplugged input gets a dashed one, besides its word. */
-.chip.gone { border: 1px dashed var(--text-dim); color: var(--text-dim); }
-.led { width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--text-dim); }
-.led.on { background: var(--text); border-color: var(--text); }
 
 /* A visible label in front of a segmented control. */
 .segs { display: inline-flex; align-items: center; gap: var(--s2); }
 
-/* designed states: the shell's notice slot holds one line, and the Analyzer can show several notices at once. */
-#notice:not(:empty) { height: auto; padding: var(--s2) var(--s3); }
-#notice p { margin: 0; padding: var(--s1) 0; }
-#notice .btn { margin-left: var(--s1); }
+/* The start card sits above the dashboard, whose cards stay in view under it, so it takes only its own height. */
+#dash-scroll > .mt-state-host { min-height: 0; padding: var(--s3) 0 var(--s4); }
+.start-link { display: block; margin-top: var(--s3); padding: 0; background: none; border: 0; color: var(--text); text-decoration: underline; cursor: pointer; }
 
 /* dashboard */
 /* The dashboard scrolls; the roll under it keeps its height. */

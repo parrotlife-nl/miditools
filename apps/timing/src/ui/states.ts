@@ -8,31 +8,9 @@ export interface StateMessage {
   checks: string[];
 }
 
-export type PortProblem = 'unsupported' | 'denied' | 'no-devices' | 'port-busy' | 'mixed-ports' | 'missing-port';
+export type PortProblem = 'port-busy' | 'mixed-ports' | 'missing-port';
 
 export const PORT_STATES: Readonly<Record<PortProblem, StateMessage>> = {
-  unsupported: {
-    title: 'Web MIDI is not available in this browser',
-    checks: [
-      'Safari and iOS have no Web MIDI. Open this page in Chrome, Edge or Firefox to test real devices.',
-      'The simulated ports keep working here, so you can try every test.',
-    ],
-  },
-  denied: {
-    title: 'MIDI permission was denied',
-    checks: [
-      'Allow MIDI for this site: click the icon left of the address bar and set MIDI devices to Allow.',
-      'Then press “Use MIDI devices” again.',
-    ],
-  },
-  'no-devices': {
-    title: 'No MIDI devices found',
-    checks: [
-      'Check that the interface or device is connected by USB and switched on.',
-      'Unplug and plug it back in; the port list updates by itself.',
-      'The simulated ports work without hardware.',
-    ],
-  },
   'port-busy': {
     title: 'The port is busy',
     checks: [

@@ -48,7 +48,7 @@ test('open a pack, filter, pick an exercise and play the demo take to a score', 
   await expect(page.locator('#pack-exercises caption')).toHaveText('5 exercises');
   await page.getByLabel('Difficulty').selectOption('2');
   await expect(page.locator('#pack-exercises tbody tr')).toHaveCount(2);
-  await page.getByLabel('Key').selectOption({ label: 'A' });
+  await page.getByLabel('Key', { exact: true }).selectOption({ label: 'A' });
   // House and disco are difficulty 2 basslines in A (minor and Dorian).
   await expect(page.locator('#pack-exercises tbody tr')).toHaveCount(2);
   await page.getByRole('button', { name: 'House bass: off-beat 8ths' }).click();
@@ -62,7 +62,7 @@ test('open a pack, filter, pick an exercise and play the demo take to a score', 
   await expect(page.locator('#tempo')).toHaveValue('100');
   await expect(page.locator('#partbar')).toContainText('100 BPM');
 
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
+  await page.evaluate((n) => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort(n, 'input'), 'Demo player (simulated)');
   await page.locator('#main').click();
   await page.keyboard.press('Space');
   const panel = page.getByRole('complementary', { name: 'Take' });
