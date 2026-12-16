@@ -41,6 +41,17 @@ test('restore the one changed program from a backup: dry run, safety backup, wri
   await expect(page.getByText('Before writing, every program on the device (64 slots) is saved in the library, tagged “before restore”.')).toBeVisible();
   const write = page.getByRole('button', { name: 'Restore 1 program' });
   await expect(write).toBeDisabled();
+  // The write look comes from the shared base CSS (@miditools/ui/base.css): the accent border, faded while it can't be used.
+  const accent = await write.evaluate((b) => {
+    const probe = document.createElement('div');
+    probe.style.borderColor = 'var(--accent)';
+    document.body.append(probe);
+    const want = getComputedStyle(probe).borderTopColor;
+    probe.remove();
+    return [getComputedStyle(b).borderTopColor, want];
+  });
+  expect(accent[0]).toBe(accent[1]);
+  await expect(write).toHaveCSS('opacity', '0.4');
   await page.getByRole('checkbox', { name: /restore recipe has not been checked on hardware/ }).check();
   await expect(write).toBeDisabled();
   // The demo profile names no firmware it was checked with, and the demo synth reports 0.0.0.0.

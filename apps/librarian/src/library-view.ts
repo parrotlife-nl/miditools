@@ -44,7 +44,7 @@ function cannotOpen(r: Exclude<Loaded, { backup: Backup }>, what = 'This backup'
 export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) => void): Promise<HTMLElement> {
   const { entries, otherVersion, damaged, oldCards } = await listBackups();
   const notice = h('div', { role: 'alert', class: 'notice' });
-  const file = h('input', { type: 'file', accept: '.mtlib', id: 'import', class: 'sr' });
+  const file = h('input', { type: 'file', accept: '.mtlib', id: 'import', class: 'sr-only' });
   file.addEventListener('change', async () => {
     const f = file.files?.[0];
     file.value = '';
@@ -197,7 +197,7 @@ function deviceGroup(ctx: Ctx, list: LibraryEntry[], notice: HTMLElement, rerend
     h(
       'table',
       { class: 'grid', 'aria-label': `Backups of ${name}` },
-      h('thead', {}, h('tr', {}, h('th', {}, 'Compare'), h('th', {}, 'Made'), h('th', {}, 'Holds'), h('th', {}, 'Note'), h('th', {}, 'Tags'), h('th', {}, h('span', { class: 'sr' }, 'Actions')))),
+      h('thead', {}, h('tr', {}, h('th', {}, 'Compare'), h('th', {}, 'Made'), h('th', {}, 'Holds'), h('th', {}, 'Note'), h('th', {}, 'Tags'), h('th', {}, h('span', { class: 'sr-only' }, 'Actions')))),
       h('tbody', {}, rows),
     ),
     h('div', { class: 'actions' }, compare),
