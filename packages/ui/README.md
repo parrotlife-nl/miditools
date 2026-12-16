@@ -143,9 +143,8 @@ loading.done();
 - **Designed states** (Core §7, wording from ui-conventions §3.7 and §3.2): cards `noMidiDevicesCard(buttons?)` and
   `noWebMidiCard(stillWorks, buttons?)`; notices `clockLostNotice(port, meanwhile)`, `nothingComingInNotice()`,
   `storageNearlyFullNotice(tool)` and `unpluggedNotice(name, then)`. The parameters are each tool's own part.
-  Permission refused has no helper: §3.2 pins its wording for the MIDI popover only (`MIDI access was refused`,
-  `Allow MIDI devices for this site: …`). A tool whose take was waiting for permission writes that notice itself,
-  from §3.2's text (§3.7).
+  The permission-refused notice (§3.7, when a take was waiting) comes with the MIDI chip (§8.0 #2), which detects the
+  refusal.
 - Transient results (an import's outcome, `Clock back.`) are status-bar messages, `shell.say`, not notices.
 
 ### Tests

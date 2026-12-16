@@ -379,8 +379,8 @@ export function loadingLine(area: HTMLElement, text: string, timer: LoadingTimer
 
 /*
  * Core §7's designed states whose wording ui-conventions §3.7 and §3.2 pin. The tool-specific parts are parameters.
- * Permission refused is not here: §3.2 pins its wording for the MIDI popover only, so a tool whose take waited for
- * permission writes that notice itself, from §3.2's text.
+ * Permission refused is not here: its notice (§3.7, when a take was waiting) comes with the MIDI chip (§8.0 #2), which
+ * detects the refusal.
  */
 
 /** Live tools before a first result: `No MIDI devices found`. The tool adds its demo button. */
