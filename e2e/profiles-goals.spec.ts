@@ -135,7 +135,7 @@ test('goal 1: browse the whole index, then read the largest profile (Deluge) sec
 
   await timed('Deluge page drawn', async () => {
     await devices.getByRole('link', { name: 'Synthstrom Deluge' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Synthstrom Deluge' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Synthstrom Deluge' })).toBeVisible();
     await expect(page.locator('#sec-controls tbody tr')).toHaveCount(rows.length);
   });
 
@@ -152,7 +152,7 @@ test('goal 1: browse the whole index, then read the largest profile (Deluge) sec
 
   // Sections and where the facts come from.
   for (const h of ['Identity', 'Voices', 'CCs and NRPNs', 'Note map', 'Engine', 'Storage', 'Timing', 'Sources', 'Notes', 'Contribute'])
-    await expect(page.getByRole('heading', { level: 2, name: h, exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: h, exact: true })).toBeVisible();
   // The Deluge's sources as the page shows them: a source naming a repository file links to it on GitHub.
   const expected: { text: string; file: string | null; status: string }[] = [
     { text: 'MIDI Guide', file: 'profiles/midi-guide/source.json', status: 'Community data, not checked' },
@@ -192,7 +192,7 @@ test('goal 2: test the Virus TI on the simulated device: its voice, every CC sli
   const rows = guideRows('Access/Virus TI.csv');
   expect(rows).toHaveLength(126);
   await page.goto(`/profiles/${SIM}#/device/virus`);
-  await expect(page.getByRole('heading', { level: 1, name: 'Access Virus TI' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Access Virus TI' })).toBeVisible();
   const sec = page.locator('#sec-test');
   // No channel in the profile: channel 1.
   await expect(sec.getByLabel('Channel')).toHaveValue('1');
@@ -426,8 +426,9 @@ type Generated = ReturnType<typeof makeDevice>;
  * accessible names in the page's own main thread, which on this DOM took seconds per poll and held the app's own
  * work up (CPU profiles of stalled runs: 37–41 s of 44–50 s in Playwright's getTextAlternativeInternal).
  */
-const pageTitle = (page: Page) => page.locator('main h1');
-const navMine = (page: Page) => page.locator('#top a[href="#/mine"]');
+// The page's own heading comes first; the shared storage view adds its own h2 below it on My devices.
+const pageTitle = (page: Page) => page.locator('main h2').first();
+const navMine = (page: Page) => page.getByRole('navigation', { name: 'Profiles pages' }).getByRole('link', { name: 'My devices' });
 const editorRows = (page: Page, table: 'CC rows' | 'Note rows') => page.locator(`table[aria-label="${table}"] tbody tr`);
 const editorField = (page: Page, label: string) => page.locator(`input[aria-label="${label}"]`);
 
@@ -484,7 +485,7 @@ test('goal 4: import a 560-row CSV and a 128-row note map, edit, save, reopen af
   await editorField(page, 'CC default, row 2').fill('99');
   await timed('559 rows checked and saved', async () => {
     await page.locator('form[aria-label="Edit device"] button[type=submit]', { hasText: 'Save' }).click();
-    await expect(page.locator('[role=status]', { hasText: /^Saved\.$/ })).toBeVisible();
+    await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('Saved.');
   });
 
   // What was saved survives a reload of the whole page.
@@ -593,7 +594,7 @@ test('goal 5: Export all with three large devices, restored in a fresh browser a
     await expect(other.getByText('These files hold saved devices: they are restored as they were, with their own credits.')).toBeVisible();
     await timed('3 devices restored', async () => {
       await other.getByRole('button', { name: 'Start', exact: true }).click();
-      await expect(other.getByRole('status').filter({ hasText: '3 of 3 devices restored.' })).toBeVisible();
+      await expect(other.getByRole('contentinfo').getByRole('status')).toHaveText('3 of 3 devices restored.');
     });
     const list = other.getByRole('table', { name: 'My devices' });
     for (const x of devs) await expect(list.getByRole('link', { name: x.label, exact: true })).toBeVisible();

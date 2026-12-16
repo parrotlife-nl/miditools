@@ -50,10 +50,13 @@ const served = (status: number, body: unknown) => async (url: string) => {
 };
 const fromFile = () => loadUpstreamTodo({ base: '/data/test/', fetch: served(200, TODO) });
 
-const section = (el: HTMLElement) => [...el.querySelectorAll('.group')].find((g) => g.querySelector('h3')?.textContent === 'Not in MIDI Guide yet') as HTMLElement;
+const section = (el: HTMLElement) => [...el.querySelectorAll('.group')].find((g) => g.querySelector('h4')?.textContent === 'Not in MIDI Guide yet') as HTMLElement;
 const button = (el: HTMLElement, name: string) => [...el.querySelectorAll('button')].find((b) => b.textContent === name)!;
+/** What the panel put in the status bar, oldest first. */
+let said: string[] = [];
 const panel = (upstreamTodo: () => Promise<UpstreamTodo>) => {
-  const el = contributePanel(PROFILE, extensionFromProfile(PROFILE), { upstreamTodo, save: () => undefined });
+  said = [];
+  const el = contributePanel(PROFILE, extensionFromProfile(PROFILE), { upstreamTodo, save: () => undefined, say: (t) => void said.push(t) });
   document.body.replaceChildren(el);
   return el;
 };
@@ -91,7 +94,9 @@ describe('Contribute: not in MIDI Guide yet', () => {
     expect(el.querySelector('[role="alert"]')).toBeNull();
 
     button(el, 'CC rows (.csv)').click();
-    expect(el.querySelector('.msg')!.textContent).toBe('Saved Box Two.csv.');
+    // A done export is the status bar's message, not a line in the panel.
+    expect(said).toEqual(['Saved Box Two.csv.']);
+    expect(el.querySelector('.msg')!.textContent).toBe('');
   });
 
   test('Try again keeps focus while it loads, on the button after another failure and on the heading once the list is there', async () => {
@@ -117,7 +122,7 @@ describe('Contribute: not in MIDI Guide yet', () => {
     button(sec, 'Try again').click();
     await flush();
     expect(sec.querySelectorAll('li')).toHaveLength(4);
-    expect(document.activeElement).toBe(sec.querySelector('h3'));
+    expect(document.activeElement).toBe(sec.querySelector('h4'));
   });
 
   test('the list is fetched once per session; after a failure the next panel fetches again', async () => {
