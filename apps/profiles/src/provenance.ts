@@ -3,7 +3,7 @@
  * or the built-in General MIDI profile, and the verification status its sources give. A resolved profile keeps its
  * layers' sources, each naming the profile paths it speaks about (`about`); a source belongs to every section its paths start with.
  */
-import { EXTENSIONS_ATTRIBUTION, GENERAL_MIDI_ID, profileIdFor } from '@miditools/core';
+import { EXTENSIONS_ATTRIBUTION, GENERAL_MIDI_ID, MIDITOOLS_REPOSITORY, profileIdFor } from '@miditools/core';
 import type { DeviceProfile, ProfileSource, VerificationStatus } from '@miditools/core';
 import { pathName } from './names';
 
@@ -12,17 +12,24 @@ export type FactOrigin = 'general_midi' | 'midi_guide' | 'extension' | 'override
 
 const STATUS_ORDER: VerificationStatus[] = ['hardware', 'documentation', 'community', 'untested'];
 
-/** What a source speaks about, as shown: its paths named as the page names them, then its detail. */
-export const sourceAbout = (s: ProfileSource): string => s.about.map(pathName).join('; ') + (s.detail ? ` — ${s.detail}` : '');
+/**
+ * What a source speaks about, as shown: its paths named as the page names them, then its detail in brackets, so a line
+ * that goes on with ` — source` has one dash.
+ */
+export const sourceAbout = (s: ProfileSource): string => s.about.map(pathName).join('; ') + (s.detail ? ` (${s.detail})` : '');
 
 /**
  * A source's text as shown, and the repository file it names at its end in brackets
- * (`MIDI Guide (profiles/midi-guide/source.json)`), which the page puts in a title instead.
+ * (`MIDI Guide (profiles/midi-guide/source.json)`), which the page makes the text's link target instead.
  */
 export function sourceText(source: string): { text: string; file?: string } {
   const m = /^(.*\S)\s+\((profiles\/[^\s()]+)\)$/.exec(source);
   return m ? { text: m[1], file: m[2] } : { text: source };
 }
+
+/** A file in the Miditools repository (`profiles/midi-guide/source.json`) on GitHub. */
+export const repositoryFileUrl = (file: string): string =>
+  `${MIDITOOLS_REPOSITORY.url}/blob/${MIDITOOLS_REPOSITORY.branch}/${file.split('/').map(encodeURIComponent).join('/')}`;
 
 /** The profile's sources that speak about `section`. */
 export function profileSectionSources(p: DeviceProfile, section: ProfileSection): ProfileSource[] {

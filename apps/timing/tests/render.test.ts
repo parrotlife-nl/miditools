@@ -31,18 +31,27 @@ function toRun(o: RunOutcome, setupName: string, date = '2026-12-01T10:00:00.000
   };
 }
 
-const outcomes = new Map<string, RunOutcome>();
+/**
+ * Each case is run once, by the first test that needs it, so every test has its own time budget: a case takes up to
+ * 8.5 s alone, 30–39 s while other sessions' runs load the machine (past vitest's 30 s default).
+ */
+const CASE_TIMEOUT_MS = 120_000;
+const outcomes = new Map<string, Promise<RunOutcome>>();
+function outcome(name: string): Promise<RunOutcome> {
+  let o = outcomes.get(name);
+  if (!o) outcomes.set(name, (o = CASES.find((c) => c.name === name)!.run()));
+  return o;
+}
 
-beforeAll(async () => {
+beforeAll(() => {
   // jsdom has no 2D canvas: getContext gives null (without jsdom's "not implemented" log), and charts skip drawing.
   HTMLCanvasElement.prototype.getContext = (() => null) as typeof HTMLCanvasElement.prototype.getContext;
-  for (const c of CASES) outcomes.set(c.name, await c.run());
-}, 120_000);
+});
 
-describe('report card per simulated case', () => {
+describe('report card per simulated case', { timeout: CASE_TIMEOUT_MS }, () => {
   for (const c of CASES) {
-    test(c.name, () => {
-      const run = toRun(outcomes.get(c.name)!, 'Direct');
+    test(c.name, async () => {
+      const run = toRun(await outcome(c.name), 'Direct');
       const card = reportCard(run, { runAgain: () => undefined, compare: () => undefined, exportFile: () => undefined });
       document.body.replaceChildren(card.el);
       // Drawing without a 2D context must not throw.
@@ -68,10 +77,10 @@ describe('report card per simulated case', () => {
   }
 });
 
-describe('compare', () => {
-  test('loopback 2 ms against 7 ms with a heavy tail', () => {
-    const a = toRun(outcomes.get('loopback-2ms')!, 'Direct', '2026-12-01T10:00:00.000Z');
-    const b = toRun(outcomes.get('loopback-7ms-heavy-tail')!, 'Hub', '2026-12-01T11:00:00.000Z');
+describe('compare', { timeout: CASE_TIMEOUT_MS }, () => {
+  test('loopback 2 ms against 7 ms with a heavy tail', async () => {
+    const a = toRun(await outcome('loopback-2ms'), 'Direct', '2026-12-01T10:00:00.000Z');
+    const b = toRun(await outcome('loopback-7ms-heavy-tail'), 'Hub', '2026-12-01T11:00:00.000Z');
     const v = compareView([a, b]);
     document.body.replaceChildren(v.el);
     expect(() => v.drawChart()).not.toThrow();
@@ -94,9 +103,10 @@ describe('compare', () => {
     expect(v.el.querySelectorAll('.legend li')).toHaveLength(2);
   });
 
-  test('every test with two runs gets a difference line', () => {
+  // Every case: cheap after the report card tests, but on its own it runs all of them (45 s alone).
+  test('every test with two runs gets a difference line', { timeout: 10 * 60_000 }, async () => {
     const byTest = new Map<string, RunOutcome[]>();
-    for (const o of outcomes.values()) byTest.set(o.test, [...(byTest.get(o.test) ?? []), o]);
+    for (const o of await Promise.all(CASES.map((c) => outcome(c.name)))) byTest.set(o.test, [...(byTest.get(o.test) ?? []), o]);
     for (const [, list] of byTest) {
       const runs = list.map((o, i) => toRun(o, `Setup ${i + 1}`));
       if (runs.length < 2) runs.push({ ...runs[0]!, id: 'copy', setupName: 'Copy' });
@@ -106,8 +116,8 @@ describe('compare', () => {
     }
   });
 
-  test('the same numbers read as no clear difference', () => {
-    const a = toRun(outcomes.get('loopback-2ms')!, 'Direct');
+  test('the same numbers read as no clear difference', async () => {
+    const a = toRun(await outcome('loopback-2ms'), 'Direct');
     expect(differenceLine([a, { ...a, setupName: 'Again' }])).toMatch(/^No clear difference: Again and Direct are within/);
   });
 });
