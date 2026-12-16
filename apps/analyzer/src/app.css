@@ -139,7 +139,7 @@ select { background: var(--frame-2); border: 1px solid var(--line); border-radiu
 .circle .dot.out { fill: none; stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 3 2; }
 .circle .dot.lit { stroke: var(--accent); stroke-dasharray: none; stroke-width: 2.5; }
 .circle .dot.tonic { stroke: var(--text-dim); stroke-width: 3; paint-order: stroke; }
-.circle .lbl { fill: var(--text); font-size: 11px; font-family: var(--font-ui); }
+.circle .lbl { fill: var(--text); font-size: var(--fs-label); font-family: var(--font-ui); }
 .circle .lbl.out { fill: var(--text-dim); font-style: italic; }
 .notes-side { width: 120px; display: flex; flex-direction: column; gap: var(--s2); }
 .stat { display: flex; flex-direction: column; }
