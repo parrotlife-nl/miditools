@@ -201,7 +201,7 @@ describe('SysEx sandbox', () => {
 
   test('a device without SysEx recipes says so; raw mode is still there', () => {
     const { test, sandbox, sec } = page(profile(false));
-    expect(text(sec.querySelector('#sbx-no-recipes h4'))).toBe('No SysEx storage recipes for this device');
+    expect(text(sec.querySelector('#sbx-no-recipes h4.mt-state-heading'))).toBe('No SysEx storage recipes for this device');
     expect(text(sec.querySelector('#sbx-no-recipes'))).toContain('files on a card or drive');
     expect(sec.querySelector('#sbx-read')).toBeNull();
     expect(sec.querySelector<HTMLButtonElement>('#sbx-send')).not.toBeNull();
@@ -215,7 +215,7 @@ describe('SysEx sandbox', () => {
     let ports: SysexPorts | null = null;
     const sandbox = new SandboxPanel(profile(), { scheduler: new Scheduler({ clock, ticks: clock.ticks() }), ports: () => ports, channel: () => 1 });
     document.body.replaceChildren(sandbox.section);
-    expect(text(sandbox.section.querySelector('.sbx-ports h4'))).toBe('Choose the ports first');
+    expect(text(sandbox.section.querySelector('.sbx-ports section.mt-state h4'))).toBe('Choose the ports first');
     expect(sandbox.section.querySelector<HTMLButtonElement>('#sbx-read')!.disabled).toBe(true);
 
     ports = { output: dev.output, input: dev.input };

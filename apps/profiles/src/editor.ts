@@ -273,6 +273,8 @@ export class DeviceEditor {
     if (this.saving) return [];
     const { device, problems } = this.build();
     const all = problems.length ? problems : deviceProblems(device, isVocabularyVoice);
+    // An earlier storage refusal no longer holds once the user saves again.
+    noticeBar(this.opts.notice).clear('not-saved');
     this.showProblems(all);
     if (all.length) {
       // An earlier "Saved." no longer holds; the refusal itself stands next to the form.
@@ -288,7 +290,6 @@ export class DeviceEditor {
       this.device = await this.opts.save(device);
       this.dirty = false;
       this.leave.replaceChildren();
-      noticeBar(this.opts.notice).clear('not-saved');
       this.opts.say('Saved.');
     } catch (e) {
       showNotice(this.opts.notice, { id: 'not-saved', kind: 'problem', state: 'Not saved.', text: e instanceof Error ? e.message : String(e) });

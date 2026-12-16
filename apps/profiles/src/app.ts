@@ -4,7 +4,7 @@
  */
 import { createScheduler, download, extensionFromProfile, formatBytes, GENERAL_MIDI_ID, MidiHub, noteExport, pageClock, ProfileError, PROFILES_VERSION, profileLoader } from '@miditools/core';
 import type { DeviceExtension, DeviceProfile, DeviceType, ProfileIndex, ProfileLoader, Scheduler, VerificationStatus } from '@miditools/core';
-import { exportReminderBanner, h, loadingLine, mountAppShell, mountStorageView, noticeBar, type AppShell, type LoadingLine, type StateButton, type ShellKey, type ShellPart } from '@miditools/ui';
+import { exportReminderBanner, h, loadingLine, mountAppShell, mountStorageView, noticeBar, type AppShell, type LoadingLine, type ShellKey, type ShellPart } from '@miditools/ui';
 import { contributePanel } from './contribute-panel';
 import { devicePage, focusSection, listStatusChip, SECTION_NAV, STATUS_LEGEND, type MinePage } from './device';
 import { DeviceEditor } from './editor';
@@ -13,14 +13,14 @@ import { allDevicesZip, minePage, type MineFocus, type MinePage as MinePageHandl
 import { browse, deviceName, deviceTypes, EMPTY_BROWSE, FILTER_LABEL, KNOWN_LABEL, KNOWN_ORDER, statusesPresent, TYPE_LABEL, type BrowseState } from './model';
 import { BROWSE_HREF, deviceHref, MINE_HREF, mineEditHref, mineHref, parseRoute, type Route } from './route';
 import { SandboxPanel } from './sandbox-panel';
-import { stateCard, type LevelledStateCardContent, type StateCard } from './state-card';
+import { stateCard, withLinks, type LevelledStateCardContent, type StateCard } from './state-card';
 import { revealMain, setCurrentView } from './shell-views';
 import { TestPanel } from './test-panel';
 
 const TITLE = 'Profiles · Miditools';
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-/** A state card's button that opens a page: a card's actions are buttons (ui-conventions §3.7). */
-const goTo = (label: string, href: string): StateButton => ({ label, onClick: () => void (location.hash = href) });
+/** A page a state card leads on to: a real link next to the card (`withLinks`). */
+const goTo = (label: string, href: string) => ({ label, href });
 /** Left panel titles: the filters on the list, a device page's sections, and the way back on every other page. */
 type SideTitle = 'Filters' | 'Sections' | 'Back';
 const SIDE_KEYS: Record<SideTitle, readonly ShellKey[]> = {
@@ -264,9 +264,14 @@ export class App {
   // ---- shared states ----
 
   /** A state card in place of a page (`level` 2, the page's heading), or in place of the device list under its heading (3). */
-  private card(content: LevelledStateCardContent): HTMLElement {
-    return stateCard(content).el;
+  private card(content: LevelledStateCardContent, links: readonly { label: string; href: string }[] = []): HTMLElement {
+    const card = stateCard(content);
+    this.pendingCard = card;
+    return withLinks(card.el, links);
   }
+
+  /** The card show() is about to draw: it takes focus when it replaces what held it (ui-conventions §4). */
+  private pendingCard: StateCard | null = null;
 
   /** The loading line of the main area, until the page is drawn. */
   private loading: LoadingLine | null = null;
@@ -275,12 +280,20 @@ export class App {
   private show(...nodes: Node[]): void {
     this.loading?.done();
     this.loading = null;
+    // A page that was loading has focus on the main area; one with a failed state has it on its Try again.
+    const hadFocus = this.main.contains(document.activeElement);
     this.main.replaceChildren(...nodes);
+    const card = this.pendingCard;
+    this.pendingCard = null;
+    if (card && hadFocus && this.main.contains(card.el)) card.focus();
   }
 
   /** `Loading …` in the main area, after 300 ms only (ui-conventions §3.7). */
   private showLoading(text: string): void {
+    const held = this.main.contains(document.activeElement);
     this.show();
+    // Focus that was in the main area (a Try again there) stays in it while it loads, for the result's heading next.
+    if (held) this.main.focus({ preventScroll: true });
     this.loading = loadingLine(this.main, text);
   }
 
@@ -395,14 +408,14 @@ export class App {
       const content = {
         heading: 'No devices match',
         lines: [q ? `Nothing in the list matches “${q}” with these filters.` : 'No device has everything these filters ask for.', 'General MIDI works for any device without its own profile.'],
-        buttons: [{ label: 'Clear search and filters', onClick: () => this.clearFilters() }, goTo('Open General MIDI', deviceHref(GENERAL_MIDI_ID))],
+        buttons: [{ label: 'Clear search and filters', onClick: () => this.clearFilters() }],
         level: 3 as const,
       };
       // One card while the search changes: it is changed in place, not made again on every key.
       if (this.noMatch && this.list.contains(this.noMatch.el)) this.noMatch.update(content);
       else {
         this.noMatch = stateCard(content);
-        this.list.replaceChildren(this.noMatch.el);
+        this.list.replaceChildren(withLinks(this.noMatch.el, [goTo('Open General MIDI', deviceHref(GENERAL_MIDI_ID))]));
       }
       return;
     }
@@ -453,8 +466,7 @@ export class App {
         this.card({
           heading: 'No device with this id',
           lines: [id, 'The link may be old or mistyped. Find the device in the list, or use General MIDI.'],
-          buttons: [goTo('All devices', BROWSE_HREF), goTo('Open General MIDI', deviceHref(GENERAL_MIDI_ID))],
-        }),
+        }, [goTo('All devices', BROWSE_HREF), goTo('Open General MIDI', deviceHref(GENERAL_MIDI_ID))]),
       );
       return;
     }
@@ -472,8 +484,8 @@ export class App {
         this.card({
           heading: `Could not load ${deviceName(entry.manufacturer, entry.model)}`,
           lines: [message(e)],
-          buttons: [{ label: 'Try again', onClick: () => this.go(this.route) }, goTo('All devices', BROWSE_HREF)],
-        }),
+          buttons: [{ label: 'Try again', onClick: () => this.go(this.route) }],
+        }, [goTo('All devices', BROWSE_HREF)]),
       );
       return;
     }
@@ -518,8 +530,8 @@ export class App {
           message(e),
           'Browsing the device list and the device pages works without it. In a normal window, My devices works as usual.',
         ],
-        buttons: [{ label: 'Try again', onClick: () => this.go(this.route) }, goTo('All devices', BROWSE_HREF)],
-      }),
+        buttons: [{ label: 'Try again', onClick: () => this.go(this.route) }],
+      }, [goTo('All devices', BROWSE_HREF)]),
     );
   }
 
@@ -602,8 +614,7 @@ export class App {
           this.card({
             heading: 'This device was saved by another version',
             lines: [e.message, 'Nothing is converted between versions, and this version can’t open it. In My devices you can download the saved record as it is stored, or delete it.'],
-            buttons: [goTo('My devices', MINE_HREF)],
-          }),
+          }, [goTo('My devices', MINE_HREF)]),
         );
       } else this.storageUnavailable(e);
       return null;
@@ -616,8 +627,7 @@ export class App {
         this.card({
           heading: 'No device of yours with this key',
           lines: [key, 'It may have been deleted, or made in another browser: My devices are kept in the browser that made them.'],
-          buttons: [goTo('My devices', MINE_HREF)],
-        }),
+        }, [goTo('My devices', MINE_HREF)]),
       );
       return null;
     }
@@ -642,8 +652,7 @@ export class App {
           heading: `${d.label} does not resolve`,
           // A card has one to three lines and checks, and a device can have more problems: they go in one line.
           lines: [`Its saved data no longer makes a profile: ${problems.join('; ')}`],
-          buttons: [goTo('Edit it', mineEditHref(key)), goTo('My devices', MINE_HREF)],
-        }),
+        }, [goTo('Edit it', mineEditHref(key)), goTo('My devices', MINE_HREF)]),
       );
       return;
     }

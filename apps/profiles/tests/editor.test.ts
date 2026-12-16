@@ -58,6 +58,22 @@ describe('editing', () => {
     expect(said.at(-1)).toBe('');
   });
 
+  test('a save refused for problems after a storage refusal leaves no old notice beside its summary', async () => {
+    const slot = document.createElement('div');
+    let fail = true;
+    const ed = new DeviceEditor(device(), { save: async (d) => { if (fail) throw new Error('disk full'); return d; }, cancelHref: '#/mine/dedit', say: () => undefined, notice: slot, builtInIds: undefined });
+    document.body.replaceChildren(slot, ed.element);
+    await ed.submit();
+    expect(noticeBar(slot).test.read()?.state).toBe('Not saved.');
+    fail = false;
+    const cc = [...ed.element.querySelectorAll<HTMLInputElement>('input')].find((i) => i.getAttribute('aria-label') === 'CC MSB, row 1')!;
+    cc.value = '300';
+    cc.dispatchEvent(new Event('input'));
+    expect(await ed.submit()).toHaveLength(1);
+    expect(noticeBar(slot).test.read()).toBeNull();
+    expect(ed.element.textContent).toContain('Not saved: 1 problem to fix.');
+  });
+
   test('a renamed CC row is saved as MIDI Guide CSV', async () => {
     const { ed, saved, set } = editor();
     set('Parameter name, row 1', 'Filter cutoff');

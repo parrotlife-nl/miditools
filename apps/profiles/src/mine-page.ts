@@ -19,7 +19,7 @@ export type StartKind = 'copy' | 'gm' | 'similar' | 'csv' | 'files';
 const problem = (id: string, state: string, text: string): Notice => ({ id, kind: 'problem', state, text });
 
 /** `said` is saveAll's account: `1 of 3 devices restored; then saving failed: …`. */
-const notRestored = (said: string): Notice => problem('restore', 'Not every device was restored.', `${said}.`);
+const notRestored = (said: string): Notice => problem('restore', 'Not every device was restored.', said.endsWith('.') ? said : `${said}.`);
 
 export const START_LABEL: Record<StartKind, string> = {
   copy: 'A device in the list (change it)',
@@ -114,14 +114,14 @@ export function minePage(list: MyDeviceList, deps: MinePageDeps): MinePage {
       try {
         const { blob, skipped } = await allDevicesZip(list.devices, new Date(), deps.fetchText);
         deps.saveFile(blob, 'My devices.zip', 'application/zip');
-        if (skipped.length) showNotice(deps.notice, problem('export', `Saved My devices.zip without ${skipped.join(', ')}.`, 'Open them to see what is wrong. The export reminder stays until every device is exported.'));
+        if (skipped.length) showNotice(deps.notice, problem('export', `Saved My devices.zip without ${skipped.join(', ')}.`, 'Open them to see what is wrong, then export again.'));
         else {
           await deps.exported();
           noticeBar(deps.notice).clear('export');
           deps.say('Saved My devices.zip.');
         }
       } catch (e) {
-        showNotice(deps.notice, problem('export', 'Not exported.', `${e instanceof Error ? e.message : String(e)}. Nothing was saved; try again.`));
+        showNotice(deps.notice, problem('export', 'Not exported.', `Nothing was saved (${e instanceof Error ? e.message : String(e)}), so press Export all (.zip) again.`));
       } finally {
         exportAll.disabled = false;
       }
@@ -398,6 +398,8 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
     let entries = await exportedEntries;
     const restore = restoreRecords(entries, taken, () => deps.newStart().key);
     if (restore.devices.length || restore.problems.length) {
+      // A new restore: an earlier one that stopped partway no longer holds.
+      noticeBar(deps.notice).clear('restore');
       if (restore.problems.length) {
         showProblems(restore.problems, 'These devices can’t be restored');
         return null;
@@ -409,7 +411,6 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
         else showNotice(deps.notice, notRestored(r.said));
         return null;
       }
-      noticeBar(deps.notice).clear('restore');
       deps.say(r.said);
       deps.refresh({ kind: 'heading' });
       return 'restored';

@@ -5,9 +5,10 @@
  */
 import { describe, expect, test } from 'vitest';
 import { noticeBar } from '@miditools/ui';
-import { fromFiles, type MyDevice } from '../src/mine';
+import JSZip from 'jszip';
+import { fromFiles, recordFile, type MyDevice } from '../src/mine';
 import { minePage, type MinePageDeps } from '../src/mine-page';
-import { stateCard } from '../src/state-card';
+import { stateCard, withLinks } from '../src/state-card';
 
 const CSV = 'manufacturer,device,section,parameter_name,parameter_description,cc_msb,cc_lsb,cc_min_value,cc_max_value,cc_default_value,nrpn_msb,nrpn_lsb,nrpn_min_value,nrpn_max_value,nrpn_default_value,orientation,notes,usage\nAcme,Box,Filter,Cutoff,,74,,0,127,,,,,,,,,\n';
 
@@ -74,6 +75,29 @@ describe('state card level (the PM ruling in #7: h2 filling the main area, h3 in
   });
 });
 
+describe('state card level 4 and links next to a card (#7, 08:08 UTC)', () => {
+  test('level 4 for a card in a section headed h3', () => {
+    const c = stateCard({ heading: 'Choose the ports first', lines: ['x'], level: 4 });
+    expect(c.card.querySelector('h2, h3')).toBeNull();
+    expect(c.card.querySelector('h4')!.textContent).toBe('Choose the ports first');
+  });
+
+  test('a page to go to stays a real link after the card; the card holds the buttons only', () => {
+    const c = stateCard({ heading: 'No device with this id', lines: ['dnone'], buttons: [{ label: 'Try again', onClick: () => undefined }] });
+    const group = withLinks(c.el, [
+      { label: 'All devices', href: '#/' },
+      { label: 'Open General MIDI', href: '#/device/gm' },
+    ]);
+    expect(group.firstElementChild).toBe(c.el);
+    expect([...group.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['All devices', '#/'],
+      ['Open General MIDI', '#/device/gm'],
+    ]);
+    expect(c.test.read().buttons.map((b) => b.label)).toEqual(['Try again']);
+    expect(withLinks(c.el, [])).toBe(c.el);
+  });
+});
+
 describe('My devices', () => {
   test('no devices of your own: a state card under the page heading, at level 3', () => {
     const page = minePage({ devices: [], refused: [] }, deps());
@@ -98,13 +122,50 @@ describe('My devices', () => {
     const exportAll = [...page.element.querySelectorAll('button')].find((b) => b.textContent === 'Export all (.zip)')!;
     exportAll.click();
     await flush();
-    expect(noticeBar(d.notice).test.read()).toEqual({ id: 'export', kind: 'problem', state: 'Not exported.', text: 'disk full. Nothing was saved; try again.', actions: [] });
+    expect(noticeBar(d.notice).test.read()).toEqual({ id: 'export', kind: 'problem', state: 'Not exported.', text: 'Nothing was saved (disk full), so press Export all (.zip) again.', actions: [] });
     expect(page.element.textContent).not.toContain('Not exported');
     broken = false;
     exportAll.click();
     await flush();
     expect(noticeBar(d.notice).test.read()).toBeNull();
     expect(d.said).toEqual(['Saved My devices.zip.']);
+  });
+
+  test('a restore that saves nothing is a notice, one period at the end; a new restore clears it first', async () => {
+    let broken = true;
+    const d = deps({
+      save: async (x) => {
+        if (broken) throw new Error('Quota exceeded.');
+        return x;
+      },
+    });
+    const zip = new JSZip();
+    const rec = recordFile(device('dold1', 'Box'));
+    zip.file(rec.name, rec.data);
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    const page = minePage({ devices: [], refused: [] }, d);
+    document.body.replaceChildren(d.notice, page.element);
+    const kind = page.element.querySelector<HTMLSelectElement>('#start-kind')!;
+    kind.value = 'files';
+    kind.dispatchEvent(new Event('change'));
+    const input = page.element.querySelector<HTMLInputElement>('#start-exported')!;
+    Object.defineProperty(input, 'files', { value: [{ name: 'My devices.zip', arrayBuffer: async () => bytes.slice().buffer, text: async () => '' }] });
+    input.dispatchEvent(new Event('change'));
+    const submit = () => page.element.querySelector('form.start-form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    submit();
+    await flush();
+    expect(noticeBar(d.notice).test.read()).toEqual({
+      id: 'restore',
+      kind: 'problem',
+      state: 'Not every device was restored.',
+      text: '0 of 1 device restored; then saving failed: Quota exceeded.',
+      actions: [],
+    });
+    broken = false;
+    submit();
+    await flush();
+    expect(noticeBar(d.notice).test.read()).toBeNull();
+    expect(d.said).toEqual(['1 of 1 device restored.']);
   });
 
   test('a rename that storage refuses is a problem notice; the form stays', async () => {
