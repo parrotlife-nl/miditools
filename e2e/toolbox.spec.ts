@@ -676,6 +676,9 @@ test('a result without notes shows no key hints, and the page has one h1', async
   await expect(page.getByRole('heading', { name: 'No notes' })).toBeVisible();
   await expect(page.locator('#status .mt-shell-key')).toHaveCount(0);
   await expect(page.locator('h1')).toHaveCount(1);
+  // B has no hint here, so it does nothing: no switch to the edited file.
+  await page.locator('body').press('b');
+  await expect(page.locator('#status-message')).not.toContainText('Hearing');
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
   await expect(page.locator('#status .mt-shell-key')).toHaveCount(4);
 });

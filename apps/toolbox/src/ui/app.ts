@@ -443,7 +443,9 @@ export class App {
     if (e.defaultPrevented) return; // the roll used the key
 
     if (!mod && !e.altKey && !inField && this.centre === 'file') {
-      const act = e.key === ' ' ? () => this.togglePlay() : e.key === 'Home' ? () => this.toStart() : k === 'b' ? () => this.toggleAB() : k === 'l' ? () => this.toggleLoop() : e.key === '/' ? () => this.focusOpFilter() : null;
+      // The transport keys act only where their hints show (renderKeys), so they never swallow a key for nothing.
+      const play = this.playable;
+      const act = play && e.key === ' ' ? () => this.togglePlay() : play && e.key === 'Home' ? () => this.toStart() : play && k === 'b' ? () => this.toggleAB() : play && k === 'l' ? () => this.toggleLoop() : e.key === '/' ? () => this.focusOpFilter() : null;
       if (act) {
         e.preventDefault();
         act();
@@ -654,7 +656,12 @@ export class App {
 
   /** The keys act only in the file view on a result with notes (onKey, togglePlay), so the hints show only there (ui-conventions §2.6). */
   private renderKeys() {
-    this.shell.setKeys(this.centre === 'file' && this.view?.shown && this.view.notes.length ? this.keyHints() : []);
+    this.shell.setKeys(this.centre === 'file' && this.playable ? this.keyHints() : []);
+  }
+
+  /** The shown result has notes, so the transport has something to play. */
+  private get playable(): boolean {
+    return !!this.view?.shown && this.view.notes.length > 0;
   }
 
   private summaryEl(v: View) {
