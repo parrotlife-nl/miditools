@@ -50,7 +50,7 @@ export function drawAnalyzerRoll(canvas: HTMLCanvasElement, st: RollView) {
   }
   const g = canvas.getContext('2d')!;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const col = { f0: css('--frame-0'), f1: css('--frame-1'), f2: css('--frame-2'), line: css('--line'), text: css('--text'), dim: css('--text-dim'), accent: css('--accent'), ui: css('--font-ui'), num: css('--font-num') };
+  const col = { f0: css('--frame-0'), f1: css('--frame-1'), f2: css('--frame-2'), line: css('--line'), text: css('--text'), dim: css('--text-dim'), accent: css('--accent'), ui: css('--font-ui'), num: css('--font-num'), label: css('--fs-label') };
   g.fillStyle = col.f0;
   g.fillRect(0, 0, w, hgt);
 
@@ -80,11 +80,11 @@ export function drawAnalyzerRoll(canvas: HTMLCanvasElement, st: RollView) {
       g.globalAlpha = 1;
       if (isBar && b >= 0) {
         g.fillStyle = col.dim;
-        g.font = `11px ${col.num}`;
+        g.font = `${col.label} ${col.num}`;
         g.fillText(String(b / bpb + 1), x(b) + 3, CHORD_H + 11);
       }
     }
-    g.font = `600 12px ${col.ui}`;
+    g.font = `600 ${col.label} ${col.ui}`;
     g.fillStyle = col.text;
     // A name that would run into the previous one is left out; the Chord card has the full list.
     let freeX = 0;
@@ -158,7 +158,7 @@ export function drawAnalyzerRoll(canvas: HTMLCanvasElement, st: RollView) {
     g.fillStyle = col.f1;
     g.fillRect(0, y0 + 1, LABEL_W, laneH - 1);
     g.fillStyle = lane.voice ? col.text : col.dim;
-    g.font = `12px ${col.ui}`;
+    g.font = `${col.label} ${col.ui}`;
     g.fillText(lane.name, 8, y0 + Math.min(18, laneH / 2 + 4), LABEL_W - 12);
   });
   g.fillStyle = col.line;
