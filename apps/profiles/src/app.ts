@@ -4,7 +4,7 @@
  */
 import { createScheduler, download, extensionFromProfile, formatBytes, GENERAL_MIDI_ID, MidiHub, noteExport, pageClock, ProfileError, PROFILES_VERSION, profileLoader } from '@miditools/core';
 import type { DeviceExtension, DeviceProfile, DeviceType, ProfileIndex, ProfileLoader, Scheduler, VerificationStatus } from '@miditools/core';
-import { exportReminderBanner, h, loadingLine, mountAppShell, mountStorageView, noticeBar, registerKeys, type AppShell, type Keys, type LoadingLine, type ShellPart } from '@miditools/ui';
+import { exportReminderBanner, h, loadingLine, mountAppShell, mountStorageView, noticeBar, registerKeys, type AppShell, type Keys, type LoadingLine, type MidiChipTestHook, type ShellPart } from '@miditools/ui';
 import { contributePanel } from './contribute-panel';
 import { devicePage, focusSection, listStatusChip, SECTION_NAV, STATUS_LEGEND, type MinePage } from './device';
 import { DeviceEditor } from './editor';
@@ -91,10 +91,11 @@ export class App {
   constructor(private readonly loader: ProfileLoader = profileLoader()) {}
 
   async init(root: HTMLElement): Promise<void> {
-    // No right panel and no tool bar (ui-conventions §2.1, §2.3); the MIDI chip waits for the shared one (§8.0 #2).
+    // No right panel and no tool bar (ui-conventions §2.1, §2.3). The MIDI chip shows on device pages only (§2.2).
     this.shell = mountAppShell(root, {
       tool: 'profiles',
       main: { name: 'Profiles' },
+      midi: true,
       left: { title: 'Filters', id: 'side' },
       views: [
         { label: 'All devices', href: BROWSE_HREF },
@@ -102,6 +103,7 @@ export class App {
       ],
       help: () => this.keys?.toggleOverlay(),
     });
+    this.shell.midi!.hidden = true;
     this.keys = registerKeys({ tool: 'profiles', shell: this.shell, keys: this.keyDefs() });
     this.shell.setFacts([['Profile data ', { num: PROFILES_VERSION }]]);
     window.addEventListener('hashchange', this.onHash);
@@ -201,19 +203,22 @@ export class App {
     return this.lastSim?.requests.map((r) => formatBytes(r.data)) ?? [];
   }
 
+  /** Test hook (e2e): the MIDI chip of the current device page, or null on other pages. */
+  midiChip(): MidiChipTestHook | null {
+    return this.test?.chip.test ?? null;
+  }
+
   private endTest(): void {
     this.sandbox?.dispose();
     this.sandbox = null;
     this.test?.dispose();
     this.test = null;
+    if (this.shell) this.shell.midi!.hidden = true;
   }
 
   private midiHub(): MidiHub {
-    if (!this.hub) {
-      this.hub = new MidiHub({ sysex: true });
-      // Without a prompt, and only where access was already given; never wait for it.
-      void this.hub.requestIfGranted();
-    }
+    // The MIDI chip asks silently where access was given before (requestIfGranted); only its button prompts.
+    this.hub ??= new MidiHub({ sysex: true });
     return this.hub;
   }
 
@@ -500,8 +505,9 @@ export class App {
   private showDevice(profile: DeviceProfile, back: HTMLElement, ext: DeviceExtension, opts: { mine?: MinePage; onCopy?: () => void }): void {
     this.endTest();
     this.scheduler ??= createScheduler(pageClock(location.search));
-    const test = new TestPanel(this.midiHub(), profile, { scheduler: this.scheduler, notice: this.ui.notice, onChange: () => this.sandbox?.portsChanged() });
+    const test = new TestPanel(this.midiHub(), profile, { scheduler: this.scheduler, notice: this.ui.notice, midi: this.shell!.midi!, onChange: () => this.sandbox?.portsChanged() });
     this.test = test;
+    this.shell!.midi!.hidden = false;
     this.sandbox = new SandboxPanel(profile, { scheduler: this.scheduler, ports: () => test.sysexPorts(), channel: () => test.midiChannel });
     this.lastSim = this.test.sim;
     const contribute = contributePanel(profile, ext, { say: this.said, notice: this.ui.notice, onCopy: opts.onCopy, onExport: opts.mine ? () => void noteExport('profiles').catch(() => undefined) : undefined });

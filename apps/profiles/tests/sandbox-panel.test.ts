@@ -68,14 +68,11 @@ function page(p = profile()) {
   const clock = new VirtualClock();
   const scheduler = new Scheduler({ clock, ticks: clock.ticks() });
   let sandbox: SandboxPanel | null = null;
-  const test = new TestPanel(new MidiHub({ sysex: true }), p, { scheduler, notice: document.createElement('div'), onChange: () => sandbox?.portsChanged() });
+  const test = new TestPanel(new MidiHub({ sysex: true }), p, { scheduler, notice: document.createElement('div'), midi: document.createElement('div'), onChange: () => sandbox?.portsChanged() });
   sandbox = new SandboxPanel(p, { scheduler, ports: () => test.sysexPorts(), channel: () => test.midiChannel, defer: now });
   const el = devicePage(p, { test, sandbox });
   document.body.replaceChildren(el);
-  const s = test.sim.output;
-  const out = el.querySelector<HTMLSelectElement>('#test-out')!;
-  out.value = s.id;
-  out.dispatchEvent(new Event('change'));
+  test.chip.test.pick(test.sim.output.name, 'output');
   return { clock, test, sandbox, el, sec: el.querySelector<HTMLElement>('#sec-sandbox')! };
 }
 

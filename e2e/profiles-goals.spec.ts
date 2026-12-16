@@ -80,6 +80,14 @@ const hex = (bytes: number[]) => bytes.map((b) => b.toString(16).toUpperCase().p
 /** What the simulated device of the current or last device page received, as hex (the app's test hook). */
 const received = (page: Page) => page.evaluate(() => (window as unknown as { miditools: { simulatedReceived(): string[] } }).miditools.simulatedReceived());
 
+/** Picks an output in the MIDI chip's popover, as the user would, and closes the popover. */
+async function pickOutput(page: Page, label: string) {
+  await page.getByRole('button', { name: /^MIDI: / }).click();
+  await page.getByRole('dialog', { name: 'MIDI devices' }).getByLabel('Output', { exact: true }).selectOption({ label });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'MIDI devices' })).toBeHidden();
+}
+
 function pageErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -196,7 +204,7 @@ test('goal 2: test the Virus TI on the simulated device: its voice, every CC sli
   const sec = page.locator('#sec-test');
   // No channel in the profile: channel 1.
   await expect(sec.getByLabel('Channel')).toHaveValue('1');
-  await sec.getByLabel('Output', { exact: true }).selectOption({ label: 'Virus TI, silent (simulated)' });
+  await pickOutput(page, 'Virus TI, silent (simulated)');
 
   // The one voice is melodic: middle C (3C) at velocity 100 (64), Note Off after it.
   await page.getByRole('table', { name: 'Voices' }).getByRole('button', { name: 'Play Synth (C4)' }).click();
@@ -241,7 +249,7 @@ test('goal 2: play every voice and every note row of the TR-8S on the simulated 
   await page.goto(`/profiles/${SIM}#/device/tr8s`);
   const sec = page.locator('#sec-test');
   await expect(sec.getByLabel('Channel')).toHaveValue('10');
-  await sec.getByLabel('Output', { exact: true }).selectOption({ label: 'TR-8S, silent (simulated)' });
+  await pickOutput(page, 'TR-8S, silent (simulated)');
 
   const voices = page.getByRole('table', { name: 'Voices' }).getByRole('button', { name: /^Play / });
   await expect(voices).toHaveCount(voiceNotes.length);
@@ -275,7 +283,7 @@ test('goal 3: read the TB-3 over SysEx, then send 100 KB of raw SysEx and read 1
   const errors = pageErrors(page);
   // 124 exchanges each end after a second of quiet: at 100× real time they take about 1.3 s.
   await page.goto('/profiles/?simspeed=100#/device/tb3');
-  await page.locator('#sec-test').getByLabel('Output', { exact: true }).selectOption({ label: 'TB-3, silent (simulated)' });
+  await pickOutput(page, 'TB-3, silent (simulated)');
   const sbx = page.locator('#sec-sandbox');
 
   // The recipe read: one DT1 of 46 bytes, checksum right.
@@ -499,7 +507,7 @@ test('goal 4: import a 560-row CSV and a 128-row note map, edit, save, reopen af
   const edited = [d.controls[0], ...d.controls.slice(2)];
   await openMine(page, d.label, edited.length, d.notes.length);
   // The sliders show once an output is chosen.
-  await page.locator('#sec-test').getByLabel('Output', { exact: true }).selectOption({ label: 'Polymorph 61, silent (simulated)' });
+  await pickOutput(page, 'Polymorph 61, silent (simulated)');
   const controls = page.locator('#sec-controls');
   const sections = sectionCounts(edited);
   await expect(controls.locator('[role=group]')).toHaveCount(18);

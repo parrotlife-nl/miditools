@@ -1,15 +1,19 @@
 /**
  * The "Test on the device" section of a device page (Profiles proposal §7, §10): pick the ports and channel, play
  * notes and move CCs from the page's own tables, send an Identity Request, panic. Everything that sends uses the
- * accent colour. Browsing needs none of this: without Web MIDI the section says so and the page works as before.
+ * accent colour. The ports and MIDI access are in the MIDI chip in the app bar (ui-conventions §3.2); browsing needs
+ * none of it, and nothing here asks for MIDI permission: only the chip's Use MIDI devices does.
  */
 import { formatBytes, ProfileError } from '@miditools/core';
-import type { DeviceProfile, MidiGuideControl, MidiHub, MidiPort, Scheduler, SysexDevice, SysexPorts } from '@miditools/core';
-import { h, noteName, noticeBar, showNotice, unpluggedNotice } from '@miditools/ui';
+import type { DeviceProfile, MidiGuideControl, MidiHub, Scheduler, SysexDevice, SysexPorts } from '@miditools/core';
+import { h, midiChip, noteName, noticeBar, refusedNotice, showNotice, unpluggedNotice, type MidiChip, type MidiChipSelection } from '@miditools/ui';
 import { defaultChannel, DeviceTester, melodicTestNote, simulatedDevice, type IdentityResult, type SentLine } from './tester';
 
 /** Lines kept in the Sent log, newest first. */
 const SENT_LINES = 8;
+
+/** The chip's line under the no-Web-MIDI text (ui-conventions §3.2): what still works here. */
+const WORKS_WITHOUT_MIDI = 'Browsing works here, and the simulated device shows what each Play button and slider would send.';
 
 /** What the device page's tables call to play a note or move a CC, and the root they show their controls in. */
 export interface TestHooks {
@@ -25,39 +29,26 @@ export interface TestPanelOptions {
   scheduler: Scheduler;
   /** Called after the ports in use or the channel change, for the SysEx sandbox. */
   onChange?: () => void;
-  /** The shell's notice slot: a chosen port that was unplugged (ui-conventions §3.7). */
+  /** The shell's notice slot: a chosen port that was unplugged, MIDI access refused (ui-conventions §3.7). */
   notice: HTMLElement;
+  /** The shell's MIDI chip slot in the app bar: the chip and its popover hold the ports (ui-conventions §3.2). */
+  midi: HTMLElement;
 }
-
-/** Said wherever MIDI access is asked for (Core spec §4.1). */
-const PERMISSION_LINES = [
-  'Profiles asks for SysEx too, so this page can send an Identity Request.',
-  'Firefox asks for a site-permission add-on for Web MIDI, and again for SysEx.',
-];
-
-/** A port the user chose, remembered by name so an unplugged one can still be named. */
-interface Chosen {
-  id: string;
-  name: string;
-}
-
-const usable = <P extends MidiPort>(p: P | null): P | null => (p && p.state === 'connected' ? p : null);
 
 export class TestPanel implements TestHooks {
   readonly section: HTMLElement;
   /** The stand-in device offered with the real ports; tests read what it received from `sim.requests`. */
   readonly sim: SysexDevice;
+  /** The MIDI chip in the app bar; tests pick ports with `chip.test.pick`. */
+  readonly chip: MidiChip;
   private tester: DeviceTester | null = null;
-  private out: Chosen | null = null;
-  private in: Chosen | null = null;
+  /** The ports in use, as the chip last said. */
+  private sel: MidiChipSelection;
   private channel: number;
   private page: HTMLElement | null = null;
   private readonly melodic: number;
-  /** Ports and status the fields were last drawn for; a hub event that changes neither redraws nothing. */
-  private drawn = '';
-  private state = h('div', { class: 'test-state' });
   private fields = h('div', { class: 'fields' });
-  private hint = h('p', { class: 'dim' }, 'Choose an output to play notes and move CCs. The Play buttons and sliders then appear in the tables above.');
+  private hint: HTMLElement;
   private playBtn: HTMLButtonElement;
   private identifyBtn: HTMLButtonElement;
   private panicBtn: HTMLButtonElement;
@@ -65,7 +56,6 @@ export class TestPanel implements TestHooks {
   private result = h('div', { class: 'test-result', role: 'status', 'aria-live': 'polite', 'aria-label': 'Identity Reply' });
   private sent = h('ol', { class: 'sent', 'aria-label': 'Sent' });
   private lines: SentLine[] = [];
-  private unsub: (() => void)[] = [];
   private disposed = false;
 
   constructor(
@@ -78,9 +68,20 @@ export class TestPanel implements TestHooks {
     this.sim = simulatedDevice(p, options.scheduler.clock);
     hub.add(this.sim.output);
     hub.add(this.sim.input);
-    this.unsub.push(
-      hub.onStateChange(() => this.update()),
-      hub.onStatusChange(() => this.update()),
+    this.chip = midiChip(options.midi, hub, {
+      inputs: 'one',
+      output: true,
+      labels: { input: 'Input for replies' },
+      sysexWhy: 'Profiles asks for SysEx too, so this page can send an Identity Request.',
+      worksWithoutMidi: WORKS_WITHOUT_MIDI,
+      onChange: (sel) => this.picked(sel),
+    });
+    this.sel = this.chip.selection();
+    this.hint = h(
+      'p',
+      { class: 'dim' },
+      'Choose an output to play notes and move CCs. The Play buttons and sliders then appear in the tables above. ',
+      h('button', { id: 'test-ports', class: 'btn', type: 'button', onclick: () => this.chip.open() }, 'Choose ports'),
     );
     this.playBtn = h('button', { id: 'test-play', class: 'btn', type: 'button', onclick: () => this.play(this.melodic, `Test note ${noteName(this.melodic)}`) }, `Play ${noteName(this.melodic)}`);
     this.identifyBtn = h('button', { id: 'test-identify', class: 'btn', type: 'button', onclick: () => void this.identify() }, 'Send Identity Request');
@@ -91,7 +92,6 @@ export class TestPanel implements TestHooks {
       { class: 'sec test', id: 'sec-test', 'aria-labelledby': 'sec-test-h' },
       h('h3', { id: 'sec-test-h', tabindex: -1 }, 'Test on the device'),
       h('p', { class: 'dim' }, 'Play notes and move CCs on the device itself, to check this profile by ear. Choose an output, then use the Play buttons and sliders in the tables above.'),
-      this.state,
       this.fields,
       this.hint,
       this.actions,
@@ -100,6 +100,7 @@ export class TestPanel implements TestHooks {
       this.sent,
     );
     this.renderSent();
+    this.drawFields();
     this.update();
   }
 
@@ -133,11 +134,12 @@ export class TestPanel implements TestHooks {
     this.disposed = true;
     this.tester?.dispose();
     this.tester = null;
-    for (const off of this.unsub) off();
-    this.unsub = [];
+    this.chip.dispose();
     this.hub.remove(this.sim.output);
     this.hub.remove(this.sim.input);
-    if (this.saidUnplugged) noticeBar(this.options.notice).clear('unplugged');
+    // Other pages have no chip, so its notices go with it.
+    noticeBar(this.options.notice).clear('unplugged');
+    noticeBar(this.options.notice).clear('midi-refused');
   }
 
   private markPage(): void {
@@ -146,8 +148,8 @@ export class TestPanel implements TestHooks {
 
   /** Makes the tester for the chosen ports, or none without a connected output; the old one ends its notes first. */
   private connect(): void {
-    const output = usable(this.hub.output(this.out?.id ?? ''));
-    const input = usable(this.hub.input(this.in?.id ?? ''));
+    const output = this.sel.output;
+    const input = this.sel.inputs[0] ?? null;
     if (this.tester && this.tester.output === output && this.tester.input === input) return;
     if (!this.tester && !output) return;
     this.tester?.dispose();
@@ -170,85 +172,35 @@ export class TestPanel implements TestHooks {
     );
   }
 
-  /** The chosen ports that are gone or disconnected. */
-  private unplugged(): Chosen[] {
-    return [
-      ...(this.out && !usable(this.hub.output(this.out.id)) ? [this.out] : []),
-      ...(this.in && !usable(this.hub.input(this.in.id)) ? [this.in] : []),
-    ];
-  }
-
-  /** A chosen port that is gone is a notice while it is gone (ui-conventions §3.7, Device unplugged). */
-  private sayUnplugged(): void {
-    const names = [...new Set(this.unplugged().map((c) => c.name))];
-    if (!names.length) {
-      if (this.saidUnplugged) noticeBar(this.options.notice).clear('unplugged');
-      this.saidUnplugged = false;
+  /** The chip changed: a pick, a replug, an unplug, or the MIDI permission. */
+  private picked(sel: MidiChipSelection): void {
+    if (this.disposed) return;
+    const simOut = this.sim.output.id;
+    // The simulated device answers on its own input: pick it with its output, as a cable would.
+    if (sel.output?.id === simOut && this.sel.output?.id !== simOut && !sel.inputs.length && sel.unplugged?.direction !== 'input') {
+      this.sel = sel;
+      this.chip.setSelection({ inputs: [this.sim.input.id], output: simOut });
       return;
     }
-    const then = 'Plug it back in, or choose another port.';
-    showNotice(this.options.notice, names.length === 1 ? unpluggedNotice(names[0], then) : { ...unpluggedNotice(names[0], then), state: `${names.join(' and ')} were unplugged.`, text: 'Plug them back in, or choose other ports.' });
-    this.saidUnplugged = true;
+    this.sel = sel;
+    this.update();
   }
 
-  private saidUnplugged = false;
-
-  private stateBoxes(): HTMLElement[] {
-    const box = (title: string, lines: string[], action?: HTMLElement) =>
-      h('div', { class: 'midi-state', role: 'status' }, h('h4', {}, title), ...lines.map((l) => h('p', { class: 'dim' }, l)), action ?? null);
-    const ask = (label: string) => h('button', { id: 'test-ask', class: 'btn', type: 'button', onclick: () => void this.hub.request() }, label);
-    const out: HTMLElement[] = [];
-    const s = this.hub.status;
-    if (s === 'unsupported')
-      out.push(
-        box('Testing on a device needs Chrome, Edge or Firefox', [
-          'This browser has no Web MIDI, so it can’t reach your devices. Everything else on this page works here.',
-          'The demo device below still shows what each Play button and slider would send.',
-        ]),
-      );
-    else if (s === 'denied')
-      out.push(box('MIDI access was refused', ['Allow MIDI and SysEx for this site in the browser’s site settings, then ask again.', ...PERMISSION_LINES, ...(this.hub.error ? [this.hub.error] : [])], ask('Ask again')));
-    else if (s === 'requesting') out.push(box('Asking for MIDI access…', ['Answer the browser’s question to see your devices.', ...PERMISSION_LINES]));
-    else if (s === 'idle') out.push(box('Connect your devices', ['The browser asks once before a page may use MIDI devices.', ...PERMISSION_LINES], ask('Use MIDI devices')));
-    return out;
+  /** The chip's notices (ui-conventions §3.7): a chosen port that is gone, and MIDI access refused. */
+  private notices(): void {
+    const bar = noticeBar(this.options.notice);
+    const gone = this.sel.unplugged;
+    if (gone) showNotice(this.options.notice, unpluggedNotice(gone.name, 'Plug it back in, or choose another port.'));
+    else bar.clear('unplugged');
+    if (!gone && this.hub.status === 'denied') showNotice(this.options.notice, refusedNotice(this.hub));
+    else bar.clear('midi-refused');
   }
 
-  private portSelect(id: string, label: string, ports: MidiPort[], chosen: Chosen | null, none: string, pick: (c: Chosen | null) => void): HTMLElement {
-    const live = ports.filter((p) => p.state === 'connected');
-    const hw = live.filter((p) => p.kind !== 'simulated');
-    const sim = live.filter((p) => p.kind === 'simulated');
-    const missing = chosen && !live.some((p) => p.id === chosen.id);
-    const s = h(
-      'select',
-      { id },
-      h('option', { value: '' }, none),
-      missing ? h('option', { value: chosen.id, disabled: true }, `${chosen.name} (unplugged)`) : null,
-      hw.length ? h('optgroup', { label: 'MIDI devices' }, ...hw.map((p) => h('option', { value: p.id }, p.name))) : null,
-      h('optgroup', { label: 'Simulated (no hardware)' }, ...sim.map((p) => h('option', { value: p.id }, p.name))),
-    );
-    s.value = chosen?.id ?? '';
-    s.addEventListener('change', () => {
-      const port = live.find((p) => p.id === s.value);
-      pick(port ? { id: port.id, name: port.name } : null);
-    });
-    return h('div', { class: 'field' }, h('label', { for: id }, label), s);
-  }
-
-  /** After a hub event or a pick: redraws the fields only when the ports, their states or the status changed. */
-  private update(force = false): void {
+  /** After a pick or a hub change: the tester for the ports in use, the notices and the buttons. */
+  private update(): void {
     if (this.disposed) return;
     this.connect();
-    const ports = [...this.hub.outputs(), ...this.hub.inputs()].map((p) => `${p.direction}:${p.id}:${p.name}:${p.state}`);
-    const key = [this.hub.status, this.hub.error, ...ports].join('|');
-    if (force || key !== this.drawn) {
-      this.drawn = key;
-      const focused = (document.activeElement as HTMLElement | null)?.id;
-      this.state.replaceChildren(...this.stateBoxes());
-      this.drawFields();
-      if (focused) document.getElementById(focused)?.focus();
-    }
-    // Also after a pick of another port, which the drawn key leaves out.
-    this.sayUnplugged();
+    this.notices();
     const t = this.tester;
     this.hint.hidden = !!t;
     this.actions.hidden = !t;
@@ -265,19 +217,7 @@ export class TestPanel implements TestHooks {
       if (this.tester) this.tester.channel = this.channel;
       this.options.onChange?.();
     });
-    this.fields.replaceChildren(
-      this.portSelect('test-out', 'Output', this.hub.outputs(), this.out, 'Choose…', (c) => {
-        this.out = c;
-        // The simulated device answers on its own input: pick it with its output, as a cable would.
-        if (c?.id === this.sim.output.id && !this.in) this.in = { id: this.sim.input.id, name: this.sim.input.name };
-        this.update(true);
-      }),
-      this.portSelect('test-in', 'Input for replies', this.hub.inputs(), this.in, 'None', (c) => {
-        this.in = c;
-        this.update(true);
-      }),
-      h('div', { class: 'field' }, h('label', { for: 'test-ch' }, 'Channel'), channel),
-    );
+    this.fields.replaceChildren(h('div', { class: 'field' }, h('label', { for: 'test-ch' }, 'Channel'), channel));
   }
 
   private async identify(): Promise<void> {
