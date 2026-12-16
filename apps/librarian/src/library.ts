@@ -73,13 +73,27 @@ export async function saveBackup(b: Backup, opts: { id?: string; onCheck?: (byte
       await deleteBackup(id).catch(() => {});
       throw e;
     }
+    changed();
     return id;
   }
   const files: Record<string, string> = {};
   for (const [name, bytes] of b.raw) files[name] = toBase64(bytes);
   await storePut(NS, RAW + id, JSON.stringify({ schemaVersion: RECORD_SCHEMA_VERSION, files }));
   await storePut(NS, META + id, metaText(b.manifest));
+  changed();
   return id;
+}
+
+const changeListeners = new Set<() => void>();
+
+/** Runs `fn` after a backup is saved or deleted in this page; returns the function that stops it. */
+export function onLibraryChange(fn: () => void): () => void {
+  changeListeners.add(fn);
+  return () => changeListeners.delete(fn);
+}
+
+function changed(): void {
+  for (const fn of [...changeListeners]) fn();
 }
 
 /**
@@ -209,6 +223,7 @@ export async function deleteBackup(id: string): Promise<void> {
   await storeDelete(NS, RAW + id);
   await storeDelete(NS, ZIP + id);
   await storeDelete(NS, META + id);
+  changed();
 }
 
 /** Tags typed as one line: split at commas, trimmed, empty and repeated ones dropped. */

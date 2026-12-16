@@ -4,7 +4,7 @@ import JSZip from 'jszip';
 // The demo synth runs on the page clock; ?simspeed makes its 64 paced dumps take a fraction of real time.
 const URL = '/librarian/?simspeed=20';
 
-const nav = (page: Page, name: string) => page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name }).click();
+const nav = (page: Page, name: string) => page.getByRole('navigation', { name: 'Librarian pages' }).getByRole('link', { name }).click();
 
 async function backUpEverything(page: Page) {
   await page.getByRole('button', { name: 'Back up everything' }).click();
@@ -160,4 +160,74 @@ test('export a backup as .mtlib, import it back, compare it with itself, then de
   await page.getByRole('button', { name: 'Delete for good' }).click();
   await expect(backups.getByRole('row')).toHaveCount(2);
   await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeFocused();
+});
+
+type ShellHook = { status(): { text: string; error: boolean } };
+// The shell's supported test hook (packages/ui README, App shell, Tests), reached through the Librarian's window.miditools.
+type WithShell = { miditools: { shell: { test: ShellHook } } };
+
+test('the Librarian sits in the shared shell: Miditools / Librarian ▾, Devices | Library, titles, status bar', async ({ page }) => {
+  await page.goto(URL);
+  // App bar (ui-conventions §2.2, §8.5 #1): Miditools links home, the switcher lists Librarian as the current tool.
+  const banner = page.getByRole('banner');
+  await expect(banner.getByRole('link', { name: 'Miditools', exact: true })).toHaveAttribute('href', '/');
+  const switcher = page.getByRole('heading', { level: 1, name: 'Librarian' }).getByRole('button', { name: 'Librarian', exact: true });
+  await expect(switcher).toHaveAttribute('aria-haspopup', 'menu');
+  await switcher.click();
+  const menu = page.getByRole('menu', { name: 'Miditools tools' });
+  await expect(menu.locator('[aria-current="page"]')).toContainText('Librarian');
+  await expect(menu.getByRole('menuitem', { name: /^Score/ })).toHaveAttribute('href', '/score/');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(banner).toContainText('Back up and restore what is stored in devices');
+
+  // View nav: Devices is the current page, and the title is the tool's (§2.1).
+  const views = page.getByRole('navigation', { name: 'Librarian pages' });
+  await expect(views.getByRole('link')).toHaveText(['Devices', 'Library']);
+  await expect(views.getByRole('link', { name: 'Devices' })).toHaveAttribute('aria-current', 'page');
+  await expect(views.getByRole('link', { name: 'Library' })).not.toHaveAttribute('aria-current');
+  await expect(page).toHaveTitle('Librarian · Miditools');
+  // Status bar: the two demo devices, no backups yet; the profile data version at the right.
+  const status = page.locator('#status');
+  await expect(status).toContainText('2 devices · 0 backups');
+  await expect(status).toContainText(/Profile data \d+\.\d+\.\d+/);
+
+  await nav(page, 'Library');
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+  await expect(page).toHaveTitle('Library · Librarian · Miditools');
+  await expect(views.getByRole('link', { name: 'Library' })).toHaveAttribute('aria-current', 'page');
+  await expect(views.getByRole('link', { name: 'Devices' })).not.toHaveAttribute('aria-current');
+
+  // A device's page is below the views: neither is current, and the title names the device.
+  await nav(page, 'Devices');
+  await page.getByRole('link', { name: 'Open Demo synth (simulated)' }).click();
+  await expect(page).toHaveTitle('Demo synth (simulated) · Librarian · Miditools');
+  await expect(views.locator('[aria-current]')).toHaveCount(0);
+  await backUpEverything(page);
+  // The context follows the library without leaving the page.
+  await expect(status).toContainText('2 devices · 1 backup');
+  await expect(status).not.toContainText('1 backups');
+});
+
+test('a stray drop says where to drop in the status bar', async ({ page }) => {
+  await page.goto(URL);
+  await expect(page.getByRole('heading', { level: 1, name: 'Devices' })).toBeVisible();
+  await page.evaluate(() => {
+    const e = new Event('drop', { cancelable: true, bubbles: true });
+    Object.defineProperty(e, 'dataTransfer', { value: { types: ['Files'] } });
+    document.body.dispatchEvent(e);
+  });
+  await expect(page.locator('#status-message')).toHaveText('To back up a folder, drop it on the drop zone of the Devices screen.');
+  expect(await page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.status())).toEqual({ text: 'To back up a folder, drop it on the drop zone of the Devices screen.', error: false });
+});
+
+test('the skip link focuses the main area and keeps the address', async ({ page }) => {
+  await page.goto(URL);
+  await expect(page.getByRole('heading', { level: 1, name: 'Devices' })).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to Librarian' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#main')).toBeFocused();
+  expect(await page.evaluate(() => location.hash)).toBe('');
+  await expect(page.getByRole('heading', { level: 1, name: 'Devices' })).toBeVisible();
 });
