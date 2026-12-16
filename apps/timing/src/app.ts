@@ -1,7 +1,6 @@
 /**
- * Timing: the page, in the shared app shell. Tool bar (setup, ports, export), test list, run panel and report card
- * (Timing §5), and the precision floor in the status bar; the
- * centre also shows the run list with storage, and compare. Runners do the measuring (src/runners); this file wires
+ * Timing: the page, in the shared app shell. MIDI chip with the setup in its popover, tool bar (ports, export), test
+ * list, run panel and report card (Timing §5), and the precision floor in the status bar; the centre also shows the run list with storage, and compare. Runners do the measuring (src/runners); this file wires
  * ports, settings, storage and files to them and draws the states.
  */
 import {
@@ -94,13 +93,14 @@ function needs(test: TestId, s: TestSettings): { input: boolean; output: boolean
 const isBusyError = (e: unknown) => e instanceof Error && (e.name === 'InvalidAccessError' || /busy|in use|already open|InvalidAccess/i.test(e.message));
 
 export class App {
-  /** The frame: tool bar (setup, ports, Export), Tests (left), the chosen test (main), Report (right), status bar. */
+  /** The frame: MIDI chip (setup), tool bar (ports, Export), Tests (left), the chosen test (main), Report (right), status bar. */
   shell!: AppShell;
   /** Timing's one key, Space (ui-conventions §5.2), with its titles and the `?` overlay. */
   keys!: Keys;
   /**
-   * The MIDI chip (ui-conventions §3.2): permission, the no-device and unplugged states. Its popover's Setup part holds
-   * the setup and Timing's own port pickers (Input A and B, Output), which the chip is told about with setSelection.
+   * The MIDI chip (ui-conventions §3.2): permission, the no-device and unplugged states; its popover's Setup part holds
+   * the setup. Timing's port pickers stay in the tool bar (§8.4 #3: a test can need two inputs); the chip is told the
+   * inputs in use with setSelection.
    */
   chip!: MidiChip;
   private els!: { top: HTMLElement; tests: HTMLElement; panel: HTMLElement; report: HTMLElement };
@@ -286,7 +286,6 @@ export class App {
     // Another tab or tool changed the setups (Practice writes audio latency, for one): show what is saved now.
     onSetupChange(() => void this.reloadSetups());
     this.sel = { input: this.setup.ports.input?.id, output: this.setup.ports.output?.id, inputB: this.setup.ports.inputB?.id };
-    this.tellChip();
     await this.loadRuns();
   }
 
@@ -384,9 +383,19 @@ export class App {
     return this.hub.outputs();
   }
 
-  /** The chip names the inputs in use and says when one is unplugged. */
+  private toldChip: string | null = null;
+
+  /**
+   * The chip names the inputs the current test uses and says when one is unplugged. Told only when they change: each
+   * setSelection picks again, which would drop the unplugged state of a port the hub no longer lists.
+   */
   private tellChip(): void {
-    this.chip.setSelection({ inputs: [this.sel.input, this.sel.inputB].filter((id): id is string => !!id) });
+    const need = needs(this.test, this.settings[this.test]);
+    const inputs = [need.input ? this.sel.input : undefined, need.inputB ? this.sel.inputB : undefined].filter((id): id is string => !!id);
+    const key = JSON.stringify(inputs);
+    if (key === this.toldChip) return;
+    this.toldChip = key;
+    this.chip.setSelection({ inputs });
   }
 
   private portName(id: string | undefined, list: { id: string; name: string }[]): string | undefined {
@@ -458,16 +467,20 @@ export class App {
       this.keepFocus(() => this.renderTop());
     });
 
-    // The MIDI popover's Setup part (ui-conventions §3.2, §8.4 #1): the setup, then the ports it is measured through.
+    // The MIDI popover's Setup part (ui-conventions §3.2, §8.4 #1); the ports stay in the tool bar (§8.4 #3).
     this.chip.setup.replaceChildren(
       h('div', { class: 'field' }, h('label', { for: 'setup-pick' }, 'Setup'), setupSel),
       h('div', { class: 'setup-row' }, name, h('button', { id: 'setup-new', class: 'btn', type: 'button', disabled: !!this.running, onclick: () => void this.createSetup() }, 'New')),
+    );
+    this.els.top.replaceChildren(
       this.portSelect('port-in', 'input', this.inputs, need.inputB ? 'Input A' : 'Input'),
       need.inputB ? this.portSelect('port-in-b', 'inputB', this.inputs, 'Input B') : '',
       this.portSelect('port-out', 'output', this.outputs, 'Output'),
+      h('div', { class: 'spacer' }),
+      this.exportMenu(),
     );
-    this.chip.setBusy(!!this.running);
-    this.els.top.replaceChildren(h('div', { class: 'spacer' }), this.exportMenu());
+    // Every change of setup, test, setting or port draws the tool bar again: the chip follows from here.
+    this.tellChip();
     this.renderFacts();
   }
 
@@ -1207,6 +1220,9 @@ export class App {
     this.problem = missing ? 'missing-port' : new Set(used.map((p) => p.kind === 'simulated')).size > 1 ? 'mixed-ports' : null;
     if (this.problem) {
       this.renderPanel();
+      // The way in: the picker that is still empty (the pickers are in the tool bar, §8.4 #3).
+      const empty = need.input && !input ? 'port-in' : need.inputB && !inputB ? 'port-in-b' : need.output === true && !output ? 'port-out' : null;
+      if (empty) document.getElementById(empty)?.focus();
       return;
     }
     const simulated = used.every((p) => p.kind === 'simulated');

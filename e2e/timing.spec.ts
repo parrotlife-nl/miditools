@@ -12,25 +12,23 @@ test('the start page links to Timing', async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
 });
 
-const chipButton = (page: Page) => page.getByRole('button', { name: /^MIDI: / });
+type ChipHook = { chipText(): string; open(): void; close(): void; isOpen(): boolean };
+// The MIDI chip's supported test hook (packages/ui, midiChip), reached through Timing's window.miditools.
+const chip = (page: Page) => ({
+  text: () => page.evaluate(() => (window as unknown as { miditools: { chip: { test: ChipHook } } }).miditools.chip.test.chipText()),
+  open: async () => {
+    await page.evaluate(() => (window as unknown as { miditools: { chip: { test: ChipHook } } }).miditools.chip.test.open());
+    await expect(page.getByLabel('Setup', { exact: true })).toBeVisible();
+  },
+  close: async () => {
+    await page.evaluate(() => (window as unknown as { miditools: { chip: { test: ChipHook } } }).miditools.chip.test.close());
+    await expect(page.getByLabel('Setup', { exact: true })).toBeHidden();
+  },
+});
 
-/** The MIDI popover, opened from the chip in the app bar: it holds the setup and Timing's port pickers. */
-async function midiPopover(page: Page) {
-  const dialog = page.getByRole('dialog', { name: 'MIDI devices' });
-  if (!(await dialog.isVisible())) await chipButton(page).click();
-  await expect(dialog).toBeVisible();
-  return dialog;
-}
-
-async function closeMidi(page: Page) {
-  await chipButton(page).click();
-  await expect(page.getByRole('dialog', { name: 'MIDI devices' })).toBeHidden();
-}
-
-/** Picks a port in the popover, as the user would, and closes it. */
+/** Picks a port in the tool bar (Timing keeps its pickers there, ui-conventions §8.4 #3). */
 async function pickPort(page: Page, label: 'Input' | 'Output', port: string) {
-  await (await midiPopover(page)).getByLabel(label, { exact: true }).selectOption({ label: port });
-  await closeMidi(page);
+  await page.getByLabel(label, { exact: true }).selectOption({ label: port });
 }
 
 // Simulated ports need no Web MIDI permission; ?simspeed runs them faster than real time.
@@ -138,11 +136,12 @@ test('round trips on two setups: compare and export the comparison', async ({ pa
   await expect(card.locator('.verdict-word')).toHaveText(verdict, { timeout: 45_000 });
 
   // Setup 2, named, same test again.
-  const midi = await midiPopover(page);
-  await midi.getByRole('button', { name: 'New' }).click();
-  await midi.getByLabel('Setup name').fill('Through the hub');
-  await midi.getByLabel('Setup name').press('Enter');
-  await closeMidi(page);
+  // The setup lives in the MIDI chip's popover (ui-conventions §8.4 #1).
+  await chip(page).open();
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByLabel('Setup name').fill('Through the hub');
+  await page.getByLabel('Setup name').press('Enter');
+  await chip(page).close();
   await expect(card).toContainText('No round-trip latency run for this setup yet');
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(card.locator('.verdict-word')).toHaveText(verdict, { timeout: 45_000 });
@@ -336,14 +335,10 @@ test('Timing sits in the shared shell: tool switcher, [ and ] panels, Space stil
 
   // Space on the page still starts the run, and the status bar says what happened.
   await page.getByRole('button', { name: 'Try the demo loopback' }).click();
-  // The MIDI chip (§3.2) names the input in use; the tool bar keeps no pickers, the popover has the setup and ports.
-  await expect(chipButton(page)).toHaveAccessibleName(/Loopback/);
-  await expect(page.locator('.mt-shell-toolbar select')).toHaveCount(0);
-  const pop = await midiPopover(page);
-  await expect(pop.getByLabel('Setup', { exact: true })).toBeVisible();
-  await expect(pop.getByLabel('Input', { exact: true }).locator('option:checked')).toHaveText('Loopback (simulated)');
-  await expect(pop.getByLabel('Output', { exact: true }).locator('option:checked')).toHaveText('Loopback (simulated)');
-  await closeMidi(page);
+  // The MIDI chip (§3.2) names the input in use; the setup is in its popover, the ports stay in the tool bar.
+  await expect.poll(() => chip(page).text()).toContain('Loopback');
+  await expect(page.getByLabel('Setup', { exact: true })).toBeHidden();
+  await expect(page.locator('.mt-shell-toolbar').getByLabel('Input', { exact: true })).toBeVisible();
   // Start carries its key, Space, from the key registry (ui-conventions §5.3).
   await expect(page.locator('#start')).toHaveAttribute('aria-keyshortcuts', 'Space');
   await expect(page.locator('#start')).toHaveAttribute('title', /Space/);
@@ -365,6 +360,17 @@ test('Timing sits in the shared shell: tool switcher, [ and ] panels, Space stil
   expect((await keys()).rows).toContainEqual(expect.objectContaining({ keys: ['Space'], action: 'Start / stop the test' }));
   await page.keyboard.press('Escape');
   await expect.poll(async () => (await keys()).open).toBe(false);
+
+  // A second setup through the clock master: the chip follows the input, and follows a switch back to the first setup.
+  await chip(page).open();
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await chip(page).close();
+  await pickPort(page, 'Input', 'Clock master (simulated)');
+  await expect.poll(() => chip(page).text()).toContain('Clock master');
+  await chip(page).open();
+  await page.getByLabel('Setup', { exact: true }).selectOption({ index: 0 });
+  await chip(page).close();
+  await expect.poll(() => chip(page).text()).toContain('Loopback');
 
   // A chart follows its column's width when that changes without a window resize: here the narrow layout's tab.
   const chartFits = () =>
