@@ -125,8 +125,8 @@ export class App {
   };
 
   private bar = {
-    rec: h('button', { class: 'btn tbtn rec', title: 'Record: listen live and keep the take (R)', 'aria-label': 'Record', html: ICON.rec }),
-    play: h('button', { class: 'btn tbtn', title: 'Play the opened MIDI file through the analysis (Space)', 'aria-label': 'Play', html: ICON.play }),
+    rec: h('button', { class: 'btn tbtn rec', 'aria-pressed': 'false', title: 'Record: listen live and keep the take (R)', 'aria-label': 'Record', html: ICON.rec }),
+    play: h('button', { class: 'btn tbtn', 'aria-pressed': 'false', title: 'Play the opened MIDI file through the analysis (Space)', 'aria-label': 'Play', html: ICON.play }),
     stop: h('button', { class: 'btn tbtn', title: 'Stop (Space)', 'aria-label': 'Stop', html: ICON.stop }),
     pos: h('span', { class: 'pos num', 'aria-label': 'Position (bar:beat)', title: 'Position (bar:beat)' }, '–:–'),
     meter: h('span', { class: 'lbl num', 'aria-label': 'Meter' }, ''),
@@ -263,7 +263,7 @@ export class App {
     b.clockPick.addEventListener('change', () => this.setOptions({ clockPort: b.clockPick.value || null }));
     b.inputs.append(b.inputsSummary, b.inputsList);
     b.windows = WINDOWS.map(([w, label, title]) => {
-      const btn = h('button', { class: 'seg', title, 'aria-pressed': String(this.options.window === w) }, label);
+      const btn = h('button', { type: 'button', title, 'aria-pressed': String(this.options.window === w) }, label);
       btn.addEventListener('click', () => this.setWindow(w));
       return btn;
     });
@@ -288,7 +288,7 @@ export class App {
       h('span', { class: 'sep' }),
       h('div', { class: 'tgroup' }, b.clock, b.clockPick),
       h('span', { class: 'sep' }),
-      h('div', { class: 'segs', role: 'group', 'aria-label': 'Analysis window' }, h('span', { class: 'lbl' }, 'Window'), ...b.windows),
+      h('div', { class: 'segs' }, h('span', { class: 'lbl' }, 'Window'), h('div', { class: 'seg', role: 'group', 'aria-label': 'Analysis window' }, ...b.windows)),
       h('span', { class: 'sep' }),
       this.openMenu.el,
       this.exportMenu.pop.el,
@@ -309,10 +309,9 @@ export class App {
     const b = this.bar;
     const s = this.snap;
     const running = this.transport !== 'idle';
-    b.rec.classList.toggle('on', this.transport === 'recording');
     b.rec.setAttribute('aria-pressed', String(this.transport === 'recording'));
     b.play.disabled = !this.file || this.transport === 'recording';
-    b.play.classList.toggle('on', this.transport === 'playing');
+    b.play.setAttribute('aria-pressed', String(this.transport === 'playing'));
     b.stop.disabled = !running;
     this.exportMenu.update();
     b.pos.textContent = s.position ? `${s.position.bar}:${s.position.beat}` : '–:–';
