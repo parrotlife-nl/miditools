@@ -495,6 +495,19 @@ describe('unplugging a picked port', () => {
     expect(changes.at(-1)).toEqual({ state: 'unplugged', inputs: [], output: null, unplugged: { name: 'TB-3', direction: 'output' } });
   });
 
+  it('with an input and the output both unplugged, the input is the one named', () => {
+    const hub = new FakeMidiHub({ status: 'ready' });
+    const mf = hub.device('MicroFreak', 'input');
+    const tb3 = hub.device('TB-3', 'output');
+    const { chip, changes } = mount(hub, { inputs: 'one', output: true });
+    chip.test.pick('MicroFreak', 'input');
+    chip.test.pick('TB-3', 'output');
+    hub.unplug(tb3);
+    hub.unplug(mf);
+    expect(chip.test.chipText()).toBe('MicroFreak unplugged');
+    expect(changes.at(-1)).toEqual({ state: 'unplugged', inputs: [], output: null, unplugged: { name: 'MicroFreak', direction: 'input' } });
+  });
+
   it('a simulated port removed shows its short name unplugged', () => {
     const hub = new FakeMidiHub();
     const d: MidiPort = demo();

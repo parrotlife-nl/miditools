@@ -54,7 +54,10 @@ export interface MidiChipSelection {
   inputs: MidiInputPort[];
   /** The picked output, when connected. */
   output: MidiOutputPort | null;
-  /** A picked port that is unplugged (its full name for the tool's notice, and which picker it was in), else null. */
+  /**
+   * A picked port that is unplugged (its full name for the tool's notice, and which picker it was in), else null. The
+   * chip and a notice name one port: with an input and the output both gone, the input is named.
+   */
   unplugged: MidiChipUnplugged | null;
 }
 
