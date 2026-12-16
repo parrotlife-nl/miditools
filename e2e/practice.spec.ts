@@ -42,7 +42,7 @@ test('a take of scale-late through the simulated player gives the fixture’s sc
   const row = page.getByRole('group', { name: 'Keys' });
   await expect(row.getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#partbar')).toContainText('125 BPM');
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
   await useTake(page, 'scale-late.take.mid');
 
   await page.locator('#main').click();
@@ -182,7 +182,7 @@ test('a keys part in Groove mode gets one groove strip row for the whole part; N
   await open(page, 'chords-spread.mid');
   await expect(page.getByRole('group', { name: 'Keys' }).getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#mode').selectOption('timing');
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
   await useTake(page, 'chords-spread.take.mid');
   await page.locator('#main').click();
   await page.keyboard.press('Space');
@@ -228,7 +228,7 @@ test('a part of two keys tracks in Groove mode: one groove strip row named after
   await expect(row('Keys').getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(row('Bass').getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#mode').selectOption('timing');
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
   // The demo take plays both parts.
   await page.locator('#main').click();
   await page.keyboard.press('Space');
@@ -252,7 +252,7 @@ test('unplugging the input mid-take stops it without judging', async ({ page }) 
     if (!hook.running()) throw new Error('the take did not start');
     hook.unplugPlayer();
   });
-  await expect(page.locator('#notice')).toContainText('Player (simulated) was unplugged during the take');
+  await expect(page.locator('#notice')).toContainText('Demo player (simulated) was unplugged during the take');
   await expect(page.locator('#play')).toHaveText('Play');
   // Not judged: the Take panel still has no take.
   const panel = page.getByRole('complementary', { name: 'Take' });
@@ -299,7 +299,7 @@ test('with backing and click on a MIDI output, no audio latency applies and no c
   await page.goto(URL);
   await expect(page.locator('#calibration')).toHaveText('Not calibrated');
   await page.evaluate(() => (window as unknown as { __practice: { addOutput(): void } }).__practice.addOutput());
-  await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Receiver (simulated)' });
+  await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Demo receiver (simulated)' });
   await expect(page.locator('#calibration')).toBeHidden();
 });
 
@@ -492,7 +492,7 @@ test('a wait-mode take of wait-mode scores notes only, as expected.json', async 
   await expect(page.locator('#wait-why')).toBeHidden();
   // With backing on a MIDI output, the Clock box says as text why it is off in wait mode.
   await page.evaluate(() => (window as unknown as { __practice: { addOutput(): void } }).__practice.addOutput());
-  await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Receiver (simulated)' });
+  await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Demo receiver (simulated)' });
   await expect(page.locator('#send-clock')).toBeEnabled();
   await page.locator('#wait').check();
   await expect(page.locator('#send-clock')).toBeDisabled();
@@ -716,7 +716,7 @@ test('Practice sits in the shared shell: tool switcher, ] for the Take panel, st
 
   // No song: the status bar names the input and offers the metronome key; the Take panel says what will show there.
   const status = page.locator('#status');
-  await expect(status).toContainText('Input: Player (simulated)');
+  await expect(status).toContainText('Input: Demo player (simulated)');
   await expect(status).toContainText('K metronome');
   await expect(status).not.toContainText('Space play');
   // Groove mode plays against the grid without a file, so Space plays there.
@@ -738,7 +738,7 @@ test('Practice sits in the shared shell: tool switcher, ] for the Take panel, st
 
   // A song open: its bars join the context, and the keys are the idle ones; scale-late has 2 bars.
   await open(page, 'scale-late.mid');
-  await expect(status).toContainText('Input: Player (simulated) · 2 bars');
+  await expect(status).toContainText('Input: Demo player (simulated) · 2 bars');
   await expect(status).toContainText('Space play');
   await expect(status).toContainText('L loop');
   await expect(status).toContainText('W wait');
