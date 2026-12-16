@@ -4,7 +4,7 @@
  * cards; the roll keeps its own note list from the raw events and redraws on animation frames.
  */
 import { clearNamespace, measureTimestampResolution } from '@miditools/core';
-import { h, ICON, mountShelf, type ShelfView } from '@miditools/ui';
+import { h, ICON, mountAppShell, mountShelf, type AppShell, type ShellKey, type ShelfView } from '@miditools/ui';
 import { emptySnapshot, fileToInputs, type EngineInput, type EngineOptions, type FromWorker, type Snapshot, type WindowSize } from '../engine';
 import { DEMO, Inputs } from '../midi/inputs';
 import { createAnalysis, type Analysis } from './analysis';
@@ -109,18 +109,15 @@ export class App {
   /** Time the roll shows when nothing runs (end of the session). */
   private frozenNow = 0;
   private rollDirty = true;
-  private msg = { text: '', err: false };
   private rollHeight = 220;
 
+  /** The frame: tool bar, the dashboard and the roll (main), the card library (right), status bar. */
+  shell!: AppShell;
+
   el = {
-    app: h('div', { id: 'app' }),
-    bar: h('header', { id: 'topbar' }),
-    notice: h('div', { id: 'notice', role: 'status', 'aria-live': 'polite' }),
-    main: h('main', { id: 'main', 'aria-label': 'Dashboard' }),
     handle: h('div', { id: 'roll-handle', role: 'separator', tabindex: '0', 'aria-orientation': 'horizontal', 'aria-label': 'Piano roll height', title: 'Drag (or use ↑/↓) to change the piano roll height' }),
     rollWrap: h('section', { id: 'rollwrap', 'aria-label': 'Piano roll' }),
     roll: h('canvas', { id: 'roll', role: 'img', 'aria-label': 'Piano roll: one lane per voice, chord names above the bars' }) as HTMLCanvasElement,
-    status: h('footer', { id: 'status' }),
     file: h('input', { type: 'file', accept: '.mid,.midi,.mtproj', class: 'sr-only', id: 'file-in', tabindex: '-1', 'aria-label': 'Open a MIDI file or an Analyzer project' }) as HTMLInputElement,
   };
 
@@ -139,15 +136,25 @@ export class App {
     windows: [] as HTMLButtonElement[],
     marker: h('button', { class: 'btn', title: 'Drop a marker at the current bar (M)', 'aria-label': 'Drop marker' }),
     note: h('input', { type: 'text', class: 'marker-note', maxlength: String(NOTE_MAX), hidden: true }) as HTMLInputElement,
-    floor: h('span', { class: 'floor dim', title: 'Precision floor: the smallest time step this browser’s timestamps can show. Timing verdicts finer than this read “can’t tell”.' }),
+    floor: h('span', { class: 'floor', title: 'Precision floor: the smallest time step this browser’s timestamps can show. Timing verdicts finer than this read “can’t tell”.' }),
   };
 
   init(root: HTMLElement) {
-    const { app, bar, notice, main, handle, rollWrap, roll, status, file } = this.el;
-    main.append(h('div', { id: 'dash-scroll' }, this.dashboard.el), this.library.el, this.dashboard.live);
+    const { handle, rollWrap, roll, file } = this.el;
+    this.shell = mountAppShell(root, {
+      tool: 'analyzer',
+      main: { name: 'Dashboard' },
+      toolbar: true,
+      right: { title: 'Card library', id: 'library' },
+    });
     rollWrap.append(roll);
-    app.append(bar, notice, main, handle, rollWrap, status, file);
-    root.append(app);
+    this.shell.main.append(h('div', { id: 'dash-scroll' }, this.dashboard.el), handle, rollWrap, this.dashboard.live, file);
+    this.shell.right!.append(this.library.el);
+    // The last card was removed from the keyboard: focus goes to the library, which must be in view to take it.
+    this.dashboard.focusLibrary = () => {
+      this.shell.reveal('right');
+      this.library.focus();
+    };
     this.buildBar();
     this.setRollHeight(this.rollHeight);
 
@@ -169,12 +176,14 @@ export class App {
     this.setupHandle();
     window.addEventListener('resize', () => (this.rollDirty = true));
 
-    // Precision floor (Core spec §4.3): a short timestamp-resolution test, shown in the top bar.
+    // Precision floor (Core spec §4.3): a short timestamp-resolution test, shown in the status bar's facts.
     try {
       this.floorMs = measureTimestampResolution({ budgetMs: 60 }).floorMs;
     } catch {
       this.floorMs = 1;
     }
+    this.bar.floor.textContent = `Floor ${this.floorMs < 0.095 ? this.floorMs.toFixed(3) : this.floorMs.toFixed(2)} ms`;
+    this.shell.setFacts([this.bar.floor]);
     this.setOptions({ precisionFloorMs: this.floorMs });
 
     setInterval(() => this.pump(), 20);
@@ -242,7 +251,7 @@ export class App {
     this.renderBar();
   }
 
-  // ------------------------------------------------------------------ top bar
+  // ------------------------------------------------------------------ tool bar
 
   private buildBar() {
     const b = this.bar;
@@ -279,7 +288,7 @@ export class App {
     });
     this.openMenu.panel.classList.add('open-panel');
     this.openMenu.panel.append(pick, this.reopen, h('h2', { class: 'pop-title' }, 'From the shelf'), h('div', { class: 'open-shelf' }));
-    this.el.bar.append(
+    this.shell.toolbar!.append(
       h('div', { class: 'tgroup', role: 'group', 'aria-label': 'Transport' }, b.rec, b.play, b.stop),
       b.pos,
       b.meter,
@@ -295,7 +304,6 @@ export class App {
       b.marker,
       b.note,
       h('span', { class: 'spacer' }),
-      b.floor,
       this.settings.wrap(),
     );
     // One drop-down panel at a time: they open in the same place under the bar and would cover each other.
@@ -403,8 +411,8 @@ export class App {
     const markerText = `Marker${this.markers.list.length ? ` · ${this.markers.list.length}` : ''}`;
     if (b.marker.textContent !== markerText) b.marker.textContent = markerText;
     b.marker.disabled = !s.position;
-    b.floor.textContent = `Floor ${this.floorMs < 0.095 ? this.floorMs.toFixed(3) : this.floorMs.toFixed(2)} ms`;
     this.renderNotice();
+    this.renderStatus();
   }
 
   /** An opened file that holds MIDI but no notes (only tempo, CC or SysEx): say so instead of "nothing playing". */
@@ -501,8 +509,8 @@ export class App {
     const sig = parts.map((p) => p.key).join('|');
     if (sig === this.noticeSig) return;
     this.noticeSig = sig;
-    this.el.notice.replaceChildren(...parts.map((p) => p.node()));
-    this.el.notice.hidden = parts.length === 0;
+    // An empty slot takes no space by itself.
+    this.shell.notice.replaceChildren(...parts.map((p) => p.node()));
   }
 
   private async tryDemo() {
@@ -942,6 +950,8 @@ export class App {
   }
 
   private onKey(e: KeyboardEvent) {
+    // The shell's own keys ([ and ], the tool menu, the panel tabs) are done once it has prevented the default.
+    if (e.defaultPrevented) return;
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
     const tgt = e.target as HTMLElement | null;
     if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'SELECT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return;
@@ -957,7 +967,7 @@ export class App {
     } else if (e.key === 'm' || e.key === 'M') {
       e.preventDefault();
       this.dropMarker();
-    } else if (e.key === 'Home' && this.transport === 'playing' && !e.defaultPrevented) {
+    } else if (e.key === 'Home' && this.transport === 'playing') {
       // A focused groove strip or list uses Home to move to its first item and prevents the default.
       e.preventDefault();
       this.toStart();
@@ -1015,20 +1025,41 @@ export class App {
     });
   }
 
-  // ------------------------------------------------------------------ status line
+  // ------------------------------------------------------------------ status bar
 
   flash(text: string, err = false) {
-    this.msg = { text, err };
-    this.renderStatus();
+    this.shell.say(text, err);
   }
 
+  private statusSig = '';
+
+  /** Context and key hints; renderBar calls this often, so the status bar is only rebuilt when they change. */
   private renderStatus() {
-    const s = this.el.status;
-    s.replaceChildren(
-      h('span', { class: `msg ${this.msg.err ? 'err' : ''}`, role: 'status', 'aria-live': 'polite' }, this.msg.text),
-      h('span', { class: 'spacer' }),
-      h('span', { class: 'keys' }, h('kbd', {}, 'Space'), ' play/stop ', h('kbd', {}, 'R'), ' record ', h('kbd', {}, 'M'), ' marker ', h('kbd', {}, 'Home'), ' to start'),
-      h('a', { href: '/', title: 'All Miditools tools' }, 'Miditools'),
-    );
+    const context = this.statusContext();
+    const keys = this.keyHints();
+    const sig = JSON.stringify([context, keys]);
+    if (sig === this.statusSig) return;
+    this.statusSig = sig;
+    this.shell.setContext(context);
+    this.shell.setKeys(keys);
+  }
+
+  /** What is connected or open (ui-conventions §2.6): the selected inputs, and the opened file. */
+  private statusContext(): string[] {
+    const names = this.inputs.ports().filter((p) => p.selected).map((p) => p.name);
+    const input = names.length ? `${names.length > 1 ? 'Inputs' : 'Input'}: ${names.join(', ')}` : 'Input: no input';
+    return this.source === 'file' && this.file ? [input, `File: ${this.file.name}`] : [input];
+  }
+
+  /** The 2–4 keys that matter now (ui-conventions §2.6, §5.3), as onKey handles them. */
+  private keyHints(): ShellKey[] {
+    switch (this.transport) {
+      case 'recording':
+        return [['R', 'stop'], ['M', 'marker']];
+      case 'playing':
+        return [['Space', 'stop'], ['Home', 'to start'], ['M', 'marker']];
+      case 'idle':
+        return this.file ? [['Space', 'play'], ['R', 'record']] : [['R', 'record']];
+    }
   }
 }

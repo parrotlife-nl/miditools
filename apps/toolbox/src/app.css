@@ -2,39 +2,26 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--frame-0); color: var(--text); font: 400 var(--fs-body)/1.4 var(--font-ui); }
 button, input, select { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 .dim { color: var(--text-dim); }
 .lbl { font-size: var(--fs-label); color: var(--text-dim); margin: var(--s1) 0; }
-h1 { font-size: var(--fs-title); font-weight: 600; margin: 0; }
 h2 { font-size: var(--fs-title); font-weight: 600; margin: 0 0 var(--s2); }
 h2.gap { margin-top: var(--s5); }
 h3 { font-size: var(--fs-label); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); margin: var(--s3) 0 var(--s2); }
 
-#app { display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: 220px minmax(0, 1fr) 280px; height: 100vh; }
-#app.dragging #main { outline: 2px dashed var(--text-dim); outline-offset: -8px; }
-
-/* top bar */
-#top { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); background: var(--frame-1); border-bottom: 1px solid var(--line); min-height: 48px; }
-.fname { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sep { width: 1px; align-self: stretch; background: var(--line); }
-.spacer { flex: 1; }
-.btn { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: var(--s1) var(--s3); cursor: pointer; min-height: 28px; white-space: nowrap; }
-.btn:hover:not(:disabled) { border-color: var(--text-dim); }
-.btn:disabled { opacity: 0.4; cursor: default; }
-.btn.primary { border-color: var(--text); }
-.btn.on { border-color: var(--text); background: var(--line); }
-.btn.small { min-height: 22px; padding: 0 var(--s2); font-size: var(--fs-label); }
+/* The shell (packages/ui) draws the frame; these fill its regions. */
+.dragging #main { outline: 2px dashed var(--text-dim); outline-offset: -8px; }
 
 /* side panels */
-#files, #side { background: var(--frame-1); overflow-y: auto; overflow-x: hidden; padding: var(--s3); }
-#files { border-right: 1px solid var(--line); }
-#side { border-left: 1px solid var(--line); }
+#files-body, #side-body { overflow-x: hidden; padding: var(--s3); }
 .drop { border: 1px dashed var(--line); border-radius: var(--r); padding: var(--s3); text-align: center; color: var(--text-dim); }
 .drop p { margin: 0 0 var(--s2); font-size: var(--fs-label); }
 .filelist { list-style: none; margin: var(--s3) 0 0; padding: 0; }
 .file { width: 100%; display: flex; justify-content: space-between; gap: var(--s2); background: none; border: 1px solid transparent; border-radius: var(--r); padding: var(--s1) var(--s2); cursor: pointer; text-align: left; }
 .file:hover { background: var(--frame-2); }
+/* base.css gives .btn a display, which beats the hidden attribute; the operation filter hides buttons with it. */
+.btn[hidden] { display: none; }
+/* An open step editor looks like a pressed button; it is a disclosure, so aria-expanded, not aria-pressed. */
+.btn[aria-expanded='true'] { background: var(--line); border-color: var(--text); }
 .file.on { border-color: var(--line); background: var(--frame-2); }
 .file .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file .lbl { margin: 0; }
@@ -102,10 +89,10 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
    keeps the transport row, and so the roll below it, from moving. */
 .transport .output > select { width: 12em; }
 .transport .outch { display: inline-flex; align-items: center; gap: 4px; }
-#top .target { display: inline-flex; align-items: center; gap: var(--s1); }
+.mt-shell-toolbar .target { display: inline-flex; align-items: center; gap: var(--s1); }
 /* Fixed size: the device names load after first paint, and a growing picker would wrap its label and move the page. */
-#top .target .lbl { white-space: nowrap; }
-#top .target select { width: 14em; }
+.mt-shell-toolbar .target .lbl { white-space: nowrap; }
+.mt-shell-toolbar .target select { width: 14em; }
 .drummap { border-collapse: collapse; width: 100%; font-size: var(--fs-label); margin: var(--s2) 0; }
 .drummap th { text-align: left; font-weight: 600; color: var(--text-dim); border-bottom: 1px solid var(--line); padding: 2px var(--s2) 2px 0; }
 .drummap td { padding: 2px var(--s2) 2px 0; border-bottom: 1px solid var(--line); }
@@ -122,32 +109,18 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
 .evtable .x:hover { border-color: var(--line); color: var(--text); }
 .scope { border-top: 1px solid var(--line); padding-top: var(--s2); margin-bottom: var(--s2); }
 .scope .field input { width: 56px; }
-#panes { display: none; }
 
-/* narrow screens (tablets and below): the three columns become tabs, so no panel covers the editor */
+/* narrow screens (the shell's columns are tabs there): the inspector stacks */
 @media (max-width: 1100px) {
-  #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; }
-  #panes { display: flex; gap: var(--s1); padding: var(--s1) var(--s3) 0; background: var(--frame-1); border-bottom: 1px solid var(--line); }
-  #files, #main, #side { grid-column: 1; grid-row: 3; border: 0; }
-  #app.pane-main #files, #app.pane-main #side, #app.pane-files #main, #app.pane-files #side, #app.pane-side #files, #app.pane-side #main { display: none; }
   #inspector { grid-template-columns: minmax(0, 1fr); max-height: 40%; }
   /* One column: what needs fixing comes before the facts. */
   #inspector .problems { order: -1; }
-  #status .keys, #status > span:nth-child(4) { display: none; }
-  #top { flex-wrap: wrap; }
 }
 .empty { margin: auto; max-width: 440px; text-align: center; padding: var(--s6) var(--s4); }
 .empty p { color: var(--text); margin: 0 0 var(--s3); }
 .empty p.dim { color: var(--text-dim); }
 .empty ol { text-align: left; margin: 0 0 var(--s3); padding-left: var(--s4); }
 .empty ol li { margin: 0 0 var(--s1); }
-
-/* status line */
-#status { grid-column: 1 / -1; display: flex; gap: var(--s4); align-items: center; padding: var(--s1) var(--s3); background: var(--frame-1); border-top: 1px solid var(--line); font-size: var(--fs-label); color: var(--text-dim); min-height: 26px; }
-#status .msg { color: var(--text); }
-#status .msg.err { color: var(--accent); }
-#status a { color: var(--text-dim); }
-kbd { font-family: var(--font-num); border: 1px solid var(--line); border-radius: var(--r); padding: 0 4px; color: var(--text); }
 
 /* recipes and batch: states of the centre area, plus the list on the left */
 .row { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin-top: var(--s2); }
@@ -180,12 +153,9 @@ kbd { font-family: var(--font-num); border: 1px solid var(--line); border-radius
 .breport tr.err td:first-child { border-left: 2px solid var(--accent); padding-left: var(--s2); }
 
 /* Shelf and storage view in the narrow Files column: one row per line (name, facts, then buttons). */
-#files > h2 { margin-top: var(--s4); }
-#files > h2:first-child { margin-top: 0; }
+#files-body > h2 { margin-top: var(--s4); }
 #files .mt-shelf-row { grid-template-columns: minmax(0, 1fr); row-gap: var(--s1); }
 #files .mt-shelf-facts, #files .mt-shelf-actions { grid-column: 1; grid-row: auto; flex-wrap: wrap; }
 #files .storage { margin-top: var(--s4); }
 #files .storage > summary { cursor: pointer; color: var(--text-dim); font-size: var(--fs-label); }
 #files .storage .mt-storage-title { display: none; } /* the summary line already says it */
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.summary table.tracks td .btn.small { padding: 0 var(--s2); min-height: 22px; }

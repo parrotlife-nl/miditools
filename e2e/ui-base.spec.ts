@@ -133,6 +133,29 @@ test.describe('ui base CSS', () => {
     expect(await style(page, '#btn', ['height', 'background-color'])).toEqual({ height: '40px', 'background-color': 'rgb(42, 45, 49)' });
   });
 
+  test('the hidden attribute hides every base control, even under a tool rule that sets display', async ({ page }) => {
+    await mount(page, { before: '.toolrow { display: flex; }' });
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML('beforeend', `
+        <button class="btn small" id="h-btn" hidden>Reopen last take</button>
+        <a class="btn" id="h-link" href="#x" hidden>Open</a>
+        <div class="seg" id="h-seg" hidden><button>A</button></div>
+        <span class="chip" id="h-chip" hidden>Ch 1</span>
+        <span class="badge" id="h-badge" hidden>ok</span>
+        <div class="verdict" id="h-verdict" hidden>Tight</div>
+        <div class="toolrow" id="h-tool" hidden>row</div>`);
+    });
+    for (const id of ['h-btn', 'h-link', 'h-seg', 'h-chip', 'h-badge', 'h-verdict', 'h-tool']) {
+      expect(await style(page, `#${id}`, ['display']), id).toEqual({ display: 'none' });
+    }
+  });
+
+  test('a link styled as a button has no underline', async ({ page }) => {
+    await mount(page);
+    await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<a class="btn" id="link" href="#x">Open</a>'));
+    expect(await style(page, '#link', ['text-decoration-line', 'display'])).toEqual({ 'text-decoration-line': 'none', display: 'inline-flex' });
+  });
+
   test('the tokens alone restyle nothing, so tools that have not switched keep their look', async ({ page }) => {
     await mount(page, { base: false });
     const plain = await page.evaluate(() => {

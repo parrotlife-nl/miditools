@@ -54,7 +54,29 @@ import {
   type TranscriptionInfo,
   type TranscriptionSettings,
 } from '@miditools/notation';
-import { ICON, drawRoll, exportReminderBanner, h, mountAppShell, mountShelf, mountStorageView, putOnShelfButton, select, type AppShell, type ExportReminderBanner, type LiveNote, type ShellKey, type StorageView } from '@miditools/ui';
+import {
+  ICON,
+  clockLostNotice,
+  drawRoll,
+  exportReminderBanner,
+  h,
+  loadingLine,
+  mountAppShell,
+  mountShelf,
+  mountStorageView,
+  noticeBar,
+  putOnShelfButton,
+  select,
+  showNotice,
+  stateCard,
+  unpluggedNotice,
+  type AppShell,
+  type ExportReminderBanner,
+  type LiveNote,
+  type ShellKey,
+  type StateCard,
+  type StorageView,
+} from '@miditools/ui';
 import { isMusicXml, readMusicXml } from './musicxml';
 import { deviceOf, drumMapFor, setDevice } from './devices';
 import * as C from './editor/commands';
@@ -131,7 +153,12 @@ export class App {
   audio: AudioClock | null = null;
   player: Player | null = null;
   engraver: Engraver | null = null;
-  engraverError = '';
+  /** The engraver's error card, once loading failed; kept so each render shows the same card. */
+  engraverCard: StateCard | null = null;
+  /** Holds the loading line across renders, which empty the score area. */
+  private engraverLoading = h('div', {});
+  /** The clock-lost notice is up for this take, so its return is news (`Clock back.`). */
+  private clockLost = false;
 
   raw: RawRecording | null = null;
   channels: ChannelSettings[] = [];
@@ -211,7 +238,9 @@ export class App {
     this.hub.onStatusChange(() => this.renderAll());
     this.hub.onStateChange(() => this.renderAll());
     this.input.onChange = () => this.renderAll();
-    this.input.onUnplugged = (name) => this.flash(`${name} was unplugged. Plug it back in or pick another input.`, true);
+    // A take goes on through an unplugged input (its listener stays), so the notice says how to get notes in again.
+    this.input.onUnplugged = (name) => showNotice(this.shell.notice, unpluggedNotice(name, 'Plug it back in or pick another input.'));
+    this.input.onUnpluggedEnd = () => noticeBar(this.shell.notice).clear('unplugged');
     document.addEventListener('keydown', (e) => this.onKey(e));
     this.setupDrop();
     mountShelf(this.el.shelf, { onOpen: (entry, data) => this.openMidi(data, entry.name) });
@@ -244,13 +273,20 @@ export class App {
     }
     await this.hub.requestIfGranted();
     this.renderAll();
+    const loading = loadingLine(this.engraverLoading, 'Loading the engraver…');
     loadEngraver()
       .then((e) => {
+        loading.done();
         this.engraver = e;
         this.renderScore();
       })
       .catch((err) => {
-        this.engraverError = String(err);
+        loading.done();
+        this.engraverCard = stateCard({
+          heading: 'The engraver could not load.',
+          lines: [String(err), 'Reload the page. Playback and export of MIDI and MusicXML still work.'],
+          buttons: [{ label: 'Reload', onClick: () => location.reload() }],
+        });
         this.renderScore();
       });
   }
@@ -457,6 +493,7 @@ export class App {
     const stop = performance.now();
     this.transport = 'idle';
     this.rec = null;
+    this.endClockLost();
     this.metro.stop();
     if (this.input.isDemo && this.input.demo.running) this.input.demo.stop();
     const hasNotes = rec.events.some((e) => (e.bytes[0] & 0xf0) === 0x90 && e.bytes[2] > 0);
@@ -979,9 +1016,9 @@ export class App {
 
   // ------------------------------------------------------------------ keyboard
   private onKey(e: KeyboardEvent) {
-    // A key dispatched on the document itself (a script, a test) has no element to look at.
     // The shell's own keys (the tool menu, the panel tabs) are done once it has prevented the default.
     if (e.defaultPrevented) return;
+    // A key dispatched on the document itself (a script, a test) has no element to look at.
     const tgt = e.target instanceof HTMLElement ? e.target : null;
     // UI conventions §5.4: single keys are off while typing; on a focused control, Space and Enter (and a select's
     // arrows) keep their own meaning, except Space on the transport buttons, which plays.
@@ -1158,7 +1195,14 @@ export class App {
         return;
       }
       if (rec.clock && rec.clockTimes.length && now - rec.clockTimes[rec.clockTimes.length - 1] > 500) {
-        this.flash('Clock lost: no MIDI clock for half a second. Still recording; timing continues at the last tempo.', true);
+        // Shown again on every tick: the same notice changes nothing, and one the user dismissed stays away. An
+        // unplugged input explains the silence better: its notice stays, and Clock back. still follows the replug.
+        const port = this.hub.input(this.input.currentId);
+        if (port && port.state !== 'disconnected') showNotice(this.shell.notice, clockLostNotice(port.name, 'Still recording at the last tempo.'));
+        this.clockLost = true;
+      } else if (this.clockLost) {
+        this.endClockLost();
+        this.flash('Clock back.');
       }
       this.drawLive();
       const beats = this.beatsAt(now);
@@ -1243,6 +1287,11 @@ export class App {
       } else if (real.length) this.flash(`MIDI access allowed. ${real.length} inputs found: pick yours in the input list at the top.`);
       else this.flash('MIDI access allowed, but no MIDI device was found. Plug one in: it appears in the input list.', true);
     } else if (st === 'denied') this.flash(deniedHelp(this.hub.error), true);
+  }
+
+  private endClockLost() {
+    this.clockLost = false;
+    noticeBar(this.shell.notice).clear('clock-lost');
   }
 
   flash(text: string, err = false) {
@@ -1378,10 +1427,11 @@ export class App {
 
   private toggleSide(s: Side) {
     this.setSide(this.side === s ? 'inspect' : s);
-    // A view opened from the tool bar or the status bar must be seen, even with the panel hidden.
-    if (this.side !== 'inspect') this.shell.setCollapsed('right', false);
     this.renderTransport();
     this.renderInspector();
+    // A view opened from the tool bar or the status bar must be seen: the panel opens, or below 1100px its tab comes
+    // forward. After filling it, so focus moves into its new content.
+    if (this.side !== 'inspect') this.shell.reveal('right');
     // Only on opening: a refresh on every re-render would pull focus while a delete is being confirmed.
     if (this.side === 'shelf') {
       void this.storageView?.refresh();
@@ -1579,7 +1629,7 @@ export class App {
     if (this.side === 'shelf') return this.renderShelf(root);
     const s = this.score;
     if (!s) {
-      root.append(h('p', { class: 'dim' }, 'Settings appear here once there is a score.'));
+      root.append(h('p', { class: 'dim' }, 'Once there is a score, its settings and the selected note or rest show here.'));
       root.append(h('h3', {}, 'Keyboard'), this.keysHelp());
       return;
     }
@@ -1932,12 +1982,12 @@ export class App {
       return;
     }
     if (!this.score) return this.renderSetup(sheet);
-    if (this.engraverError) {
-      sheet(h('p', { class: 'big warn' }, 'The engraver could not load.'), h('p', {}, this.engraverError), h('p', {}, 'Reload the page. Playback and export of MIDI and MusicXML still work.'));
+    if (this.engraverCard) {
+      root.append(this.engraverCard.el);
       return;
     }
     if (!this.engraver) {
-      sheet(h('p', {}, 'Loading the engraver…'));
+      root.append(this.engraverLoading);
       return;
     }
     const t0 = performance.now();

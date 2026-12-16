@@ -54,13 +54,14 @@ test('a take of scale-late on the score: all 16 Close with late ticks, re-colour
   const want = JSON.parse(readFileSync(`${FIX}/scale-late.expected.json`, 'utf8')).expect;
   await page.goto(URL);
   await open(page, 'scale-late.mid');
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
   await useTake(page, 'scale-late.take.mid');
   await page.locator('#main').click();
   await page.keyboard.press('v');
   await expect(page.locator('#notation')).toBeVisible();
   await page.keyboard.press('Space');
-  await expect(page.getByRole('complementary', { name: 'Take' })).toBeVisible();
+  // Judged: the Take panel shows the score.
+  await expect(page.getByRole('complementary', { name: 'Take' }).locator('#take-score')).toBeVisible();
   const nt = page.locator('#notation');
   // expected.json: 16 close, every note 30 ms late.
   expect(want.close).toBe(16);
@@ -92,7 +93,7 @@ test('drums get a drum staff; the take shows its miss and its wrong note', async
   const want = JSON.parse(readFileSync(`${FIX}/drum-groove-flams-crosstalk.expected.json`, 'utf8')).expect;
   await page.goto(URL);
   await open(page, 'drum-groove-flams-crosstalk.mid');
-  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Player (simulated)' });
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Demo player (simulated)' });
   await useTake(page, 'drum-groove-flams-crosstalk.take.mid');
   await page.locator('#main').click();
   await page.keyboard.press('v');
@@ -101,7 +102,8 @@ test('drums get a drum staff; the take shows its miss and its wrong note', async
   // 16 hats, 4 kicks and 4 snares written: each flam's grace hit shares its snare's written note.
   await expect(nt.locator('.nt-mark')).toHaveCount(24);
   await page.keyboard.press('Space');
-  await expect(page.getByRole('complementary', { name: 'Take' })).toBeVisible();
+  // Judged: the Take panel shows the score.
+  await expect(page.getByRole('complementary', { name: 'Take' }).locator('#take-score')).toBeVisible();
   // expected.json: one hat missed, one stray kick as an extra, the rest On.
   expect([want.missed, want.extras, want.close, want.off]).toEqual([1, 1, 0, 0]);
   await expect(graded(page, 'missed')).toHaveCount(1);

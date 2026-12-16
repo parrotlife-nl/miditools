@@ -3,7 +3,7 @@
  * The centre area shows the current file, a recipe being edited, or the Batch view (see recipes.ts).
  */
 import { download, readMidiFile, Scheduler, writeMidiFile, type ShelfDevice, type ShelfPut } from '@miditools/core';
-import { EditableRoll, barRange, bbt, h, mountShelf, mountStorageView, putOnShelfButton, rollBars, type RollBar, type RollEdit, type RollMerge, type RollNote } from '@miditools/ui';
+import { EditableRoll, barRange, bbt, h, mountAppShell, mountShelf, mountStorageView, putOnShelfButton, rollBars, type AppShell, type RollBar, type RollEdit, type RollMerge, type RollNote, type ShellKey } from '@miditools/ui';
 import { isEditStep, type Edit, type EditStep } from '../edit';
 import { History } from '../history';
 import { findProblems } from '../inspect/problems';
@@ -23,6 +23,8 @@ import { ScopePicker, barTicks } from './scope';
 interface Opened {
   id: number;
   name: string;
+  /** The name as opened, extension included, for the status bar. */
+  fileName: string;
   bytes: number;
   /** The file as opened, for batch runs. */
   data: Uint8Array;
@@ -74,7 +76,6 @@ export class App {
   outIndex = 0;
   op: Operation | null = null;
   opValues: Options = {};
-  msg = { text: '', err: false };
   view: View | null = null;
   centre: 'file' | 'recipe' | 'batch' = 'file';
   recipes = new RecipeUI(this);
@@ -87,8 +88,6 @@ export class App {
   output = new OutputPicker(() => this.renderTransport());
   /** Piano roll or event list in the centre. */
   tab: 'roll' | 'events' = 'roll';
-  /** Which panel shows on narrow screens, where the three columns become tabs. */
-  pane: 'files' | 'main' | 'side' = 'main';
   /** Changes with every history change; a keyboard nudge merges into the previous step only while it matches. */
   private histRev = 0;
   private rollFile = -1;
@@ -108,15 +107,10 @@ export class App {
   });
   private nextId = 1;
 
+  /** The frame: tool bar, Files (left), the editor (main), Operations and History (right), status bar. */
+  shell!: AppShell;
   el = {
-    app: h('div', { id: 'app' }),
-    top: h('header', { id: 'top' }),
-    files: h('aside', { id: 'files', 'aria-label': 'Files' }),
-    main: h('main', { id: 'main' }),
-    side: h('aside', { id: 'side', 'aria-label': 'Operations and history' }),
-    status: h('footer', { id: 'status' }),
     input: h('input', { type: 'file', accept: '.mid,.midi,audio/midi', multiple: true, hidden: true, 'aria-label': 'Open MIDI files' }) as HTMLInputElement,
-    panes: h('nav', { id: 'panes', 'aria-label': 'Panels' }),
     transport: h('div', { class: 'transport', role: 'toolbar', 'aria-label': 'Playback' }),
     preview: h('p', { class: 'preview', role: 'status', 'aria-live': 'polite', 'aria-label': 'Preview' }),
     // Mounted once and moved into the Files panel on every render, so they keep their state and listeners.
@@ -125,16 +119,25 @@ export class App {
     storageBox: h('details', { class: 'storage' }) as HTMLDetailsElement,
     shelfSlot: h('span', { class: 'shelf-put' }),
   };
-  /** Core's shelf button, made once; it reports in the status line, so the header never changes width. */
+  /** Core's shelf button, made once; it reports in the status bar, so the tool bar never changes width. */
   private shelfButton = putOnShelfButton(this.el.shelfSlot, () => this.shelfInput(), { say: (text, err) => this.flash(text, err) });
 
   init(root: HTMLElement) {
-    const { app, top, panes, files, main, side, status, input } = this.el;
+    const { input } = this.el;
     Object.assign(this.roll.el, { roll: this.roll }); // the e2e tests read note positions from the roll
-    app.append(top, panes, files, main, side, status, input);
+    this.shell = mountAppShell(root, {
+      tool: 'toolbox',
+      main: { name: 'Editor' },
+      toolbar: true,
+      left: { title: 'Files', id: 'files' },
+      right: { title: 'Operations', id: 'side' },
+    });
+    // Outside the regions, which are re-rendered with replaceChildren.
+    root.append(input);
+    this.shell.setFacts(['Works without Web MIDI']);
+    const app = this.shell.root;
     this.player.onTick = (tick) => this.onPlayTick(tick);
     this.player.onStop = () => this.renderTransport();
-    root.append(app);
     input.addEventListener('change', () => {
       void this.openFiles([...(input.files ?? [])]);
       input.value = '';
@@ -153,7 +156,7 @@ export class App {
     document.addEventListener('keydown', (e) => this.onKey(e));
     devices.onChange = () => this.render();
     void devices.init();
-    mountShelf(this.el.shelf, { onOpen: (entry, data) => this.openData(entry.name.replace(/\.midi?$/i, ''), data, { device: entry.device, slot: entry.slot }) });
+    mountShelf(this.el.shelf, { onOpen: (entry, data) => this.openData(entry.name.replace(/\.midi?$/i, ''), data, { device: entry.device, slot: entry.slot }, true, entry.name) });
     const storage = mountStorageView(this.el.storage, { ns: 'toolbox', onDeleted: (ns) => ns === 'toolbox' && this.recipes.reload() });
     this.el.storageBox.append(h('summary', {}, 'Saved in this browser'), this.el.storage);
     this.el.storageBox.addEventListener('toggle', () => this.el.storageBox.open && void storage.refresh());
@@ -183,7 +186,7 @@ export class App {
   openData(name: string, data: Uint8Array, home?: Opened['home'], render = true, label = name) {
     try {
       const { file, skipped } = readMidiFile(data);
-      const o: Opened = { id: this.nextId++, name, bytes: data.length, data, skipped, history: new History({ name, file }, devices.cache), origNotes: pairNotes(file), ...(home?.device ? { home } : {}) };
+      const o: Opened = { id: this.nextId++, name, fileName: /\.midi?$/i.test(label) ? label : `${name}.mid`, bytes: data.length, data, skipped, history: new History({ name, file }, devices.cache), origNotes: pairNotes(file), ...(home?.device ? { home } : {}) };
       this.files.push(o);
       // Files opened while batching join the batch; they don't pull the page back to the file view.
       if (this.centre === 'batch') this.cur = o;
@@ -199,9 +202,17 @@ export class App {
     this.cur = o;
     this.outIndex = 0;
     this.centre = 'file';
-    this.pane = 'main';
     this.histRev++;
+    this.showEditor();
     if (render) this.render();
+  }
+
+  /**
+   * Below 1100px a file just picked or opened shows in the Editor tab (wider, the tab is only remembered). The
+   * shell's reveal() takes a side only, so this presses the tab of the main column, the documented #mt-shell-col-main.
+   */
+  private showEditor() {
+    this.shell.root.querySelector<HTMLButtonElement>('[role=tab][aria-controls="mt-shell-col-main"]')?.click();
   }
 
   pickOp(op: Operation | null, values: Options = {}) {
@@ -375,9 +386,9 @@ export class App {
 
   /** Picks an operation from elsewhere on the page and brings its form into view, Apply button included. */
   pickOpInView(op: Operation, values: Options) {
-    this.pane = 'side';
     this.pickOp(op, values);
-    const form = this.el.side.querySelector<HTMLElement>(`[aria-label="${op.name} options"]`);
+    this.shell.reveal('right');
+    const form = this.shell.right!.querySelector<HTMLElement>(`[aria-label="${op.name} options"]`);
     form?.scrollIntoView({ block: 'nearest' });
     [...(form?.querySelectorAll('button') ?? [])].find((b) => b.textContent === 'Apply')?.focus({ preventScroll: true });
   }
@@ -415,8 +426,7 @@ export class App {
   }
 
   flash(text: string, err = false) {
-    this.msg = { text, err };
-    this.renderStatus();
+    this.shell.say(text, err);
   }
 
   private onKey(e: KeyboardEvent) {
@@ -470,9 +480,7 @@ export class App {
     }
     const v = this.view;
     if (v?.shown && this.cur) this.player.setVersions(this.cur.history.original.file, v.shown.file);
-    this.el.app.className = `pane-${this.pane}`;
-    this.renderPanes();
-    this.renderTop();
+    this.renderToolbar();
     this.renderFiles();
     this.renderMain();
     this.renderSide();
@@ -480,17 +488,16 @@ export class App {
     this.recipes.afterRender();
   }
 
-  private renderTop() {
+  private renderToolbar() {
     const c = this.cur;
     const shown = this.view?.shown;
-    this.el.top.replaceChildren(
-      h('h1', {}, 'Toolbox'),
-      h('span', { class: 'fname', 'aria-label': 'Current file' }, c ? (shown && shown.name !== c.name ? `${c.name} → ${shown.name}` : c.name) : 'No file open'),
-      h('span', { class: 'sep' }),
+    this.shell.toolbar!.replaceChildren(
+      // ui-conventions §2.3 group order: tool controls (4), spacer (5), Undo and Redo (6), export (7).
+      devices.pickerEl(),
+      h('span', { class: 'spacer' }),
       h('button', { class: 'btn', disabled: !c?.history.canUndo, title: 'Undo (Ctrl+Z)', onclick: () => this.undo() }, 'Undo'),
       h('button', { class: 'btn', disabled: !c?.history.canRedo, title: 'Redo (Ctrl+Shift+Z)', onclick: () => this.redo() }, 'Redo'),
-      h('span', { class: 'spacer' }),
-      devices.pickerEl(),
+      h('span', { class: 'sep' }),
       (this.view?.outputs.length ?? 0) > 1 ? h('button', { class: 'btn', onclick: () => this.exportShown(true) }, `Export all (${this.view!.outputs.length})`) : '',
       this.shelfSlotFor(!!shown),
       h('button', { class: 'btn primary', disabled: !shown, onclick: () => this.exportShown() }, 'Export'),
@@ -506,8 +513,7 @@ export class App {
   }
 
   private renderFiles() {
-    this.el.files.replaceChildren(
-      h('h2', {}, 'Files'),
+    this.shell.left!.replaceChildren(
       h('div', { class: 'drop' },
         h('p', {}, 'Drop .mid files here'),
         h('button', { class: 'btn', onclick: () => this.el.input.click() }, 'Open files…')),
@@ -526,7 +532,7 @@ export class App {
 
   private renderMain() {
     const v = this.view;
-    const m = this.el.main;
+    const m = this.shell.main;
     if (this.centre !== 'file') return void m.replaceChildren(this.recipes.mainEl());
     if (!this.cur || !v) {
       m.replaceChildren(h('div', { class: 'empty' },
@@ -553,7 +559,7 @@ export class App {
     const outs = v.outputs.length > 1
       ? h('div', { class: 'outputs', role: 'group', 'aria-label': 'Outputs' },
           h('span', { class: 'lbl' }, `${v.outputs.length} outputs:`),
-          ...v.outputs.map((o, i) => h('button', { class: `btn ${i === this.outIndex ? 'on' : ''}`, 'aria-pressed': String(i === this.outIndex), onclick: () => { this.outIndex = i; this.render(); } }, o.name)))
+          ...v.outputs.map((o, i) => h('button', { class: 'btn', 'aria-pressed': String(i === this.outIndex), onclick: () => { this.outIndex = i; this.render(); } }, o.name)))
       : null;
 
     let stage: HTMLElement;
@@ -591,11 +597,11 @@ export class App {
     const ok = !!v?.shown && v.notes.length > 0;
     this.el.transport.replaceChildren(
       h('button', { class: 'btn small', disabled: !ok, 'aria-label': 'To start', title: 'Back to the start, or to the loop’s start (Home). Click the bar ruler to start somewhere else.', onclick: () => this.toStart() }, '⏮'),
-      h('button', { class: `btn small ${p.playing ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(p.playing), title: 'Play or stop (Space). Click the bar ruler to move the playhead.', onclick: () => this.togglePlay() }, p.playing ? 'Stop' : 'Play'),
-      h('button', { class: `btn small ${p.loop ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(!!p.loop), title: 'Loop the selection, the bar range or the whole file (L). Or drag along the bar ruler to set a loop; drag its markers to change it.', onclick: () => this.toggleLoop() }, 'Loop'),
+      h('button', { class: 'btn small', disabled: !ok, 'aria-pressed': String(p.playing), title: 'Play or stop (Space). Click the bar ruler to move the playhead.', onclick: () => this.togglePlay() }, p.playing ? 'Stop' : 'Play'),
+      h('button', { class: 'btn small', disabled: !ok, 'aria-pressed': String(!!p.loop), title: 'Loop the selection, the bar range or the whole file (L). Or drag along the bar ruler to set a loop; drag its markers to change it.', onclick: () => this.toggleLoop() }, 'Loop'),
       h('span', { class: 'ab', role: 'group', 'aria-label': 'Before and after', title: 'Hear the original (A) or the edited file (B) from the same position (B key toggles)' },
-        h('button', { class: `btn small ${p.which === 'a' ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(p.which === 'a'), 'aria-label': 'A: original', onclick: () => p.which !== 'a' && this.toggleAB() }, 'A'),
-        h('button', { class: `btn small ${p.which === 'b' ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(p.which === 'b'), 'aria-label': 'B: edited', onclick: () => p.which !== 'b' && this.toggleAB() }, 'B')),
+        h('button', { class: 'btn small', disabled: !ok, 'aria-pressed': String(p.which === 'a'), 'aria-label': 'A: original', onclick: () => p.which !== 'a' && this.toggleAB() }, 'A'),
+        h('button', { class: 'btn small', disabled: !ok, 'aria-pressed': String(p.which === 'b'), 'aria-label': 'B: edited', onclick: () => p.which !== 'b' && this.toggleAB() }, 'B')),
       this.output.el(v?.shown?.file ?? null, () => {
         if (v?.shown) this.player.output = this.output.out(v.shown.file);
         this.renderTransport();
@@ -603,11 +609,12 @@ export class App {
       h('span', { class: 'pos num', 'aria-label': 'Position' }, v?.bars.length ? bbt(v.bars, Math.round(this.roll.playhead)) : ''),
       h('span', { class: 'lbl state', role: 'status', 'aria-label': 'Playback state' }, p.playing ? `Playing ${p.which === 'a' ? 'original' : 'edited'}${p.output ? ` to ${p.output.port.name}` : ''}` : 'Stopped'),
     );
+    this.renderKeys();
   }
 
-  private renderPanes() {
-    this.el.panes.replaceChildren(...([['files', 'Files'], ['main', 'Editor'], ['side', 'Operations']] as const).map(([id, label]) =>
-      h('button', { class: `tab ${this.pane === id ? 'on' : ''}`, 'aria-pressed': String(this.pane === id), onclick: () => { this.pane = id; this.el.app.className = `pane-${id}`; this.renderPanes(); if (id === 'main') this.roll.layout(); } }, label)));
+  /** The keys act only in the file view with a file shown (onKey), so the hints show only there (ui-conventions §2.6). */
+  private renderKeys() {
+    this.shell.setKeys(this.centre === 'file' && this.view?.shown ? this.keyHints() : []);
   }
 
   private summaryEl(v: View) {
@@ -663,7 +670,7 @@ export class App {
   private filterOps() {
     const words = this.opFilter.value.toLowerCase().split(/\s+/).filter(Boolean);
     let shown = 0;
-    for (const g of this.el.side.querySelectorAll<HTMLElement>('.opgroup')) {
+    for (const g of this.shell.right!.querySelectorAll<HTMLElement>('.opgroup')) {
       let inGroup = 0;
       for (const b of g.querySelectorAll<HTMLElement>('button.op')) {
         const text = `${b.textContent} ${b.title}`.toLowerCase();
@@ -680,21 +687,20 @@ export class App {
   /** `/` from anywhere outside a text field. */
   focusOpFilter() {
     if (this.centre !== 'file') return;
-    this.pane = 'side';
-    this.el.app.className = `pane-${this.pane}`;
+    this.shell.reveal('right');
     this.opFilter.focus();
     this.opFilter.select();
   }
 
   private renderSide() {
-    const s = this.el.side;
+    const s = this.shell.right!;
     const has = !!this.view?.shown;
     const lib = h('div', { class: 'oplib' }, ...GROUPS.map(([g, label]) => {
       const ops = OPERATIONS.filter((o) => o.group === g);
       return ops.length
         ? h('div', { class: 'opgroup', role: 'group', 'aria-label': label }, h('h3', {}, label),
             h('div', { class: 'opbtns' }, ...ops.map((o) => h('button', {
-              class: `btn op ${o === this.op ? 'on' : ''}`, 'aria-pressed': String(o === this.op), title: o.description, onclick: () => this.pickOp(o === this.op ? null : o),
+              class: 'btn op', 'aria-pressed': String(o === this.op), title: o.description, onclick: () => this.pickOp(o === this.op ? null : o),
             }, o.name))))
         : null;
     }));
@@ -713,7 +719,7 @@ export class App {
           this.el.preview,
           h('button', { class: 'btn primary', disabled: !has, onclick: () => this.apply() }, 'Apply'))
       : h('p', { class: 'lbl' }, 'Pick an operation to see its options and what it would change.');
-    s.replaceChildren(h('h2', {}, 'Operations'), this.opFilter, this.opNone, lib, detail, this.historyEl());
+    s.replaceChildren(this.opFilter, this.opNone, lib, detail, this.historyEl());
     this.filterOps();
     this.renderPreview();
   }
@@ -756,15 +762,23 @@ export class App {
     );
   }
 
+  /** Status bar context: the shown file, its notes and tracks (ui-conventions §2.6). */
   private renderStatus() {
+    const c = this.cur;
     const v = this.view;
-    this.el.status.replaceChildren(
-      v?.summary ? h('span', { class: 'num' }, `${v.summary.notes} notes · ${v.summary.tracks.length} tracks`) : h('span', {}, 'No file'),
-      h('span', { class: `msg ${this.msg.err ? 'err' : ''}`, role: 'status', 'aria-live': 'polite' }, this.msg.text),
-      h('span', { class: 'spacer' }),
-      h('span', {}, 'Works without Web MIDI: files never leave this computer.'),
-      h('span', { class: 'keys' }, h('kbd', {}, 'Space'), ' play ', h('kbd', {}, 'Home'), ' start ', h('kbd', {}, 'B'), ' A/B ', h('kbd', {}, 'L'), ' loop ', h('kbd', {}, 'Ctrl+Z'), ' undo'),
-      h('a', { href: '/', title: 'All Miditools tools' }, 'Miditools'),
-    );
+    this.renderKeys();
+    if (!c) return this.shell.setContext(['No file']);
+    const shown = v?.shown;
+    // A result is exported as .mid whatever the original's extension.
+    const name = shown && shown.name !== c.name ? `${c.fileName} → ${shown.name}.mid` : c.fileName;
+    this.shell.setContext([
+      name,
+      ...(v?.summary ? [[{ num: String(v.summary.notes) }, ' notes'], [{ num: String(v.summary.tracks.length) }, ' tracks']] as const : []),
+    ]);
+  }
+
+  /** The keys of the editor (ui-conventions §2.6: 2–4 of them); they work while a file's notes can play. */
+  private keyHints(): ShellKey[] {
+    return [['Space', this.player.playing ? 'stop' : 'play'], ['Home', 'start'], ['B', 'A/B'], ['L', 'loop']];
   }
 }

@@ -8,6 +8,8 @@ export class InputSelection {
   currentId = '';
   private unsubscribe: (() => void) | null = null;
   onUnplugged: (name: string) => void = () => {};
+  /** The unplugged state ended: the chosen input came back, or another one was picked. */
+  onUnpluggedEnd: () => void = () => {};
   onChange: () => void = () => {};
 
   constructor(
@@ -17,9 +19,10 @@ export class InputSelection {
     hub.add(this.demo);
     hub.onStateChange((port) => {
       if (port.direction !== 'input' || port.id !== this.currentId) return;
-      if (port.state === 'disconnected') this.onUnplugged(port.name || 'MIDI device');
+      if (port.state === 'disconnected') return this.onUnplugged(port.name || 'MIDI device');
+      this.onUnpluggedEnd();
       // Chosen while it was unplugged (a saved choice): start listening once it appears.
-      else if (!this.unsubscribe) this.listen();
+      if (!this.unsubscribe) this.listen();
     });
   }
 
@@ -37,6 +40,7 @@ export class InputSelection {
     if (this.isDemo && id !== this.currentId) this.demo.stop();
     this.unsubscribe?.();
     this.unsubscribe = null;
+    if (id !== this.currentId) this.onUnpluggedEnd();
     this.currentId = id;
     this.listen();
     this.onChange();

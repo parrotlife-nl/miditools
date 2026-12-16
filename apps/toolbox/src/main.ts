@@ -1,5 +1,6 @@
-// Tokens first, then Toolbox's own styles on top of them.
+// Tokens first, then the shared base look of the controls, then Toolbox's own styles on top of them.
 import '@miditools/ui';
+import '@miditools/ui/base.css';
 import './app.css';
 import { App } from './ui/app';
 
