@@ -273,7 +273,7 @@ describe('the list: one status chip per device and its legend', () => {
   // Hand-made index entries; only `verification` matters to the chip.
   const chip = (verification?: VerificationStatus[]) => {
     const el = listStatusChip(verification ? { verification } : {});
-    return [el.textContent, el.dataset.status, el.classList.contains('weak')];
+    return [el.textContent, el.dataset.status, el.classList.contains('chip')];
   };
 
   test('each status alone gives its own chip', () => {

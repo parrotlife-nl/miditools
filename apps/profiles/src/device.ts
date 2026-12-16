@@ -12,11 +12,11 @@ import { controlSpec, melodicTestNote, triggerNote } from './tester';
 type Child = Node | string | null | undefined | false;
 
 export function statusBadge(s: VerificationStatus): HTMLElement {
-  return h('span', { class: `status${isWeakStatus(s) ? ' weak' : ''}`, 'data-status': s }, STATUS_LABEL[s]);
+  return h('span', { class: `status ${isWeakStatus(s) ? 'chip' : 'badge'}`, 'data-status': s }, STATUS_LABEL[s]);
 }
 
 /** The chip for facts, or a device, that no source speaks about. */
-export const noSourceBadge = (): HTMLElement => h('span', { class: 'status weak', 'data-status': 'none' }, 'No source given');
+export const noSourceBadge = (): HTMLElement => h('span', { class: 'status chip', 'data-status': 'none' }, 'No source given');
 
 export const STATUS_LEGEND = 'Checked on hardware: someone played it on the device. From documentation: taken from the maker’s manual. Community data: from MIDI Guide, not checked yet.';
 
@@ -161,7 +161,7 @@ function table(head: string[], rows: Child[][], label: string, test = false): HT
 
 /** A button that plays one note on the device. */
 function playButton(test: TestHooks, note: number, label: string): HTMLElement {
-  return h('button', { class: 'btn send', type: 'button', 'aria-label': `Play ${label}`, onclick: () => test.play(note, label) }, 'Play');
+  return h('button', { class: 'btn', type: 'button', 'aria-label': `Play ${label}`, onclick: () => test.play(note, label) }, 'Play');
 }
 
 /** A slider over a CC or NRPN row's range that sends as it moves, with its value next to it. */
