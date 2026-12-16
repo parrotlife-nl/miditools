@@ -166,6 +166,10 @@ export class App {
       void this.openFiles([...(e.dataTransfer?.files ?? [])]);
     });
     document.addEventListener('keydown', (e) => this.onKey(e));
+    // A drag in the roll holds a mouse button; Esc then only cancels the drag (onKey).
+    this.roll.el.addEventListener('pointerdown', () => (this.rollPointerDown = true));
+    document.addEventListener('pointerup', () => (this.rollPointerDown = false));
+    document.addEventListener('pointercancel', () => (this.rollPointerDown = false));
     devices.onChange = () => this.render();
     void devices.init();
     mountShelf(this.el.shelf, { onOpen: (entry, data) => this.openData(entry.name.replace(/\.midi?$/i, ''), data, { device: entry.device, slot: entry.slot }, true, entry.name) });
@@ -384,8 +388,7 @@ export class App {
     this.roll.playing = this.player.playing;
     if (this.player.playing) this.roll.follow();
     this.roll.draw();
-    const pos = this.el.position.querySelector('.pos');
-    if (pos && this.view) pos.textContent = barBeat(this.view.bars, tick);
+    if (this.view) this.tb.pos.textContent = barBeat(this.view.bars, tick);
   }
 
   undo() {
@@ -453,7 +456,10 @@ export class App {
     if (!mod && !e.altKey && !inField && this.centre === 'file') {
       // The transport keys act only where their hints show (renderKeys), so they never swallow a key for nothing.
       const play = this.playable;
-      const act = play && e.key === 'Escape' && this.player.playing ? () => this.togglePlay() : play && e.key === ' ' ? () => this.togglePlay() : play && e.key === 'Home' ? () => this.toStart() : play && k === 'b' ? () => this.toggleAB() : play && k === 'l' ? () => this.toggleLoop() : e.key === '/' ? () => this.focusOpFilter() : null;
+      // Space keeps its own press on other buttons and tabs (§5.4); on a transport button it is play / stop, as elsewhere.
+      const spaceFree = !t.closest('button, a, summary, [role="tab"]') || !!t.closest('.tbtn');
+      // Esc while the mouse is down in the roll cancelled its drag (the roll doesn't mark the key as used); it stops nothing.
+      const act = play && e.key === 'Escape' && this.player.playing && !this.rollPointerDown ? () => this.togglePlay() : play && spaceFree && e.key === ' ' ? () => this.togglePlay() : play && e.key === 'Home' ? () => this.toStart() : play && k === 'b' ? () => this.toggleAB() : play && k === 'l' ? () => this.toggleLoop() : e.key === '/' ? () => this.focusOpFilter() : null;
       if (act) {
         e.preventDefault();
         act();
@@ -660,32 +666,56 @@ export class App {
     if (hadFocus && stage === this.roll.el) this.roll.focus();
   }
 
-  private renderTransport() {
-    const p = this.player;
-    const v = this.view;
-    const ok = !!v?.shown && v.notes.length > 0;
-    const tbtn = (label: string, title: string, keys: string, svg: string, extra: Record<string, unknown>) => {
-      const b = h('button', { class: 'btn tbtn', type: 'button', 'aria-label': label, title, 'aria-keyshortcuts': keys, ...extra });
+  private rollPointerDown = false;
+
+  /** The transport's buttons, made once and updated in place, so a press keeps its focus (ui-conventions §3.4). */
+  private tb = (() => {
+    const tbtn = (label: string, title: string, keys: string, svg: string, onclick: () => void) => {
+      const b = h('button', { class: 'btn tbtn', type: 'button', 'aria-label': label, title, 'aria-keyshortcuts': keys, onclick }) as HTMLButtonElement;
       b.innerHTML = svg;
       return b;
     };
-    this.el.transport.replaceChildren(
-      h('button', { class: 'btn tbtn', type: 'button', disabled: !ok, 'aria-label': 'To start', title: 'To start (Home): the start, or the loop’s start. Click the bar ruler to start somewhere else.', 'aria-keyshortcuts': 'Home', onclick: () => this.toStart() }, '⏮'),
-      tbtn('Play', 'Play / stop (Space). Click the bar ruler to move the playhead.', 'Space', ICON.play, { disabled: !ok, 'aria-pressed': String(p.playing), onclick: () => this.togglePlay() }),
-      tbtn('Stop', 'Stop (Esc)', 'Escape', ICON.stop, { disabled: !p.playing, onclick: () => p.playing && this.togglePlay() }),
-      tbtn('Loop', 'Loop (L): the selection, the bar range or the whole file. Or drag along the bar ruler to set a loop; drag its markers to change it.', 'L', ICON.loop, { disabled: !ok, 'aria-pressed': String(!!p.loop), onclick: () => this.toggleLoop() }),
-      h('div', { class: 'seg ab', role: 'group', 'aria-label': 'Before and after', title: 'Hear the original (A) or the edited file (B) from the same position (B key toggles)' },
-        h('button', { type: 'button', disabled: !ok, 'aria-pressed': String(p.which === 'a'), 'aria-label': 'A: original', onclick: () => p.which !== 'a' && this.toggleAB() }, 'A'),
-        h('button', { type: 'button', disabled: !ok, 'aria-pressed': String(p.which === 'b'), 'aria-label': 'B: edited', onclick: () => p.which !== 'b' && this.toggleAB() }, 'B')),
-    );
-    this.el.position.replaceChildren(
-      h('span', { class: 'pos num', 'aria-label': 'Position (bar:beat)' }, v?.bars.length ? barBeat(v.bars, this.roll.playhead) : ''),
-      h('span', { class: 'lbl state', role: 'status', 'aria-label': 'Playback state' }, p.playing ? `Playing ${p.which === 'a' ? 'original' : 'edited'}${p.output ? ` to ${p.output.port.name}` : ''}` : 'Stopped'),
-    );
+    const seg = (label: string, text: string, onclick: () => void) => h('button', { type: 'button', 'aria-label': label, onclick }, text) as HTMLButtonElement;
+    return {
+      start: h('button', { class: 'btn tbtn', type: 'button', 'aria-label': 'To start', title: 'To start (Home): the start, or the loop’s start. Click the bar ruler to start somewhere else.', 'aria-keyshortcuts': 'Home', onclick: () => this.toStart() }, '⏮') as HTMLButtonElement,
+      play: tbtn('Play', 'Play / stop (Space). Click the bar ruler to move the playhead.', 'Space', ICON.play, () => this.togglePlay()),
+      stop: tbtn('Stop', 'Stop (Esc)', 'Escape', ICON.stop, () => this.player.playing && this.togglePlay()),
+      loop: tbtn('Loop', 'Loop (L): the selection, the bar range or the whole file. Or drag along the bar ruler to set a loop; drag its markers to change it.', 'L', ICON.loop, () => this.toggleLoop()),
+      a: seg('A: original', 'A', () => this.player.which !== 'a' && this.toggleAB()),
+      b: seg('B: edited', 'B', () => this.player.which !== 'b' && this.toggleAB()),
+      pos: h('span', { class: 'pos num', 'aria-label': 'Position (bar:beat)' }),
+      state: h('span', { class: 'lbl state', role: 'status', 'aria-label': 'Playback state' }),
+    };
+  })();
+
+  private renderTransport() {
+    const p = this.player;
+    const v = this.view;
+    const t = this.tb;
+    if (!this.el.transport.childElementCount) {
+      this.el.transport.append(t.start, t.play, t.stop, t.loop,
+        h('div', { class: 'seg ab', role: 'group', 'aria-label': 'Before and after', title: 'Hear the original (A) or the edited file (B) from the same position (B key toggles)' }, t.a, t.b));
+      this.el.position.append(t.pos, t.state);
+    }
+    // Only the file view has a roll to play from; Stop stays usable wherever playback was left running.
+    const ok = this.centre === 'file' && this.playable;
+    for (const b of [t.start, t.play, t.loop, t.a, t.b]) b.disabled = !ok;
+    t.stop.disabled = !p.playing;
+    t.play.setAttribute('aria-pressed', String(p.playing));
+    t.loop.setAttribute('aria-pressed', String(!!p.loop));
+    t.a.setAttribute('aria-pressed', String(p.which === 'a'));
+    t.b.setAttribute('aria-pressed', String(p.which === 'b'));
+    const pos = v?.bars.length ? barBeat(v.bars, this.roll.playhead) : '';
+    if (t.pos.textContent !== pos) t.pos.textContent = pos;
+    const state = p.playing ? `Playing ${p.which === 'a' ? 'original' : 'edited'}${p.output ? ` to ${p.output.port.name}` : ''}` : 'Stopped';
+    if (t.state.textContent !== state) t.state.textContent = state;
+    // The output picker is rebuilt (its ports and channels change); a control that had focus gets it back.
+    const focused = this.el.playTo.contains(document.activeElement) ? document.activeElement?.getAttribute('aria-label') : null;
     this.el.playTo.replaceChildren(this.output.el(v?.shown?.file ?? null, () => {
       if (v?.shown) this.player.output = this.output.out(v.shown.file);
       this.renderTransport();
     }));
+    if (focused) this.el.playTo.querySelector<HTMLElement>(`[aria-label="${CSS.escape(focused)}"]`)?.focus();
     this.renderKeys();
   }
 

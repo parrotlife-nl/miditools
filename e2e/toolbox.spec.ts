@@ -114,6 +114,9 @@ test('saves two steps as a recipe and runs it as a batch on two files, with a fa
   await expect(page.locator('#status-message')).toContainText('Opened second.mid');
 
   await page.getByRole('button', { name: 'Batch…' }).click();
+  // No roll here, so the transport rests (§3.4); it played in the file view.
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Loop' })).toBeDisabled();
   const batch = page.getByRole('region', { name: 'Batch' });
   await expect(page.locator('#status .mt-shell-key')).toHaveCount(0); // Space and the other keys do nothing here
   await batch.getByLabel('Recipe').selectOption({ label: 'Fix and lift' });
@@ -264,6 +267,8 @@ test('edits notes by hand in the piano roll, undoes, plays and switches A/B', as
   await expect(page.getByRole('button', { name: 'A: original' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'B: edited' }).click();
   await expect(state).toHaveText('Playing edited');
+  // Space on the focused B button would press B (§5.4); from the roll it is play / stop.
+  await page.locator('.mt-roll-scroll').focus();
   await page.keyboard.press('Space');
   await expect(state).toHaveText('Stopped');
   await expect(page.getByRole('button', { name: 'Stop' })).toBeDisabled();
@@ -271,9 +276,40 @@ test('edits notes by hand in the piano roll, undoes, plays and switches A/B', as
   await page.keyboard.press('Space');
   await expect(state).toHaveText(/^Playing/);
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  // §5.1: the first Esc clears the selection in the roll, the next one stops.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('status', { name: 'Selection' })).not.toContainText('selected:');
+  await expect(state).toHaveText(/^Playing/);
   await page.keyboard.press('Escape');
   await expect(state).toHaveText('Stopped');
   await page.keyboard.press('Space');
+  await expect(state).toHaveText(/^Playing/);
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(state).toHaveText('Stopped');
+  // A press keeps its focus: the buttons are updated, not rebuilt.
+  const play = page.getByRole('button', { name: 'Play', exact: true });
+  await play.click();
+  await expect(state).toHaveText(/^Playing/);
+  await expect(play).toBeFocused();
+  // Space on a focused transport button is play / stop, once.
+  await page.keyboard.press('Space');
+  await expect(state).toHaveText('Stopped');
+  await expect(play).toBeFocused();
+  // Space on another button presses that button (§5.4): A is chosen, nothing starts.
+  await page.getByRole('button', { name: 'A: original' }).focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'A: original' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(state).toHaveText('Stopped');
+  // Esc during a drag in the roll cancels the drag and leaves playback running.
+  await play.click();
+  await expect(state).toHaveText(/^Playing/);
+  const n = await noteAt(page, 2);
+  await page.mouse.move(n.x, n.y);
+  await page.mouse.down();
+  await page.mouse.move(n.x + 40, n.y, { steps: 4 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(steps.getByRole('listitem')).toHaveCount(2);
   await expect(state).toHaveText(/^Playing/);
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect(state).toHaveText('Stopped');
