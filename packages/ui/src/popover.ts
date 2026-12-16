@@ -29,6 +29,11 @@ function textField(t: EventTarget | null): boolean {
 /** The one open popover on the page. */
 let current: PopoverHandle | null = null;
 
+/** Closes the open popover, if any: the shortcut overlay keeps the one-at-a-time rule without being a popover. */
+export function closeOpenPopover(): void {
+  current?.close(false);
+}
+
 /**
  * `box` holds both the button and the panel: presses and focus inside it don't close. The panel gets tabindex -1 and
  * takes focus on open, so a screen reader reads its label and Tab moves on to its controls.

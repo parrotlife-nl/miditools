@@ -1,0 +1,25 @@
+/**
+ * Where a key press lands, for the page-wide key handlers (the shell's and `registerKeys`; ui-conventions §5.4).
+ * Internal: one definition, so the shell's keys and a tool's keys skip the same places.
+ */
+
+/** Input types that don't take single keys as typing. */
+const NOT_TYPING = new Set(['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit']);
+
+/** Text and number fields, textareas and contenteditable take single keys as typing. A select doesn't. */
+export function typing(t: EventTarget | null): boolean {
+  if (!(t instanceof HTMLElement)) return false;
+  if (t.isContentEditable) return true;
+  if (t instanceof HTMLInputElement) return !NOT_TYPING.has(t.type);
+  return t instanceof HTMLTextAreaElement;
+}
+
+/**
+ * Focus inside an open menu or dialog (the tool switcher, the MIDI popover, the shortcut overlay): its keys are its
+ * own, so a page key must not act behind it.
+ */
+export function inPopup(t: EventTarget | null): boolean {
+  if (!(t instanceof Element)) return false;
+  const box = t.closest('[role="menu"], [role="dialog"]');
+  return !!box && !box.closest('[hidden]');
+}
