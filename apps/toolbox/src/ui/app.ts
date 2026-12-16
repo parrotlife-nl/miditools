@@ -497,8 +497,9 @@ export class App {
 
   /**
    * One notice at a time (ui-conventions §3.7), derived from state on every render: a stopped batch or a failed step
-   * first, then a damaged file, then recipes that could not be kept, then information about the file. When none applies, the last
-   * one is cleared. File notices belong to the file view, as the file's own states.
+   * first, then a damaged file, then recipes that could not be kept, then information about the file. When none
+   * applies, the last one is cleared. File notices belong to the file view, as the file's own states; the recipe
+   * storage notice belongs to the recipe and Batch views, where the recipes are.
    */
   private renderNotice() {
     const n = this.noticeFor();
@@ -507,24 +508,35 @@ export class App {
     this.noticeId = n?.id ?? null;
   }
 
+  /**
+   * Notices the user dismissed, by state: the notice id and what it is about (a file, an error text). Core forgets a
+   * dismissal as soon as another notice shows, and this page shows notices by priority, so it keeps its own: a
+   * dismissed notice stays away until its state is a new one (another file, another error).
+   */
+  private dismissed = new Set<string>();
+
   private noticeFor(): Notice | null {
     const c = this.cur;
     const v = this.view;
     const file = this.centre === 'file' && c && v;
-    const batch = this.recipes.batchNotice();
-    if (batch) return batch;
-    if (file && v.error) return { id: 'step-failed', kind: 'problem', state: 'An operation failed.', text: v.error };
-    if (file && c.skipped.length) {
-      const more = c.skipped.length - 8;
-      return {
+    const all: [about: string, n: Notice | null][] = [
+      ['', this.recipes.batchNotice()],
+      [`${c?.id}:${v?.error}`, file && v.error ? { id: 'step-failed', kind: 'problem', state: 'An operation failed.', text: v.error } : null],
+      [`${c?.id}`, file && c.skipped.length ? {
         id: 'damaged-file', kind: 'problem', state: 'Damaged or non-standard file.',
-        text: `Opened as far as possible; skipped: ${c.skipped.slice(0, 8).join(' ')}${more > 0 ? ` And ${more} more.` : ''}`,
-      };
+        text: `Opened as far as possible; ${c.skipped.length === 1 ? 'one part was' : `${c.skipped.length} parts were`} skipped: see Skipped when opening, under Problems.`,
+      } : null],
+      [this.recipes.notice, this.centre !== 'file' && this.recipes.notice ? { id: 'recipe-storage', kind: 'problem', state: 'Recipe storage problem.', text: this.recipes.notice } : null],
+      [`${c?.id}`, file && v.summary?.warnings.length ? { id: 'file-warning', kind: 'info', state: 'Unusual file.', text: v.summary.warnings.join(' ') } : null],
+      [`${c?.id}`, file && (v.notes.length > LARGE_NOTES || c.bytes > LARGE_BYTES)
+        ? { id: 'large-file', kind: 'info', state: 'Large file.', text: 'Operations may take a moment.' } : null],
+    ];
+    for (const [about, n] of all) {
+      if (!n) continue;
+      const key = `${n.id}|${about}|${n.id === 'batch-stopped' ? n.text : ''}`;
+      if (this.dismissed.has(key)) continue;
+      return { ...n, onDismiss: () => { this.dismissed.add(key); this.render(); } };
     }
-    if (this.recipes.notice) return { id: 'recipe-storage', kind: 'problem', state: 'Recipe storage problem.', text: this.recipes.notice };
-    if (file && v.summary?.warnings.length) return { id: 'file-warning', kind: 'info', state: 'Unusual file.', text: v.summary.warnings.join(' ') };
-    if (file && (v.notes.length > LARGE_NOTES || c.bytes > LARGE_BYTES))
-      return { id: 'large-file', kind: 'info', state: 'Large file.', text: `${v.notes.length.toLocaleString('en')} notes. Operations may take a moment.` };
     return null;
   }
 
@@ -689,6 +701,10 @@ export class App {
     return h('div', { class: 'problems', role: 'region', 'aria-label': 'Problems' },
       h('h2', {}, 'Problems'),
       failed ? h('p', { class: 'lbl err' }, `Target device: ${failed}`) : null,
+      this.cur?.skipped.length ? h('section', { 'aria-label': 'Skipped when opening' },
+        h('h3', {}, 'Skipped when opening'),
+        h('ul', { class: 'skipped' }, ...this.cur.skipped.slice(0, 8).map((x) => h('li', {}, x))),
+        this.cur.skipped.length > 8 ? h('p', { class: 'lbl' }, `and ${this.cur.skipped.length - 8} more`) : null) : null,
       probs.length
         ? h('ul', {}, ...probs.map((p) => h('li', {},
             h('div', { class: 'ptext' }, h('strong', {}, p.title), h('span', { class: 'num count' }, ` ${p.count}`), h('p', { class: 'lbl' }, p.detail)),

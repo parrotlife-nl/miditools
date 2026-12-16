@@ -479,9 +479,21 @@ test('a damaged file opens as far as possible and says what was skipped', async 
   await expect(notice).toHaveAttribute('data-notice-id', 'damaged-file');
   await expect(notice).toHaveAttribute('data-kind', 'problem');
   await expect(notice).toContainText('Damaged or non-standard file.');
-  await expect(notice).toContainText(/skipped: \S/);
-  // Opening a sound file ends the state, so the notice goes.
+  await expect(notice).toContainText('skipped: see Skipped when opening, under Problems.');
+  const skipped = page.getByRole('region', { name: 'Problems' }).getByRole('region', { name: 'Skipped when opening' });
+  await expect(skipped.getByRole('listitem').first()).not.toBeEmpty();
+  // A sound file has no such state, so the notice goes; back on the damaged file it returns.
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'whole.mid', mimeType: 'audio/midi', buffer: whole });
+  await expect(page.locator('#notice .mt-notice')).toHaveCount(0);
+  const files = page.locator('#files');
+  await files.getByRole('button', { name: /^cut/ }).click();
+  await expect(notice).toHaveAttribute('data-notice-id', 'damaged-file');
+  // Dismissed, it stays away for this file, also after showing another file and coming back.
+  await notice.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(page.locator('#notice .mt-notice')).toHaveCount(0);
+  await files.getByRole('button', { name: /^whole/ }).click();
+  await files.getByRole('button', { name: /^cut/ }).click();
+  await expect(page.locator('#status')).toContainText('cut.mid');
   await expect(page.locator('#notice .mt-notice')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Summary' }).getByLabel('Notes', { exact: true })).toHaveText(/^\d+$/);
 });

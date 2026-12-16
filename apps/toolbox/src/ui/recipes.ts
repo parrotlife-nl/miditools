@@ -467,7 +467,7 @@ export class RecipeUI {
     const outs = reps.reduce((s, x) => s + (x.ok ? x.outputs.length : 0), 0);
     return h('section', { class: 'report', 'aria-label': b.dry ? 'Dry run' : 'Batch report' },
       h('h3', {}, b.dry ? 'Dry run: what each file will become' : 'Report'),
-      failed ? h('p', { class: 'failed' }, `${failed} of ${reps.length} file(s) failed and are left out; the others ${b.dry ? 'can run' : 'ran'} as usual.`) : null,
+      failed ? h('p', { class: 'failed', role: 'note' }, `${failed} of ${reps.length} file(s) failed and are left out; the others ${b.dry ? 'can run' : 'ran'} as usual.`) : null,
       h('table', { class: 'tracks breport' },
         h('thead', {}, h('tr', {}, h('th', {}, 'File'), h('th', {}, 'Result'), h('th', {}, 'Outputs'), h('th', {}, 'Notes'), h('th', {}, 'Warnings'))),
         h('tbody', {}, ...reps.map((x) => h('tr', { class: x.ok ? '' : 'err' },
