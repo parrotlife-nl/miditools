@@ -121,9 +121,11 @@ export function mappingTable(file: MidiFileModel, values: Options, onOverrides: 
 // ── playing to a MIDI output ──
 
 const BUILT_IN = '';
-const ASK_PORTS = '?ports';
 
-/** Output choice next to Play: the built-in sound or a MIDI output, with a channel per track. */
+/**
+ * Where playback goes: the built-in sound, or the output picked in the MIDI chip's popover (the app sets `portId`),
+ * with a channel per track in the popover's Setup part.
+ */
 export class OutputPicker {
   readonly hub = new MidiHub();
   /** A stand-in device for trying playback without gear: counts what it receives. */
@@ -140,7 +142,6 @@ export class OutputPicker {
     });
     this.hub.add(this.sim);
     this.hub.onStateChange(() => this.changed());
-    void this.hub.requestIfGranted().then(() => this.changed());
   }
 
   /** Updates the received count without a full redraw. */
@@ -174,18 +175,9 @@ export class OutputPicker {
     return { port, channel: (track, ch) => (pick[track] === 'file' || pick[track] === undefined ? ch : Number(pick[track]) - 1) };
   }
 
-  el(file: MidiFileModel | null, onPick: () => void): HTMLElement {
-    const ports = this.hub.outputs();
-    const opts: [string, string][] = [[BUILT_IN, 'Built-in sound'], ...ports.map((p) => [p.id, p.name] as [string, string])];
-    if (this.hub.status === 'idle' || this.hub.status === 'denied') opts.push([ASK_PORTS, this.hub.status === 'denied' ? 'MIDI ports refused: ask again…' : 'Find MIDI ports…']);
-    if (this.portId && !ports.some((p) => p.id === this.portId)) this.portId = BUILT_IN; // unplugged
-    const pick = select(opts, this.portId, (v) => {
-      if (v === ASK_PORTS) return void this.hub.request().then(() => this.changed());
-      this.portId = v;
-      this.received = 0;
-      onPick();
-    }, { 'aria-label': 'Play to', class: 'small' });
-    const wrap = h('span', { class: 'output', role: 'group', 'aria-label': 'Output' }, pick);
+  /** The popover's Setup part: a channel per track that plays, and what the simulated device received. Empty with no output. */
+  setupEl(file: MidiFileModel | null, onPick: () => void): HTMLElement {
+    const wrap = h('div', { class: 'output', role: 'group', 'aria-label': 'Channels' });
     if (this.port && file) {
       const playing = file.tracks.flatMap((t, i) => (t.events.some((e) => e.ev.type === 'noteOn') ? [i] : []));
       const chOpts = (i: number): [string, string][] => [['file', `As in file (${channelsOf(file.tracks[i]).map((c) => c + 1).join(', ') || '–'})`], ...Array.from({ length: 16 }, (_, c) => [String(c + 1), `Channel ${c + 1}`] as [string, string])];

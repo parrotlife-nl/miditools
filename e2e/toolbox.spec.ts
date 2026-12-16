@@ -44,10 +44,12 @@ test('opens a file, fixes a problem, transposes, undoes, redoes and exports', as
   // Six note-ons (one a duplicate, one never released) on the track after the tempo track.
   await expect(page.locator('#status')).toContainText('faulty.mid · 6 notes · 2 tracks');
   await expect(page.locator('#status .mt-shell-key')).toHaveText(['Space play', 'Home start', 'B A/B', 'L loop', '? keys']);
-  // ui-conventions §2.3: transport, position, tool controls (Play to, Target device), spacer, Undo and Redo, export.
+  // ui-conventions §2.3: transport, position, tool controls (Target device), spacer, Undo and Redo, export. Ports are in the MIDI chip (§3.2).
   const order = await page.locator('.mt-shell-toolbar').evaluate((bar) =>
     [...bar.children].map((el) => el.matches('.spacer') ? '|' : el.matches('.sep') ? '/' : el.getAttribute('role') === 'group' ? el.getAttribute('aria-label') : el.querySelector('select') || el.matches('select') ? 'select' : (el.textContent ?? '').trim()));
-  expect(order.slice(0, 10)).toEqual(['Transport', '/', 'Position and playback', '/', 'select', 'select', '|', 'Undo', 'Redo', '/']);
+  expect(order.slice(0, 9)).toEqual(['Transport', '/', 'Position and playback', '/', 'select', '|', 'Undo', 'Redo', '/']);
+  await expect(page.getByRole('button', { name: /^MIDI: / })).toHaveText(/No MIDI device/);
+  await expect(page.getByLabel('Play to')).toHaveCount(0);
   expect(order.at(-1)).toBe('Export');
   // §3.4: icon buttons in the order To start, Play, Stop, Loop, each naming its key; then the A/B segment.
   const transport = page.locator('.mt-shell-toolbar').getByRole('group', { name: 'Transport' });
@@ -192,8 +194,6 @@ test('the page does not move when the device list and MIDI ports arrive', async 
   const before = await roll.boundingBox();
   release();
   await expect(page.getByLabel('Target device').locator('option', { hasText: 'TR-8S' })).toHaveCount(1);
-  // A MIDI port that shows up after first paint, as Linux Chrome's "Midi Through Port-0" does once MIDI access resolves.
-  await page.getByLabel('Play to').evaluate((el) => el.append(new Option('Midi Through Port-0 with a long name', 'late')));
   expect(await roll.boundingBox()).toEqual(before);
 });
 
@@ -488,11 +488,20 @@ test('target device: a TR-8S problem is fixed, drums are mapped with the table, 
   await expect(steps.getByRole('listitem')).toHaveCount(2);
   await expect(steps).toContainText('Map to device');
 
-  await page.getByLabel('Play to').selectOption({ label: 'Silent device (simulated)' });
-  await expect(page.getByLabel('Channel for Drums')).toHaveValue('10');
+  // The output is picked in the MIDI chip's popover (§3.2); its Setup part has a channel per track.
+  const chip = page.getByRole('button', { name: /^MIDI: / });
+  const popover = page.getByRole('dialog', { name: 'MIDI devices' });
+  await chip.click();
+  await popover.getByLabel('Output', { exact: true }).selectOption({ label: 'Silent device (simulated)' });
+  await expect(popover.getByLabel('Channel for Drums')).toHaveValue('10');
+  await page.keyboard.press('Escape');
+  await expect(popover).toBeHidden();
+  await expect(chip).toContainText('Silent device');
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Playback state' })).toHaveText('Playing edited to Silent device (simulated)');
-  await expect(page.getByRole('status', { name: 'MIDI out' })).toHaveText(/^[1-9]\d* MIDI messages received$/);
+  await chip.click();
+  await expect(popover.getByRole('status', { name: 'MIDI out' })).toHaveText(/^[1-9]\d* MIDI messages received$/);
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Playback state' })).toHaveText('Stopped');
 });
