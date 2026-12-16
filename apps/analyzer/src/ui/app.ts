@@ -420,10 +420,12 @@ export class App {
   private onMidiChange(sel: MidiChipSelection) {
     this.inputs.use(sel.inputs);
     if (sel.inputs.length) this.takeWaitsForMidi = false;
-    if (sel.state === 'refused' && this.takeWaitsForMidi) {
+    // The hub, not the chip's state: an unplugged input wins the chip's text but the refusal still holds.
+    const refused = this.inputs.hub.status === 'denied';
+    if (refused && this.takeWaitsForMidi) {
       this.takeWaitsForMidi = false;
       this.refusedForTake = true;
-    } else if (sel.state !== 'refused') this.refusedForTake = false;
+    } else if (!refused) this.refusedForTake = false;
     this.renderBar();
   }
 

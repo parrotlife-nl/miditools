@@ -13,7 +13,10 @@ type TestApp = {
   keyDefs(): KeyDef[];
   startCard: StateCard;
   el: { dash: HTMLElement; file: HTMLInputElement };
-  inputs: object;
+  inputs: { hub: object };
+  chip: object;
+  takeWaitsForMidi: boolean;
+  onMidiChange(sel: object): void;
   transport: string;
   startedAt: number;
   lastMessage: number;
@@ -38,11 +41,17 @@ async function app(): Promise<TestApp> {
   return a;
 }
 
-/** Stands in for what the browser's MIDI access reports. */
-function midi(a: TestApp, status: string, unplugged: { name: string }[] = []) {
-  Object.defineProperty(a.inputs, 'status', { configurable: true, get: () => status });
-  Object.defineProperty(a.inputs, 'error', { configurable: true, get: () => '' });
-  Object.defineProperty(a.inputs, 'unplugged', { configurable: true, value: () => unplugged });
+/**
+ * Stands in for what the browser's MIDI access and the MIDI chip report: the hub's status, the input the chip says
+ * is unplugged, and whether Record was pressed with no input before this answer.
+ */
+function midi(a: TestApp, status: string, unplugged: string | null = null, takeWaited = false) {
+  Object.defineProperty(a.inputs.hub, 'status', { configurable: true, get: () => status });
+  Object.defineProperty(a.inputs.hub, 'error', { configurable: true, get: () => '' });
+  const sel = { state: 'none', inputs: [], output: null, unplugged: unplugged ? { name: unplugged, direction: 'input' } : null };
+  a.chip = { selection: () => sel };
+  if (takeWaited) a.takeWaitsForMidi = true;
+  a.onMidiChange(sel);
 }
 
 const oneNote = () =>
@@ -60,7 +69,7 @@ test('the start card shows before anything plays, and goes once a file is opened
   expect(a.el.dash.contains(a.startCard.el)).toBe(true);
   expect(a.startCard.test.read()).toEqual({
     heading: 'Play something, see what it is.',
-    lines: ['Pick an input under Inputs and press Record (R), or open a MIDI file.'],
+    lines: ['Pick an input under MIDI at the top right and press Record (R), or open a MIDI file.'],
     checks: [],
     buttons: [
       { label: 'Try the demo sequencer', primary: true, disabled: false },
@@ -92,12 +101,11 @@ test('granted with no MIDI device, the card is the shared no-devices card with t
 test('one notice: the newest state wins, an ended one gives way to the one before, a dismissed one stays away', async () => {
   const a = await app();
   const bar = noticeBar(a.shell.notice);
-  midi(a, 'denied');
-  a.renderBar();
+  midi(a, 'denied', null, true);
   expect(bar.current()).toBe(REFUSED);
   expect(bar.test.read()!.actions).toEqual(['Ask again']);
 
-  midi(a, 'denied', [{ name: 'MicroFreak' }]);
+  midi(a, 'denied', 'MicroFreak');
   a.renderBar();
   expect(bar.current()).toBe('unplugged:MicroFreak');
   expect(bar.test.read()!.text).toBe('The other inputs keep running; it rejoins when you plug it back in.');
@@ -110,41 +118,41 @@ test('one notice: the newest state wins, an ended one gives way to the one befor
   bar.test.dismiss();
   a.renderBar();
   expect(bar.current()).toBeNull();
-  // The refusal ended and came back: news again.
+  // The refusal ended and came back while a take waited: news again.
   midi(a, 'idle');
-  a.renderBar();
-  midi(a, 'denied');
-  a.renderBar();
+  midi(a, 'denied', null, true);
   expect(bar.current()).toBe(REFUSED);
 });
 
-test('a second unplugged input is announced too; dismissing the newest shows the one before', async () => {
+test('the unplugged notice names the input the chip says is unplugged; the next one is news of its own', async () => {
   const a = await app();
   const bar = noticeBar(a.shell.notice);
-  midi(a, 'ready', [{ name: 'MicroFreak' }]);
-  a.renderBar();
+  midi(a, 'ready', 'MicroFreak');
   expect(bar.current()).toBe('unplugged:MicroFreak');
-  midi(a, 'ready', [{ name: 'MicroFreak' }, { name: 'Digitone' }]);
-  a.renderBar();
+  // MicroFreak is back; the chip now names Digitone, also unplugged.
+  midi(a, 'ready', 'Digitone');
   expect(bar.current()).toBe('unplugged:Digitone');
-  bar.test.dismiss();
-  a.renderBar();
-  expect(bar.current()).toBe('unplugged:MicroFreak');
+  midi(a, 'ready');
+  expect(bar.current()).toBeNull();
+});
+
+test('a refusal with no take waiting shows in the chip only: no notice (ui-conventions §3.7)', async () => {
+  const a = await app();
+  midi(a, 'denied');
+  expect(noticeBar(a.shell.notice).current()).toBeNull();
 });
 
 test('a dismissed refusal stays away while it lasts, also after another notice came and went', async () => {
   const a = await app();
   const bar = noticeBar(a.shell.notice);
-  midi(a, 'denied');
-  a.renderBar();
+  midi(a, 'denied', null, true);
+  expect(bar.current()).toBe(REFUSED);
   bar.test.dismiss();
   a.renderBar();
   expect(bar.current()).toBeNull();
-  midi(a, 'denied', [{ name: 'MicroFreak' }]);
-  a.renderBar();
+  midi(a, 'denied', 'MicroFreak');
   expect(bar.current()).toBe('unplugged:MicroFreak');
   midi(a, 'denied');
-  a.renderBar();
   expect(bar.current()).toBeNull();
 });
 
