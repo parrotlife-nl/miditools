@@ -324,6 +324,7 @@ const open = openMenu(group7, {
   reopen: () => (autosave ? { what: 'take', run: reopenLast } : null), // "Reopen last take", asked on each opening
   extras: () => [{ label: 'Exercise packs…', run: showPacks }],        // { why } disables with a title
   // fromComputer: 'Open a run (.mtrun)…', shelf: false              // Timing
+  // multiple: true                                  // Toolbox: the file dialog takes several; each readable one opens
 });
 // Ctrl/Cmd+O is §5.1's shared open key: the tool registers it, and the link gives Open… its title and key.
 const keys = registerKeys({ tool: 'analyzer', shell, keys: [{ id: 'open', shared: 'open', run: () => open.open() }, /* … */] });
@@ -351,10 +352,14 @@ const drop = acceptDrop(shell.main, files);          // { ...files, multiple: tr
 open.dispose(); exp.dispose(); gear.dispose(); drop.dispose();
 ```
 
-- `popover(slot, { kind, label, panelLabel, name?, title?, align?, onOpen? })` gives `{ el, button, panel,
-  open, close, isOpen, test, dispose }`. The button has `aria-haspopup` (`dialog` or `menu`) and `aria-expanded`; the
-  panel opens below it, aligned to its right edge by default. One open at a time. Escape closes it with focus back on
-  the button, in the capture phase so the tool's own Escape waits; a text field inside keeps its first Escape. A
+- `popover(slot, { kind, label, panelLabel, name?, title?, align?, onOpen? })` gives `{ el, button, panel, menu,
+  open, close, isOpen, test, dispose }`. The button has `aria-haspopup` (`dialog` or `menu`) and `aria-expanded`. A
+  dialog's panel is the `role="dialog"`; a menu's panel holds the `role="menu"` list (`menu`, menu items only) and
+  may hold lines after it. The panel opens below the button, aligned to its right edge by default, and stays in the
+  window: its height stops `--s2` above the window's bottom and it scrolls, and a right-aligned panel that would
+  leave the window on the left starts `--s2` from its left edge. One open at a time. Escape closes it with focus
+  back on the button, in the capture phase so the tool's own Escape waits. In a text field inside, the first Escape
+  is the field's; a second one there with no other key between closes it (ui-conventions §5.4). A
   press outside or Tab out closes it. On open, focus goes to the first menu item or the first enabled control, so
   Space and Enter there keep their native meaning; on the panel itself they stop there, so no take starts. A menu's
   items (`role="menuitem"`) move with ↑/↓, Home and End; ↓ or ↑ on the button opens it at the first or last item.
@@ -365,7 +370,7 @@ open.dispose(); exp.dispose(); gear.dispose(); drop.dispose();
   `onOpen`; none, and the status bar says `Error: <Tool> opens <types> files.` When more files came and one opened
   (no `multiple`), it says `Opened <name>; <n> other files not opened.` (`1 other file` for one). A throw or rejection from `onOpen`, an
   item's `run` or a shelf put is shown the same way, with its message.
-- `Export`: a menu named `Export`. A disabled item stays reachable, says why in its title and does nothing when
+- `Export`: a menu named `Export`. A note is a dim line after the menu, the description of its item. A disabled item stays reachable, says why in its title and does nothing when
   pressed. Picking closes the menu with focus on `Export`, then runs; a `put` item calls `shelfPut` and says
   `“<name>” is on the shelf.`
 - `⚙`: the tool owns its controls and applies their changes at once (no Apply). An item left out of the list is

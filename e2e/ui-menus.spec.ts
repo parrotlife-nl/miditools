@@ -18,7 +18,8 @@ const entry: Plugin = {
       ? `export { mountAppShell } from '${src('shell.ts')}';
          export { openMenu, exportMenu, settingsPopover } from '${src('menus.ts')}';
          export { acceptDrop } from '${src('drop.ts')}';
-         export { registerKeys } from '${src('keys.ts')}';`
+         export { registerKeys } from '${src('keys.ts')}';
+         export { shelfPut } from '${src('../../core/src/shelf/index.ts')}';`
       : null,
 };
 
@@ -38,25 +39,44 @@ async function bundle(): Promise<string> {
 }
 
 type Fn = (...a: never[]) => unknown;
-type Bundled = { MtMenus: Record<'mountAppShell' | 'openMenu' | 'exportMenu' | 'settingsPopover' | 'acceptDrop' | 'registerKeys', Fn> };
+type Bundled = { MtMenus: Record<'mountAppShell' | 'openMenu' | 'exportMenu' | 'settingsPopover' | 'acceptDrop' | 'registerKeys' | 'shelfPut', Fn> };
 
 const LONG_NOTE = 'Columns: time in ms from the start, the interval to the previous clock, its deviation from the mean, and the port it came in on.';
 
-async function mount(page: Page) {
-  await page.setViewportSize({ width: 1280, height: 680 });
+// A page on a secure origin of its own (routed: no server answers it), so the shelf has IndexedDB and crypto.randomUUID,
+// which about:blank lacks.
+const ORIGIN = 'http://localhost/ui-menus-test/';
+
+async function mount(page: Page, o: { width?: number; shelfFiles?: number } = {}) {
+  await page.setViewportSize({ width: o.width ?? 1280, height: 680 });
   const css = ['tokens.css', 'base.css', 'shell.css', 'menus.css'].map((f) => readFileSync(fileURLToPath(new URL(`../packages/ui/src/${f}`, import.meta.url)), 'utf8')).join('\n');
-  await page.setContent(`<!doctype html><html><head><style>${css}</style></head><body><div id="host"></div></body></html>`);
+  const html = `<!doctype html><html><head><style>${css}</style></head><body><div id="host"></div></body></html>`;
+  await page.route(ORIGIN, (route) => route.fulfill({ contentType: 'text/html', body: html }));
+  await page.goto(ORIGIN);
   await page.addScriptTag({ content: await bundle() });
-  await page.evaluate((note) => {
+  if (o.shelfFiles) {
+    await page.evaluate(async (n) => {
+      const put = (window as unknown as Bundled).MtMenus.shelfPut as unknown as (x: object) => Promise<unknown>;
+      const smf = new Uint8Array([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xe0, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, 4, 0x00, 0xff, 0x2f, 0x00]);
+      for (let i = 1; i <= n; i++) await put({ name: `take-${String(i).padStart(2, '0')}.mid`, source: 'score', data: smf });
+    }, o.shelfFiles);
+  }
+  await page.evaluate(([note, shelf]) => {
     const m = (window as unknown as Bundled).MtMenus as unknown as Record<string, (...a: unknown[]) => unknown>;
     type Shell = { toolbar: HTMLElement; main: HTMLElement; say(t: string, e?: boolean): void };
     const shell = m.mountAppShell!(document.getElementById('host')!, { tool: 'score', main: { name: 'Score' }, toolbar: true, help: () => {} }) as Shell;
     const opened: string[] = [];
+    let opening: (name: string) => void = () => {};
+    // Resolves with the next file opened, so a test awaits it instead of polling.
+    const nextOpen = () => new Promise<string>((done) => (opening = done));
     const spacer = document.createElement('div');
     spacer.className = 'spacer';
     shell.toolbar.append(spacer);
-    const files = { tool: 'score', types: ['.mid', '.midi'], say: shell.say, onOpen: (f: File) => void opened.push(f.name) };
-    const open = m.openMenu!(shell.toolbar, { ...files, shelf: false }) as { open(): void; button: HTMLElement };
+    const files = { tool: 'score', types: ['.mid', '.midi'], say: shell.say, onOpen: (f: File) => {
+      opened.push(f.name);
+      opening(f.name);
+    } };
+    const open = m.openMenu!(shell.toolbar, { ...files, shelf }) as { open(): void; button: HTMLElement };
     // The tool's wiring of §5.1's open key (README).
     const keys = m.registerKeys!({ tool: 'score', shell, keys: [{ id: 'open', shared: 'open', run: () => open.open() }] }) as { link(id: string, el: HTMLElement): void };
     keys.link('open', open.button);
@@ -70,8 +90,8 @@ async function mount(page: Page) {
     });
     m.settingsPopover!(shell.toolbar, { tool: 'score', say: shell.say, items: () => [{ kind: 'action', label: 'New', run: () => {} }] });
     m.acceptDrop!(shell.main, files);
-    Object.assign(window, { opened });
-  }, LONG_NOTE);
+    Object.assign(window, { opened, nextOpen });
+  }, [LONG_NOTE, !!o.shelfFiles] as const);
 }
 
 const exportButton = (page: Page) => page.getByRole('button', { name: 'Export', exact: true });
@@ -94,7 +114,8 @@ test.describe('ui menus', () => {
     await mount(page);
     await exportButton(page).click();
     await expect(exportPanel(page)).toBeVisible();
-    const look = await exportPanel(page).evaluate((el) => {
+    const look = await exportPanel(page).evaluate((menu) => {
+      const el = menu.closest('.mt-menu-pop')!;
       const s = getComputedStyle(el);
       const r = el.getBoundingClientRect();
       return { bg: s.backgroundColor, border: `${s.borderTopWidth} ${s.borderTopStyle} ${s.borderTopColor}`, radius: s.borderTopLeftRadius, width: r.width, right: r.right };
@@ -156,8 +177,42 @@ test.describe('ui menus', () => {
     const fc = await chooser;
     await expect(page.getByRole('dialog', { name: 'Open' })).toBeHidden();
     expect(await fc.element().getAttribute('accept')).toBe('.mid,.midi');
+    const next = page.evaluate(() => (window as unknown as { nextOpen(): Promise<string> }).nextOpen());
     await fc.setFiles({ name: 'take.mid', mimeType: 'audio/midi', buffer: Buffer.from([0x4d, 0x54, 0x68, 0x64]) });
-    await expect.poll(() => page.evaluate(() => (window as unknown as { opened: string[] }).opened)).toEqual(['take.mid']);
+    expect(await next).toBe('take.mid');
+  });
+
+  test('with 14 files on the shelf the Open popover scrolls: the last row can be reached, the shell does not move', async ({ page }) => {
+    await mount(page, { shelfFiles: 14 });
+    await page.getByRole('button', { name: 'Open…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Open' });
+    await expect(dialog.locator('.mt-shelf-row')).toHaveCount(14);
+    const last = dialog.locator('.mt-shelf-row').last().locator('[data-act="open"]');
+    const name = (await last.getAttribute('aria-label'))!.replace(/^Open /, '');
+    const box = await dialog.evaluate((el) => ({ bottom: el.getBoundingClientRect().bottom, scrolls: el.scrollHeight > el.clientHeight, overflow: getComputedStyle(el).overflowY }));
+    // Inside the window with --s2 (8px) to spare, and taller inside than shown.
+    expect(box.bottom).toBeLessThanOrEqual(680 - 8);
+    expect(box.scrolls).toBe(true);
+    expect(box.overflow).toBe('auto');
+    await last.scrollIntoViewIfNeeded();
+    const after = await page.evaluate(() => {
+      const row = [...document.querySelectorAll('.mt-shelf-row')].at(-1)!.getBoundingClientRect();
+      const pop = document.querySelector('[role="dialog"][aria-label="Open"]')!.getBoundingClientRect();
+      return { inside: row.top >= pop.top && row.bottom <= pop.bottom, shell: document.querySelector('.mt-shell')!.scrollTop, page: document.scrollingElement!.scrollTop };
+    });
+    expect(after).toEqual({ inside: true, shell: 0, page: 0 });
+    const next = page.evaluate(() => (window as unknown as { nextOpen(): Promise<string> }).nextOpen());
+    await last.click();
+    expect(await next).toBe(name);
+  });
+
+  test('in a narrow window a right-aligned popover keeps inside the window on the left', async ({ page }) => {
+    await mount(page, { width: 400 });
+    await exportButton(page).click();
+    const r = await exportPanel(page).evaluate((menu) => menu.closest('.mt-menu-pop')!.getBoundingClientRect().toJSON() as DOMRect);
+    // --s2 (8px) from the left edge; the long note keeps it as wide as it may be.
+    expect(r.left).toBe(8);
+    expect(r.right).toBeLessThanOrEqual(400 - 8);
   });
 
   test('a file dragged over the page outlines the main area; dropping it opens it', async ({ page }) => {

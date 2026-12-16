@@ -18,6 +18,8 @@ export interface PopoverHandle {
 export interface AttachOptions {
   /** Called just before the panel shows. */
   onOpen?: () => void;
+  /** Called once the panel shows, before focus moves into it: it can be measured here. */
+  onShown?: () => void;
   /** What takes focus once the panel shows; default the panel itself. */
   focus?: () => HTMLElement | null;
 }
@@ -59,10 +61,18 @@ export function attachPopover(button: HTMLButtonElement, panel: HTMLElement, box
 
   const isOpen = () => !panel.hidden;
 
+  // The text field whose Escape was its own: a second Escape there, with no key between, closes (ui-conventions §5.4).
+  let fieldEscape: EventTarget | null = null;
   function onKey(e: KeyboardEvent) {
-    if (e.key !== 'Escape') return;
-    // A text field takes Escape first, to clear itself (ui-conventions §5.4); a second Escape from elsewhere closes.
-    if (textField(e.target)) return;
+    if (e.key !== 'Escape') {
+      fieldEscape = null;
+      return;
+    }
+    if (textField(e.target) && fieldEscape !== e.target) {
+      fieldEscape = e.target;
+      return;
+    }
+    fieldEscape = null;
     // Capture phase, so the tool's own Escape (stop, clear the selection) waits until no popover is open.
     e.preventDefault();
     e.stopPropagation();
@@ -91,6 +101,8 @@ export function attachPopover(button: HTMLButtonElement, panel: HTMLElement, box
       claimPopover(handle);
       opts.onOpen?.();
       panel.hidden = false;
+      fieldEscape = null;
+      opts.onShown?.();
       button.setAttribute('aria-expanded', 'true');
       document.addEventListener('keydown', onKey, true);
       document.addEventListener('pointerdown', onPointer, true);
@@ -117,7 +129,10 @@ export function attachPopover(button: HTMLButtonElement, panel: HTMLElement, box
 
 // ------------------------------------------------------------------------------------------------ exported helper
 
-/** `dialog`: a panel of controls (Open…, ⚙). `menu`: `role="menu"` with menu items that ↑/↓ move between (Export). */
+/**
+ * `dialog`: a panel of controls (Open…, ⚙), itself `role="dialog"`. `menu`: the panel holds a `role="menu"` list
+ * (`Popover.menu`) with menu items that ↑/↓ move between, and may hold other lines after it (Export's notes).
+ */
 export type PopoverKind = 'dialog' | 'menu';
 
 export interface PopoverOptions {
@@ -147,8 +162,10 @@ export interface Popover {
   /** The button and its panel; the tool puts it in its tool bar (the slot given). */
   readonly el: HTMLElement;
   readonly button: HTMLButtonElement;
-  /** The tool fills it; with `kind: 'menu'` its items carry `role="menuitem"`. */
+  /** The popover box; a dialog's content goes here. */
   readonly panel: HTMLElement;
+  /** With `kind: 'menu'`: the `role="menu"` list in the panel, for the `role="menuitem"` items only. */
+  readonly menu: HTMLElement | null;
   isOpen(): boolean;
   open(): void;
   /** `refocus` (default true): focus goes back to the button. */
@@ -163,8 +180,10 @@ const FOCUSABLE = 'button:not(:disabled), select:not(:disabled), input:not(:disa
 
 /**
  * A button in `slot` that opens a popover: `aria-haspopup`, `aria-expanded`, one open at a time with every other
- * popover and the shortcut overlay, Escape (in the capture phase; a text field keeps its first Escape) closes it with
- * focus back on the button, a press outside or Tab out closes it. On open, focus goes to the first menu item or the
+ * popover and the shortcut overlay, Escape (in the capture phase) closes it with focus back on the button, a press
+ * outside or Tab out closes it. Escape in a text field is the field's first; a second Escape there, with no other key
+ * between, closes (ui-conventions §5.4). The panel stays inside the window: it scrolls when taller than the room
+ * below the button, and a right-aligned panel that would leave the window on the left lines up with its left edge. On open, focus goes to the first menu item or the
  * first enabled control, so Space and Enter there keep their native meaning (ui-conventions §5.4).
  */
 export function popover(slot: HTMLElement, opts: PopoverOptions): Popover {
@@ -174,16 +193,37 @@ export function popover(slot: HTMLElement, opts: PopoverOptions): Popover {
     { class: 'btn mt-menu-button', type: 'button', 'aria-haspopup': opts.kind, 'aria-label': opts.name, title: opts.title },
     opts.label,
   );
-  const panel = h('div', {
-    class: 'mt-menu-pop',
-    id,
-    role: opts.kind,
-    'aria-label': opts.panelLabel,
-    'data-kind': opts.kind,
-    'data-align': opts.align ?? 'right',
-  });
+  const align = opts.align ?? 'right';
+  const menu = opts.kind === 'menu' ? h('div', { class: 'mt-menu-list', id: `${id}-menu`, role: 'menu', 'aria-label': opts.panelLabel }) : null;
+  const panel = h(
+    'div',
+    {
+      class: 'mt-menu-pop mt-scroll',
+      id,
+      role: opts.kind === 'dialog' ? 'dialog' : undefined,
+      'aria-label': opts.kind === 'dialog' ? opts.panelLabel : undefined,
+      'data-kind': opts.kind,
+      'data-align': align,
+    },
+    menu,
+  );
   const el = h('div', { class: 'mt-menu' }, button, panel);
   slot.append(el);
+
+  /** Keeps the panel inside the window (DESIGN.md: popovers stay on screen); the margin is --s2. */
+  function place() {
+    const s = panel.style;
+    s.left = s.right = s.maxHeight = s.maxWidth = '';
+    const margin = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--s2')) || 0;
+    const room = window.innerWidth - 2 * margin;
+    if (panel.getBoundingClientRect().width > room) s.maxWidth = `${room}px`;
+    const r = panel.getBoundingClientRect();
+    if (align === 'right' && r.left < margin) {
+      s.right = 'auto';
+      s.left = `${margin - el.getBoundingClientRect().left}px`;
+    }
+    s.maxHeight = `${Math.max(0, window.innerHeight - margin - panel.getBoundingClientRect().top)}px`;
+  }
 
   const items = () => [...panel.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter((i) => !i.closest('[hidden]'));
   let start: 'first' | 'last' = 'first';
@@ -196,6 +236,7 @@ export function popover(slot: HTMLElement, opts: PopoverOptions): Popover {
   }
   const inner = attachPopover(button, panel, el, {
     onOpen: opts.onOpen,
+    onShown: place,
     focus: () => {
       const f = firstFocus();
       start = 'first';
@@ -233,6 +274,8 @@ export function popover(slot: HTMLElement, opts: PopoverOptions): Popover {
     e.preventDefault();
     next?.focus();
   }
+  // The button controls the menu itself, where its items are.
+  if (menu) button.setAttribute('aria-controls', menu.id);
   button.addEventListener('keydown', onButtonKey);
   panel.addEventListener('keydown', onPanelKey);
 
@@ -241,6 +284,7 @@ export function popover(slot: HTMLElement, opts: PopoverOptions): Popover {
     el,
     button,
     panel,
+    menu,
     isOpen: inner.isOpen,
     open: inner.open,
     close,

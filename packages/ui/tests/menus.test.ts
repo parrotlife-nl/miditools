@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { shelfPut } from '@miditools/core';
 import {
-  acceptDrop, exportMenu, openMenu, registerKeys, settingsPopover,
+  FakeMidiHub, acceptDrop, exportMenu, midiChip, openMenu, registerKeys, settingsPopover,
   type DropTarget, type ExportItem, type ExportMenu, type FileSource, type OpenMenu, type OpenMenuOptions, type SettingsItem, type SettingsPopover,
 } from '@miditools/ui';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
@@ -33,6 +33,26 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 const keep = <T extends Disposable>(x: T): T => (mounted.push(x), x);
+
+/**
+ * Lets queued promise work finish: the fake IndexedDB answers in microtasks, and a zero-delay task runs only after
+ * every queued microtask. No clock time passes that a test waits on.
+ */
+const settle = () => new Promise<void>((done) => setTimeout(done, 0));
+
+/** Every listener added is removed again: same type, same function (by reference), same capture flag. */
+function expectBalanced(add: { mock: { calls: unknown[][] } }, remove: { mock: { calls: unknown[][] } }) {
+  const capture = (o: unknown) => (typeof o === 'boolean' ? o : !!(o as { capture?: boolean } | undefined)?.capture);
+  const removes = remove.mock.calls.map(([type, fn, o]) => ({ type, fn, capture: capture(o) }));
+  const left = add.mock.calls.filter(([type, fn, o]) => {
+    const i = removes.findIndex((x) => x.type === type && x.fn === fn && x.capture === capture(o));
+    if (i < 0) return true;
+    removes.splice(i, 1);
+    return false;
+  });
+  expect(left.map(([type]) => type)).toEqual([]);
+  expect(removes.map((x) => x.type)).toEqual([]);
+}
 
 function key(target: EventTarget, k: string, init: KeyboardEventInit = {}): boolean {
   return target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }));
@@ -107,6 +127,33 @@ describe('popover mechanics (shared by Open…, Export and ⚙)', () => {
     expect(s.test.isOpen()).toBe(true);
   });
 
+  it('a second Escape in the same text field, with no key between, closes it (§5.4); a key between starts again', () => {
+    const field = document.createElement('input');
+    const s = keep(settingsPopover(bar, { tool: 'practice', say: () => {}, items: () => [{ kind: 'control', label: 'Name', control: field }] }));
+    s.test.open();
+    field.focus();
+    expect(key(field, 'Escape')).toBe(true);
+    key(field, 'a');
+    expect(key(field, 'Escape')).toBe(true);
+    expect(s.test.isOpen()).toBe(true);
+    expect(key(field, 'Escape')).toBe(false);
+    expect(s.test.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(s.button);
+  });
+
+  it('opening Export closes an open MIDI popover, and the keys overlay', () => {
+    const m = keep(exportMenu(bar, { items: () => [{ label: 'Take as MIDI file', run: () => {} }], say: () => {} }));
+    const chip = keep(midiChip(bar, new FakeMidiHub(), { inputs: 'one', worksWithoutMidi: 'The demo works here.' }));
+    const keys = keep(registerKeys({ tool: 'score', keys: [] }));
+    chip.test.open();
+    m.button.click();
+    expect([chip.test.isOpen(), m.test.isOpen()]).toEqual([false, true]);
+    keys.openOverlay();
+    expect(m.test.isOpen()).toBe(false);
+    m.button.click();
+    expect([keys.test.isOpen(), m.test.isOpen()]).toEqual([false, true]);
+  });
+
   it('a press outside closes it; a press inside does not', () => {
     const { m } = exportWith(three());
     m.test.open();
@@ -177,8 +224,7 @@ describe('popover mechanics (shared by Open…, Export and ⚙)', () => {
     o.dispose();
     m.dispose();
     s.dispose();
-    const pairs = (spy: typeof add) => spy.mock.calls.map(([type, fn, opt]) => `${type}|${String(fn)}|${JSON.stringify(opt)}`);
-    expect(pairs(remove).sort()).toEqual(pairs(add).sort());
+    expectBalanced(add, remove);
     expect(bar.children.length).toBe(0);
   });
 });
@@ -256,7 +302,8 @@ describe('openMenu', () => {
     const input = panelOf(o.button).querySelector<HTMLInputElement>('input[type=file]')!;
     Object.defineProperty(input, 'files', { value: [file('Song.MID')], configurable: true });
     input.dispatchEvent(new Event('change'));
-    await vi.waitFor(() => expect(opened).toHaveLength(1));
+    await settle();
+    expect(opened).toHaveLength(1);
     expect(opened[0]).toEqual({ name: 'Song.MID', source: { from: 'computer' }, bytes: 26 });
   });
 
@@ -304,9 +351,11 @@ describe('openMenu', () => {
     o.test.open();
     const panel = panelOf(o.button);
     expect(panel.querySelector('h2')?.textContent).toBe('From the shelf');
-    await vi.waitFor(() => expect(panel.querySelectorAll('.mt-shelf-row')).toHaveLength(1));
+    await settle();
+    expect(panel.querySelectorAll('.mt-shelf-row')).toHaveLength(1);
     byText(panel, 'Open').click();
-    await vi.waitFor(() => expect(opened).toHaveLength(1));
+    await settle();
+    expect(opened).toHaveLength(1);
     expect(opened[0]!.name).toBe('groove.mid');
     expect(opened[0]!.bytes).toBe(26);
     expect(opened[0]!.source).toMatchObject({ from: 'shelf', entry: { name: 'groove.mid', source: 'analyzer' } });
@@ -319,6 +368,25 @@ describe('openMenu', () => {
     await o.test.pickShelf('groove.mid');
     expect(opened.map((x) => [x.name, x.source.from])).toEqual([['groove.mid', 'shelf']]);
     await expect(o.test.pickShelf('missing.mid')).rejects.toThrow();
+  });
+
+  it('multiple: the file dialog takes several, and every file the tool reads opens (Toolbox’s batch)', async () => {
+    const { o, opened, said } = mount({ multiple: true });
+    o.test.open();
+    expect(panelOf(o.button).querySelector<HTMLInputElement>('input[type=file]')!.multiple).toBe(true);
+    await o.test.choose([file('a.mid'), file('notes.txt'), file('b.midi')]);
+    expect(opened.map((x) => x.name)).toEqual(['a.mid', 'b.midi']);
+    expect(said).toEqual([]);
+    const input = panelOf(o.button).querySelector<HTMLInputElement>('input[type=file]')!;
+    Object.defineProperty(input, 'files', { value: [file('c.mid'), file('d.mid')], configurable: true });
+    input.dispatchEvent(new Event('change'));
+    await settle();
+    expect(opened.map((x) => x.name)).toEqual(['a.mid', 'b.midi', 'c.mid', 'd.mid']);
+  });
+
+  it('without multiple the file dialog takes one file', () => {
+    const { o } = mount();
+    expect(panelOf(o.button).querySelector<HTMLInputElement>('input[type=file]')!.multiple).toBe(false);
   });
 
   it('shelf: false leaves the section out', () => {
@@ -362,12 +430,21 @@ describe('exportMenu', () => {
     await expect(m.test.pick('Take as MIDI file')).rejects.toThrow('disabled');
   });
 
-  it('a note under an item is its description (Timing’s CSV columns)', () => {
-    const { m } = mount(() => [{ label: 'Samples (CSV)', run: () => {}, note: 'Columns: time, delay', id: 'export-csv' }]);
+  it('a note is its item’s description, shown after the menu, which holds menu items only (Timing’s CSV columns)', () => {
+    const { m } = mount(() => [
+      { label: 'Run (.mtrun)', run: () => {} },
+      { label: 'Samples (CSV)', run: () => {}, note: 'Columns: time, delay', id: 'export-csv' },
+    ]);
     m.test.open();
     const item = document.getElementById('export-csv')!;
-    expect(document.getElementById(item.getAttribute('aria-describedby')!)?.textContent).toBe('Columns: time, delay');
-    expect(m.test.items()[0]!.note).toBe('Columns: time, delay');
+    const note = document.getElementById(item.getAttribute('aria-describedby')!)!;
+    expect(note.textContent).toBe('Columns: time, delay');
+    const menu = item.closest('[role="menu"]')!;
+    expect(menu.contains(note)).toBe(false);
+    expect([...menu.children].map((c) => c.getAttribute('role'))).toEqual(['menuitem', 'menuitem']);
+    expect(note.closest('[hidden]')).toBeNull();
+    expect(m.button.parentElement!.contains(note)).toBe(true);
+    expect(m.test.items()[1]!.note).toBe('Columns: time, delay');
   });
 
   it('picking closes the menu with focus on Export, then runs the item', async () => {
@@ -375,7 +452,8 @@ describe('exportMenu', () => {
     const { m } = mount(() => [{ label: 'Run (.mtrun)', run: () => void (openWhenRun = m.test.isOpen()) }]);
     m.test.open();
     byText(panelOf(m.button), 'Run (.mtrun)').click();
-    await vi.waitFor(() => expect(openWhenRun).toBe(false));
+    await settle();
+    expect(openWhenRun).toBe(false);
     expect(document.activeElement).toBe(m.button);
   });
 
@@ -493,7 +571,8 @@ describe('settingsPopover', () => {
     const nw = byText(panelOf(s.button), 'New');
     expect(nw.title).toBe('Clear the recording and score and go back to the start screen');
     nw.click();
-    await vi.waitFor(() => expect(openWhenRun).toBe(false));
+    await settle();
+    expect(openWhenRun).toBe(false);
     expect(document.activeElement).toBe(s.button);
     hasScore = false;
     expect(s.test.items()).toEqual([{ label: 'New', disabled: true, why: null, note: null }]);
@@ -561,7 +640,8 @@ describe('acceptDrop', () => {
     const { notPrevented } = drag('drop', [file('take.midi')]);
     expect(notPrevented).toBe(false);
     expect(overlay().hidden).toBe(true);
-    await vi.waitFor(() => expect(opened).toHaveLength(1));
+    await settle();
+    expect(opened).toHaveLength(1);
     expect(opened[0]).toEqual({ name: 'take.midi', source: { from: 'drop' }, bytes: 26 });
   });
 
@@ -620,8 +700,7 @@ describe('acceptDrop', () => {
     const d = acceptDrop(main, openOpts().opts);
     drag('dragenter');
     d.dispose();
-    const pairs = (spy: typeof add) => spy.mock.calls.map(([type, fn]) => `${type}|${String(fn)}`);
-    expect(pairs(remove).sort()).toEqual(pairs(add).sort());
+    expectBalanced(add, remove);
     expect(document.querySelector('.mt-drop')).toBeNull();
     expect(drag('dragover').notPrevented).toBe(true);
   });

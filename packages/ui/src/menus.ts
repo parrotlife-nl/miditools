@@ -50,6 +50,8 @@ let menuIds = 0;
 export interface OpenMenuOptions extends OpenFiles {
   /** Label of the file-picker item; default `From this computer…`. Timing: `Open a run (.mtrun)…`. */
   fromComputer?: string;
+  /** Open every file picked that the tool reads (Toolbox's batch), not just the first; the file dialog takes several. */
+  multiple?: boolean;
   /** The shelf section, filtered to `types`; default true. Leave it out for tools whose files never go on the shelf. */
   shelf?: boolean;
   /** `Reopen last take` / `Reopen last file`, when there is one (asked on every opening). */
@@ -88,7 +90,7 @@ export interface OpenMenu {
  */
 export function openMenu(slot: HTMLElement, opts: OpenMenuOptions): OpenMenu {
   const pickLabel = opts.fromComputer ?? 'From this computer…';
-  const input = h('input', { type: 'file', class: 'mt-menu-file', accept: opts.types.join(','), 'aria-label': pickLabel, tabindex: -1 });
+  const input = h('input', { type: 'file', class: 'mt-menu-file', accept: opts.types.join(','), 'aria-label': pickLabel, tabindex: -1, multiple: opts.multiple });
   input.hidden = true;
   // §3.5's order: the file dialog, the shelf, then Reopen last and the tool's extras.
   const actions = h('div', { class: 'mt-menu-group' });
@@ -150,7 +152,7 @@ export function openMenu(slot: HTMLElement, opts: OpenMenuOptions): OpenMenu {
   input.addEventListener('change', () => {
     const files = Array.from(input.files ?? []);
     input.value = '';
-    void openFiles(opts, files, 'computer');
+    void openFiles(opts, files, 'computer', opts.multiple);
   });
 
   return {
@@ -168,7 +170,7 @@ export function openMenu(slot: HTMLElement, opts: OpenMenuOptions): OpenMenu {
         if (a.why) throw new Error(`"${label}" is disabled: ${a.why}`);
         await press(a);
       },
-      choose: (files) => openFiles(opts, files, 'computer'),
+      choose: (files) => openFiles(opts, files, 'computer', opts.multiple),
       async shelf() {
         return (await shelfList()).filter((e) => opensFile(e.name, opts.types)).map((e) => e.name);
       },
@@ -196,7 +198,7 @@ export type ExportItem = {
   label: string;
   /** Why it can't be used now, shown as its title: `Nothing recorded yet: record, or open a file.` */
   why?: string | null;
-  /** A dim line under it, read as its description (Timing's CSV columns). */
+  /** A dim line after the menu, read as the item's description (Timing's CSV columns). */
   note?: string;
   /** For the tool's own tests (`export-mtrun`). */
   id?: string;
@@ -250,6 +252,7 @@ export function exportMenu(slot: HTMLElement, opts: ExportMenuOptions): ExportMe
     const focused = pop.panel.contains(document.activeElement) ? (document.activeElement as HTMLElement).textContent : null;
     const items = ordered(opts.items());
     const rows: HTMLElement[] = [];
+    const notes: HTMLElement[] = [];
     items.forEach((item, i) => {
       if (i > 0 && item.put && !items[i - 1]!.put) rows.push(h('div', { class: 'mt-menu-sep', role: 'separator' }));
       const noteId = item.note ? `${uid}-note-${i}` : undefined;
@@ -264,10 +267,12 @@ export function exportMenu(slot: HTMLElement, opts: ExportMenuOptions): ExportMe
       b.addEventListener('click', () => {
         if (!item.why) void press(item);
       });
-      if (!item.note) rows.push(b);
-      else rows.push(h('div', { class: 'mt-menu-row', role: 'none' }, b, h('p', { class: 'mt-menu-note', id: noteId }, item.note)));
+      rows.push(b);
+      // A menu holds menu items only: the note is a line after the menu, read as its item's description.
+      if (item.note) notes.push(h('p', { class: 'mt-menu-note', id: noteId }, item.note));
     });
-    pop.panel.replaceChildren(...rows);
+    pop.menu!.replaceChildren(...rows);
+    pop.panel.replaceChildren(pop.menu!, ...notes);
     const again = focused ? [...pop.panel.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === focused) : null;
     if (focused) (again ?? pop.panel).focus();
   }
