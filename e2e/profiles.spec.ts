@@ -377,3 +377,39 @@ test('My devices: a file that is not MIDI Guide CSV shows what is wrong and save
   await expect(alert).toContainText('notes.csv: Not a MIDI Guide CC CSV');
   await expect(page.getByRole('heading', { name: 'No devices of your own yet' })).toBeVisible();
 });
+
+test('keys: / focuses Search, Esc clears it, a second Esc leaves it; / types normally inside a field', async ({ page }) => {
+  await page.goto('/profiles/');
+  const devices = page.getByRole('table', { name: 'Devices' });
+  await expect(devices.getByRole('link', { name: 'General MIDI Level 1' })).toBeVisible();
+  const search = page.getByLabel('Search');
+  await expect(search).toHaveAttribute('aria-keyshortcuts', '/');
+  await expect(search).toHaveAttribute('title', 'Search (/)');
+
+  await page.locator('body').focus();
+  await page.keyboard.press('/');
+  await expect(search).toBeFocused();
+  // The key focuses the field; it isn't typed into it.
+  await expect(search).toHaveValue('');
+
+  await page.keyboard.type('tr-8s');
+  await expect(page.getByText('1 of 13 devices')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(search).toBeFocused();
+  await expect(page.getByText('13 of 13 devices')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(search).not.toBeFocused();
+
+  // Typing "/" in a field is text, not the shortcut.
+  await search.focus();
+  await page.keyboard.type('a/b');
+  await expect(search).toHaveValue('a/b');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(search).not.toBeFocused();
+
+  // With a modifier the key is not the shortcut.
+  await page.keyboard.press('Control+/');
+  await expect(search).not.toBeFocused();
+});
