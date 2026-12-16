@@ -2,7 +2,7 @@
 /** The Tempo card's "tempo set on the device" field: it sets EngineOptions.nominalBpm, the only reference for tempo accuracy. */
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { PULSES_PER_QUARTER, tempoAccuracy } from '@miditools/core';
-import { mountAppShell, type AppShell } from '@miditools/ui';
+import { mountAppShell, registerKeys, type AppShell, type KeyDef, type Keys } from '@miditools/ui';
 import { emptySnapshot, type Snapshot } from '../src/engine';
 import type { CardEnv } from '../src/ui/cards/card';
 import { ACCURACY_EXPLAINED, ACCURACY_NEEDS_TEMPO, deviceBpm, tempoCard, USE_A_POINT } from '../src/ui/cards/tempo';
@@ -141,8 +141,13 @@ describe('tempo set on the device', () => {
   // Cleaned up when the test ends, also when an assertion fails first.
   const withShell = (app: object) => {
     const shell = mountAppShell(document.createElement('div'), { tool: 'analyzer', main: { name: 'Dashboard' }, toolbar: true });
-    (app as { shell: AppShell }).shell = shell;
-    onTestFinished(() => shell.dispose());
+    const a = app as { shell: AppShell; keys: Keys; keyDefs(): KeyDef[] };
+    a.shell = shell;
+    a.keys = registerKeys({ tool: 'analyzer', shell, keys: a.keyDefs() });
+    onTestFinished(() => {
+      a.keys.dispose();
+      shell.dispose();
+    });
   };
 
   test('setting the tempo while stopped analyses the session again against it', async () => {
