@@ -207,8 +207,6 @@ export class App {
   chip!: MidiChip;
   /** The picked input is unplugged: its name, for the status bar and to keep the clock-lost notice away. */
   private unpluggedInput: string | null = null;
-  /** The picked output's name: kept while it is unplugged, so the saved output survives until it is back. */
-  private outputName = '';
   /** Record was pressed with no input: a refusal now concerns a take (ui-conventions §3.7). */
   private takeWaitsForMidi = false;
   /** Score's keys (ui-conventions §5): run, titles, status-bar hints and the `?` overlay; tests read `keys.test`. */
@@ -1318,13 +1316,8 @@ export class App {
     }
     if (input) this.takeWaitsForMidi = false;
     if (sel.output) localStorage.setItem(OUTPUT_KEY, sel.output.name);
-    else if (this.outputName) {
-      // No output in use: unplugged (it keeps its name for the replug), or the user chose none.
-      const gone = !this.hub.outputs().some((p) => p.name === this.outputName && p.state === 'connected');
-      if (!gone) localStorage.removeItem(OUTPUT_KEY);
-    }
-    if (sel.output) this.outputName = sel.output.name;
-    else if (!localStorage.getItem(OUTPUT_KEY)) this.outputName = '';
+    // No output in use: unplugged keeps the saved name for the replug; Choose… forgets it.
+    else if (sel.unplugged?.direction !== 'output') localStorage.removeItem(OUTPUT_KEY);
     // While the picked output is unplugged, playback uses the built-in sounds.
     this.outputId = sel.output?.id ?? '';
     if (sel.state === 'refused' && this.takeWaitsForMidi) {

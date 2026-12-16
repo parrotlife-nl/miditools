@@ -769,3 +769,33 @@ test('the engraver: a loading line after 300 ms, then a state card when it could
   await expect(card.getByRole('button', { name: 'Reload' })).toHaveClass(/primary/);
   await expect(loading).toHaveCount(0);
 });
+
+test('the saved output survives an unplug, and Choose… forgets it for the next visit', async ({ page }) => {
+  await page.goto('/score/');
+  // A simulated output port that the test can plug and unplug, as Web MIDI reports one.
+  const plugOut = (connected: boolean) =>
+    page.evaluate((c) => {
+      const w = window as unknown as PlugHook & { testOut?: { state: string } };
+      w.testOut ??= { id: 'test-out', name: 'Test synth (simulated)', manufacturer: '', kind: 'simulated', direction: 'output', state: 'connected', send() {}, clear: () => true } as unknown as { state: string };
+      w.testOut.state = c ? 'connected' : 'disconnected';
+      if (c) w.miditools.hub.add(w.testOut);
+      else w.miditools.hub.remove(w.testOut);
+    }, connected);
+  const chip = page.getByRole('button', { name: /^MIDI: / });
+  const output = page.getByRole('dialog', { name: 'MIDI devices' }).getByLabel('Output', { exact: true });
+  await plugOut(true);
+  await chip.click();
+  await output.selectOption({ label: 'Test synth (simulated)' });
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => localStorage.getItem('miditools.score.output'))).toBe('Test synth (simulated)');
+
+  // Unplugged: the saved name stays, so the output comes back with the device.
+  await plugOut(false);
+  expect(await page.evaluate(() => localStorage.getItem('miditools.score.output'))).toBe('Test synth (simulated)');
+
+  // Choose… while it is unplugged: the user chose none, so the next visit starts without it.
+  await chip.click();
+  await output.selectOption('');
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => localStorage.getItem('miditools.score.output'))).toBeNull();
+});
