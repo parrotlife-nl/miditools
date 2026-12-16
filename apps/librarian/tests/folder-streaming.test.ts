@@ -13,6 +13,10 @@ import { compareFolders, fileCountsText } from '../src/folder-compare';
 import { listBackups, loadBackup, saveBackup } from '../src/library';
 import { bundlePartBlob, makeBackup, MTLIB_MAX_BYTES, planBundle, readMtlib, writeMtlib, type Backup } from '../src/mtlib';
 
+/** Tests that read hundreds of MiB or tens of thousands of entries take 5–10 s alone and past vitest's 30 s default while
+ * several verifies share the machine; two minutes fits their work. */
+const LOADED = 120_000;
+
 const MiB = 1048576;
 const SHA_ABC = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
 const SHA_EMPTY = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
@@ -98,7 +102,7 @@ describe('a card backup of 300 MiB, over the 240 MiB cap of whole-file copies', 
     if (!('backup' in l2)) throw new Error(`not loaded: ${l2.problem}`);
     expect((await listBackups()).entries.map((e) => e.id).sort()).toEqual([id, id2].sort());
     expect(fileCountsText(compareFolders(l.backup.manifest, l2.backup.manifest))).toBe('0 changed, 0 added, 0 removed, 0 not read in one, 7 the same');
-  });
+  }, LOADED);
 
   test('an imported card file whose bytes are not the manifest\'s is refused, naming it', async () => {
     const r = await backUpFolder(bigTree());
@@ -106,7 +110,7 @@ describe('a card backup of 300 MiB, over the 240 MiB cap of whole-file copies', 
     // One byte differs, same size; the archive's header still carries the CRC-32 of the file backed up.
     const swapped: Backup = { ...b, cards: new Map([...b.cards].map(([k, c]) => [k, k === 'raw/files/SAMPLES/BIG3.WAV' ? { ...c, data: new Blob([ZERO.slice(1), new Uint8Array([1]), ...Array.from({ length: 59 }, () => ZERO)]) } : c])) };
     await expect(readMtlib(await writeMtlib(swapped))).rejects.toThrow('raw/files/SAMPLES/BIG3.WAV in this backup is not the file its manifest describes: its size or fingerprint differs.');
-  });
+  }, LOADED);
 
   test('no room: refused before anything is written, saying the MB needed and the MB free', async () => {
     vi.stubGlobal('navigator', { storage: { estimate: async () => ({ quota: 200 * MiB, usage: 80 * MiB }), persist: async () => false } });
@@ -118,7 +122,7 @@ describe('a card backup of 300 MiB, over the 240 MiB cap of whole-file copies', 
     expect(e).toBeInstanceOf(StorageFullError);
     expect(saveFailureText(e)).toBe('This backup needs 301 MB of storage, but only 120 MB is free for this site. Export and delete older backups in the Library, then try again.');
     expect(await storeKeys('librarian')).toEqual([]);
-  });
+  }, LOADED);
 });
 
 describe('a card backup near the limit: 4094 MiB of 64 files', () => {
@@ -252,6 +256,6 @@ describe('what was stored is checked against the hashes taken at backup', () => 
     expect(seen.length).toBeGreaterThan(5);
     expect(seen.at(-1)).toEqual([300 * MiB + 3, 300 * MiB + 3]);
     expect(seen.every(([d], i) => i === 0 || d >= seen[i - 1]![0])).toBe(true);
-  });
+  }, LOADED);
 
 });
