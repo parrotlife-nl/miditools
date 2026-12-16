@@ -31,6 +31,28 @@ function editor(builtInIds?: ReadonlyMap<string, string>, start: MyDevice = devi
 }
 
 describe('editing', () => {
+  test('a failed save after a saved one leaves no "Saved." in the status bar', async () => {
+    const said: string[] = [];
+    let fail = false;
+    const ed = new DeviceEditor(device(), { save: async (d) => { if (fail) throw new Error('disk full'); return d; }, cancelHref: '#/mine/dedit', say: (t) => said.push(t), builtInIds: undefined });
+    document.body.replaceChildren(ed.element);
+    expect(await ed.submit()).toEqual([]);
+    expect(said.at(-1)).toBe('Saved.');
+    fail = true;
+    await ed.submit();
+    expect(said.at(-1)).toBe('');
+    expect(ed.element.textContent).toContain('Not saved: disk full');
+    // Refused for a problem: the earlier "Saved." goes as well.
+    fail = false;
+    expect(await ed.submit()).toEqual([]);
+    expect(said.at(-1)).toBe('Saved.');
+    const cc = [...ed.element.querySelectorAll<HTMLInputElement>('input')].find((i) => i.getAttribute('aria-label') === 'CC MSB, row 1')!;
+    cc.value = '300';
+    cc.dispatchEvent(new Event('input'));
+    expect((await ed.submit()).length).toBeGreaterThan(0);
+    expect(said.at(-1)).toBe('');
+  });
+
   test('a renamed CC row is saved as MIDI Guide CSV', async () => {
     const { ed, saved, set } = editor();
     set('Parameter name, row 1', 'Filter cutoff');

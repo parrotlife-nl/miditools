@@ -272,13 +272,15 @@ export class DeviceEditor {
     const all = problems.length ? problems : deviceProblems(device, isVocabularyVoice);
     this.showProblems(all);
     if (all.length) {
+      // An earlier "Saved." no longer holds; the refusal itself stands next to the form.
+      this.opts.say('');
       this.said.textContent = `Not saved: ${all.length === 1 ? '1 problem' : `${all.length} problems`} to fix.`;
       (this.summary.querySelector('a') as HTMLElement | null)?.focus();
       return all;
     }
     this.saving = true;
     this.said.textContent = '';
-    this.opts.say('Saving…');
+    this.opts.say('');
     try {
       this.device = await this.opts.save(device);
       this.dirty = false;
