@@ -35,7 +35,7 @@ import {
   type Tapper,
   type TimerClock,
 } from '@miditools/core';
-import { GrooveStrip, type GrooveStripOptions, ICON, exportReminderBanner, formatBytes, h, mountAppShell, mountShelf, mountStorageView, noteName, putOnShelfButton, select, type AppShell, type ShelfView, type ShellKey, type ShellTestHook } from '@miditools/ui';
+import { GrooveStrip, type GrooveStripOptions, ICON, exportReminderBanner, formatBytes, h, mountAppShell, mountShelf, mountStorageView, noteName, putOnShelfButton, select, stateCard, type AppShell, type StateCard, type StateCardContent, type StateCardReading, type ShelfView, type ShellKey, type ShellTestHook } from '@miditools/ui';
 import { TAP_CLICKS, TapTest, type TapResult } from './calibration/taptest';
 import { takeEvents } from './files';
 import { TEMPO_MAX_PCT, TEMPO_MIN_PCT, clampTempoPct, grooveSteps, nextTempoPct, type Key, type Subdivision, type TakeResult, type WaitResult } from './judge';
@@ -116,6 +116,8 @@ export interface PracticeTestHook {
   latency(): number | null;
   /** Settles once every pack exercise chosen so far has finished opening (or given way to a later open). */
   exercisesOpened(): Promise<void>;
+  /** The start card as the shared state card reads it (ui-conventions §3.8), or null while it is not shown. */
+  startCard(): StateCardReading | null;
   /**
    * The take panel's groove strip: the rows and beats Practice gave it (offsets rounded to whole ms) and the shared
    * part's own test hook; null without a strip.
@@ -203,6 +205,7 @@ export class App {
   private shelfView: ShelfView | null = null;
   /** The bundled packs, read when the Packs panel first opens. */
   private packs: LoadedPacks | null = null;
+  private startCard: StateCard | null = null;
   private packFilter: PackFilter = NO_FILTER;
   private packMessage: string | null = null;
   /** Counts every open (file, drop, shelf, pack): an exercise still loading gives way to anything opened after it. */
@@ -230,6 +233,7 @@ export class App {
     stage: HTMLElement;
     canvas: HTMLCanvasElement;
     state: HTMLElement;
+    start: HTMLElement;
     why: HTMLElement;
     panel: HTMLElement;
     file: HTMLInputElement;
@@ -283,6 +287,7 @@ export class App {
       },
       latency: () => this.latencyMs,
       exercisesOpened: () => this.exercisesOpening.then(() => undefined),
+      startCard: () => (this.els.start.hidden ? null : this.startCard?.test.read() ?? null),
       groove: () => {
         const g = this.groove;
         if (!g) return null;
@@ -328,6 +333,7 @@ export class App {
       stage: h('div', { id: 'stage' }),
       canvas,
       state: h('div', { id: 'view-state' }),
+      start: h('div', { id: 'start', hidden: true }),
       why: h('p', { id: 'notation-why', role: 'status', hidden: true }),
       panel: h('section', { id: 'panel', hidden: true }),
       file,
@@ -337,7 +343,7 @@ export class App {
     this.notation.el.hidden = true;
     this.notation.onChange = () => this.render();
     this.notation.busy = () => this.transport.running;
-    e.stage.append(canvas, this.notation.el, e.why, e.state, e.panel);
+    e.stage.append(canvas, this.notation.el, e.why, e.state, e.start, e.panel);
     e.strip.append(e.bars);
     this.stripEvents();
     this.shell.main.append(e.strip, e.part, e.stage, file, importFile);
@@ -1030,31 +1036,37 @@ export class App {
 
   /**
    * The start card (ui-conventions §3.8): what you get, three steps naming the controls, the zero-setup start first,
-   * then the ways in from a file. It shows until there is a part (or the grid) to play.
+   * then the way in from a file. It shows until there is a part (or the grid) to play; updated in place, so a button
+   * keeps the keyboard across renders.
    */
-  private startCard(): Node[] {
-    const b = (t: string) => h('strong', {}, t);
+  private renderStart(show: boolean) {
+    this.els.start.hidden = !show;
+    if (!show) return;
+    const content = this.startContent();
+    if (this.startCard) this.startCard.update(content);
+    else {
+      this.startCard = stateCard(content);
+      this.els.start.append(this.startCard.el);
+    }
+  }
+
+  private startContent(): StateCardContent {
     const disabled = this.transport.running;
     // With no exercise to open (no pack could be read), the zero-setup start is left out rather than doing nothing.
     const demo = this.demoExercise();
-    return [
-      h('h2', {}, 'Open a part to practise.'),
-      h(
-        'ol',
-        { class: 'steps' },
-        h('li', {}, 'Open a part: ', b('Open file…'), ' for a MIDI file, ', b('Open pack…'), ' for an exercise. Or choose ', b('Groove'), ' to play against the grid with no file.'),
-        h('li', {}, 'In the part bar, set the track you play to ', b('Play'), '; the other tracks play along as ', b('Backing'), '.'),
-        h('li', {}, 'Press ', b('Play'), ' (', h('kbd', {}, 'Space'), ') and play along: each take’s score shows in the ', b('Take'), ' panel.'),
-      ),
-      h(
-        'div',
-        { class: 'actions' },
-        demo ? h('button', { class: 'btn primary', type: 'button', id: 'try-demo', disabled, onclick: () => this.tryDemo() }, 'Try a demo exercise') : null,
-        h('button', { class: demo ? 'btn' : 'btn primary', type: 'button', id: 'start-open', disabled, onclick: () => this.els.file.click() }, 'Open a MIDI file…'),
-        h('button', { class: 'btn', type: 'button', id: 'start-packs', disabled, onclick: () => this.togglePacks() }, 'Exercise packs…'),
-      ),
-      h('p', { class: 'small dim' }, 'You can also drop a .mid file anywhere on this page.'),
-    ];
+    return {
+      id: 'start-card',
+      heading: 'Open a part to practise.',
+      checks: [
+        'Open a part: Open file… for a MIDI file (or drop one anywhere on this page), Open pack… for an exercise, or choose Groove to play against the grid.',
+        'In the part bar, set the track you play to Play; the other tracks play along as Backing.',
+        'Press Play (Space) and play along: each take’s score shows in the Take panel.',
+      ],
+      buttons: [
+        ...(demo ? [{ id: 'try-demo', label: 'Try a demo exercise', disabled, onClick: () => this.tryDemo() }] : []),
+        { id: 'start-open', label: 'Open a MIDI file…', disabled, onClick: () => this.els.file.click() },
+      ],
+    };
   }
 
   /** The zero-setup start: the first exercise of the first pack, played by the demo player. */
@@ -2078,9 +2090,9 @@ export class App {
     if (this.song && !this.viewNotes.length)
       msg = ['No notes to play on the chosen track', 'Set a track with notes to Play in the part bar. Tracks set to Backing play along; muted ones stay silent.'];
     const start = !this.song && !this.grid;
-    if (start) this.els.state.replaceChildren(...this.startCard());
-    else this.els.state.replaceChildren(...(msg ? [h('h2', {}, msg[0]), h('p', { class: 'dim' }, msg[1])] : []));
-    this.els.state.hidden = !msg && !start;
+    this.renderStart(start);
+    this.els.state.replaceChildren(...(msg && !start ? [h('h2', {}, msg[0]), h('p', { class: 'dim' }, msg[1])] : []));
+    this.els.state.hidden = !msg || start;
     const look = h('input', { type: 'range', id: 'look-ahead', min: 1, max: 8, step: 0.5, value: this.lookAheadS });
     look.addEventListener('input', () => {
       this.lookAheadS = Number(look.value);

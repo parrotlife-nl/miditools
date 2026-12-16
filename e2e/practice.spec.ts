@@ -22,12 +22,20 @@ test('the page loads with its designed states', async ({ page }) => {
   await page.goto(URL);
   await expect(page).toHaveTitle('Practice · Miditools');
   // No file yet: the start card says what to do (ui-conventions §3.8); Play is disabled.
-  const card = page.locator('#view-state');
-  await expect(card.getByRole('heading', { level: 2 })).toHaveText('Open a part to practise.');
-  await expect(card.locator('.steps li')).toHaveCount(3);
-  await expect(card.getByRole('button')).toHaveText(['Try a demo exercise', 'Open a MIDI file…', 'Exercise packs…']);
-  await expect(card.getByRole('button', { name: 'Try a demo exercise' })).toHaveClass(/\bprimary\b/);
-  await expect(card).toContainText('You can also drop a .mid file anywhere on this page.');
+  const start = (await page.evaluate(() => (window as unknown as { __practice: { startCard(): unknown } }).__practice.startCard())) as {
+    heading: string;
+    checks: string[];
+    buttons: { label: string; primary: boolean }[];
+  };
+  expect(start.heading).toBe('Open a part to practise.');
+  expect(start.checks).toHaveLength(3);
+  expect(start.checks[0]).toContain('drop one anywhere on this page');
+  expect(start.buttons.map((b) => [b.label, b.primary])).toEqual([
+    ['Try a demo exercise', true],
+    ['Open a MIDI file…', false],
+  ]);
+  await expect(page.locator('#start').getByRole('heading', { name: 'Open a part to practise.' })).toBeVisible();
+  await expect(page.locator('#start').getByRole('listitem')).toHaveCount(3);
   await expect(page.locator('#play')).toBeDisabled();
   // No latency calibration stored: the warning shows in the top bar.
   await expect(page.locator('#calibration')).toHaveText('Not calibrated');
@@ -105,13 +113,9 @@ test('a take of scale-late through the simulated player gives the fixture’s sc
   expect(errors).toEqual([]);
 });
 
-test('the start card: the demo exercise opens with the demo player; the other buttons open a file and the packs', async ({ page }) => {
+test('the start card: the demo exercise opens with the demo player; Open a MIDI file… opens the file chooser', async ({ page }) => {
   await page.goto(URL);
-  const card = page.locator('#view-state');
-  // Exercise packs…: the Packs panel, the keyboard on its first filter.
-  await card.getByRole('button', { name: 'Exercise packs…' }).click();
-  await expect(page.locator('#pack-filter')).toBeFocused();
-  await page.getByRole('link', { name: 'Practise', exact: true }).click();
+  const card = page.locator('#start');
   // Open a MIDI file…: the file chooser.
   const chooser = page.waitForEvent('filechooser');
   await card.getByRole('button', { name: 'Open a MIDI file…' }).click();
