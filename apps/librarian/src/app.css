@@ -5,32 +5,21 @@ html, body { margin: 0; height: 100%; background: var(--frame-0); color: var(--t
 input, select, button:not(.btn) { font: inherit; color: inherit; }
 a { color: var(--text); }
 .dim { color: var(--text-dim); }
-h1 { font-size: var(--fs-big); font-weight: 600; margin: 0 0 var(--s2); }
-h2 { font-size: var(--fs-title); font-weight: 600; margin: var(--s4) 0 var(--s2); }
+/* The app bar's tool name is the page's h1 (ui-conventions §2.2): a page's own heading is h2, its sections h3. */
+h2 { font-size: var(--fs-big); font-weight: 600; margin: 0 0 var(--s2); }
+h3 { font-size: var(--fs-title); font-weight: 600; margin: var(--s4) 0 var(--s2); }
 
-#app { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100vh; }
-#top { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); background: var(--frame-1); border-bottom: 1px solid var(--line); min-height: 48px; }
-.brand { font-size: var(--fs-title); font-weight: 600; text-decoration: none; }
-.topnav { display: flex; gap: var(--s3); margin-left: auto; }
-.topnav a { color: var(--text-dim); text-decoration: none; padding: var(--s1) 0; }
-.topnav a:hover { color: var(--text); text-decoration: underline; }
-#top a[aria-disabled='true'] { color: var(--text-dim); text-decoration: none; cursor: not-allowed; }
-
-#main { overflow: auto; padding: var(--s4) var(--s5); min-height: 0; }
-#main:focus { outline: none; }
+/* The shell's main area: it scrolls; the pages sit in it with room around them. */
+#main { padding: var(--s4) var(--s5); }
 .page { max-width: 1100px; }
 .back { display: inline-block; margin-bottom: var(--s3); color: var(--text-dim); }
-/* Links and file-picker labels wear the button look too; the shared base CSS doesn't undo a link's underline. */
-.btn { text-decoration: none; }
-/* The shared .btn sets a display, which would otherwise beat the hidden attribute. */
-.btn[hidden] { display: none; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin: var(--s3) 0; }
 .row-actions { display: flex; gap: var(--s2); }
 input[type='text'] { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; width: 100%; }
 input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14px; margin: 0; }
 
 .midi-state { border: 1px dashed var(--line); padding: var(--s2) var(--s3); margin: var(--s3) 0; max-width: 720px; }
-.midi-state h2 { margin-top: 0; }
+.midi-state h2, .midi-state h3 { margin-top: 0; }
 .midi-state p { margin: 0 0 var(--s2); }
 
 table.grid { border-collapse: collapse; width: 100%; }
@@ -65,8 +54,5 @@ select { background: var(--frame-2); border: 1px solid var(--line); border-radiu
 .group { margin-bottom: var(--s5); }
 .counts { font-weight: 600; }
 
-#status { display: flex; gap: var(--s4); align-items: center; padding: var(--s1) var(--s3); background: var(--frame-1); border-top: 1px solid var(--line); font-size: var(--fs-label); color: var(--text-dim); min-height: 26px; }
-#status .msg { color: var(--text); }
-#status a { color: var(--text-dim); }
 .drop-zone { border: 1px dashed var(--line); border-radius: 4px; padding: var(--s3); text-align: center; }
 .drop-zone.over { border-color: var(--focus); color: var(--text); }

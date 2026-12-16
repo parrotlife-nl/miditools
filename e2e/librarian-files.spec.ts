@@ -56,7 +56,7 @@ function writeCard(root: string, files: Map<string, Buffer>): string {
 
 /** Opens a folder for the TR-8S through the webkitdirectory input (File System Access is taken away in this test). */
 async function openCard(page: Page, dir: string) {
-  await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Devices' }).click();
+  await page.getByRole('navigation', { name: 'Librarian pages' }).getByRole('link', { name: 'Devices' }).click();
   const pick = page.getByRole('combobox', { name: 'Which device is the folder from?' });
   await expect(pick.getByRole('option', { name: 'Roland TR-8S' })).toBeAttached();
   await pick.selectOption({ label: 'Roland TR-8S' });
@@ -77,7 +77,7 @@ test('user goal 2: back up a full TR-8S card folder, a month later back it up ag
   await page.goto('/librarian/');
 
   await openCard(page, before);
-  await expect(page.getByRole('heading', { level: 1, name: 'Roland TR-8S · SD 2026-11' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Roland TR-8S · SD 2026-11' })).toBeVisible();
   await expect(page.getByText('297 files, 3.8 MB in the folder you picked.')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Folder layout not known yet for this device' })).toBeVisible();
   await expect(page.getByText('The device writes a full backup to ROLAND/TR-8S/BACKUP on the SD card.')).toBeVisible();
@@ -86,11 +86,11 @@ test('user goal 2: back up a full TR-8S card folder, a month later back it up ag
   await expect(page.getByRole('heading', { name: '297 files, 3.8 MB backed up' })).toBeFocused();
 
   await openCard(page, after);
-  await expect(page.getByRole('heading', { level: 1, name: 'Roland TR-8S · SD 2026-12' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Roland TR-8S · SD 2026-12' })).toBeVisible();
   await page.getByRole('button', { name: 'Back up this folder' }).click();
   await expect(page.getByRole('heading', { name: '298 files, 3.9 MB backed up' })).toBeFocused();
 
-  await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Library' }).click();
+  await page.getByRole('navigation', { name: 'Librarian pages' }).getByRole('link', { name: 'Library' }).click();
   const backups = page.getByRole('table', { name: 'Backups of Roland TR-8S' });
   await expect(backups.getByRole('row')).toHaveCount(3);
   await expect(backups.getByRole('row').nth(1)).toContainText('Folder SD 2026-12: 298 files, 3.9 MB');
@@ -106,7 +106,7 @@ test('user goal 2: back up a full TR-8S card folder, a month later back it up ag
   await expect(page.getByRole('table', { name: /^Changed files in/ })).toHaveCount(3);
 
   // The newer backup as a ZIP of the card's files at their paths, to copy back by hand.
-  await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Library' }).click();
+  await page.getByRole('navigation', { name: 'Librarian pages' }).getByRole('link', { name: 'Library' }).click();
   await backups.getByRole('row').nth(1).getByRole('link', { name: 'Open' }).click();
   await expect(page.getByRole('table', { name: `Files in ${BASE}/SAMPLE` }).getByRole('row')).toHaveCount(43); // header + 42
   const [zipDl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download as ZIP' }).click()]);
@@ -121,7 +121,7 @@ test('user goal 2: back up a full TR-8S card folder, a month later back it up ag
 
   // Exported and imported again, the card backup compares the same as itself.
   const [mtlib] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export .mtlib' }).click()]);
-  await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Library' }).click();
+  await page.getByRole('navigation', { name: 'Librarian pages' }).getByRole('link', { name: 'Library' }).click();
   await page.locator('#import').setInputFiles((await mtlib.path())!);
   await expect(backups.getByRole('row')).toHaveCount(4);
   await backups.getByRole('row').nth(1).getByRole('checkbox').check();
@@ -138,12 +138,12 @@ test('a folder for Any device is kept whole, without a layout check', async ({ p
   await pick.selectOption({ label: 'Any device (whole folder)' });
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open an SD card or drive folder' }).click()]);
   await chooser.setFiles(dir);
-  await expect(page.getByRole('heading', { level: 1, name: 'Any device · USB' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Any device · USB' })).toBeVisible();
   await expect(page.getByText('1 file, 3 bytes in the folder you picked.')).toBeVisible();
   await page.getByRole('button', { name: 'Back up this folder' }).click();
   await expect(page.getByRole('heading', { name: '1 file, 3 bytes backed up' })).toBeFocused();
   await page.getByRole('link', { name: 'Open in the library' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: /^Any device \(whole folder\) · / })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: /^Any device \(whole folder\) · / })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Files in a' })).toContainText('b.txt');
 });
 
@@ -160,7 +160,7 @@ test('a card folder dragged onto the drop zone opens the card screen as the pick
   const cdp = await page.context().newCDPSession(page);
   const data = { items: [], files: [dir], dragOperationsMask: 1 };
   for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await cdp.send('Input.dispatchDragEvent', { type, ...at, data });
-  await expect(page.getByRole('heading', { level: 1, name: 'Roland TR-8S · DROPPED' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Roland TR-8S · DROPPED' })).toBeVisible();
   await expect(page.getByText('2 files, 4.9 KB in the folder you picked.')).toBeVisible();
   await page.getByRole('button', { name: 'Back up this folder' }).click();
   await expect(page.getByRole('heading', { name: '2 files, 4.9 KB backed up' })).toBeFocused();
@@ -177,7 +177,7 @@ test('an empty folder picked through the file input says there is nothing to bac
 
 test('a drop beside the drop zone stays in the page on every screen and says where to drop; the guard goes with the page', async ({ page }, info) => {
   await page.goto('/librarian/');
-  await expect(page.getByRole('heading', { level: 1, name: 'Devices' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Devices' })).toBeVisible();
   const taken = () =>
     page.evaluate(() => ['dragover', 'drop'].map((type) => {
       // A drag of files, as from the file manager.
@@ -188,15 +188,15 @@ test('a drop beside the drop zone stays in the page on every screen and says whe
     }));
   expect(await taken()).toEqual([true, true]);
   await expect(page.getByRole('status').filter({ hasText: 'To back up a folder, drop it on the drop zone of the Devices screen.' })).toBeAttached();
-  await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Library' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Librarian pages' }).getByRole('link', { name: 'Library' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Library' })).toBeVisible();
   expect(await taken()).toEqual([true, true]);
   // The card screen.
   const dir = writeCard(info.outputPath('USB'), new Map([['a/b.txt', Buffer.from('abc')]]));
-  await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Devices' }).click();
+  await page.getByRole('navigation', { name: 'Librarian pages' }).getByRole('link', { name: 'Devices' }).click();
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open an SD card or drive folder' }).click()]);
   await chooser.setFiles(dir);
-  await expect(page.getByRole('heading', { level: 1, name: /· USB$/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: /· USB$/ })).toBeVisible();
   expect(await taken()).toEqual([true, true]);
   // Gone with the page (App.dispose).
   await page.evaluate(() => (window as unknown as { miditools: { dispose(): void } }).miditools.dispose());
@@ -238,7 +238,7 @@ test('a card folder of 257 MiB backs up, exports, imports again and compares the
   const [mtlib] = await Promise.all([page.waitForEvent('download', STEP), page.getByRole('button', { name: 'Export .mtlib' }).click()]);
   const mtlibPath = (await mtlib.path())!;
   const exported = Date.now();
-  await page.getByRole('navigation', { name: 'Librarian' }).getByRole('link', { name: 'Library' }).click();
+  await page.getByRole('navigation', { name: 'Librarian pages' }).getByRole('link', { name: 'Library' }).click();
   await page.locator('#import').setInputFiles(mtlibPath);
   const backups = page.getByRole('table', { name: 'Backups of Any device (whole folder)' });
   await expect(backups.getByRole('row')).toHaveCount(3, STEP);
@@ -249,4 +249,49 @@ test('a card folder of 257 MiB backs up, exports, imports again and compares the
   const ms = (a: number, b: number) => `${((b - a) / 1000).toFixed(1)} s`;
   info.annotations.push({ type: 'timing', description: `back up ${ms(started, backedUp)}, export ${ms(backedUp, exported)}, import ${ms(exported, imported)}, all ${ms(started, Date.now())}` });
   console.log(`257 MiB card: back up ${ms(started, backedUp)}, export ${ms(backedUp, exported)}, import ${ms(exported, imported)}, all ${ms(started, Date.now())}`);
+});
+
+test('every main page has one h1, the app bar’s tool name; the page’s own heading is h2', async ({ page }, info) => {
+  const onlyH1 = async (heading: string | RegExp) => {
+    await expect(page.getByRole('heading', { level: 2, name: heading })).toBeVisible();
+    await expect(page.locator('h1')).toHaveCount(1);
+    // The caret is aria-hidden: the heading's name is the tool's.
+    await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName('Librarian');
+  };
+  const backUp = async () => {
+    await page.getByRole('button', { name: 'Back up everything' }).click();
+    await expect(page.getByRole('heading', { name: '64 programs backed up' })).toBeVisible();
+  };
+  await page.goto('/librarian/?simspeed=20');
+  await onlyH1('Devices');
+  await page.getByRole('link', { name: 'Open Demo synth (simulated)' }).click();
+  await onlyH1('Demo synth (simulated)');
+  await backUp();
+  await backUp();
+  await page.getByRole('button', { name: 'Restore…' }).click();
+  await page.getByRole('region', { name: 'Restore from a backup' }).getByRole('link').first().click();
+  await onlyH1('Restore · Demo synth (simulated)');
+  await page.getByRole('navigation', { name: 'Librarian pages' }).getByRole('link', { name: 'Library' }).click();
+  await onlyH1('Library');
+  const backups = page.getByRole('table', { name: 'Backups of Miditools Demo synth' });
+  await backups.getByRole('link', { name: 'Open' }).first().click();
+  await onlyH1(/^Miditools Demo synth · /);
+  await page.getByRole('navigation', { name: 'Librarian pages' }).getByRole('link', { name: 'Library' }).click();
+  // all() doesn't wait: the table is painted after the library is read, so both backup rows must be there first.
+  await expect(backups.getByRole('checkbox')).toHaveCount(2);
+  for (const box of await backups.getByRole('checkbox').all()) await box.check();
+  await page.getByRole('button', { name: 'Compare the two ticked backups' }).click();
+  await onlyH1(/^Compare · /);
+  await page.getByRole('navigation', { name: 'Librarian pages' }).getByRole('link', { name: 'Devices' }).click();
+  await page.getByRole('link', { name: 'Open Demo FM (simulated)' }).click();
+  await onlyH1('Demo FM (simulated)');
+  await page.getByRole('navigation', { name: 'Librarian pages' }).getByRole('link', { name: 'Devices' }).click();
+  await page.getByRole('combobox', { name: 'Which device is the folder from?' }).selectOption({ label: 'Any device (whole folder)' });
+  const dir = writeCard(info.outputPath('USB'), new Map([['a/b.txt', Buffer.from('abc')]]));
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open an SD card or drive folder' }).click()]);
+  await chooser.setFiles(dir);
+  await onlyH1('Any device · USB');
+  // A screen that is only a state box gives it the page heading's level.
+  await page.goto('/librarian/#/device/nobody');
+  await onlyH1('Device unplugged');
 });

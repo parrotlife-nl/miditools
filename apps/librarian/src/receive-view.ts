@@ -49,7 +49,7 @@ export class ReceiveView {
     this.file.addEventListener('change', () => void this.open());
     this.el.replaceChildren(
       h('a', { class: 'back', href: '#/' }, '← Devices'),
-      h('h1', {}, d.name),
+      h('h2', {}, d.name),
       h('p', { class: 'dim' }, `${p.manufacturer} ${p.model} · receives ${typeWord(this.t.type, 2)} only${d.simulated ? ' · simulated in this page' : ''}`),
       state('Nothing is read back from this device', [
         `The ${this.model} has no MIDI out: the Librarian can send to it, but nothing is read back, so it can’t check what the device stored and can’t back it up.`,
@@ -122,7 +122,7 @@ export class ReceiveView {
       send.disabled = !!this.stop || this.unplugged || !!(extra && !extra.querySelector('input')!.checked);
     };
     this.loaded.replaceChildren(
-      h('h2', {}, `${what}, checked`),
+      h('h3', {}, `${what}, checked`),
       h('p', { class: 'dim' }, `${from} · the format is right and its checksum adds up.`),
       ...(n > 1 ? [h('ol', { class: 'names', 'aria-label': `${typeWord(l.type, 2)} in the file` }, l.items.map((i) => h('li', {}, i.name ?? '—')))] : []),
       h('p', {}, overwrite),
@@ -139,7 +139,7 @@ export class ReceiveView {
 
   private focus(el: HTMLElement): void {
     if (this.disposed) return;
-    const heading = el.querySelector('h2');
+    const heading = el.querySelector('h3');
     heading?.setAttribute('tabindex', '-1');
     (heading ?? el).focus();
   }
@@ -224,7 +224,7 @@ export class ReceiveView {
     this.kept.replaceChildren(
       ...(mine.length
         ? [
-            h('h2', {}, 'Sent before, kept in the library'),
+            h('h3', {}, 'Sent before, kept in the library'),
             h(
               'ul',
               { class: 'plain' },

@@ -81,14 +81,14 @@ export class RestoreView {
     const fits = (d: Device) => d.state === 'found' && !!d.ports && d.profile?.id === m.device.profile;
     const d = this.ctx.devices().find((x) => x.key === this.deviceKey && fits(x)) ?? this.ctx.devices().find(fits) ?? null;
     if (!d) {
-      this.el.replaceChildren(back, h('h1', {}, `Restore · ${model}`), state(`Connect the ${model} to restore`, ['A restore writes into the device, so it must be connected both ways (MIDI in and out) and recognised on the Devices screen.'], h('a', { class: 'btn', href: '#/' }, 'Devices')));
+      this.el.replaceChildren(back, h('h2', {}, `Restore · ${model}`), state(`Connect the ${model} to restore`, ['A restore writes into the device, so it must be connected both ways (MIDI in and out) and recognised on the Devices screen.'], h('a', { class: 'btn', href: '#/' }, 'Devices')));
       return;
     }
     this.dev = d;
     this.profile = d.profile;
     this.types = restorableTypes(d.profile!);
     if (m.route !== 'sysex' || !this.types.length) {
-      this.el.replaceChildren(back, h('h1', {}, `Restore · ${d.name}`), state('This device can’t be restored from here', ['Its profile has no recipe to write sounds back over SysEx, so the Librarian can only back it up.']));
+      this.el.replaceChildren(back, h('h2', {}, `Restore · ${d.name}`), state('This device can’t be restored from here', ['Its profile has no recipe to write sounds back over SysEx, so the Librarian can only back it up.']));
       return;
     }
     const { sources, unusable } = await backupSources(b, this.types);
@@ -108,7 +108,7 @@ export class RestoreView {
     const all = (this.all = h('input', { type: 'checkbox', checked: true, 'aria-label': 'Restore all', onchange: () => (this.rows.forEach((r) => (r.box.checked = all.checked)), this.changed()) }));
     this.el.replaceChildren(
       back,
-      h('h1', {}, `Restore · ${d.name}`),
+      h('h2', {}, `Restore · ${d.name}`),
       h('p', { class: 'dim' }, `From the backup of ${when(m.created)}${m.note ? ` · ${m.note}` : ''}${m.tags.length ? ` · tags: ${m.tags.join(', ')}` : ''}`),
       ...(this.channel !== undefined ? [h('p', { class: 'channel-used' }, `Uses MIDI channel ${this.channel}, set on the device screen.`)] : []),
       h('p', {}, 'Tick what to restore. Each goes back to its own slot unless you pick another. Nothing is written until you have seen what will change and confirmed.'),
@@ -184,7 +184,7 @@ export class RestoreView {
 
   private focus(el: HTMLElement): void {
     if (this.disposed) return;
-    const heading = el.querySelector('h2');
+    const heading = el.querySelector('h3');
     heading?.setAttribute('tabindex', '-1');
     (heading ?? el).focus();
   }
@@ -262,7 +262,7 @@ export class RestoreView {
     const safetyLine = pr.untested
       ? `Before writing, every ${coverTypes.map((t) => typeWord(t)).join(' and every ')} on the device (${pr.cover.length} slots) is saved in the library, tagged “${SAFETY_TAG}”.`
       : `Before writing, the slots below are saved in the library as they are now, tagged “${SAFETY_TAG}”.`;
-    const parts: HTMLElement[] = [h('h2', {}, 'What will change')];
+    const parts: HTMLElement[] = [h('h3', {}, 'What will change')];
     if (changes.length) {
       parts.push(
         h(
