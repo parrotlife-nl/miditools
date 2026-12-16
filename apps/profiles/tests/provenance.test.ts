@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { EXTENSIONS_ATTRIBUTION } from '@miditools/core';
 import type { DeviceProfile } from '@miditools/core';
-import { profileSectionSources, sectionHasData, sectionProvenance, sourceAbout, sourceText } from '../src/provenance';
+import { profileSectionSources, repositoryFileUrl, sectionHasData, sectionProvenance, sourceAbout, sourceText } from '../src/provenance';
 
 const PIN = { repository: 'https://github.com/pencilresearch/midi', commit: 'abc1234def', path: 'Acme/Box' };
 
@@ -60,8 +60,8 @@ describe('sources per section', () => {
     expect(profileSectionSources(p, 'timing')).toEqual([]);
   });
 
-  test('shown as the page names its paths, then its detail', () => {
-    expect(sourceAbout({ about: ['engine.cc_types'], detail: 'VCO 1 wave positions', source: 'x', status: 'hardware' })).toBe('Engine: CC types — VCO 1 wave positions');
+  test('shown as the page names its paths, then its detail in brackets', () => {
+    expect(sourceAbout({ about: ['engine.cc_types'], detail: 'VCO 1 wave positions', source: 'x', status: 'hardware' })).toBe('Engine: CC types (VCO 1 wave positions)');
     expect(sourceAbout({ about: ['engine', 'timing'], source: 'x', status: 'hardware' })).toBe('Engine; Timing');
     expect(sourceAbout({ about: ['voices', 'engine.polyphony', 'engine.cc_types.VCO 1 wave'], source: 'x', status: 'hardware' })).toBe('Voices; Engine: polyphony; Engine: CC types, VCO 1 wave');
   });
@@ -74,6 +74,11 @@ describe('sources per section', () => {
     expect(sourceText('Firmware note (v1/v2.0)')).toEqual({ text: 'Firmware note (v1/v2.0)' });
     expect(sourceText('Access Virus TI manual (16-part multi mode)')).toEqual({ text: 'Access Virus TI manual (16-part multi mode)' });
     expect(sourceText('Guidebook, PDF p. 157 moving a song (SONG100.XML and folder SONG100)')).toEqual({ text: 'Guidebook, PDF p. 157 moving a song (SONG100.XML and folder SONG100)' });
+  });
+
+  test('a repository file links to the Miditools repository on its default branch', () => {
+    expect(repositoryFileUrl('profiles/midi-guide/source.json')).toBe('https://github.com/parrotlife-nl/miditools/blob/main/profiles/midi-guide/source.json');
+    expect(repositoryFileUrl('profiles/extensions/Acme Box.json')).toBe('https://github.com/parrotlife-nl/miditools/blob/main/profiles/extensions/Acme%20Box.json');
   });
 });
 

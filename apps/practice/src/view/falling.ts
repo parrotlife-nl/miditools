@@ -15,6 +15,9 @@ export interface Palette {
   textDim: string;
   data: string;
   accent: string;
+  /** Canvas text: the label size and UI font tokens, so no lane name is drawn under 12px. */
+  fsLabel: string;
+  fontUi: string;
 }
 
 const VARS: Record<keyof Palette, string> = {
@@ -26,6 +29,8 @@ const VARS: Record<keyof Palette, string> = {
   textDim: '--text-dim',
   data: '--data',
   accent: '--accent',
+  fsLabel: '--fs-label',
+  fontUi: '--font-ui',
 };
 
 /** The design tokens, read from CSS (DESIGN.md: nothing outside tokens.css defines colours). */
@@ -204,7 +209,7 @@ export function draw(ctx: CanvasRenderingContext2D, width: number, height: numbe
 
   const top = hitY + 2;
   if (o.drums) {
-    ctx.font = '12px system-ui, sans-serif';
+    ctx.font = `${p.fsLabel} ${p.fontUi}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (const c of o.columns) {
