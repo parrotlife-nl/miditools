@@ -453,6 +453,9 @@ test('the shell keys leave the score alone: arrows in the tool menu do not trans
 test('Score sits in the shared shell: tool switcher, [ and ] panels, status message, About & licences', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/score/');
+  // The tool name in the app bar is the page's only h1 (ui-conventions §2.2).
+  await expect(page.locator('h1')).toHaveCount(1);
+  await expect(page.locator('h1').getByRole('button', { name: 'Score', exact: true })).toBeVisible();
   // App bar: Miditools / Score, the switcher a menu button that lists Score as the current tool.
   await expect(page.getByRole('link', { name: 'Miditools', exact: true })).toHaveAttribute('href', '/');
   const switcher = page.getByRole('button', { name: 'Score', exact: true });
