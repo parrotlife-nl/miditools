@@ -942,3 +942,8 @@ test('a drop anywhere opens every .mid in it, and a file of another type is refu
   await expect(opened).toHaveCount(4);
   await expect(page.locator('#status')).toContainText('four.mid · ');
 });
+
+// Known gap: a file from a device (with its device and slot) opened through Open… → From the shelf keeps them, so
+// it can go back. Seeding such a shelf entry needs a supported packages/ui hook (asked in #7); the test must not
+// write the shelf's storage itself.
+test.fixme('a device file opened through Open… → From the shelf keeps its device and slot', () => {});
