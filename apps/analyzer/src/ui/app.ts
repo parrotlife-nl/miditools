@@ -344,7 +344,11 @@ export class App {
     this.keys.link('open', this.openMenu.button);
     // A click opens it too: after its own handler, learn whether a take is kept and offer it.
     this.openMenu.button.addEventListener('click', () => this.probeReopen());
-    this.exportMenu = exportMenu(this.group7, { say, items: () => this.exports.items() });
+    this.exportMenu = exportMenu(this.group7, {
+      say,
+      items: () => this.exports.items(),
+      title: 'Save the take, its event log, the analysis bar by bar, the markers or a picture of the dashboard; or put the take on the shelf',
+    });
     this.gear = settingsPopover(this.group7, { tool: 'analyzer', say, items: () => [{ kind: 'block', el: this.stored }] });
     // After the popover's own click handler has opened it. Mounted on first opening, so a page that never opens ⚙
     // never reads storage usage.
