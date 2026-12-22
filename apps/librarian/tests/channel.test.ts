@@ -76,7 +76,7 @@ async function backUpEverything(h: ReturnType<typeof harness>, pick?: number): P
     select!.value = String(pick);
     select!.dispatchEvent(new Event('change'));
   }
-  button(view.el, 'Back up everything').click();
+  button(view.tools, 'Back up everything').click();
   await until(h.clock, () => !!title(view.el));
   return view;
 }

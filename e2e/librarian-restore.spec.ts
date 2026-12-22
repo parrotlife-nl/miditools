@@ -296,6 +296,37 @@ test('Esc stops a running restore, as Stop does', async ({ page }) => {
   await expect(page.locator('.result')).toContainText('Written and verified: program A03.');
 });
 
+test('Ctrl+O during a running restore is taken on every page: no browser dialog, the page says to stop first', async ({ page }) => {
+  await openDemo(page);
+  await backUpEverything(page);
+  await page.evaluate(() => {
+    const m = (window as unknown as Hooks).miditools;
+    m.demoEdit(0, 2, 'Night Pad');
+    m.demoEdit(0, 3, 'Night Keys');
+  });
+  await page.getByRole('button', { name: 'Restore…' }).click();
+  await page.getByRole('region', { name: 'Restore from a backup' }).getByRole('link').first().click();
+  await page.getByRole('button', { name: 'Check what will change' }).click();
+  await expect(page.getByRole('table', { name: 'Slots that will change' }).getByRole('row')).toHaveCount(3);
+  for (const box of await page.locator('.confirm-extra input').all()) await box.check();
+  await page.evaluate(() => (window as unknown as Hooks).miditools.demoHoldAfter(1));
+  await page.getByRole('button', { name: 'Restore 2 programs' }).click();
+  await expect(page.locator('.progress')).toContainText('Reading back program A04 · 2 of 2');
+  const hash = await page.evaluate(() => location.hash);
+  // Dispatched, so the browser's own Open can't run in the test either way: what counts is whether the page took it.
+  const taken = await page.evaluate(() => {
+    const e = new KeyboardEvent('keydown', { key: 'o', code: 'KeyO', ctrlKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+  expect(taken).toBe(true);
+  await expect(page.locator('#status-message')).toHaveText('A restore is running: stop it first.');
+  expect(await page.evaluate(() => location.hash)).toBe(hash);
+  await expect(page.getByRole('dialog', { name: 'Open' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Restore stopped' })).toBeFocused();
+});
+
 test('Esc stops a running send, as Stop does', async ({ page }) => {
   await page.goto(URL);
   await page.getByRole('link', { name: 'Open Demo FM (simulated)' }).click();

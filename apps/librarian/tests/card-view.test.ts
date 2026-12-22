@@ -232,7 +232,13 @@ describe('a card backup in the library: files left out and folders not listed', 
         result: { files: [fileOf('KITS/kit1.xml')], failed: [locked], skipped: [{ path: 'KITS/KIT1.XML', reason: 'case-clash', detail: CASE_CLASH_REASON }] },
       }),
     );
-    const view = await backupView(ctx, newer);
+    const { el: view, exports } = await backupView(ctx, newer);
+    // A card backup's Export menu (ui-conventions §8.5 #8): both items work; the page has no export buttons of its own.
+    expect(exports!.map((i) => [i.label, i.why ?? null])).toEqual([
+      ['Backup (.mtlib)', null],
+      ['Backup as ZIP', null],
+    ]);
+    expect(view.querySelectorAll('button')).toHaveLength(0);
     expect(view.textContent).toContain('Folder CARD: 1 file, 3 bytes, 1 not read, 1 left out');
     expect(view.textContent).toContain(`Left out of this backupThese files were left out and are not in it: KITS/KIT1.XML (${CASE_CLASH_REASON}).`);
     // Display only: not a file row.
@@ -293,8 +299,10 @@ describe('a card backup made by #275 with a case clash among the files not read'
     expect([list.entries.length, list.oldCards, list.damaged]).toEqual([0, ['old275', 'oldfine'], 1]);
     expect(await loadBackup('old275')).toEqual({ problem: 'old-card' });
     expect(await loadBackup('oldfine')).toEqual({ problem: 'old-card' });
-    const view = await backupView(ctx, 'oldfine');
+    const { el: view, exports } = await backupView(ctx, 'oldfine');
     expect(view.querySelector('h2')!.textContent).toBe('This backup can’t be opened');
+    // Nothing to export: no Export menu.
+    expect(exports).toBeNull();
     expect(view.textContent).toContain(OLD_CARD);
     const lib = await libraryView({ ...ctx, exportReminder: () => document.createElement('div') } as Ctx, () => {});
     expect(lib.textContent).toContain(
