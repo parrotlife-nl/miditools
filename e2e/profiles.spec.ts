@@ -510,7 +510,7 @@ test('My devices: import a CSV, edit a CC name, open its page, export CSV and .m
   await expect(contribute.getByRole('list', { name: 'What’s missing' })).toContainText('Identity: SysEx manufacturer id');
 
   await page.getByRole('link', { name: '← My devices' }).click();
-  const [all] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export all (.zip)' }).click()]);
+  const [all] = await Promise.all([page.waitForEvent('download'), exportAllMyDevices(page)]);
   expect(all.suggestedFilename()).toBe('My devices.zip');
   await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('Saved My devices.zip.');
   await expect(page.getByRole('main').getByText('Saved My devices.zip.', { exact: true })).toHaveCount(0);
@@ -548,6 +548,66 @@ test('My devices: a file that is not MIDI Guide CSV shows what is wrong and save
   const alert = page.getByRole('alert').filter({ hasText: 'These files can’t be imported' });
   await expect(alert).toContainText('notes.csv: Not a MIDI Guide CC CSV');
   await expect(page.getByRole('heading', { name: 'No devices of your own yet' })).toBeVisible();
+});
+
+/** Export, then All my devices (.zip), in the My devices tool bar (ui-conventions §8.7 #8). */
+async function exportAllMyDevices(page: Page): Promise<void> {
+  await page.locator('.mt-shell-toolbar').getByRole('button', { name: 'Export' }).click();
+  await page.getByRole('menu', { name: 'Export' }).getByRole('menuitem', { name: 'All my devices (.zip)' }).click();
+}
+
+type ExportItems = { miditools: { exportMenu: { test: { items(): { label: string; disabled: boolean; why: string | null; note: string | null }[] } } } };
+
+test('My devices tool bar: Export alone; All my devices says why it is disabled, then saves My devices.zip', async ({ page }) => {
+  const toolbar = page.locator('.mt-shell-toolbar');
+  // All devices and device pages have no tool bar (ui-conventions §2.3, §8.7 #8).
+  await page.goto('/profiles/');
+  await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
+  await expect(toolbar).toBeHidden();
+  await page.getByRole('link', { name: 'Roland TB-3', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: 'Sections' })).toBeVisible();
+  await expect(toolbar).toBeHidden();
+
+  await page.getByRole('navigation', { name: 'Profiles pages' }).getByRole('link', { name: 'My devices' }).click();
+  await expect(page.getByRole('heading', { name: 'No devices of your own yet' })).toBeVisible();
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar.getByRole('button')).toHaveText(['Export']);
+  await expect(page.getByRole('button', { name: 'Export all (.zip)' })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as ExportItems).miditools.exportMenu.test.items())).toEqual([
+    { label: 'All my devices (.zip)', disabled: true, why: 'No devices of your own yet: start one below.', note: null },
+  ]);
+  await toolbar.getByRole('button', { name: 'Export' }).click();
+  const item = page.getByRole('menu', { name: 'Export' }).getByRole('menuitem', { name: 'All my devices (.zip)' });
+  await expect(item).toHaveAttribute('aria-disabled', 'true');
+  await expect(item).toHaveAttribute('title', 'No devices of your own yet: start one below.');
+  await page.keyboard.press('Escape');
+
+  await page.getByLabel('Start from').selectOption({ label: 'A MIDI Guide CSV file' });
+  await page.getByLabel('MIDI Guide CSV files').setInputFiles({ name: 'Box Two.csv', mimeType: 'text/csv', buffer: Buffer.from(BOX_CSV) });
+  await page.getByRole('group', { name: 'Where do the CC and note rows come from?' }).getByLabel('My own data').check();
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(page).toHaveURL(/#\/mine\/.+\/edit$/);
+  // The editor is not the My devices page: no tool bar.
+  await expect(toolbar).toBeHidden();
+  await page.goto('/profiles/#/mine');
+  await expect(page.getByRole('table', { name: 'My devices' }).locator('tbody tr')).toHaveCount(1);
+  const [all] = await Promise.all([page.waitForEvent('download'), exportAllMyDevices(page)]);
+  expect(all.suggestedFilename()).toBe('My devices.zip');
+  await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('Saved My devices.zip.');
+  await expect(toolbar.getByRole('button', { name: 'Export' })).toBeFocused();
+});
+
+test('My devices with browser storage refused: the designed state, and no tool bar', async ({ page }) => {
+  // A private window or blocked site data: opening the browser's database fails.
+  await page.addInitScript(() => {
+    IDBFactory.prototype.open = () => {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    };
+  });
+  await page.goto('/profiles/#/mine');
+  await expect(page.getByRole('heading', { name: 'Browser storage is not available' })).toBeVisible();
+  await expect(page.locator('.mt-shell-toolbar')).toBeHidden();
+  expect(await page.evaluate(() => (window as unknown as ExportItems).miditools.exportMenu.test.items())).toEqual([]);
 });
 
 test('keys: / focuses Search, Esc clears it, a second Esc leaves it; / types normally inside a field', async ({ page }) => {
