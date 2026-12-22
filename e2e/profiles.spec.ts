@@ -282,19 +282,10 @@ test('test on the device: play a note, move a CC, send an Identity Request to th
   expect(errors).toEqual([]);
 });
 
-// Headless Chromium answers the MIDI permission prompt with a refusal, so any ask shows as refused; the wrapper counts
-// the asks, which says whether Ask again really asked.
-test('the MIDI chip: browsing never asks; refused shows in the chip and a notice, and Ask again asks again', async ({ page }) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as { asks: number };
-    w.asks = 0;
-    const ask = navigator.requestMIDIAccess.bind(navigator);
-    navigator.requestMIDIAccess = (o) => {
-      w.asks++;
-      return ask(o);
-    };
-  });
-  const asks = () => page.evaluate(() => (window as unknown as { asks: number }).asks);
+// Headless Chromium answers the MIDI permission prompt with a refusal, so any ask shows as refused: a chip that never
+// reads refused never asked. Once the test grants the permission, Ask again leaves the refused state only if it really
+// asks (only Core may name the Web MIDI API, so the test can't count the calls).
+test('the MIDI chip: browsing never asks; refused shows in the chip and a notice, and Ask again asks again', async ({ page, context }) => {
   const chip = page.getByRole('button', { name: /^MIDI: / });
   const pop = page.getByRole('dialog', { name: 'MIDI devices' });
   const notice = page.locator('#notice .mt-notice');
@@ -312,34 +303,34 @@ test('the MIDI chip: browsing never asks; refused shows in the chip and a notice
   // The simulated device needs no permission.
   await pop.getByLabel('Output', { exact: true }).selectOption({ label: 'TB-3, silent (simulated)' });
   await expect(chip).toHaveAccessibleName('MIDI: TB-3, silent');
-  expect(await asks()).toBe(0);
   await expect(notice).toHaveCount(0);
 
   // Only Use MIDI devices asks. Refused: the chip, the popover and the notice say so, each with Ask again.
   await pop.getByRole('button', { name: 'Use MIDI devices' }).click();
   await expect(chip).toHaveAccessibleName('MIDI: MIDI refused');
   expect(await chipHook(page)).toEqual({ state: 'refused', panel: 'refused', heading: 'MIDI access was refused', button: 'Ask again', replies: ['TB-3, silent (simulated)'] });
-  expect(await asks()).toBe(1);
   await expect(notice).toHaveAttribute('data-notice-id', 'midi-refused');
   await expect(notice).toContainText('MIDI access was refused.');
   await expect(notice).toContainText('Allow MIDI devices for this site with the icon left of the address bar, then press Ask again.');
   await expect(page.locator('#sec-test [role="status"] h4')).toHaveCount(0);
 
-  // Ask again asks again, from the notice and from the popover.
-  await page.keyboard.press('Escape');
-  await expect(pop).toBeHidden();
-  await notice.getByRole('button', { name: 'Ask again' }).click();
-  await expect.poll(asks).toBe(2);
-  await expect(chip).toHaveAccessibleName('MIDI: MIDI refused');
-  await chip.click();
-  await pop.getByRole('button', { name: 'Ask again' }).click();
-  await expect.poll(asks).toBe(3);
-  await expect(chip).toHaveAccessibleName('MIDI: MIDI refused');
   // The simulated device still plays while MIDI is refused.
   await page.keyboard.press('Escape');
   await expect(pop).toBeHidden();
   await page.getByRole('button', { name: 'Play Bass (C4)' }).click();
   await expect.poll(async () => (await received(page)).some((m) => /^9[0-9A-F] 3C 64$/.test(m))).toBe(true);
+
+  // Still refused, Ask again from the popover asks and is refused again; once allowed, the notice's Ask again asks
+  // and the refusal is gone from the chip and the notice bar.
+  await chip.click();
+  await pop.getByRole('button', { name: 'Ask again' }).click();
+  await expect(chip).toHaveAccessibleName('MIDI: MIDI refused');
+  await page.keyboard.press('Escape');
+  await expect(pop).toBeHidden();
+  await context.grantPermissions(['midi', 'midi-sysex']);
+  await notice.getByRole('button', { name: 'Ask again' }).click();
+  await expect(chip).not.toHaveAccessibleName('MIDI: MIDI refused');
+  await expect(notice).toHaveCount(0);
 
   // Back to the list: no chip, no notice.
   await page.getByRole('navigation', { name: 'Profiles pages' }).getByRole('link', { name: 'All devices' }).click();
