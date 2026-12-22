@@ -39,7 +39,7 @@ describe('raw SysEx input', () => {
   test('200 input events in a row are parsed once, when they settle', () => {
     const clock = new VirtualClock();
     const queued: (() => void)[] = [];
-    const panel = new SandboxPanel(PROFILE, { scheduler: new Scheduler({ clock, ticks: clock.ticks() }), ports: () => null, channel: () => 1, defer: (fn) => queued.push(fn) });
+    const panel = new SandboxPanel(PROFILE, { scheduler: new Scheduler({ clock, ticks: clock.ticks() }), ports: () => null, openMidi: () => {}, channel: () => 1, defer: (fn) => queued.push(fn) });
     document.body.replaceChildren(panel.section);
     const raw = panel.section.querySelector<HTMLTextAreaElement>('#sbx-raw')!;
     const parse = panel.section.querySelector('#sbx-raw-parse')!;
