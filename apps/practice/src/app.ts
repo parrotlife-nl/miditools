@@ -34,7 +34,7 @@ import {
   type Tapper,
   type TimerClock,
 } from '@miditools/core';
-import { GrooveStrip, type GrooveStripOptions, ICON, exportReminderBanner, formatBytes, h, acceptDrop, mountAppShell, mountStorageView, openMenu, settingsPopover, type OpenMenu, type SettingsItem, type SettingsPopover, noteName, midiChip, putOnShelfButton, registerKeys, type MidiChip, type MidiChipSelection, select, stateCard, type KeyDef, type Keys, type AppShell, type StateCard, type StateCardContent, type StateCardReading, type ShellTestHook } from '@miditools/ui';
+import { GrooveStrip, type GrooveStripOptions, ICON, exportReminderBanner, formatBytes, h, acceptDrop, exportMenu, type ExportItem, type ExportMenu, mountAppShell, mountStorageView, openMenu, settingsPopover, type OpenMenu, type SettingsItem, type SettingsPopover, noteName, midiChip, registerKeys, type MidiChip, type MidiChipSelection, select, stateCard, type KeyDef, type Keys, type AppShell, type StateCard, type StateCardContent, type StateCardReading, type ShellTestHook } from '@miditools/ui';
 import { TAP_CLICKS, TapTest, type TapResult } from './calibration/taptest';
 import { takeEvents } from './files';
 import { TEMPO_MAX_PCT, TEMPO_MIN_PCT, clampTempoPct, grooveSteps, nextTempoPct, type Key, type Subdivision, type TakeResult, type WaitResult } from './judge';
@@ -218,6 +218,7 @@ export class App {
   private tapTest: TapTest | null = null;
   private tapState: TapState = { kind: 'idle' };
   private openCtl!: OpenMenu;
+  private exportCtl!: ExportMenu;
   private settings!: SettingsPopover;
   /** The tool bar's left part, rebuilt on each render; Open… and ⚙ stay put after the spacer, so an open popover stays. */
   private readonly toolLeft = h('span', { class: 'toolbar-left' });
@@ -400,6 +401,8 @@ export class App {
       extras: () => [{ label: 'Exercise packs…', run: () => this.openPacks(), why: this.transport.running ? NOT_DURING_TAKE : null }],
     });
     this.openCtl.button.id = 'open-menu';
+    this.exportCtl = exportMenu(menus, { say, items: () => this.exportItems() });
+    this.exportCtl.button.id = 'export-menu';
     this.keys.link('open', this.openCtl.button);
     this.settings = settingsPopover(menus, { tool: 'practice', items: () => this.settingsItems(), say });
     this.chip = midiChip(this.shell.midi!, this.hub, {
@@ -1309,7 +1312,7 @@ export class App {
     const body: HTMLElement[] =
       this.historyKey() === null
         ? [h('p', { class: 'dim', id: 'progress-line' }, this.song ? 'Reading this piece’s history…' : 'Open a piece, or choose the Groove mode, to see its progress.')]
-        : progressSection(this.history, this.fullTakes, { replay: (t) => this.showReplay(t), exports: (t, name, cell) => this.takeExports(t, name, cell) });
+        : progressSection(this.history, this.fullTakes, { replay: (t) => this.showReplay(t) });
     el.replaceChildren(
       ...nodes(
         h('h2', {}, piece ? `Progress: ${piece}` : 'Progress'),
@@ -1454,25 +1457,30 @@ export class App {
     return safeName(this.pieceName().replace(/\.midi?$/i, ''));
   }
 
-  private takeExports(t: FullTake, name: string, cell: HTMLElement) {
-    const base = `${this.stem()} ${name.replace(/ · /g, ' ')}`;
-    const r = () => judgeData(t.data, t.strictness, t.drums);
-    const btn = (label: string, aria: string, run: () => void) => h('button', { class: 'btn small', type: 'button', 'aria-label': `${aria} of ${name}`, onclick: run }, label);
-    cell.append(
-      btn('MIDI', 'MIDI file', () => void this.save(`${base}.mid`, takeMidi(t, this.pieceName()), 'audio/midi')),
-      btn('CSV', 'Results as CSV', () => void this.save(`${base}.csv`, takeCsv(r(), t), 'text/csv')),
-      btn('JSON', 'Results as JSON', () => void this.save(`${base}.json`, takeJson(r(), t, this.pieceName()), 'application/json')),
-    );
-    putOnShelfButton(cell, () => ({ name: `${base}.mid`, source: 'practice', data: takeMidi(t, this.pieceName()) }), {
-      say: (text, error) => {
-        this.say = { text, error };
-        const m = document.getElementById('progress-message');
-        if (m) {
-          m.textContent = text;
-          m.className = error ? 'note warn' : 'small';
-        }
-      },
-    });
+  /**
+   * The take Export saves: the one replayed in Progress, else the latest kept take of this piece (the one the take
+   * panel shows after playing). Its name is the one Progress lists it under.
+   */
+  private exportTake(): { take: FullTake; name: string } | null {
+    const take = this.replay ?? this.fullTakes[this.fullTakes.length - 1] ?? null;
+    if (!take) return null;
+    const n = (this.history?.takes.findIndex((x) => x.id === take.id) ?? -1) + 1;
+    return { take, name: takeName(n, take) };
+  }
+
+  /** Export's items (ui-conventions §8.3 #6), asked on every opening. */
+  private exportItems(): ExportItem[] {
+    const target = this.exportTake();
+    const why = this.transport.running ? NOT_DURING_TAKE : target ? null : 'No take yet: play one first.';
+    const t = target?.take;
+    const base = target ? `${this.stem()} ${target.name.replace(/ · /g, ' ')}` : '';
+    const r = () => judgeData(t!.data, t!.strictness, t!.drums);
+    return [
+      { id: 'export-midi', label: 'Take as MIDI file', why, run: () => this.save(`${base}.mid`, takeMidi(t!, this.pieceName()), 'audio/midi') },
+      { id: 'export-csv', label: 'Take as CSV', why, run: () => this.save(`${base}.csv`, takeCsv(r(), t!), 'text/csv') },
+      { id: 'export-json', label: 'Take as JSON', why, run: () => this.save(`${base}.json`, takeJson(r(), t!, this.pieceName()), 'application/json') },
+      { id: 'export-shelf', label: 'Put take on shelf', why, put: () => ({ name: `${base}.mid`, source: 'practice', data: takeMidi(t!, this.pieceName()) }) },
+    ];
   }
 
   /** A download, or the same file inside a ZIP when "Download as .zip" is ticked (Core spec §9). */
@@ -1663,6 +1671,7 @@ export class App {
     this.renderCalibration();
     this.openCtl.button.disabled = running;
     this.settings.refresh();
+    this.exportCtl.refresh();
     // ui-conventions §2.3's group order: transport · speed · practice aids · Practice's own; Open… and ⚙ stay after
     // the spacer.
     this.toolLeft.replaceChildren(...nodes(

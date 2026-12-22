@@ -1033,13 +1033,13 @@ test('Practice sits in the shared shell: tool switcher, ] for the Take panel, st
     'metronome', 'count-in', 'sep',
     'Mode', 'wait', 'View',
   ]);
-  // After the spacer: Open… and ⚙ (Settings), nothing else; Shelf, Open pack…, Calibrate, Clock, Strictness and the
+  // After the spacer: Open…, Export and ⚙ (Settings), nothing else; Shelf, Open pack…, Calibrate, Clock, Strictness and the
   // trainer moved into those popovers and the MIDI popover.
   const rest = await page.evaluate(() => {
     const bar = document.getElementById('play')!.closest('.transport')!.parentElement!.parentElement!;
     return [...bar.children].map((el) => (el.classList.contains('toolbar-menus') ? [...el.querySelectorAll('button[aria-controls]')].map((b) => b.id || b.getAttribute('aria-label') || b.getAttribute('title')) : el.className));
   });
-  expect(rest).toEqual(['toolbar-left', 'spacer', ['open-menu', 'Settings']]);
+  expect(rest).toEqual(['toolbar-left', 'spacer', ['open-menu', 'export-menu', 'Settings']]);
   await expect(page.locator('#play')).toHaveAttribute('aria-label', 'Play');
   await expect(page.locator('#stop')).toHaveAttribute('aria-label', 'Stop');
   await expect(page.locator('#loop')).toHaveAttribute('aria-label', 'Loop');
@@ -1247,4 +1247,45 @@ test('during a take Ctrl/Cmd+O is the page’s (not the browser’s Open dialog)
   await page.locator('#main').click();
   await page.keyboard.press('Space');
   await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('Export: the take as MIDI, CSV and JSON and on the shelf; disabled with a why before a take and during one', async ({ page }) => {
+  await page.goto(URL);
+  const exportBtn = page.locator('#export-menu');
+  const menu = page.getByRole('menu', { name: 'Export' });
+  const items = ['Take as MIDI file', 'Take as CSV', 'Take as JSON', 'Put take on shelf'];
+  // No take yet: every item is there, disabled, saying why.
+  await exportBtn.click();
+  await expect(menu.getByRole('menuitem')).toHaveText(items);
+  for (const label of items) {
+    const item = menu.getByRole('menuitem', { name: label });
+    await expect(item).toHaveAttribute('aria-disabled', 'true');
+    await expect(item).toHaveAttribute('title', 'No take yet: play one first.');
+  }
+  await page.keyboard.press('Escape');
+  await pickFile(page, `${FIX}/scale-late.mid`);
+  await useTake(page, 'scale-late.take.mid');
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('complementary', { name: 'Take' }).locator('#take-score')).toBeVisible();
+  // After the take: each file is named after the piece and the take, as Progress lists it.
+  for (const [label, name] of [['Take as MIDI file', 'scale-late Take 1.mid'], ['Take as CSV', 'scale-late Take 1.csv'], ['Take as JSON', 'scale-late Take 1.json']]) {
+    await exportBtn.click();
+    const download = page.waitForEvent('download');
+    await menu.getByRole('menuitem', { name: label }).click();
+    expect((await download).suggestedFilename()).toBe(name);
+  }
+  await exportBtn.click();
+  await menu.getByRole('menuitem', { name: 'Put take on shelf' }).click();
+  await expect(page.locator('#status-message')).toHaveText('“scale-late Take 1.mid” is on the shelf.');
+  // During a take (Loop keeps it running on the fast clock) the items wait.
+  await page.locator('#main').click();
+  await page.keyboard.press('l');
+  await page.keyboard.press('Space');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'true');
+  await exportBtn.click();
+  await expect(menu.getByRole('menuitem', { name: 'Take as MIDI file' })).toHaveAttribute('title', 'Not during a take.');
+  await page.keyboard.press('Escape');
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
 });

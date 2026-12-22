@@ -110,8 +110,6 @@ function bestTable(takes: readonly TakeSummary[]): HTMLElement {
 
 export interface TakeActions {
   replay(t: FullTake): void;
-  /** Adds the export and shelf buttons of a kept take to `cell`. */
-  exports(t: FullTake, name: string, cell: HTMLElement): void;
 }
 
 /** The summary section: line, chart with legend and table, best per tempo, and the kept takes with their actions. */
@@ -134,7 +132,6 @@ export function progressSection(history: PieceHistory | null, full: readonly Ful
         const n = number.get(t.id) ?? 0;
         const sum = takes.find((x) => x.id === t.id);
         const cell = h('span', { class: 'kept-actions' }, h('button', { class: 'btn small', type: 'button', onclick: () => act.replay(t) }, 'Replay'));
-        act.exports(t, takeName(n, t), cell);
         return h('li', { 'data-take': t.id }, h('span', { class: 'kept-name' }, takeName(n, t)), h('span', { class: 'dim small num' }, `${t.tempoPct}% · ${score(sum?.score ?? null)} · ${when(t.date)}`), cell);
       }),
     ),
