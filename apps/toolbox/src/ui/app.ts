@@ -2,10 +2,11 @@
  * The Toolbox page: Files (left), Inspector and piano roll (centre), Operations and History (right).
  * The centre area shows the current file, a recipe being edited, or the Batch view (see recipes.ts).
  */
-import { download, readMidiFile, Scheduler, writeMidiFile, type ShelfDevice, type ShelfPut } from '@miditools/core';
-import { EditableRoll, ICON, barRange, bbt, h, midiChip, registerKeys, type MidiChip, type KeyDef, type Keys, mountAppShell, mountShelf, mountStorageView, noticeBar, putOnShelfButton, rollBars, showNotice, stateCard, type AppShell, type Notice, type RollBar, type RollEdit, type RollMerge, type RollNote, type StateCard } from '@miditools/ui';
+import { download, readMidiFile, Scheduler, writeMidiFile, zipFiles, type ShelfDevice, type ShelfPut } from '@miditools/core';
+import { EditableRoll, ICON, barRange, bbt, exportMenu, h, midiChip, type ExportItem, registerKeys, type MidiChip, type KeyDef, type Keys, mountAppShell, mountShelf, mountStorageView, noticeBar, rollBars, showNotice, stateCard, type AppShell, type Notice, type RollBar, type RollEdit, type RollMerge, type RollNote, type StateCard } from '@miditools/ui';
 import { isEditStep, type Edit, type EditStep } from '../edit';
 import { History } from '../history';
+import { recipeFromHistory, serializeRecipe, slug } from '../recipes/recipe';
 import { findProblems } from '../inspect/problems';
 import { deviceFindings } from '../ops/device';
 import { fileLength, isDrumTrack, meterMap, pairNotes, trackName, type Note } from '../notes';
@@ -124,10 +125,9 @@ export class App {
     shelf: h('div', { 'aria-label': 'Shared shelf' }),
     storage: h('div'),
     storageBox: h('details', { class: 'storage' }) as HTMLDetailsElement,
-    shelfSlot: h('span', { class: 'shelf-put' }),
+    // Tool bar group 7 (ui-conventions §3.5): the Export menu, made once in init.
+    exportSlot: h('span', { class: 'export' }),
   };
-  /** Core's shelf button, made once; it reports in the status bar, so the tool bar never changes width. */
-  private shelfButton = putOnShelfButton(this.el.shelfSlot, () => this.shelfInput(), { say: (text, err) => this.flash(text, err) });
   /** The main area's state cards: made once each, their text never changes. */
   private cards: { start?: StateCard; empty?: StateCard; noNotes?: StateCard } = {};
   /** The notice this page showed last, so it can be cleared when its state ends. */
@@ -161,6 +161,7 @@ export class App {
         this.renderTransport();
       },
     });
+    exportMenu(this.el.exportSlot, { say: (text, err) => this.flash(text, err), items: () => this.exportItems() });
     this.keys = registerKeys({ tool: 'toolbox', shell: this.shell, transport: this.tb.group, start: () => this.showStart(), keys: this.keyDefs() });
     // Outside the regions, which are re-rendered with replaceChildren.
     root.append(input);
@@ -433,14 +434,51 @@ export class App {
     this.changed();
   }
 
-  exportShown(all = false) {
+  /** The Export menu's items (ui-conventions §3.5, §8.6 #3), asked on each opening so reasons follow the state. */
+  private exportItems(): ExportItem[] {
+    const c = this.cur;
+    const v = this.view;
+    const shown = this.centre === 'file' && !this.startShown ? v?.shown : null;
+    const none = this.centre === 'file' ? 'Nothing to export yet: open a file.' : 'Pick a file under Files to export it.';
+    const active = c?.history.steps.filter((x) => !x.off) ?? [];
+    const recipeWhy = this.centre === 'recipe' ? null : !c || this.centre !== 'file' ? none : active.length ? null : 'No steps yet: apply an operation first.';
+    return [
+      { label: 'File as MIDI (.mid)', run: () => this.exportShown(), why: shown ? null : none },
+      { label: 'All results as ZIP', run: () => this.exportZip(), why: !shown ? none : (v?.outputs.length ?? 0) > 1 ? null : 'One result only: export it as a MIDI file.' },
+      { label: 'Recipe (.mtrecipe)', run: () => this.exportRecipe(), why: recipeWhy },
+      { label: 'Put on shelf', put: () => this.shelfInput(), why: shown ? null : 'Nothing to put on the shelf yet: open a file.' },
+    ];
+  }
+
+  /** Never the opened file's own name once edited, so a download can't replace the original next to it. */
+  private outName(name: string): string {
+    return `${name}${this.cur?.history.steps.some((s) => !s.off) ? '-edited' : ''}`;
+  }
+
+  exportShown() {
+    const shown = this.view?.shown;
+    if (!this.cur || !shown) return;
+    const name = `${this.outName(shown.name)}.mid`;
+    download(writeMidiFile(shown.file), name, 'audio/midi');
+    this.flash(`Exported ${name}`);
+  }
+
+  private async exportZip() {
     const v = this.view;
     if (!this.cur || !v?.outputs.length) return;
-    const edited = this.cur.history.steps.some((s) => !s.off);
-    const list = all ? v.outputs : v.shown ? [v.shown] : [];
-    // Never the opened file's own name once edited, so a download can't replace the original next to it.
-    for (const out of list) download(writeMidiFile(out.file), `${out.name}${edited ? '-edited' : ''}.mid`, 'audio/midi');
-    this.flash(`Exported ${list.length === 1 ? `${list[0].name}${edited ? '-edited' : ''}.mid` : `${list.length} files`}`);
+    const name = `${this.outName(this.cur.name)}.zip`;
+    download(await zipFiles(v.outputs.map((o) => ({ name: `${this.outName(o.name)}.mid`, data: writeMidiFile(o.file) }))), name, 'application/zip');
+    this.flash(`Exported ${name} (${v.outputs.length} files)`);
+  }
+
+  /** The recipe being edited, or the shown file's steps as a recipe named after the file. */
+  private exportRecipe() {
+    if (this.centre === 'recipe') return this.recipes.exportDraft();
+    const c = this.cur;
+    if (!c) return;
+    const name = `${slug(c.name)}.mtrecipe`;
+    download(serializeRecipe(recipeFromHistory(c.history.steps.filter((x) => !x.off), c.name)), name, 'application/json');
+    this.flash(`Exported ${name}`);
   }
 
   /** The shown result for the shared shelf, with the device and slot of a Librarian file so it can go back. */
@@ -617,7 +655,6 @@ export class App {
 
   private renderToolbar() {
     const c = this.cur;
-    const shown = this.view?.shown;
     this.shell.toolbar!.replaceChildren(
       // ui-conventions §2.3 group order: transport (1), position (2), tool controls (4), spacer (5), Undo and Redo (6),
       // export (7).
@@ -630,9 +667,7 @@ export class App {
       this.undoBtn,
       this.redoBtn,
       h('span', { class: 'sep' }),
-      (this.view?.outputs.length ?? 0) > 1 ? h('button', { class: 'btn', onclick: () => this.exportShown(true) }, `Export all (${this.view!.outputs.length})`) : '',
-      this.shelfSlotFor(!!shown),
-      h('button', { class: 'btn primary', disabled: !shown, onclick: () => this.exportShown() }, 'Export'),
+      this.el.exportSlot,
     );
     this.undoBtn.disabled = !c?.history.canUndo;
     if (!this.linked) this.linkControls();
@@ -640,13 +675,6 @@ export class App {
     this.renderTransport(); // the transport groups show from the start, disabled until a result has notes
   }
 
-  private shelfSlotFor(enabled: boolean): HTMLElement {
-    const b = this.shelfButton;
-    b.classList.replace('mt-shelf-btn', 'btn'); // Toolbox's own button style, like Export next to it
-    b.title = 'Put the shown file on the shared shelf, for the other tools';
-    b.disabled = !enabled;
-    return this.el.shelfSlot;
-  }
 
   private renderFiles() {
     this.shell.left!.replaceChildren(

@@ -363,7 +363,6 @@ export class RecipeUI {
         h('button', { class: 'btn', onclick: () => { this.host.centre = 'batch'; this.host.render(); } }, 'Run on many files…'),
         h('span', { class: 'spacer' }),
         h('button', { class: 'btn', onclick: () => this.saveDraft() }, starter ? 'Save as my recipe' : 'Save'),
-        h('button', { class: 'btn', onclick: () => this.exportDraft() }, 'Export .mtrecipe'),
         starter ? null : h('button', { class: 'btn', onclick: () => this.deleteSaved() }, 'Delete')),
       this.varsEl(d),
       h('h3', {}, 'Steps'),
@@ -376,7 +375,8 @@ export class RecipeUI {
     );
   }
 
-  private exportDraft() {
+  /** Export → Recipe (.mtrecipe) in the recipe view (ui-conventions §3.5: exports live in the Export menu). */
+  exportDraft() {
     if (!this.draft) return;
     try {
       download(serializeRecipe(this.draft), `${slug(this.draft.name)}.mtrecipe`, 'application/json');
