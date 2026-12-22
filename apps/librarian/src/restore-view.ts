@@ -53,7 +53,7 @@ export class RestoreView {
   private channel: number | undefined;
   private unlisten: () => void = () => {};
   private readonly check = h('button', { class: 'btn', type: 'button', onclick: () => void this.dryRun() }, 'Check what will change');
-  private readonly stopBtn = h('button', { class: 'btn', type: 'button', hidden: true, onclick: () => this.stop?.abort() }, 'Stop');
+  private readonly stopBtn = h('button', { class: 'btn', type: 'button', hidden: true, 'data-key': 'escape', onclick: () => this.stop?.abort() }, 'Stop');
   private readonly problems = h('div', { role: 'alert' });
   private readonly progress = h('div', { class: 'progress', role: 'status', 'aria-live': 'polite' });
   private readonly dry = h('section', { class: 'dry-run' });
@@ -130,6 +130,12 @@ export class RestoreView {
       this.result,
     );
     this.changed();
+  }
+
+  /** Esc (ui-conventions §5.1) stops a running restore, as Stop does. */
+  escape(): (() => void) | null {
+    const stop = this.stop;
+    return stop ? () => stop.abort() : null;
   }
 
   dispose(): void {
