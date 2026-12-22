@@ -108,6 +108,22 @@ describe('device screen, unplugged', () => {
     h.view.dispose();
   });
 
+  test('Restore… left open when an idle unplug replaces the screen: Esc has nothing to close and goes on to the page', async () => {
+    const h = harness();
+    await h.view.init();
+    document.body.replaceChildren(h.view.el);
+    const keys = registerKeys({ tool: 'librarian', keys: librarianKeys(() => h.view) });
+    button(h.view.el, 'Restore…').click();
+    await flush();
+    expect(h.view.el.querySelector<HTMLElement>('.restore-pick')!.hidden).toBe(false);
+    h.unplug();
+    expect(h.view.el.textContent).toContain('Device unplugged');
+    expect(keys.test.press('Escape', document.body)).toBeNull();
+    keys.dispose();
+    h.view.dispose();
+    document.body.replaceChildren();
+  });
+
   test('Ctrl+A in a bank ticks all its slots and only those; other keys, Ctrl+Shift+A and a disabled box are left alone; Esc clears the ticks', async () => {
     const h = harness(Promise.resolve([]), ['A', 'B']);
     await h.view.init();

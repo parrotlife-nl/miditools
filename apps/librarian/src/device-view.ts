@@ -146,9 +146,14 @@ export class DeviceView implements KeyScreen {
     };
   }
 
-  /** Ctrl+A and Esc while the slots can be ticked; none during a run, where Esc alone (Stop) is left. */
+  /**
+   * Ctrl+A and Esc while Esc has something to close or clear. With nothing ticked and Restore… closed, Ctrl+A would be
+   * the one hint, and a single hint is refused (ui-conventions §2.6): none then, as during a run, where Esc alone
+   * (Stop) is left.
+   */
   hints(): readonly string[] {
-    return this.cells.size && !this.stop && !this.unplugged && !this.disposed ? ['select-all', 'escape'] : [];
+    if (!this.cells.size || this.stop || this.unplugged || this.disposed) return [];
+    return !this.restorePick.hidden || this.ticked().length ? ['select-all', 'escape'] : [];
   }
 
   dispose(): void {
@@ -234,6 +239,7 @@ export class DeviceView implements KeyScreen {
     const n = this.ticked().length;
     this.buttons.selected.textContent = n ? `Back up selected (${n})` : 'Back up selected';
     this.buttons.selected.disabled = !n || !!this.stop || this.unplugged;
+    this.onKeysChange();
   }
 
   private setRunning(running: boolean): void {
@@ -244,7 +250,6 @@ export class DeviceView implements KeyScreen {
     for (const c of this.cells.values()) c.box.disabled = running;
     if (this.channel) this.channel.disabled = running;
     this.updateSelected();
-    this.onKeysChange();
   }
 
   private async backUp(only: SlotRef[] | null): Promise<void> {

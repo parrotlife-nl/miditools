@@ -317,7 +317,8 @@ test('Getting started in the keys overlay goes to the Devices screen with the st
 
 test('on a device page Ctrl+A ticks the focused bank, Esc closes Restore… and clears the ticks', async ({ page }) => {
   await openDemo(page);
-  await expect(hints(page)).toHaveText(['Ctrl+A select bank', 'Esc clear', '? keys']);
+  // Nothing ticked: Esc has nothing to clear, and Ctrl+A alone would be one hint (§2.6: 2–4), so only the overlay's.
+  await expect(hints(page)).toHaveText(['? keys']);
   const bankA = page.getByRole('group', { name: 'Bank A' });
   const bankB = page.getByRole('group', { name: 'Bank B' });
   await bankB.getByRole('checkbox').first().focus();
@@ -325,6 +326,7 @@ test('on a device page Ctrl+A ticks the focused bank, Esc closes Restore… and 
   await expect(bankB.locator('input:checked')).toHaveCount(32);
   await expect(bankA.locator('input:checked')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Back up selected (32)' })).toBeVisible();
+  await expect(hints(page)).toHaveText(['Ctrl+A select bank', 'Esc clear', '? keys']);
 
   const restore = page.getByRole('button', { name: 'Restore…' });
   await restore.click();
@@ -338,6 +340,32 @@ test('on a device page Ctrl+A ticks the focused bank, Esc closes Restore… and 
   await page.keyboard.press('Escape');
   await expect(page.locator('fieldset.bank input:checked')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Back up selected', exact: true })).toBeDisabled();
+  await expect(hints(page)).toHaveText(['? keys']);
+  // Restore… open with nothing ticked: Esc closes it, so both hints show.
+  await restore.click();
+  await expect(hints(page)).toHaveText(['Ctrl+A select bank', 'Esc close', '? keys']);
+});
+
+test('Esc closing Restore… during a run puts focus on Stop, not on the disabled Restore…', async ({ page }) => {
+  await openDemo(page);
+  await backUpEverything(page);
+  const restore = page.getByRole('button', { name: 'Restore…' });
+  await restore.click();
+  const picker = page.getByRole('region', { name: 'Restore from a backup' });
+  await expect(picker.getByRole('link')).toHaveCount(1);
+  await page.evaluate(() => (window as unknown as Hooks).miditools.demoHoldAfter(2));
+  await page.getByRole('button', { name: 'Back up everything' }).click();
+  const stop = page.getByRole('button', { name: 'Stop' });
+  await expect(stop).toBeFocused();
+  await expect(restore).toBeDisabled();
+  await picker.getByRole('link').focus();
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeHidden();
+  await expect(stop).toBeFocused();
+  // The run is still going: closing came first, the next Esc stops it.
+  await expect(page.locator('label.slot[data-slot="A03"]')).toContainText('reading…');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Backup stopped halfway' })).toBeFocused();
 });
 
 test('Esc stops a running backup, as Stop does; Stop says so in its title', async ({ page }) => {
@@ -350,7 +378,8 @@ test('Esc stops a running backup, as Stop does; Stop says so in its title', asyn
   await page.keyboard.press('Escape');
   await expect(page.getByRole('heading', { name: 'Backup stopped halfway' })).toBeFocused();
   await expect(page.locator('.result')).toContainText('2 of 64 programs read and saved in the library as a partial backup.');
-  await expect(hints(page)).toHaveText(['Ctrl+A select bank', 'Esc clear', '? keys']);
+  // Stopped, nothing failed, so nothing is ticked: only the overlay's hint again.
+  await expect(hints(page)).toHaveText(['? keys']);
 });
 
 test('Ctrl+A and Esc in the Note field of the Library are the field’s', async ({ page }) => {
