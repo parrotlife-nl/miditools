@@ -941,6 +941,8 @@ test('a drop anywhere opens every .mid in it, and a file of another type is refu
   ]);
   await expect(opened).toHaveCount(4);
   await expect(page.locator('#status')).toContainText('four.mid · ');
+  // Focus comes back to Open… (packages/ui) and stays there after the page renders the new files.
+  await expect(page.getByRole('button', { name: 'Open…' })).toBeFocused();
 });
 
 // Known gap: a file from a device (with its device and slot) opened through Open… → From the shelf keeps them, so

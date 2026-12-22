@@ -125,6 +125,7 @@ export class App {
     storage: h('div'),
     storageBox: h('details', { class: 'storage' }) as HTMLDetailsElement,
     // Tool bar group 7 (ui-conventions §3.5): the Export menu, made once in init.
+    pickerSlot: h('span', { class: 'picker' }),
     openSlot: h('span', { class: 'open' }),
     exportSlot: h('span', { class: 'export' }),
   };
@@ -655,14 +656,16 @@ export class App {
 
   private renderToolbar() {
     const c = this.cur;
-    this.shell.toolbar!.replaceChildren(
+    // Put in once: moving a node out of the page drops its focus, and Open…, Export and Undo hand focus back to
+    // themselves before the render their action causes.
+    if (!this.shell.toolbar!.contains(this.el.openSlot)) this.shell.toolbar!.replaceChildren(
       // ui-conventions §2.3 group order: transport (1), position (2), tool controls (4), spacer (5), Undo and Redo (6),
       // export (7).
       this.el.transport,
       h('span', { class: 'sep' }),
       this.el.position,
       h('span', { class: 'sep' }),
-      devices.pickerEl(),
+      this.el.pickerSlot,
       h('span', { class: 'spacer' }),
       this.undoBtn,
       this.redoBtn,
@@ -670,6 +673,7 @@ export class App {
       this.el.openSlot,
       this.el.exportSlot,
     );
+    this.el.pickerSlot.replaceChildren(devices.pickerEl());
     this.undoBtn.disabled = !c?.history.canUndo;
     if (!this.linked) this.linkControls();
     this.redoBtn.disabled = !c?.history.canRedo;
