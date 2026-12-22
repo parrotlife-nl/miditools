@@ -1,13 +1,23 @@
 import { mkdirSync, readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type FileChooser } from '@playwright/test';
 
 const FIX = 'tests/fixtures/practice';
 // The page clock runs 20× real time with the simulated player (?simspeed), so a take never waits on real time.
 const URL = '/practice/?simspeed=20';
 const SHOTS = process.env.PRACTICE_SHOTS;
 
+
+/** Opens files as you would: Open… → From this computer… → the file dialog (ui-conventions §3.5). */
+async function pickFile(page: Page, files: Parameters<FileChooser['setFiles']>[0]) {
+  await page.locator('#open-menu').click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('dialog', { name: 'Open' }).getByRole('button', { name: 'From this computer…' }).click(),
+  ]);
+  await chooser.setFiles(files);
+}
 async function open(page: Page, name: string) {
-  await page.locator('#file').setInputFiles(`${FIX}/${name}`);
+  await pickFile(page, `${FIX}/${name}`);
   await expect(page.locator('.ptitle')).toHaveText(name);
 }
 
@@ -326,6 +336,13 @@ test('unplugging the input mid-take stops it without judging', async ({ page }) 
   const panel = page.getByRole('complementary', { name: 'Take' });
   await expect(panel.locator('#take-score')).toHaveCount(0);
   await expect(panel).toContainText('No take yet.');
+  // Plugged back in, the chip picks it again and Enter plays the take.
+  await page.evaluate(() => (window as unknown as { __practice: { replugPlayer(): void } }).__practice.replugPlayer());
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __practice: { inputId(): string } }).__practice.inputId())).toMatch(/sim-player/);
+  await page.locator('#main').click();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Space');
 });
 
 test('Space and Enter on a focused control do that control’s action, not the take’s', async ({ page }) => {
@@ -683,6 +700,21 @@ test('a wait-mode take of wait-mode scores notes only, as expected.json', async 
   await page.locator('#wait').click();
   await expect(page.locator('#wait')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#clock-why')).toHaveCount(0);
+  // Clock belongs to the output it was turned on for: unplugged (with the input too) and plugged back, it is still on.
+  await page.locator('#send-clock').check();
+  const port = (f: string, arg?: unknown) => page.evaluate(`window.__practice.${f}(${arg === undefined ? '' : JSON.stringify(arg)})`);
+  await port('plugOutput', false);
+  await port('unplugPlayer');
+  await expect(page.locator('#send-clock')).toBeDisabled();
+  await port('plugOutput', true);
+  await port('replugPlayer');
+  await expect(page.locator('#send-clock')).toBeEnabled();
+  await expect(page.locator('#send-clock')).toBeChecked();
+  // Another output turns it off.
+  await port('addOutput', 'Second receiver (simulated)');
+  await page.evaluate(() => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort('Second receiver (simulated)', 'output'));
+  await expect(page.locator('#send-clock')).toBeEnabled();
+  await expect(page.locator('#send-clock')).not.toBeChecked();
   await page.evaluate(() => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort(null, 'output'));
   await useTake(page, 'wait-mode.take.mid');
   await page.locator('#main').click();

@@ -107,10 +107,14 @@ export interface PracticeTestHook {
   started(): number;
   /** Make the next loop pass's view update (at its tempo decision, inside the scheduler's refill) throw once. */
   failNextViewUpdate(): void;
-  /** Offer a simulated MIDI output ("Demo receiver (simulated)"), as if a device were plugged in. */
-  addOutput(): void;
+  /** Offer a simulated MIDI output (default "Demo receiver (simulated)"), as if a device were plugged in. */
+  addOutput(name?: string): void;
   /** Unplug the simulated player, as a cable pulled mid-take. */
   unplugPlayer(): void;
+  /** Plug the simulated player back in. */
+  replugPlayer(): void;
+  /** Unplug or plug back the simulated output that addOutput offered. */
+  plugOutput(connected: boolean): void;
   /** Plug in a simulated player who taps along with the clicks, hearing them `audioDelayMs` late, and choose it as input. */
   useTapper(audioDelayMs: number, offsets?: number[]): void;
   /** The current setup's audio output latency, or null. */
@@ -150,6 +154,10 @@ export class App {
   private countIn = 1;
   private metronome = true;
   private sendClock = false;
+  /** The output Clock was turned on for, by name (Core §4.1: devices are recognised by name). */
+  private clockFor: string | null = null;
+  /** The test hook's simulated output, kept to unplug and plug it back. */
+  private receiverOut: ReturnType<typeof createReceiver>['output'] | null = null;
   private inputId = '';
   private outputId = BROWSER;
   private lookAheadS = 3;
@@ -251,7 +259,6 @@ export class App {
     start: HTMLElement;
     why: HTMLElement;
     panel: HTMLElement;
-    file: HTMLInputElement;
     importFile: HTMLInputElement;
   };
 
@@ -290,7 +297,16 @@ export class App {
       failNextViewUpdate: () => {
         this.failViewUpdate = true;
       },
-      addOutput: () => this.hub.add(createReceiver({ clock: this.clock, name: 'Demo receiver (simulated)' }).output),
+      addOutput: (name = 'Demo receiver (simulated)') => {
+        this.receiverOut = createReceiver({ clock: this.clock, name }).output;
+        this.hub.add(this.receiverOut);
+      },
+      plugOutput: (connected) => {
+        const out = this.receiverOut!;
+        out.state = connected ? 'connected' : 'disconnected';
+        if (connected) this.hub.add(out);
+        else this.hub.remove(out);
+      },
       useTapper: (audioDelayMs, offsets) => {
         if (this.tapper) this.hub.remove(this.tapper.input);
         this.tapper = createTapper({ clock: this.clock, audioDelayMs, offset: offsets ? { kind: 'list', values: offsets } : 0 });
@@ -321,18 +337,16 @@ export class App {
         this.player.state = 'disconnected';
         this.hub.remove(this.player);
       },
+      replugPlayer: () => {
+        this.player.state = 'connected';
+        this.hub.add(this.player);
+      },
       restAt: () => this.restAt,
       shell: () => this.shell.test,
     };
   }
 
   async init(root: HTMLElement) {
-    const file = h('input', { type: 'file', id: 'file', accept: '.mid,.midi,audio/midi', class: 'sr-only', tabindex: -1 });
-    file.addEventListener('change', () => {
-      const f = file.files?.[0];
-      if (f) void this.openFile(f);
-      file.value = '';
-    });
     const importFile = h('input', { type: 'file', id: 'import-file', accept: '.mtprogress,.zip,application/json,application/zip', class: 'sr-only', tabindex: -1, 'aria-label': 'Progress file to import' });
     importFile.addEventListener('change', () => {
       const f = importFile.files?.[0];
@@ -353,7 +367,6 @@ export class App {
       start: h('div', { id: 'start', hidden: true }),
       why: h('p', { id: 'notation-why', role: 'status', hidden: true }),
       panel: h('section', { id: 'panel', hidden: true }),
-      file,
       importFile,
     };
     const e = this.els;
@@ -363,7 +376,7 @@ export class App {
     e.stage.append(canvas, this.notation.el, e.why, e.state, e.start, e.panel);
     e.strip.append(e.bars);
     this.stripEvents();
-    this.shell.main.append(e.strip, e.part, e.stage, file, importFile);
+    this.shell.main.append(e.strip, e.part, e.stage, importFile);
 
     this.hub.onStatusChange(() => this.render());
     this.hub.onStateChange((port) => {
@@ -1097,7 +1110,8 @@ export class App {
       ],
       buttons: [
         ...(demo ? [{ id: 'try-demo', label: 'Try a demo exercise', disabled, onClick: () => this.tryDemo() }] : []),
-        { id: 'start-open', label: 'Open a MIDI file…', disabled, onClick: () => this.els.file.click() },
+        // Until Core's OpenMenu.pick() lands, the file way in opens Open… (PM ruling in #7).
+        { id: 'start-open', label: 'Open a MIDI file…', disabled, onClick: () => this.openCtl.open() },
       ],
     };
   }
@@ -1741,7 +1755,10 @@ export class App {
     items.push({
       kind: 'control',
       label: 'Clock',
-      control: check('send-clock', this.sendClock && !waitOn, running || this.outputId === BROWSER || waitOn, (on) => (this.sendClock = on)),
+      control: check('send-clock', this.sendClock && !waitOn, running || this.outputId === BROWSER || waitOn, (on) => {
+        this.sendClock = on;
+        this.clockFor = this.hub.output(this.outputId)?.name ?? null;
+      }),
       why: clockWhy,
     });
     return items;
@@ -1918,7 +1935,9 @@ export class App {
     if (input && id !== this.inputId && this.problem?.kind === 'unplugged') this.problem = null;
     this.inputId = id;
     this.outputId = sel.output?.id ?? BROWSER;
-    if (!sel.output) this.sendClock = false;
+    // Clock belongs to the output it was turned on for: it waits while no output is in use (unplugged, or Choose…)
+    // and goes on when that output is back; another output turns it off.
+    if (sel.output && sel.output.name !== this.clockFor) this.sendClock = false;
     this.render();
   }
 

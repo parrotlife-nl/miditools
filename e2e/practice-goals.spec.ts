@@ -18,7 +18,7 @@
  * 329 s of page time, about 16 s of real time, so these tests are marked slow. Times are recorded as annotations.
  */
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type FileChooser } from '@playwright/test';
 
 const FIX = 'tests/fixtures/practice';
 const URL = '/practice/?simspeed=20';
@@ -60,6 +60,16 @@ function pageErrors(page: Page): string[] {
 }
 
 /** Records how long a step took, for the report; not an assertion (the spec states no budget). */
+
+/** Opens files as you would: Open… → From this computer… → the file dialog (ui-conventions §3.5). */
+async function pickFile(page: Page, files: Parameters<FileChooser['setFiles']>[0]) {
+  await page.locator('#open-menu').click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('dialog', { name: 'Open' }).getByRole('button', { name: 'From this computer…' }).click(),
+  ]);
+  await chooser.setFiles(files);
+}
 async function timed<T>(what: string, step: () => Promise<T>): Promise<T> {
   const t0 = Date.now();
   const out = await step();
@@ -68,7 +78,7 @@ async function timed<T>(what: string, step: () => Promise<T>): Promise<T> {
 }
 
 async function openSong(page: Page, name: string) {
-  await page.locator('#file').setInputFiles(`${FIX}/${name}.mid`);
+  await pickFile(page, `${FIX}/${name}.mid`);
   await expect(page.locator('.ptitle')).toHaveText(`${name}.mid`);
 }
 

@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type FileChooser } from '@playwright/test';
 import { smf, type N } from '../tests/fixtures/build';
 
 const FIX = 'tests/fixtures/practice';
@@ -7,8 +7,18 @@ const FIX = 'tests/fixtures/practice';
 const URL = '/practice/?simspeed=20';
 const SHOT_DIR = process.env.PRACTICE_SHOTS;
 
+
+/** Opens files as you would: Open… → From this computer… → the file dialog (ui-conventions §3.5). */
+async function pickFile(page: Page, files: Parameters<FileChooser['setFiles']>[0]) {
+  await page.locator('#open-menu').click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('dialog', { name: 'Open' }).getByRole('button', { name: 'From this computer…' }).click(),
+  ]);
+  await chooser.setFiles(files);
+}
 async function open(page: Page, name: string) {
-  await page.locator('#file').setInputFiles(`${FIX}/${name}`);
+  await pickFile(page, `${FIX}/${name}`);
   await expect(page.locator('.ptitle')).toHaveText(name);
 }
 
@@ -128,7 +138,7 @@ test('notation chosen during a take is written out when the take stops; falling 
   // 400 eighths at 120 BPM (100 s of piece): the take runs until Stop.
   const notes: N[] = Array.from({ length: 400 }, (_, i) => ({ ch: 0, p: 60 + (i % 8), on: i * 240, len: 200 }));
   await page.goto(URL);
-  await page.locator('#file').setInputFiles({ name: 'long-take.mid', mimeType: 'audio/midi', buffer: Buffer.from(smf(notes)) });
+  await pickFile(page, { name: 'long-take.mid', mimeType: 'audio/midi', buffer: Buffer.from(smf(notes)) });
   await expect(page.locator('.ptitle')).toHaveText('long-take.mid');
   await page.locator('#main').click();
   await page.keyboard.press('Space');
@@ -162,7 +172,7 @@ test('a part too large to write out falls back to falling notes and says why', a
   // 2001 sixteenths: one more than the notation view writes out.
   const notes: N[] = Array.from({ length: 2001 }, (_, i) => ({ ch: 0, p: 60 + (i % 12), on: i * 120, len: 100 }));
   await page.goto(URL);
-  await page.locator('#file').setInputFiles({ name: 'long.mid', mimeType: 'audio/midi', buffer: Buffer.from(smf(notes)) });
+  await pickFile(page, { name: 'long.mid', mimeType: 'audio/midi', buffer: Buffer.from(smf(notes)) });
   await expect(page.locator('.ptitle')).toHaveText('long.mid');
   await page.locator('#main').click();
   await page.keyboard.press('v');
@@ -176,7 +186,7 @@ test('during a take the cursor moves on and is kept a third from the left as the
   // 12 bars of eighths at 120 BPM: wider than the view, so the score has to scroll.
   const notes: N[] = Array.from({ length: 96 }, (_, i) => ({ ch: 0, p: 60 + (i % 8), on: i * 240, len: 200 }));
   await page.goto('/practice/?simspeed=5');
-  await page.locator('#file').setInputFiles({ name: 'twelve.mid', mimeType: 'audio/midi', buffer: Buffer.from(smf(notes)) });
+  await pickFile(page, { name: 'twelve.mid', mimeType: 'audio/midi', buffer: Buffer.from(smf(notes)) });
   await page.locator('#main').click();
   await page.keyboard.press('v');
   await expect(page.locator('#notation .nt-mark')).toHaveCount(96);
@@ -198,7 +208,7 @@ test('after a take the score stays scrolled where it ended; Home scrolls it back
   // 12 bars of eighths at 120 BPM: wider than the view, so the take scrolls the score.
   const notes: N[] = Array.from({ length: 96 }, (_, i) => ({ ch: 0, p: 60 + (i % 8), on: i * 240, len: 200 }));
   await page.goto(URL);
-  await page.locator('#file').setInputFiles({ name: 'twelve.mid', mimeType: 'audio/midi', buffer: Buffer.from(smf(notes)) });
+  await pickFile(page, { name: 'twelve.mid', mimeType: 'audio/midi', buffer: Buffer.from(smf(notes)) });
   await page.locator('#main').click();
   await page.keyboard.press('v');
   await expect(page.locator('#notation .nt-mark')).toHaveCount(96);

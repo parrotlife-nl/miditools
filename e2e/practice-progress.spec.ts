@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type FileChooser } from '@playwright/test';
 
 const FIX = 'tests/fixtures/practice';
 // The page clock runs 20× real time with the simulated ports (?simspeed), so neither the tap test nor a take waits on real time.
@@ -8,6 +8,16 @@ const SHOTS = process.env.PRACTICE_SHOTS;
 
 type Hook = { setTake(b: number[]): void; useTapper(ms: number, offsets?: number[]): void; latency(): number | null };
 
+
+/** Opens files as you would: Open… → From this computer… → the file dialog (ui-conventions §3.5). */
+async function pickFile(page: Page, files: Parameters<FileChooser['setFiles']>[0]) {
+  await page.locator('#open-menu').click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('dialog', { name: 'Open' }).getByRole('button', { name: 'From this computer…' }).click(),
+  ]);
+  await chooser.setFiles(files);
+}
 async function useTake(page: Page, name: string) {
   const bytes = [...readFileSync(`${FIX}/${name}`)];
   await page.evaluate((b) => (window as unknown as { __practice: Hook }).__practice.setTake(b), bytes);
@@ -44,7 +54,7 @@ test('two takes give progress with two points and the line; exported, cleared an
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(URL);
-  await page.locator('#file').setInputFiles(`${FIX}/scale-late.mid`);
+  await pickFile(page, `${FIX}/scale-late.mid`);
   await expect(page.locator('.ptitle')).toHaveText('scale-late.mid');
   await page.evaluate((n) => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort(n, 'input'), 'Demo player (simulated)');
   const panel = page.getByRole('complementary', { name: 'Take' });
@@ -70,7 +80,7 @@ test('two takes give progress with two points and the line; exported, cleared an
 
   // Kept in this browser: after a reload the same file shows the same progress.
   await page.reload();
-  await page.locator('#file').setInputFiles(`${FIX}/scale-late.mid`);
+  await pickFile(page, `${FIX}/scale-late.mid`);
   await page.getByRole('link', { name: 'Progress', exact: true }).click();
   await expect(page.locator('#progress-chart .pc-point')).toHaveCount(2);
   await expect(page.locator('#progress-line')).toHaveText(line);

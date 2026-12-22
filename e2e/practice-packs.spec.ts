@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type FileChooser } from '@playwright/test';
 
 // The page clock runs 20× real time with the simulated player (?simspeed), so a take never waits on real time.
 const URL = '/practice/?simspeed=20';
@@ -9,6 +9,16 @@ type Hook = { exercisesOpened(): Promise<void> };
 const opened = (page: Page) => page.evaluate(() => (window as unknown as { __practice: Hook }).__practice.exercisesOpened());
 
 /** Opens the Packs panel, narrows it to one pack and chooses an exercise by its title. */
+
+/** Opens files as you would: Open… → From this computer… → the file dialog (ui-conventions §3.5). */
+async function pickFile(page: Page, files: Parameters<FileChooser['setFiles']>[0]) {
+  await page.locator('#open-menu').click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('dialog', { name: 'Open' }).getByRole('button', { name: 'From this computer…' }).click(),
+  ]);
+  await chooser.setFiles(files);
+}
 async function choose(page: Page, pack: string, title: string) {
   await page.getByRole('button', { name: 'Open pack…' }).click();
   await page.getByLabel('Pack', { exact: true }).selectOption({ label: pack });
@@ -160,7 +170,7 @@ test('a file opened while an exercise still loads stays open, with its own mode 
   await page.getByRole('button', { name: 'Open pack…' }).click();
   await page.getByLabel('Pack', { exact: true }).selectOption({ label: 'Timing drills' });
   await page.getByRole('button', { name: 'Off-beat 8ths: only the "and" (keys)', exact: true }).click();
-  await page.locator('#file').setInputFiles(`${FIX}/scale-late.mid`);
+  await pickFile(page, `${FIX}/scale-late.mid`);
   await expect(page.locator('.ptitle')).toHaveText('scale-late.mid');
   release();
   await opened(page);
