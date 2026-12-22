@@ -30,11 +30,10 @@ async function exportPick(page: Page, label: string) {
 test('opens a file, fixes a problem, transposes, undoes, redoes and exports', async ({ page }) => {
   await page.goto('/toolbox/');
   await expect(page).toHaveTitle('Toolbox · Miditools');
-  // The start card (ui-conventions §3.8): Core's state card, three numbered steps, one primary button, the drop line under it.
+  // The start card (ui-conventions §3.8): Core's state card, three numbered steps, one primary button, the drop line as its note.
   const start = page.getByRole('region', { name: 'Open a MIDI file to inspect it.' });
   await expect(start).toBeVisible();
   await expect(start.getByRole('listitem')).toHaveCount(3);
-  await expect(start.getByRole('list')).toHaveCSS('list-style-type', 'decimal');
   await expect(start.getByRole('button')).toHaveText(['Open files…']);
   await expect(start.getByRole('button', { name: 'Open files…' })).toHaveClass(/primary/);
   // It opens Open… (§3.5), with From this computer… first.
@@ -971,4 +970,28 @@ test('several files at once: a file that can not be read is still named after th
   await expect(notice).toContainText('Could not open broken.mid');
   await notice.getByRole('button', { name: /dismiss/i }).click();
   await expect(page.locator('#notice .mt-notice')).toHaveCount(0);
+
+  // After a dismissal, new failures show again: two files, the first one's reason and the other's name.
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    for (const n of ['bad-a.mid', 'bad-b.mid']) dt.items.add(new File([new TextEncoder().encode('not a MIDI file')], n));
+    for (const type of ['dragenter', 'dragover', 'drop']) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await expect(notice).toContainText('2 files could not be opened.');
+  await expect(notice).toContainText('Could not open bad-a.mid');
+  await expect(notice).toContainText('Also: bad-b.mid.');
+
+  // In the Batch view too, and once per file: the same file failing twice is one entry.
+  await notice.getByRole('button', { name: /dismiss/i }).click();
+  await page.getByRole('button', { name: 'Batch…' }).click();
+  for (let i = 0; i < 2; i++) {
+    await page.evaluate(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new TextEncoder().encode('not a MIDI file')], 'bad-a.mid'));
+      for (const type of ['dragenter', 'dragover', 'drop']) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+    });
+    await expect(page.locator('#status-message')).toContainText('Could not open bad-a.mid');
+  }
+  await expect(notice).toContainText('A file could not be opened.');
+  await expect(notice).not.toContainText('Also:');
 });

@@ -88,18 +88,69 @@ test('back up the demo synth twice, find both in the library and see the changed
   await expect(changed.getByRole('row').nth(1).getByRole('cell')).toHaveText(['program A03', 'changed', 'Dark Pad', 'Night Pad']);
 });
 
-test('the SysEx permission is explained first, and refusing it is its own state', async ({ page }) => {
-  // Headless Chromium answers the permission prompt with a refusal, as a musician clicking Block would.
+const chip = (page: Page) => page.getByRole('button', { name: /^MIDI: / });
+const popover = (page: Page) => page.getByRole('dialog', { name: 'MIDI devices' });
+type ChipHook = { panel(): string; lines(): string[] };
+/** The MIDI chip's supported test hook (packages/ui, midiChip), reached through the Librarian's window.miditools. */
+const chipHook = (page: Page) => ({
+  panel: () => page.evaluate(() => (window as unknown as { miditools: { chip: { test: ChipHook } } }).miditools.chip.test.panel()),
+  lines: () => page.evaluate(() => (window as unknown as { miditools: { chip: { test: ChipHook } } }).miditools.chip.test.lines()),
+});
+
+test('the MIDI chip on a cold start: no device in use, and the popover says why the Librarian asks for SysEx', async ({ page }) => {
   await page.goto(URL);
   // The app bar's tagline is the Core §2 one-liner.
   await expect(page.getByRole('banner')).toContainText('Back up and restore what is stored in devices');
-  await expect(page.getByRole('heading', { name: 'Connect your devices' })).toBeVisible();
-  await expect(page.getByText(/reads what is stored in your instruments with SysEx/)).toBeVisible();
-  await page.getByRole('button', { name: 'Use MIDI devices' }).click();
-  await expect(page.getByRole('heading', { name: 'No SysEx permission' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Ask again' })).toBeVisible();
+  // The demo synth is listed, not in use: the chip names no device (ui-conventions §3.2).
+  await expect(page.getByRole('banner').getByRole('button', { name: /^MIDI: / })).toHaveAccessibleName('MIDI: No MIDI device');
+  await expect(popover(page)).toBeHidden();
+  // The permission lines live in the popover now, not in a box on the Devices screen (§8.5 #4).
+  await expect(page.getByRole('heading', { name: 'Connect your devices' })).toHaveCount(0);
+  await chip(page).click();
+  await expect(popover(page)).toBeVisible();
+  await expect(popover(page).getByRole('heading', { name: 'Connect your devices' })).toBeVisible();
+  expect(await chipHook(page).lines()).toEqual([
+    'The browser asks once before this page may use MIDI devices.',
+    'Librarian reads what is stored in your devices with SysEx, the messages devices use for their memory.',
+    'Firefox asks you to add a site-permission add-on for MIDI, and asks again for SysEx.',
+  ]);
+  await expect(popover(page).getByRole('button', { name: 'Use MIDI devices' })).toBeVisible();
+  // Opening it asked nothing: the chip still says no device, not refused.
+  await expect(chip(page)).toHaveAccessibleName('MIDI: No MIDI device');
+  await page.keyboard.press('Escape');
+  await expect(popover(page)).toBeHidden();
+  await expect(chip(page)).toBeFocused();
+});
+
+test('a refusal is the chip’s state, in its words, without the browser’s error text', async ({ page }) => {
+  // Headless Chromium answers the permission prompt with a refusal, as a musician clicking Block would.
+  await page.goto(URL);
+  await chip(page).click();
+  await popover(page).getByRole('button', { name: 'Use MIDI devices' }).click();
+  await expect(chip(page)).toHaveAccessibleName('MIDI: MIDI refused');
+  await expect(popover(page).getByRole('heading', { name: 'MIDI access was refused' })).toBeVisible();
+  expect(await chipHook(page).lines()).toEqual([
+    'Allow MIDI devices for this site: click the icon left of the address bar, then press Ask again. In Firefox, the add-on asks first.',
+  ]);
+  await expect(popover(page).getByRole('button', { name: 'Ask again' })).toBeVisible();
+  // The browser's own words for the refusal appear nowhere on the page.
+  // The hub keeps the browser's error text (core's MidiHub.error); the Librarian's hub, read for the test only.
+  const error = await page.evaluate(() => (window as unknown as { miditools: { hub: { error: string } } }).miditools.hub.error);
+  expect(error).not.toBe('');
+  expect(await page.locator('body').innerText()).not.toContain(error);
+  await expect(page.getByText('No SysEx permission')).toHaveCount(0);
   // The demo synth needs no permission.
   await expect(page.getByRole('table', { name: 'Devices' })).toContainText('Miditools Demo synth, firmware 0.0.0.0');
+});
+
+// A real synth naming the chip, two counted and both gone: apps/librarian/tests/start-card.test.ts, the MIDI chip.
+
+test('unplugging the demo synth on its page is a notice, and the chip is unchanged', async ({ page }) => {
+  await openDemo(page);
+  await page.evaluate(() => (window as unknown as Hooks).miditools.demoUnplug());
+  await expect(page.getByText('Demo synth (simulated) was unplugged.')).toBeVisible();
+  await expect(page.getByText('Plug it back in and open it again from the Devices screen.')).toBeVisible();
+  await expect(chip(page)).toHaveAccessibleName('MIDI: No MIDI device');
 });
 
 const startCard = (page: Page) => page.locator('#start-card');
@@ -118,11 +169,20 @@ test('the start card on a cold start: what you get, three steps, the demo synth 
   // Above the Devices table, which lists only the simulated devices.
   const above = await card.evaluate((el) => !!(el.compareDocumentPosition(document.querySelector('table.devices')!) & Node.DOCUMENT_POSITION_FOLLOWING));
   expect(above).toBe(true);
-  // The Connect your devices box keeps its heading and text, without a second Use MIDI devices.
-  await expect(page.getByRole('heading', { name: 'Connect your devices' })).toBeVisible();
-  await expect(page.getByText(/reads what is stored in your instruments with SysEx/)).toBeVisible();
+  // No Connect your devices box on the screen: its text is in the MIDI popover (ui-conventions §8.5 #4).
+  await expect(page.getByRole('heading', { name: 'Connect your devices' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Use MIDI devices' })).toHaveCount(1);
   await expect(page.getByText('No MIDI devices are connected.', { exact: false })).toHaveCount(0);
+});
+
+test('the start card’s Use MIDI devices opens the MIDI popover and asks nothing', async ({ page }) => {
+  await page.goto(URL);
+  await startCard(page).getByRole('button', { name: 'Use MIDI devices' }).click();
+  await expect(popover(page)).toBeVisible();
+  await expect(popover(page).getByRole('heading', { name: 'Connect your devices' })).toBeVisible();
+  // Focus is in the popover, and nothing was asked yet: headless Chromium would have refused.
+  expect(await popover(page).evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await expect(chip(page)).toHaveAccessibleName('MIDI: No MIDI device');
 });
 
 test('Open the demo synth opens the demo synth’s page, its heading focused', async ({ page }) => {
@@ -136,20 +196,21 @@ test('Open the demo synth opens the demo synth’s page, its heading focused', a
   await expect(page.getByRole('group', { name: 'Bank A' })).toBeVisible();
 });
 
-test('after a refusal the start card keeps the demo synth only, the box says Ask again, and focus stays in the screen', async ({ page }) => {
+test('after a refusal the start card still opens the popover, which says Ask again', async ({ page }) => {
   // Headless Chromium refuses the MIDI permission.
   await page.goto(URL);
   await startCard(page).getByRole('button', { name: 'Use MIDI devices' }).click();
-  await expect(page.getByRole('heading', { name: 'No SysEx permission' })).toBeVisible();
-  await expect(startCard(page).getByRole('button')).toHaveText(['Open the demo synth']);
-  await expect(page.getByRole('button', { name: 'Ask again' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Use MIDI devices' })).toHaveCount(0);
-  // The button pressed is gone: the keyboard is on the heading of what it led to, never on the page body.
-  await expect(page.getByRole('heading', { name: 'No SysEx permission' })).toBeFocused();
-  // Ask again is pressed and refused again: focus stays in the screen.
-  await page.getByRole('button', { name: 'Ask again' }).click();
-  await expect(page.getByRole('heading', { name: 'No SysEx permission' })).toBeVisible();
-  expect(await page.evaluate(() => document.activeElement !== document.body && !!document.getElementById('main')!.contains(document.activeElement))).toBe(true);
+  await popover(page).getByRole('button', { name: 'Use MIDI devices' }).click();
+  await expect(chip(page)).toHaveAccessibleName('MIDI: MIDI refused');
+  await page.keyboard.press('Escape');
+  await expect(popover(page)).toBeHidden();
+  await expect(startCard(page).getByRole('button')).toHaveText(['Open the demo synth', 'Use MIDI devices']);
+  await startCard(page).getByRole('button', { name: 'Use MIDI devices' }).click();
+  await expect(popover(page).getByRole('button', { name: 'Ask again' })).toBeVisible();
+  // Ask again is pressed and refused again: focus stays in the popover, the chip still says refused.
+  await popover(page).getByRole('button', { name: 'Ask again' }).click();
+  await expect(chip(page)).toHaveAccessibleName('MIDI: MIDI refused');
+  expect(await popover(page).evaluate((el) => el.contains(document.activeElement))).toBe(true);
 });
 
 test('an .mtlib of another format version is refused on import', async ({ page }) => {
