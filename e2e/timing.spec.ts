@@ -131,6 +131,13 @@ test('a run with the tab hidden is marked invalid', async ({ page }) => {
   await expect(page.getByRole('button', { name: /Clock stability/ })).toHaveAttribute('aria-current', 'true');
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
   await expect(page.locator('#start-card')).toHaveCount(0);
+  // A run dropped during the run is refused in the status bar; the run, its test and its live view stay.
+  await dropFile(page, 'other.mtrun', '{"app":"miditools","kind":"timing-run","schemaVersion":1}');
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.status().error))
+    .toBe(true);
+  await expect(page.getByRole('button', { name: /Clock stability/ })).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
   await page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
     document.dispatchEvent(new Event('visibilitychange'));

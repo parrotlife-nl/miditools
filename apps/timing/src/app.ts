@@ -243,7 +243,8 @@ export class App {
       shell: this.shell,
       keys: [
         { id: 'play', shared: 'play', label: 'Start / stop the test', run: () => (this.running ? this.stop() : this.start()), hint: 'start' },
-        { id: 'open', shared: 'open', label: 'Open a run', run: () => this.openMenu.open(), when: () => !this.running, hint: 'open' },
+        // Checked in run, not with `when`: a press during a run still must not reach the browser's own Open dialog.
+        { id: 'open', shared: 'open', label: 'Open a run', run: () => { if (!this.running) this.openMenu.open(); }, hint: 'open' },
       ],
       start: () => this.showStart(),
     });
@@ -253,7 +254,11 @@ export class App {
       tool: 'timing' as const,
       types: [MTRUN_EXT],
       say: (text: string, error?: boolean) => this.shell.say(text, error),
-      onOpen: async (file: File) => this.importText(await file.text()),
+      onOpen: async (file: File) => {
+        // An import changes the test, the view and the shown run: not under a live run. The message goes to the status bar.
+        if (this.running) throw new Error('A test is running: open the run once it has finished.');
+        await this.importText(await file.text());
+      },
     };
     this.openMenu = openMenu(this.tbMenus, { ...files, fromComputer: `Open a run (${MTRUN_EXT})…`, shelf: false });
     this.keys.link('open', this.openMenu.button);
@@ -556,7 +561,7 @@ export class App {
         id: 'export-csv',
         label: 'Samples (CSV)',
         run: () => this.exportCsv(),
-        why: columns ? null : has ? 'This run keeps no samples.' : none,
+        why: columns ? null : has ? (cmp ? 'These runs keep no samples.' : 'This run keeps no samples.') : none,
         ...(columns ? { note: `One row per sample, times in ms: ${columns.join(', ')}.` } : {}),
       },
       { id: 'export-print', label: cmp ? 'Printable comparison' : 'Printable report', run: () => window.print(), why: has ? null : none },
