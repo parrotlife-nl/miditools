@@ -146,8 +146,8 @@ keys.dispose();                                     // listeners, overlay, hints
 - Overlay: a `role="dialog"` named `Keys`, a popover's look at most 640px wide, under the app bar at the right, two
   columns that stack when the window is narrow: `Everywhere` (§5.1 keys the tool registered, Esc always, plus the
   shell's `?` and panels, in §5.1 order) and the tool's name (its own keys, in registration order), each key a
-  `<kbd>`. A key with `when` is listed only while it holds, asked each time the overlay opens (Profiles' `/ Search`
-  on device pages only). Focus moves into it; Escape, `?`, `Close`, a press outside or focus leaving close it, and focus goes back
+  `<kbd>`. A key with `when` is always listed; one with `listed` only while
+  that holds, asked each time the overlay opens (Profiles' `/ Search` on device pages only). Focus moves into it; Escape, `?`, `Close`, a press outside or focus leaving close it, and focus goes back
   where it was. It counts as the page's one open popover: opening it closes a popover, and opening a popover closes it.
 
 ### Tests

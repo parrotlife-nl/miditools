@@ -55,8 +55,10 @@ export interface KeyDef {
   label?: string;
   /** Runs the key. `key` is the chord that matched, as registered. */
   run: (e: KeyboardEvent, key: string) => void;
-  /** While false, the key does nothing, the press goes on to the page, and the overlay leaves the key out. */
+  /** While false, the key does nothing and the press goes on to the page. The overlay still lists it: it is one of the tool's keys. */
   when?: () => boolean;
+  /** While false, the overlay leaves the key out, for a key the page doesn't have at all (Profiles' `/ Search` off its device pages). Asked each time the overlay opens. */
+  listed?: () => boolean;
   /** Runs again while the key is held (arrows that step a value). Default: a held key runs once. */
   repeat?: boolean;
   /** Controls that do the same: their title becomes `<name> (<key>)` and they get `aria-keyshortcuts`. */
@@ -349,8 +351,7 @@ export function registerKeys(opts: KeysOptions): Keys {
   function rows(): KeyRow[] {
     const out: KeyRow[] = [];
     const shell = opts.shell;
-    // Asked on each opening: the overlay lists what the keys do here (Profiles' `/ Search` only on device pages).
-    const live = entries.filter((e) => !e.def.when || e.def.when());
+    const live = entries.filter((e) => !e.def.listed || e.def.listed());
     for (const s of SHARED_KEYS) {
       if (s.id === 'help') {
         if (shell?.root.querySelector('.mt-shell-help')) out.push({ column: 'Everywhere', keys: ['?'], action: s.label });

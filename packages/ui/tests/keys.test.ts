@@ -550,14 +550,14 @@ describe('registerKeys', () => {
     ]);
   });
 
-  it('lists a key only while its condition holds, asked on each opening (Profiles: / Search on device pages)', () => {
+  it('lists a key only while its listed() holds, asked on each opening (Profiles: / Search on device pages); when() does not hide it', () => {
     let devicePage = false;
     let selection = false;
     const k = reg({
       keys: [
-        { id: 'search', key: '/', label: 'Search', run: () => {}, when: () => devicePage },
-        { id: 'clear', shared: 'escape', label: 'Clear the selection', run: () => {}, when: () => selection },
-        { id: 'tie', key: 'T', label: 'Tie', run: () => {} },
+        { id: 'search', key: '/', label: 'Search', run: () => {}, listed: () => devicePage },
+        { id: 'clear', shared: 'escape', label: 'Clear the selection', run: () => {}, listed: () => selection },
+        { id: 'tie', key: 'T', label: 'Tie', run: () => {}, when: () => false },
       ],
     });
     k.test.open();
