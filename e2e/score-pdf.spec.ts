@@ -123,7 +123,8 @@ test('the PDF has A4 and Letter pages, 15 mm margins, the title and page numbers
   await page.goto('/score/');
   await page.locator('input[type=file]').setInputFiles({ name: 'Quartet.mid', mimeType: 'audio/midi', buffer: Buffer.from(long()) });
   await expect(page.locator('#score g.note').first()).toBeAttached({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Export' }).click();
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByRole('menu', { name: 'Export' }).getByRole('menuitem', { name: 'Score as PDF…' }).click();
 
   // 1 mm = 72 / 25.4 pt: A4 210 × 297 mm, Letter 8.5 × 11 in.
   const sizes = { A4: [595.28, 841.89], Letter: [612, 792] } as const;

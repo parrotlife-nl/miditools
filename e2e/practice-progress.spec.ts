@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type FileChooser } from '@playwright/test';
 
 const FIX = 'tests/fixtures/practice';
 // The page clock runs 20× real time with the simulated ports (?simspeed), so neither the tap test nor a take waits on real time.
@@ -8,6 +8,23 @@ const SHOTS = process.env.PRACTICE_SHOTS;
 
 type Hook = { setTake(b: number[]): void; useTapper(ms: number, offsets?: number[]): void; latency(): number | null };
 
+
+/** Opens files as you would: Open… → From this computer… → the file dialog (ui-conventions §3.5). */
+async function pickFile(page: Page, files: Parameters<FileChooser['setFiles']>[0]) {
+  await page.locator('#open-menu').click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('dialog', { name: 'Open' }).getByRole('button', { name: 'From this computer…' }).click(),
+  ]);
+  await chooser.setFiles(files);
+}
+/** Opens the MIDI chip's popover if it is closed: the calibration line and Calibrate live in its Setup part. */
+async function midiPopover(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'MIDI devices' });
+  if (!(await dialog.isVisible())) await page.locator('.mt-shell-midi .mt-midi-chip').click();
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
 async function useTake(page: Page, name: string) {
   const bytes = [...readFileSync(`${FIX}/${name}`)];
   await page.evaluate((b) => (window as unknown as { __practice: Hook }).__practice.setTake(b), bytes);
@@ -17,12 +34,17 @@ test('calibrate: a simulated player hearing the clicks 23 ms late gives "calibra
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(URL);
+  await midiPopover(page);
   await expect(page.locator('#calibration')).toHaveText('Not calibrated');
+  await page.keyboard.press('Escape');
   // The player's own error per tap, in turn: its median is 0, so the median offset is the delay.
   await page.evaluate(() => (window as unknown as { __practice: Hook }).__practice.useTapper(23, [3, -1, 0, -9, 6, -4, 1, 10, -2, 0, -6, 4, -1, 8, -3, 2]));
   await expect.poll(() => page.evaluate(() => (window as unknown as { __practice: { inputId(): string } }).__practice.inputId())).toMatch(/tapper/);
 
+  await midiPopover(page);
   await page.getByRole('button', { name: 'Calibrate', exact: true }).click();
+  // Calibrate closes the popover and opens the panel.
+  await expect(page.getByRole('dialog', { name: 'MIDI devices' })).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Latency calibration' })).toBeVisible();
   await expect(page.locator('#tap-current')).toHaveText('Not calibrated');
   await page.locator('#tap-start').click();
@@ -33,9 +55,11 @@ test('calibrate: a simulated player hearing the clicks 23 ms late gives "calibra
 
   // Saved in the shared setup: there after a reload; Clear removes it.
   await page.reload();
+  await midiPopover(page);
   await expect(page.locator('#calibration')).toHaveText('calibrated: 23 ms');
   await page.getByRole('button', { name: 'Calibrate', exact: true }).click();
   await page.locator('#tap-clear').click();
+  await midiPopover(page);
   await expect(page.locator('#calibration')).toHaveText('Not calibrated');
   expect(errors).toEqual([]);
 });
@@ -44,7 +68,7 @@ test('two takes give progress with two points and the line; exported, cleared an
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(URL);
-  await page.locator('#file').setInputFiles(`${FIX}/scale-late.mid`);
+  await pickFile(page, `${FIX}/scale-late.mid`);
   await expect(page.locator('.ptitle')).toHaveText('scale-late.mid');
   await page.evaluate((n) => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort(n, 'input'), 'Demo player (simulated)');
   const panel = page.getByRole('complementary', { name: 'Take' });
@@ -70,7 +94,7 @@ test('two takes give progress with two points and the line; exported, cleared an
 
   // Kept in this browser: after a reload the same file shows the same progress.
   await page.reload();
-  await page.locator('#file').setInputFiles(`${FIX}/scale-late.mid`);
+  await pickFile(page, `${FIX}/scale-late.mid`);
   await page.getByRole('link', { name: 'Progress', exact: true }).click();
   await expect(page.locator('#progress-chart .pc-point')).toHaveCount(2);
   await expect(page.locator('#progress-line')).toHaveText(line);
@@ -110,10 +134,12 @@ test('two takes give progress with two points and the line; exported, cleared an
   // A take on the shared shelf as a MIDI file, and opened from the shelf as a part to practise (§11.2).
   await page.locator('#progress-kept li').last().getByRole('button', { name: 'Put on shelf' }).click();
   await expect(page.locator('#progress-message')).toHaveText('"scale-late Take 1.mid" is on the shelf.');
-  await page.getByRole('button', { name: 'Shelf', exact: true }).click();
-  await page.getByRole('button', { name: 'Open scale-late Take 1.mid' }).click();
+  // The shelf is in Open… (From the shelf), not a tool bar button.
+  await page.locator('#open-menu').click();
+  await page.getByRole('dialog', { name: 'Open' }).getByRole('button', { name: 'Open scale-late Take 1.mid' }).click();
   await expect(page.locator('.ptitle')).toHaveText('scale-late Take 1.mid');
   await expect(page.locator('#partbar')).toContainText('16 notes');
+  // Opening a part from Progress gives way to the play view.
   await expect(page.locator('#panel')).toBeHidden();
   expect(errors).toEqual([]);
 });

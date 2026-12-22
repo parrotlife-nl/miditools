@@ -16,6 +16,7 @@ type ChipHook = { chipText(): string; open(): void; close(): void; isOpen(): boo
 // The MIDI chip's supported test hook (packages/ui, midiChip), reached through Timing's window.miditools.
 const chip = (page: Page) => ({
   text: () => page.evaluate(() => (window as unknown as { miditools: { chip: { test: ChipHook } } }).miditools.chip.test.chipText()),
+  isOpen: () => page.evaluate(() => (window as unknown as { miditools: { chip: { test: ChipHook } } }).miditools.chip.test.isOpen()),
   open: async () => {
     await page.evaluate(() => (window as unknown as { miditools: { chip: { test: ChipHook } } }).miditools.chip.test.open());
     await expect(page.getByLabel('Setup', { exact: true })).toBeVisible();
@@ -25,6 +26,19 @@ const chip = (page: Page) => ({
     await expect(page.getByLabel('Setup', { exact: true })).toBeHidden();
   },
 });
+
+type MenuHook = { pick(label: string): Promise<void>; items(): { label: string; disabled: boolean; why: string | null; note: string | null }[]; isOpen(): boolean };
+type WithMenus = { miditools: { exportMenu: { test: MenuHook }; openMenu: { test: MenuHook }; drop: { test: { drop(files: File[]): Promise<void> } } } };
+
+/** Picks an Export item by its label through the menu's test hook (as a user's pick: the menu closes, the item runs). */
+const exportPick = (page: Page, label: string) => page.evaluate((l) => (window as unknown as WithMenus).miditools.exportMenu.test.pick(l), label);
+
+/** The Open… popover's file input, by Timing's own item label. */
+const openRun = (page: Page) => page.getByLabel('Open a run (.mtrun)…');
+
+/** Drops a file on the page through the drop target's test hook. */
+const dropFile = (page: Page, name: string, text: string) =>
+  page.evaluate(([n, t]) => (window as unknown as WithMenus).miditools.drop.test.drop([new File([t], n, { type: 'application/json' })]), [name, text] as const);
 
 /** Picks a port in the tool bar (Timing keeps its pickers there, ui-conventions §8.4 #3). */
 async function pickPort(page: Page, label: 'Input' | 'Output', port: string) {
@@ -78,8 +92,10 @@ test('self-test and clock stability on simulated ports', async ({ page }) => {
   await expect(card.locator('.details')).toContainText(/Start, Stop and Continue|No Start, Stop or Continue/);
 
   // Every run of the setup in one .zip (GitHub refuses .mtrun attachments): the self-test and the clock run.
-  await page.locator('#export-menu summary').click();
-  const [zipped] = await Promise.all([page.waitForEvent('download'), page.locator('#export-zip').click()]);
+  // The CSV item says which columns it writes (Timing §5).
+  const csv = (await page.evaluate(() => (window as unknown as WithMenus).miditools.exportMenu.test.items())).find((i) => i.label === 'Samples (CSV)');
+  expect(csv?.note).toMatch(/^One row per sample, times in ms: /);
+  const [zipped] = await Promise.all([page.waitForEvent('download'), exportPick(page, 'All runs of this setup (.zip)')]);
   expect(zipped.suggestedFilename()).toMatch(/^Timing My setup 2 runs\.zip$/);
   const zip = await JSZip.loadAsync(readFileSync(await zipped.path()));
   const names = Object.keys(zip.files).sort();
@@ -107,6 +123,20 @@ test('a run with the tab hidden is marked invalid', async ({ page }) => {
   // A long run (30 s of real time at 20×) is still going when the tab is hidden and Stop is pressed, even under load.
   await page.getByLabel('Length').selectOption('long');
   await page.getByRole('button', { name: 'Start' }).click();
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  // ? → Getting started during a run leaves the run, its test and its live view alone.
+  await page.locator('#panel').focus();
+  await page.keyboard.press('?');
+  await page.getByRole('dialog').getByRole('button', { name: 'Getting started' }).click();
+  await expect(page.getByRole('button', { name: /Clock stability/ })).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await expect(page.locator('#start-card')).toHaveCount(0);
+  // A run dropped during the run is refused in the status bar; the run, its test and its live view stay.
+  await dropFile(page, 'other.mtrun', '{"app":"miditools","kind":"timing-run","schemaVersion":1}');
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.status().error))
+    .toBe(true);
+  await expect(page.getByRole('button', { name: /Clock stability/ })).toHaveAttribute('aria-current', 'true');
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
   await page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
@@ -161,15 +191,15 @@ test('round trips on two setups: compare and export the comparison', async ({ pa
   await expect(page.locator('#report')).toContainText('The comparison has its own numbers');
 
   // Export the comparison from the tool bar.
-  await page.locator('#export-menu summary').click();
-  const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#export-mtrun').click()]);
+  const [file] = await Promise.all([page.waitForEvent('download'), exportPick(page, 'Comparison (.mtrun)')]);
   expect(file.suggestedFilename()).toMatch(/^Timing Round-trip latency compare 2 runs .*\.mtrun$/);
   const exported = JSON.parse(readFileSync(await file.path(), 'utf8'));
   expect(exported).toMatchObject({ kind: 'timing-comparison' });
   expect(exported.runs.map((r: { setupName: string }) => r.setupName).sort()).toEqual(['My setup', 'Through the hub']);
 
-  // The exported file reads back in: the same two runs, both already here, and the comparison opens again.
-  await page.locator('#import-file').setInputFiles(await file.path());
+  // The exported file reads back in through Open…: the same two runs, both already here, and the comparison opens again.
+  // Under its download name: Playwright keeps a download under a temporary name without the extension.
+  await openRun(page).setInputFiles({ name: file.suggestedFilename(), mimeType: 'application/json', buffer: readFileSync(await file.path()) });
   await expect(page.locator('#flash')).toContainText('Imported 2 runs (all already here)');
   await expect(compare.locator('table.compare-table thead')).toContainText('A · My setup');
   await expect(compare.locator('table.compare-table thead')).toContainText('B · Through the hub');
@@ -217,8 +247,7 @@ test('a comparison imports, opens, and imports again after a delete without dupl
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/timing/?simspeed=20');
-  // The page finishes starting (stored setups loaded, tool bar drawn again) before the file input is used: a file set
-  // on the first tool bar's input would be lost when it is replaced.
+  // The page finishes starting (stored setups loaded) before a file is opened.
   await expect(page.locator('#precision')).toContainText('±');
   const rows = page.locator('.runs-table tbody tr');
   const compare = page.getByRole('region', { name: 'Compare' });
@@ -231,7 +260,7 @@ test('a comparison imports, opens, and imports again after a delete without dupl
   };
   const upload = { name: 'compare.mtrun', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) };
 
-  await page.locator('#import-file').setInputFiles(upload);
+  await openRun(page).setInputFiles(upload);
   await expect(page.locator('#flash')).toContainText('Imported 2 runs');
   await expect(compare.locator('table.compare-table thead')).toContainText('A · Direct');
   await expect(compare.locator('table.compare-table thead')).toContainText('B · Through the hub');
@@ -243,7 +272,7 @@ test('a comparison imports, opens, and imports again after a delete without dupl
   await rows.first().getByRole('button', { name: /^Delete/ }).click();
   await page.getByRole('button', { name: 'Delete for good' }).click();
   await expect(rows).toHaveCount(1);
-  await page.locator('#import-file').setInputFiles(upload);
+  await openRun(page).setInputFiles(upload);
   await expect(page.locator('#flash')).toContainText('Imported 2 runs (1 already here)');
   await expect(compare.locator('.compare-line')).toBeVisible();
   await page.locator('#nav-runs').click();
@@ -269,8 +298,7 @@ test('a long imported run is analysed in the worker; another format version is r
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/timing/?simspeed=20');
-  // The page finishes starting (stored setups loaded, tool bar drawn again) before the file input is used: a file set
-  // on the first tool bar's input would be lost when it is replaced.
+  // The page finishes starting (stored setups loaded) before a file is opened.
   await expect(page.locator('#precision')).toContainText('±');
   const rows = page.locator('.runs-table tbody tr');
 
@@ -278,7 +306,7 @@ test('a long imported run is analysed in the worker; another format version is r
   const file = { app: 'miditools', kind: 'timing-run', schemaVersion: 1, created: CREATED, run };
   const workers: string[] = [];
   page.on('worker', (w) => workers.push(w.url()));
-  await page.locator('#import-file').setInputFiles({ name: 'long.mtrun', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
+  await openRun(page).setInputFiles({ name: 'long.mtrun', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
   await expect(page.locator('#flash')).toContainText('Imported 1 run');
   // Playwright reports the worker asynchronously, so wait for the count rather than reading it once.
   await expect.poll(() => workers.length).toBe(1);
@@ -290,9 +318,15 @@ test('a long imported run is analysed in the worker; another format version is r
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('Imported setup');
 
-  // A file that is not an .mtrun is refused with a clear message.
-  await page.locator('#import-file').setInputFiles({ name: 'other.mtrun', mimeType: 'application/json', buffer: Buffer.from('{"app":"miditools","kind":"timing-run","schemaVersion":9}') });
+  // Dropped anywhere on the page, an .mtrun of another format version is refused with a clear message.
+  await dropFile(page, 'other.mtrun', '{"app":"miditools","kind":"timing-run","schemaVersion":9}');
   await expect(page.locator('#flash')).toContainText('format version 9');
+  // A dropped file that is no .mtrun is refused in the status bar, and nothing is imported.
+  await dropFile(page, 'notes.txt', 'hello');
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.status().error))
+    .toBe(true);
+  await expect(rows).toHaveCount(1);
   expect(errors).toEqual([]);
 });
 
@@ -334,7 +368,17 @@ test('Timing sits in the shared shell: tool switcher, [ and ] panels, Space stil
   await expect(page.getByRole('button', { name: /Self-test/ })).toBeVisible();
 
   // Space on the page still starts the run, and the status bar says what happened.
-  await page.getByRole('button', { name: 'Try the demo loopback' }).click();
+  // A first visit: the start card (§3.8) under the self-test's name; Use your own device opens the MIDI popover.
+  const startCard = page.locator('#start-card');
+  await expect(startCard.getByRole('heading', { name: 'How tight is your setup?' })).toBeVisible();
+  // Step 2 names the pickers the self-test's wiring shows: Input and Output.
+  await expect(startCard).toContainText('Pick those ports as Input and Output in the tool bar.');
+  await startCard.getByRole('button', { name: 'Use your own device' }).click();
+  await expect.poll(() => chip(page).isOpen()).toBe(true);
+  await chip(page).close();
+  // The demo loopback picks both ports: the card has done its job and goes.
+  await startCard.getByRole('button', { name: 'Try the demo loopback' }).click();
+  await expect(startCard).toHaveCount(0);
   // The MIDI chip (§3.2) names the input in use; the setup is in its popover, the ports stay in the tool bar.
   await expect.poll(() => chip(page).text()).toContain('Loopback');
   await expect(page.getByLabel('Setup', { exact: true })).toBeHidden();
@@ -358,8 +402,17 @@ test('Timing sits in the shared shell: tool switcher, [ and ] panels, Space stil
   await page.keyboard.press('?');
   await expect.poll(async () => (await keys()).open).toBe(true);
   expect((await keys()).rows).toContainEqual(expect.objectContaining({ keys: ['Space'], action: 'Start / stop the test' }));
+  // The overlay's last line brings the start card back, its heading focused (§3.8, §5.3).
+  await page.getByRole('dialog').getByRole('button', { name: 'Getting started' }).click();
+  await expect(startCard.getByRole('heading', { name: 'How tight is your setup?' })).toBeFocused();
+  expect((await keys()).open).toBe(false);
+
+  // Ctrl+O (Cmd+O on a Mac) opens Open… (§5.1); Esc closes it.
+  await page.locator('#panel').focus();
+  await page.keyboard.press('ControlOrMeta+o');
+  await expect.poll(() => page.evaluate(() => (window as unknown as WithMenus).miditools.openMenu.test.isOpen())).toBe(true);
   await page.keyboard.press('Escape');
-  await expect.poll(async () => (await keys()).open).toBe(false);
+  await expect.poll(() => page.evaluate(() => (window as unknown as WithMenus).miditools.openMenu.test.isOpen())).toBe(false);
 
   // A second setup through the clock master: the chip follows the input, and follows a switch back to the first setup.
   await chip(page).open();

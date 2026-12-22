@@ -15,7 +15,7 @@
  *   4. Make a profile for my own gear: import a MIDI Guide CSV pair of 560 CC/NRPN rows and 128 note rows, edit it,
  *      save it, reopen it after a reload (§3 "make profiles for their own gear"; §7 My devices).
  *   5. Contribute: export such a device's CSVs, .mtdevice and contribution ZIP; the CSVs come back byte for byte and
- *      the ZIP carries the attribution. Then Export all with three such devices and restore them in a fresh browser
+ *      the ZIP carries the attribution. Then Export, then All my devices, with three such devices and restore them in a fresh browser
  *      (§3 "contribute them"; §7 Contribute; §12 round trip).
  *
  * Expected values come from the pinned source files in profiles/ (read and parsed here, not by the app) and from the
@@ -79,6 +79,14 @@ const hex = (bytes: number[]) => bytes.map((b) => b.toString(16).toUpperCase().p
 
 /** What the simulated device of the current or last device page received, as hex (the app's test hook). */
 const received = (page: Page) => page.evaluate(() => (window as unknown as { miditools: { simulatedReceived(): string[] } }).miditools.simulatedReceived());
+
+/** Picks an output in the MIDI chip's popover, as the user would, and closes the popover. */
+async function pickOutput(page: Page, label: string) {
+  await page.getByRole('button', { name: /^MIDI: / }).click();
+  await page.getByRole('dialog', { name: 'MIDI devices' }).getByLabel('Output', { exact: true }).selectOption({ label });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'MIDI devices' })).toBeHidden();
+}
 
 function pageErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -196,7 +204,7 @@ test('goal 2: test the Virus TI on the simulated device: its voice, every CC sli
   const sec = page.locator('#sec-test');
   // No channel in the profile: channel 1.
   await expect(sec.getByLabel('Channel')).toHaveValue('1');
-  await sec.getByLabel('Output', { exact: true }).selectOption({ label: 'Virus TI, silent (simulated)' });
+  await pickOutput(page, 'Virus TI, silent (simulated)');
 
   // The one voice is melodic: middle C (3C) at velocity 100 (64), Note Off after it.
   await page.getByRole('table', { name: 'Voices' }).getByRole('button', { name: 'Play Synth (C4)' }).click();
@@ -241,7 +249,7 @@ test('goal 2: play every voice and every note row of the TR-8S on the simulated 
   await page.goto(`/profiles/${SIM}#/device/tr8s`);
   const sec = page.locator('#sec-test');
   await expect(sec.getByLabel('Channel')).toHaveValue('10');
-  await sec.getByLabel('Output', { exact: true }).selectOption({ label: 'TR-8S, silent (simulated)' });
+  await pickOutput(page, 'TR-8S, silent (simulated)');
 
   const voices = page.getByRole('table', { name: 'Voices' }).getByRole('button', { name: /^Play / });
   await expect(voices).toHaveCount(voiceNotes.length);
@@ -275,7 +283,7 @@ test('goal 3: read the TB-3 over SysEx, then send 100 KB of raw SysEx and read 1
   const errors = pageErrors(page);
   // 124 exchanges each end after a second of quiet: at 100× real time they take about 1.3 s.
   await page.goto('/profiles/?simspeed=100#/device/tb3');
-  await page.locator('#sec-test').getByLabel('Output', { exact: true }).selectOption({ label: 'TB-3, silent (simulated)' });
+  await pickOutput(page, 'TB-3, silent (simulated)');
   const sbx = page.locator('#sec-sandbox');
 
   // The recipe read: one DT1 of 46 bytes, checksum right.
@@ -499,7 +507,7 @@ test('goal 4: import a 560-row CSV and a 128-row note map, edit, save, reopen af
   const edited = [d.controls[0], ...d.controls.slice(2)];
   await openMine(page, d.label, edited.length, d.notes.length);
   // The sliders show once an output is chosen.
-  await page.locator('#sec-test').getByLabel('Output', { exact: true }).selectOption({ label: 'Polymorph 61, silent (simulated)' });
+  await pickOutput(page, 'Polymorph 61, silent (simulated)');
   const controls = page.locator('#sec-controls');
   const sections = sectionCounts(edited);
   await expect(controls.locator('[role=group]')).toHaveCount(18);
@@ -553,15 +561,21 @@ test('goal 5: contribute a large device: CSVs byte for byte, .mtdevice and a ZIP
   expect(errors).toEqual([]);
 });
 
-/** Export all from the My devices page, as a ZIP. */
+/** Export, then All my devices (.zip), in the My devices tool bar (ui-conventions §8.7 #8). */
+async function exportAllMyDevices(page: Page): Promise<void> {
+  await page.locator('.mt-shell-toolbar').getByRole('button', { name: 'Export' }).click();
+  await page.getByRole('menu', { name: 'Export' }).getByRole('menuitem', { name: 'All my devices (.zip)' }).click();
+}
+
+/** All my devices from the My devices page, as a ZIP. */
 async function exportAll(page: Page): Promise<{ bytes: Buffer; zip: JSZip }> {
-  const [all] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export all (.zip)' }).click()]);
+  const [all] = await Promise.all([page.waitForEvent('download'), exportAllMyDevices(page)]);
   expect(all.suggestedFilename()).toBe('My devices.zip');
   const bytes = readFileSync((await all.path())!);
   return { bytes, zip: await JSZip.loadAsync(bytes) };
 }
 
-/** Every device's CSVs in an Export all ZIP equal what was imported, byte for byte; one record each; one licence text. */
+/** Every device's CSVs in My devices.zip equal what was imported, byte for byte; one record each; one licence text. */
 async function expectAllDevices(zip: JSZip, devs: Generated[]): Promise<void> {
   for (const x of devs) {
     expect(await zip.file(`${MAKER}/${x.model}.csv`)!.async('string')).toBe(x.ccCsv);
@@ -571,7 +585,7 @@ async function expectAllDevices(zip: JSZip, devs: Generated[]): Promise<void> {
   expect(Object.keys(zip.files).filter((n) => n.endsWith('LICENSE-midi-guide.txt'))).toEqual(['LICENSE-midi-guide.txt']);
 }
 
-test('goal 5: Export all with three large devices, restored in a fresh browser as they were', async ({ page, browser }) => {
+test('goal 5: Export, then All my devices, with three large devices, restored in a fresh browser as they were', async ({ page, browser }) => {
   test.slow();
   const errors = pageErrors(page);
   const devs = [makeDevice('Polymorph 61', 0), makeDevice('Polymorph 49', 1), makeDevice('Polymorph Rack', 2)];
@@ -579,7 +593,7 @@ test('goal 5: Export all with three large devices, restored in a fresh browser a
   await navMine(page).click();
   await expect(pageTitle(page)).toHaveText('My devices');
   await expect(page.getByRole('table', { name: 'My devices' }).locator('tbody tr')).toHaveCount(3);
-  const first = await timed('Export all of 3 devices', () => exportAll(page));
+  const first = await timed('All my devices, 3 devices', () => exportAll(page));
   await expectAllDevices(first.zip, devs);
 
   // A fresh browser has none of them; the ZIP brings all three back, and they export as they were imported.

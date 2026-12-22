@@ -4,7 +4,7 @@
  */
 import { createScheduler, download, extensionFromProfile, formatBytes, GENERAL_MIDI_ID, MidiHub, noteExport, pageClock, ProfileError, PROFILES_VERSION, profileLoader } from '@miditools/core';
 import type { DeviceExtension, DeviceProfile, DeviceType, ProfileIndex, ProfileLoader, Scheduler, VerificationStatus } from '@miditools/core';
-import { exportReminderBanner, h, loadingLine, mountAppShell, mountStorageView, noticeBar, registerKeys, stateCard, type AppShell, type Keys, type LoadingLine, type ShellPart, type StateCard, type StateCardContent } from '@miditools/ui';
+import { exportMenu, exportReminderBanner, h, loadingLine, mountAppShell, mountStorageView, noticeBar, registerKeys, stateCard, type AppShell, type ExportMenu, type Keys, type LoadingLine, type MidiChipTestHook, type ShellPart, type StateCard, type StateCardContent } from '@miditools/ui';
 import { contributePanel } from './contribute-panel';
 import { devicePage, focusSection, listStatusChip, SECTION_NAV, STATUS_LEGEND, type MinePage } from './device';
 import { DeviceEditor } from './editor';
@@ -42,6 +42,8 @@ export class App {
   shell: AppShell | null = null;
   /** Profiles' keys (ui-conventions §5.2) and the shortcut overlay; null until init. */
   keys: Keys | null = null;
+  /** My devices' Export menu (ui-conventions §8.7 #8); null until init. Tests read `exportMenu.test`. */
+  exportMenu: ExportMenu | null = null;
   private list: HTMLElement | null = null;
   /** The device list's state card when nothing matches. */
   private noMatch: StateCard | null = null;
@@ -91,10 +93,13 @@ export class App {
   constructor(private readonly loader: ProfileLoader = profileLoader()) {}
 
   async init(root: HTMLElement): Promise<void> {
-    // No right panel and no tool bar (ui-conventions §2.1, §2.3); the MIDI chip waits for the shared one (§8.0 #2).
+    // No right panel (ui-conventions §2.1). The tool bar shows on My devices alone, with Export (§2.3, §8.7 #8). The MIDI
+    // chip shows on device pages only (§2.2).
     this.shell = mountAppShell(root, {
       tool: 'profiles',
       main: { name: 'Profiles' },
+      toolbar: true,
+      midi: true,
       left: { title: 'Filters', id: 'side' },
       views: [
         { label: 'All devices', href: BROWSE_HREF },
@@ -102,6 +107,11 @@ export class App {
       ],
       help: () => this.keys?.toggleOverlay(),
     });
+    this.shell.midi!.hidden = true;
+    // Group 7 alone, at the right end (§2.3).
+    this.shell.toolbar!.append(h('span', { class: 'spacer' }));
+    this.shell.toolbar!.hidden = true;
+    this.exportMenu = exportMenu(this.shell.toolbar!, { say: (text, error) => (error ? this.failed(text) : this.said(text)), items: () => this.mine?.exportItems() ?? [] });
     this.keys = registerKeys({ tool: 'profiles', shell: this.shell, keys: this.keyDefs() });
     this.shell.setFacts([['Profile data ', { num: PROFILES_VERSION }]]);
     window.addEventListener('hashchange', this.onHash);
@@ -189,6 +199,8 @@ export class App {
     this.ticket++;
     this.keys?.dispose();
     this.keys = null;
+    this.exportMenu?.dispose();
+    this.exportMenu = null;
     this.shell?.dispose();
     this.shell = null;
   }
@@ -201,19 +213,22 @@ export class App {
     return this.lastSim?.requests.map((r) => formatBytes(r.data)) ?? [];
   }
 
+  /** Test hook (e2e): the MIDI chip of the current device page, or null on other pages. */
+  midiChip(): MidiChipTestHook | null {
+    return this.test?.chip.test ?? null;
+  }
+
   private endTest(): void {
     this.sandbox?.dispose();
     this.sandbox = null;
     this.test?.dispose();
     this.test = null;
+    if (this.shell) this.shell.midi!.hidden = true;
   }
 
   private midiHub(): MidiHub {
-    if (!this.hub) {
-      this.hub = new MidiHub({ sysex: true });
-      // Without a prompt, and only where access was already given; never wait for it.
-      void this.hub.requestIfGranted();
-    }
+    // The MIDI chip asks silently where access was given before (requestIfGranted); only its button prompts.
+    this.hub ??= new MidiHub({ sysex: true });
     return this.hub;
   }
 
@@ -247,6 +262,7 @@ export class App {
     this.endTest();
     this.closeEditor();
     this.mine = null;
+    this.ui.toolbar!.hidden = true;
     this.route = route;
     this.ticket++;
     // An error belongs to the page that had it; what happened stays the last thing that happened.
@@ -500,9 +516,10 @@ export class App {
   private showDevice(profile: DeviceProfile, back: HTMLElement, ext: DeviceExtension, opts: { mine?: MinePage; onCopy?: () => void }): void {
     this.endTest();
     this.scheduler ??= createScheduler(pageClock(location.search));
-    const test = new TestPanel(this.midiHub(), profile, { scheduler: this.scheduler, notice: this.ui.notice, onChange: () => this.sandbox?.portsChanged() });
+    const test = new TestPanel(this.midiHub(), profile, { scheduler: this.scheduler, notice: this.ui.notice, midi: this.shell!.midi!, onChange: () => this.sandbox?.portsChanged() });
     this.test = test;
-    this.sandbox = new SandboxPanel(profile, { scheduler: this.scheduler, ports: () => test.sysexPorts(), channel: () => test.midiChannel });
+    this.shell!.midi!.hidden = false;
+    this.sandbox = new SandboxPanel(profile, { scheduler: this.scheduler, ports: () => test.sysexPorts(), openMidi: () => test.chip.open(), channel: () => test.midiChannel });
     this.lastSim = this.test.sim;
     const contribute = contributePanel(profile, ext, { say: this.said, notice: this.ui.notice, onCopy: opts.onCopy, onExport: opts.mine ? () => void noteExport('profiles').catch(() => undefined) : undefined });
     const toSection = (s: (typeof SECTION_NAV)[number][0]) => {
@@ -525,6 +542,8 @@ export class App {
   /** Storage refused (a private window, site data blocked): the designed state, with what still works. */
   private storageUnavailable(e: unknown): void {
     this.failed('Browser storage is not available');
+    this.mine = null;
+    this.ui.toolbar!.hidden = true;
     this.show(
       this.card({
         heading: 'Browser storage is not available',
@@ -564,14 +583,14 @@ export class App {
     this.context(counted(list.devices.length, ' device of your own', ' devices of your own'));
     const reminder = h('div', { class: 'reminder' });
     const storage = h('div', { class: 'storage' });
-    // The banner's Export: the same complete export as Export all; the reminder only clears when nothing was skipped.
+    // The banner's Export: the same complete export as Export, then All my devices; the reminder only clears when nothing was skipped.
     const exportAll = async () => {
       try {
         const { blob, skipped } = await allDevicesZip(list.devices, new Date());
         download(blob, 'My devices.zip', 'application/zip');
         if (!skipped.length) await noteExport('profiles');
       } catch {
-        // The banner stays; Export all on the page says what went wrong.
+        // The banner stays; Export, then All my devices says what went wrong.
       }
     };
     exportReminderBanner(reminder, 'profiles', exportAll);
@@ -596,6 +615,7 @@ export class App {
         storage,
     });
     this.mine = page;
+    this.ui.toolbar!.hidden = false;
     this.show(page.element);
     if (focus) page.focus(focus);
   }
