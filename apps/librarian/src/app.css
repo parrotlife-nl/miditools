@@ -58,3 +58,8 @@ select { background: var(--frame-2); border: 1px solid var(--line); border-radiu
 
 .drop-zone { border: 1px dashed var(--line); border-radius: var(--r); padding: var(--s3); text-align: center; }
 .drop-zone.over { border-color: var(--focus); color: var(--text); }
+
+/* Tool-bar groups sit in the tool bar as if they weren't there (§2.3's group order). */
+.lib-bar { display: contents; }
+/* A page with nothing for the tool bar leaves it out (ui-conventions §2.3): no button showing, no bar. */
+.mt-shell-toolbar:not(:has(button:not([hidden], [hidden] *))) { display: none; }

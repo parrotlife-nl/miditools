@@ -83,8 +83,18 @@ describe('device screen, unplugged', () => {
     const h = harness();
     await h.view.init();
     expect(h.notices).toEqual([]);
+    // Tool-bar group 4 (ui-conventions §8.5 #8), out of the page; Stop only while a run goes.
+    expect([...h.view.tools.querySelectorAll('button')].map((b) => [b.textContent, b.hidden])).toEqual([
+      ['Back up everything', false],
+      ['Back up selected', false],
+      ['Restore…', false],
+      ['Stop', true],
+    ]);
+    expect(h.view.el.querySelectorAll('button')).toHaveLength(0);
     h.unplug();
     expect(h.view.el.textContent).toContain('Device unplugged');
+    // Nothing left to back up from: the group goes, and with it the tool bar.
+    expect(h.view.tools.children).toHaveLength(0);
     expect(h.notices).toEqual([[{ id: 'unplugged', kind: 'problem', state: 'Testbox was unplugged.', text: 'Plug it back in and open it again from the Devices screen.' }, h.device]]);
     h.view.dispose();
   });
@@ -93,27 +103,27 @@ describe('device screen, unplugged', () => {
     installFakeIndexedDB();
     const h = harness();
     await h.view.init();
-    button(h.view.el, 'Back up everything').click();
+    button(h.view.tools, 'Back up everything').click();
     const slot = (label: string) => h.view.el.querySelector(`label.slot[data-slot="${label}"]`)!;
     await until(h.clock, () => slot('2').getAttribute('data-state') === 'done');
     h.unplug();
     await until(h.clock, () => !!h.view.el.querySelector('.result h3'));
     expect(h.view.el.querySelector('.result h3')!.textContent).toBe('Device unplugged');
-    expect(button(h.view.el, 'Back up everything').disabled).toBe(true);
+    expect(button(h.view.tools, 'Back up everything').disabled).toBe(true);
     // Ticking a slot doesn't bring Back up selected back.
     const box = slot('5').querySelector('input')!;
     box.checked = true;
     box.dispatchEvent(new Event('change'));
-    expect(button(h.view.el, 'Back up selected').disabled).toBe(true);
+    expect(button(h.view.tools, 'Back up selected').disabled).toBe(true);
     h.view.dispose();
   });
 
   test('Restore… left open when an idle unplug replaces the screen: Esc has nothing to close and goes on to the page', async () => {
     const h = harness();
     await h.view.init();
-    document.body.replaceChildren(h.view.el);
+    document.body.replaceChildren(h.view.tools, h.view.el);
     const keys = registerKeys({ tool: 'librarian', keys: librarianKeys(() => h.view) });
-    button(h.view.el, 'Restore…').click();
+    button(h.view.tools, 'Restore…').click();
     await flush();
     expect(h.view.el.querySelector<HTMLElement>('.restore-pick')!.hidden).toBe(false);
     h.unplug();
@@ -127,7 +137,7 @@ describe('device screen, unplugged', () => {
   test('Ctrl+A in a bank ticks all its slots and only those; other keys, Ctrl+Shift+A and a disabled box are left alone; Esc clears the ticks', async () => {
     const h = harness(Promise.resolve([]), ['A', 'B']);
     await h.view.init();
-    document.body.replaceChildren(h.view.el);
+    document.body.replaceChildren(h.view.tools, h.view.el);
     // The Librarian's keys, run by the shared registry as the app registers them.
     const keys = registerKeys({ tool: 'librarian', keys: librarianKeys(() => h.view) });
     const [a, b] = [...h.view.el.querySelectorAll('fieldset.bank')] as HTMLFieldSetElement[];
@@ -146,14 +156,14 @@ describe('device screen, unplugged', () => {
     b!.querySelectorAll('input')[3]!.disabled = true;
     expect(press(boxB, { key: 'a', ctrlKey: true })).toBe(true);
     expect(ticks()).toEqual([0, 0, 0, 0, 1, 1, 1, 0]);
-    expect(button(h.view.el, 'Back up selected').textContent).toBe('Back up selected (3)');
+    expect(button(h.view.tools, 'Back up selected').textContent).toBe('Back up selected (3)');
     const boxA = a!.querySelector('input')!;
     boxA.focus();
     expect(press(boxA, { key: 'a', metaKey: true })).toBe(true);
     expect(ticks()).toEqual([1, 1, 1, 1, 1, 1, 1, 0]);
-    expect(button(h.view.el, 'Back up selected').textContent).toBe('Back up selected (7)');
+    expect(button(h.view.tools, 'Back up selected').textContent).toBe('Back up selected (7)');
     // Focus outside a bank: the press is the page's.
-    const all = button(h.view.el, 'Back up everything');
+    const all = button(h.view.tools, 'Back up everything');
     all.focus();
     expect(press(all, { key: 'a', ctrlKey: true })).toBe(false);
     // In a text field Ctrl+A selects the field's text, not slots.
@@ -166,7 +176,7 @@ describe('device screen, unplugged', () => {
     // Esc clears the ticks; with none left it lets the press go on.
     expect(press(all, { key: 'Escape' })).toBe(true);
     expect(ticks()).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
-    expect(button(h.view.el, 'Back up selected').textContent).toBe('Back up selected');
+    expect(button(h.view.tools, 'Back up selected').textContent).toBe('Back up selected');
     expect(press(all, { key: 'Escape' })).toBe(false);
     keys.dispose();
     h.view.dispose();
