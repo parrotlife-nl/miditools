@@ -438,15 +438,19 @@ export class App {
   private exportItems(): ExportItem[] {
     const c = this.cur;
     const v = this.view;
-    const shown = this.centre === 'file' && !this.startShown ? v?.shown : null;
-    const none = this.centre === 'file' ? 'Nothing to export yet: open a file.' : 'Pick a file under Files to export it.';
+    const onFile = this.centre === 'file' && !this.startShown;
+    const shown = onFile ? v?.shown : null;
+    // With no file open the answer is to open one; with files open but another view (Batch, a recipe, the start
+    // card) in front, it is to pick one under Files.
+    const pick = !!c && !onFile;
+    const none = pick ? 'Pick a file under Files to export it.' : 'Nothing to export yet: open a file.';
     const active = c?.history.steps.filter((x) => !x.off) ?? [];
-    const recipeWhy = this.centre === 'recipe' ? null : !c || this.centre !== 'file' ? none : active.length ? null : 'No steps yet: apply an operation first.';
+    const recipeWhy = this.centre === 'recipe' ? null : !c || !onFile ? none : active.length ? null : 'No steps yet: apply an operation first.';
     return [
       { label: 'File as MIDI (.mid)', run: () => this.exportShown(), why: shown ? null : none },
       { label: 'All results as ZIP', run: () => this.exportZip(), why: !shown ? none : (v?.outputs.length ?? 0) > 1 ? null : 'One result only: export it as a MIDI file.' },
       { label: 'Recipe (.mtrecipe)', run: () => this.exportRecipe(), why: recipeWhy },
-      { label: 'Put on shelf', put: () => this.shelfInput(), why: shown ? null : 'Nothing to put on the shelf yet: open a file.' },
+      { label: 'Put on shelf', put: () => this.shelfInput(), why: shown ? null : pick ? 'Pick a file under Files to put it on the shelf.' : 'Nothing to put on the shelf yet: open a file.' },
     ];
   }
 

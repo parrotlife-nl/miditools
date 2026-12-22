@@ -866,9 +866,23 @@ test('the Export menu: its items, why one is off, a ZIP of every result and the 
   await expect(page.getByRole('group', { name: 'Outputs' })).toBeVisible();
   const [zip] = await Promise.all([page.waitForEvent('download'), exportPick(page, 'All results as ZIP')]);
   expect(zip.suggestedFilename()).toBe('eight-edited.zip');
+  // A ZIP stores each name in the clear: one edited file per four bars.
+  const zipText = readFileSync((await zip.path())!).toString('latin1');
+  expect(zipText).toContain('eight-bars1-4-edited.mid');
+  expect(zipText).toContain('eight-bars5-8-edited.mid');
   const [rec] = await Promise.all([page.waitForEvent('download'), exportPick(page, 'Recipe (.mtrecipe)')]);
   expect(rec.suggestedFilename()).toBe('eight.mtrecipe');
   const recipe = JSON.parse(readFileSync((await rec.path())!, 'utf8'));
   expect(recipe.kind).toBe('recipe');
   expect(recipe.steps).toHaveLength(1);
+  expect(recipe.steps[0]).toMatchObject({ op: 'splitEveryBars', bars: 4 });
+
+  // With the start card in front, files are open: every item says to pick one under Files.
+  await page.locator('body').press('?');
+  await page.getByRole('dialog', { name: 'Keys' }).getByRole('button', { name: 'Getting started' }).click();
+  await button.click();
+  for (const label of ['File as MIDI (.mid)', 'All results as ZIP', 'Recipe (.mtrecipe)']) {
+    await expect(menu.getByRole('menuitem', { name: label })).toHaveAttribute('title', 'Pick a file under Files to export it.');
+  }
+  await expect(menu.getByRole('menuitem', { name: 'Put on shelf' })).toHaveAttribute('title', 'Pick a file under Files to put it on the shelf.');
 });
