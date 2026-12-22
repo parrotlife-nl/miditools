@@ -5,10 +5,11 @@
  * 'unsupported'); a real device is a hardware port added to the page's hub. Expected texts by hand.
  */
 import { afterEach, describe, expect, test } from 'vitest';
-import { VirtualClock, type MidiOutputPort } from '@miditools/core';
+import { simulatedDeviceFor, VirtualClock, type MidiInputPort, type MidiOutputPort } from '@miditools/core';
 import { noticeBar } from '@miditools/ui';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
 import { App } from '../src/app';
+import { DEMO_DEVICE_ID, DEMO_PROFILE, demoPrograms } from '../src/demo';
 
 const flush = async () => {
   for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 0));
@@ -25,6 +26,29 @@ const realSynth: MidiOutputPort = {
   send: () => {},
   clear: () => true,
 };
+
+/** The MIDI in of a real synth on a cable, as the browser would list it once access is given. */
+const realIn = (id: string, name: string): MidiInputPort => ({
+  id,
+  name,
+  manufacturer: 'Acme',
+  kind: 'hardware',
+  direction: 'input',
+  state: 'connected',
+  addListener: () => () => {},
+});
+
+/** A port as the browser lists it (kind hardware), passing everything to `port`. */
+function hardware<P extends MidiInputPort | MidiOutputPort>(port: P, id: string): P {
+  return new Proxy(port, {
+    get: (t, k) => {
+      if (k === 'kind') return 'hardware';
+      if (k === 'id') return id;
+      const v = Reflect.get(t, k, t);
+      return typeof v === 'function' ? v.bind(t) : v;
+    },
+  });
+}
 
 let app: App | null = null;
 afterEach(() => {
@@ -73,7 +97,7 @@ describe('the start card', () => {
       'Open a device and click Back up everything.',
       'Find every backup under Library.',
     ]);
-    // jsdom has no Web MIDI: only the demo synth; Use MIDI devices is offered only while the hub is idle.
+    // jsdom has no Web MIDI: only the demo synth; Use MIDI devices is offered only until access is granted, where it can be.
     expect([...card.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Open the demo synth']);
     // Above the Devices table.
     const table = document.querySelector('table.devices')!;
@@ -101,6 +125,15 @@ describe('the start card', () => {
     // The Web MIDI box is the shared card, a section under the Devices heading.
     const box = [...document.querySelectorAll('.mt-state')].find((s) => s.textContent!.startsWith('Web MIDI is not available in this browser'));
     expect(box).toBeTruthy();
+    // The shared no-Web-MIDI wording (ui-conventions §3.2, §3.7), with what still works in the Librarian.
+    expect([...box!.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
+      'Safari and iPhone/iPad have no Web MIDI. Open this page in Chrome, Edge or Firefox to use your devices.',
+      'The demo synth and the library work here.',
+    ]);
+    // The MIDI chip in the app bar says so too, and its popover has no permission button to press.
+    expect(app.chip.test.chipText()).toBe('No Web MIDI here');
+    expect(app.chip.test.heading()).toBe('Web MIDI is not available in this browser');
+    expect(app.chip.test.button()).toBeNull();
   });
 
   test('a control that had the keyboard keeps it when the Devices screen is drawn again for a port change', async () => {
@@ -172,5 +205,52 @@ describe('the unplugged notice', () => {
     a['hub'].add(a.demo.input);
     await flush();
     expect(bar.current()).toBeNull();
+  });
+});
+
+describe('the MIDI chip', () => {
+  test('names the real input in use and counts two; an unplug on its device page counts down, says so, and ends at No MIDI device', async () => {
+    const a = start();
+    await flush();
+    const hub = a['hub'];
+    // jsdom has no Web MIDI: the hub is told access was given, as a granted request leaves it.
+    hub.status = 'ready';
+    // The published profiles, as the network would give them: the demo synth's, so a real one like it is recognised.
+    a['profiles'] = Promise.resolve([DEMO_PROFILE]);
+    // A real synth on a cable: a device that answers like the demo synth, behind ports the browser would list.
+    const synth = simulatedDeviceFor(DEMO_PROFILE, demoPrograms(), { clock: a.clock, writable: false, deviceId: DEMO_DEVICE_ID, name: 'Real Synth', sysex: true });
+    const synthIn = hardware(synth.input, 'hw-in-1');
+    const synthOut = hardware(synth.output, 'hw-out-1');
+    const other = realIn('hw-in-2', 'Second Synth');
+    // In first: the Librarian pairs an output with the input already listed.
+    hub.add(synthIn);
+    hub.add(synthOut);
+    await flush();
+    expect(a.chip.test.chipText()).toBe('Real Synth');
+    expect(a.chip.test.dot()).toBe('data');
+    hub.add(other);
+    await flush();
+    expect(a.chip.test.chipText()).toBe('2 inputs');
+
+    // Recognised by its Identity Reply, then opened.
+    await until(a.clock as VirtualClock, () => !!document.querySelector('a[aria-label="Open Real Synth"]'));
+    location.hash = `#/device/${encodeURIComponent('port:hw-out-1')}`;
+    await until(a.clock as VirtualClock, () => !!document.querySelector('fieldset.bank'));
+
+    // Pulled out while its page is open: one input left, and the notice names the device.
+    hub.remove(synthIn);
+    hub.remove(synthOut);
+    await flush();
+    expect(a.chip.test.chipText()).toBe('Second Synth');
+    // The device screen names it too: its heading stays, with the unplugged card under it.
+    expect(document.querySelector('main h2')!.textContent).toBe('Real Synth');
+    expect([...document.querySelectorAll('main .mt-state-heading')].map((e) => e.textContent)).toContain('Device unplugged');
+    expect(noticeBar(a.shell.notice).test.read()).toEqual({ id: 'unplugged', kind: 'problem', state: 'Real Synth was unplugged.', text: 'Plug it back in and open it again from the Devices screen.', actions: [] });
+
+    hub.remove(other);
+    await flush();
+    expect(a.chip.test.chipText()).toBe('No MIDI device');
+    expect(a.chip.test.dot()).toBeNull();
+    expect(a.chip.test.panel()).toBe('no-devices');
   });
 });
