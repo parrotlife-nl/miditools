@@ -310,6 +310,17 @@ describe('openMenu', () => {
     expect(document.activeElement).toBe(o.button);
   });
 
+  it('pick() with the menu open closes it before the file dialog opens', () => {
+    const { o } = mount({});
+    const input = panelOf(o.button).querySelector<HTMLInputElement>('input[type=file]')!;
+    let openAtClick: boolean | undefined;
+    vi.spyOn(input, 'click').mockImplementation(() => void (openAtClick = o.test.isOpen()));
+    o.open();
+    o.pick();
+    expect(openAtClick).toBe(false);
+    expect(o.test.isOpen()).toBe(false);
+  });
+
   it('pick() opens the file dialog with the menu closed (a start card’s Open a MIDI file…), and the chosen files open', async () => {
     const { o, opened } = mount({ multiple: true });
     const input = panelOf(o.button).querySelector<HTMLInputElement>('input[type=file]')!;

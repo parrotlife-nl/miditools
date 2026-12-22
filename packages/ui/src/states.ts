@@ -63,9 +63,10 @@ export interface StateCardContent {
    */
   level?: 2 | 3 | 4;
   /**
-   * `'status'`: the card is a polite live region (`role="status"` on `el`), for a card that appears or changes with
-   * no action of the user's (a device unplugged, a refusal), which focus on its heading would not read. Changed text
-   * is read; text that stays is not. Set when the card is made, like the level.
+   * `'status'`: the card is a polite live region (`role="status"` on `el`), for a card that changes with no action of
+   * the user's (a device unplugged, a refusal), which focus on its heading would not read. Changed text is read; text
+   * that stays is not. A region that arrives already filled is not read by every screen reader, so keep the card in
+   * the page and update() it. Set when the card is made, like the level.
    */
   role?: 'status';
 }
@@ -196,23 +197,23 @@ export function stateCard(content: StateCardContent): StateCard {
     handlers = want.map((b) => ('href' in b ? undefined : b.onClick));
     want.forEach((b, i) => {
       const isLink = 'href' in b;
-      let el = actions.children[i] as HTMLElement | undefined;
+      let slot = actions.children[i] as HTMLElement | undefined;
       // A slot that turns from a button into a link, or back, needs the other element; focus moves with it.
       let refocus = false;
-      if (el && (el.tagName === 'A') !== isLink) {
+      if (slot && (slot.tagName === 'A') !== isLink) {
         const next = makeAction(i, isLink);
-        refocus = el === document.activeElement;
-        el.replaceWith(next);
-        el = next;
+        refocus = slot === document.activeElement;
+        slot.replaceWith(next);
+        slot = next;
       }
-      if (!el) el = actions.appendChild(makeAction(i, isLink));
-      setText(el, b.label);
-      setAttr(el, 'id', b.id ?? null);
-      setAttr(el, 'title', b.title ?? null);
-      if (isLink) setAttr(el, 'href', b.href);
-      else setAttr(el, 'disabled', b.disabled ? '' : null);
+      if (!slot) slot = actions.appendChild(makeAction(i, isLink));
+      setText(slot, b.label);
+      setAttr(slot, 'id', b.id ?? null);
+      setAttr(slot, 'title', b.title ?? null);
+      if (isLink) setAttr(slot, 'href', b.href);
+      else setAttr(slot, 'disabled', b.disabled ? '' : null);
       // After its href: a link without one takes no focus.
-      if (refocus) el.focus();
+      if (refocus) slot.focus();
     });
     setAttr(actions, 'hidden', want.length ? null : '');
 

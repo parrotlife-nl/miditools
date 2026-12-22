@@ -263,7 +263,7 @@ const start = stateCard({
   buttons: [{ label: 'Try the demo sequencer', onClick: demo }, { label: 'All devices', href: '/profiles/' }], // { label, href }: an a.btn
   link: { label: 'Use your own device', onClick: () => chip.open() }, // §3.8's text link under the buttons, not one of the two
   note: 'You can also drop a .mid file anywhere on this page.',      // one dim line at the end
-  role: 'status',                                    // only for a card that arrives with no action of the user's; fixed once made
+  role: 'status',                                    // only for a card that changes with no action of the user's; fixed once made
 });
 shell.main.replaceChildren(card.el);                 // el is the .mt-state-host; card.card is the .mt-state
 card.focus();                                        // after an action that replaced the main area (§4)
@@ -295,8 +295,9 @@ loading.done();
   border; it doesn't count as a button. `note` is a `p.mt-state-note` in `--text-dim` at the end. Both are in the
   card only while the content has them; focus on a link that goes moves to the heading.
 - **`role: 'status'`** puts `role="status"` on `card.el` (the host), so the card stays a region named by its
-  heading inside a polite live region: changed text is read, unchanged text isn't. For a card that appears or
-  changes with no action of the user's (unplugged, refused); a card after an action gets `focus()` instead. Fixed
+  heading inside a polite live region: changed text is read, unchanged text isn't. For a card that changes with no
+  action of the user's (unplugged, refused): keep it in the page and `update()` it, as a region that arrives already
+  filled is not read by every screen reader. A card after an action gets `focus()` instead. Fixed
   when the card is made, like the level.
 - **Notice.** A `.mt-notice` line in the slot: the state in bold, one sentence (cut with an ellipsis if the window
   is narrow; the whole sentence is its title), up to two `.btn.small` actions, then `Dismiss`. A 3px left border:

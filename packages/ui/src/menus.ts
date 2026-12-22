@@ -164,7 +164,11 @@ export function openMenu(slot: HTMLElement, opts: OpenMenuOptions): OpenMenu {
     el: pop.el,
     button: pop.button,
     open: pop.open,
-    pick: () => input.click(),
+    pick: () => {
+      // Like every row of the menu, the picker runs with the popover closed.
+      if (pop.isOpen()) pop.close(true);
+      input.click();
+    },
     refresh: () => {
       if (pop.isOpen()) render();
     },
