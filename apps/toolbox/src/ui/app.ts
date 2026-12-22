@@ -193,12 +193,15 @@ export class App {
     say: (text, err) => this.flash(text, err),
     onOpen: async (file: File, source: FileSource) => {
       const entry = source.from === 'shelf' ? source.entry : undefined;
-      this.openData(file.name.replace(/\.midi?$/i, ''), new Uint8Array(await file.arrayBuffer()), entry ? { device: entry.device, slot: entry.slot } : undefined, false, file.name);
+      const failed = this.openData(file.name.replace(/\.midi?$/i, ''), new Uint8Array(await file.arrayBuffer()), entry ? { device: entry.device, slot: entry.slot } : undefined, false, file.name);
+      this.opening[failed ? 'failed' : 'opened'].push(failed ?? file.name);
       this.renderSoon();
     },
   };
 
   private renderQueued = false;
+  /** Files opened together since the last render: a failure must not be lost under the next file's "Opened". */
+  private opening: { opened: string[]; failed: string[] } = { opened: [], failed: [] };
 
   /** One render for several files opened together: Open… and the drop hand them over one at a time. */
   private renderSoon() {
@@ -206,6 +209,12 @@ export class App {
     this.renderQueued = true;
     setTimeout(() => {
       this.renderQueued = false;
+      const { opened, failed } = this.opening;
+      this.opening = { opened: [], failed: [] };
+      // One file: its own line stands. Several, with a failure: every failure, then how many opened.
+      if (failed.length && opened.length + failed.length > 1) {
+        this.flash(`${failed.join('; ')}${opened.length ? ` · Opened ${opened.length} other ${opened.length === 1 ? 'file' : 'files'}` : ''}`, true);
+      }
       this.render();
     });
   }
@@ -213,7 +222,9 @@ export class App {
   private open!: OpenMenu;
 
   /** Opens a file's bytes, from disk or from the shelf alike. */
-  openData(name: string, data: Uint8Array, home?: Opened['home'], render = true, label = name) {
+  /** Returns the failure line when the file could not be read, so a caller opening several can keep it. */
+  openData(name: string, data: Uint8Array, home?: Opened['home'], render = true, label = name): string | null {
+    let failed: string | null = null;
     try {
       const { file, skipped } = readMidiFile(data);
       const o: Opened = { id: this.nextId++, name, fileName: /\.midi?$/i.test(label) ? label : `${name}.mid`, bytes: data.length, data, skipped, history: new History({ name, file }, devices.cache), origNotes: pairNotes(file), ...(home?.device ? { home } : {}) };
@@ -223,9 +234,11 @@ export class App {
       else this.select(o, false);
       this.flash(skipped.length ? `Opened ${label} as far as possible: ${skipped.length} part(s) skipped.` : `Opened ${label}`, skipped.length > 0);
     } catch (err) {
-      this.flash(`Could not open ${label}: ${(err as Error).message}`, true);
+      failed = `Could not open ${label}: ${(err as Error).message}`;
+      this.flash(failed, true);
     }
     if (render) this.render();
+    return failed;
   }
 
   select(o: Opened, render = true) {
