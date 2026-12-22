@@ -537,7 +537,7 @@ test('My devices: a file that is not MIDI Guide CSV shows what is wrong and save
   await expect(page.getByRole('heading', { name: 'No devices of your own yet' })).toBeVisible();
 });
 
-/** Export → All my devices (.zip) in the My devices tool bar (ui-conventions §8.7 #8). */
+/** Export, then All my devices (.zip), in the My devices tool bar (ui-conventions §8.7 #8). */
 async function exportAllMyDevices(page: Page): Promise<void> {
   await page.locator('.mt-shell-toolbar').getByRole('button', { name: 'Export' }).click();
   await page.getByRole('menu', { name: 'Export' }).getByRole('menuitem', { name: 'All my devices (.zip)' }).click();
@@ -582,6 +582,19 @@ test('My devices tool bar: Export alone; All my devices says why it is disabled,
   expect(all.suggestedFilename()).toBe('My devices.zip');
   await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('Saved My devices.zip.');
   await expect(toolbar.getByRole('button', { name: 'Export' })).toBeFocused();
+});
+
+test('My devices with browser storage refused: the designed state, and no tool bar', async ({ page }) => {
+  // A private window or blocked site data: opening the browser's database fails.
+  await page.addInitScript(() => {
+    IDBFactory.prototype.open = () => {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    };
+  });
+  await page.goto('/profiles/#/mine');
+  await expect(page.getByRole('heading', { name: 'Browser storage is not available' })).toBeVisible();
+  await expect(page.locator('.mt-shell-toolbar')).toBeHidden();
+  expect(await page.evaluate(() => (window as unknown as ExportItems).miditools.exportMenu.test.items())).toEqual([]);
 });
 
 test('keys: / focuses Search, Esc clears it, a second Esc leaves it; / types normally inside a field', async ({ page }) => {

@@ -2,7 +2,7 @@
  * The My devices screen (Profiles proposal §7): the user's own devices with rename and delete, records another version
  * saved (refused, with a notice), a storage note with the export reminder and core's storage view, and starting a
  * device from a device in the index, General MIDI, a similar device's extension, MIDI Guide CSV files, or exported
- * files (the ZIP of Export's All my devices restores its devices exactly).
+ * files (the ZIP from Export, then All my devices, restores its devices exactly).
  */
 import { GENERAL_MIDI_ID, unzipFiles } from '@miditools/core';
 import type { Attribution, DeviceProfile, NamedFile, ProfileIndex } from '@miditools/core';
@@ -113,7 +113,7 @@ export function minePage(list: MyDeviceList, deps: MinePageDeps): MinePage {
     deps.reminder,
   ];
   let saving = false;
-  /** Export's `All my devices (.zip)` (ui-conventions §8.7 #8): every device in one ZIP, which Start from exported files restores. */
+  /** Export, then `All my devices (.zip)` (ui-conventions §8.7 #8): every device in one ZIP, which Start from exported files restores. */
   const exportAll = async () => {
     saving = true;
     try {
@@ -126,7 +126,7 @@ export function minePage(list: MyDeviceList, deps: MinePageDeps): MinePage {
         deps.say('Saved My devices.zip.');
       }
     } catch (e) {
-      showNotice(deps.notice, problem('export', 'Not exported.', `Nothing was saved (${e instanceof Error ? e.message : String(e)}), so choose Export, ${EXPORT_ALL_LABEL} again.`));
+      showNotice(deps.notice, problem('export', 'Not exported.', `Nothing was saved (${e instanceof Error ? e.message : String(e)}), so choose Export, then ${EXPORT_ALL_LABEL}.`));
     } finally {
       saving = false;
     }

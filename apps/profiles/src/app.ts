@@ -111,7 +111,7 @@ export class App {
     // Group 7 alone, at the right end (§2.3).
     this.shell.toolbar!.append(h('span', { class: 'spacer' }));
     this.shell.toolbar!.hidden = true;
-    this.exportMenu = exportMenu(this.shell.toolbar!, { say: (text, error) => (error ? this.ui.say(text, true) : this.said(text)), items: () => this.mine?.exportItems() ?? [] });
+    this.exportMenu = exportMenu(this.shell.toolbar!, { say: (text, error) => (error ? this.failed(text) : this.said(text)), items: () => this.mine?.exportItems() ?? [] });
     this.keys = registerKeys({ tool: 'profiles', shell: this.shell, keys: this.keyDefs() });
     this.shell.setFacts([['Profile data ', { num: PROFILES_VERSION }]]);
     window.addEventListener('hashchange', this.onHash);
@@ -583,14 +583,14 @@ export class App {
     this.context(counted(list.devices.length, ' device of your own', ' devices of your own'));
     const reminder = h('div', { class: 'reminder' });
     const storage = h('div', { class: 'storage' });
-    // The banner's Export: the same complete export as Export's All my devices; the reminder only clears when nothing was skipped.
+    // The banner's Export: the same complete export as Export, then All my devices; the reminder only clears when nothing was skipped.
     const exportAll = async () => {
       try {
         const { blob, skipped } = await allDevicesZip(list.devices, new Date());
         download(blob, 'My devices.zip', 'application/zip');
         if (!skipped.length) await noteExport('profiles');
       } catch {
-        // The banner stays; Export's All my devices says what went wrong.
+        // The banner stays; Export, then All my devices says what went wrong.
       }
     };
     exportReminderBanner(reminder, 'profiles', exportAll);

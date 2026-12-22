@@ -81,7 +81,7 @@ describe('My devices', () => {
     expect(page.element.querySelector('.empty')).toBeNull();
   });
 
-  test('Export → All my devices that fails is a problem notice; a complete export clears it and goes to the status bar', async () => {
+  test('Export, then All my devices: a failure is a problem notice; a complete export clears it and goes to the status bar', async () => {
     let broken = true;
     const saved: [string, string][] = [];
     const d = deps({
@@ -99,7 +99,7 @@ describe('My devices', () => {
     expect(menu.test.items()).toEqual([{ label: 'All my devices (.zip)', disabled: false, why: null, note: null }]);
     await menu.test.pick('All my devices (.zip)');
     await flush();
-    expect(noticeBar(d.notice).test.read()).toEqual({ id: 'export', kind: 'problem', state: 'Not exported.', text: 'Nothing was saved (disk full), so choose Export, All my devices (.zip) again.', actions: [] });
+    expect(noticeBar(d.notice).test.read()).toEqual({ id: 'export', kind: 'problem', state: 'Not exported.', text: 'Nothing was saved (disk full), so choose Export, then All my devices (.zip).', actions: [] });
     expect(page.element.textContent).not.toContain('Not exported');
     broken = false;
     await menu.test.pick('All my devices (.zip)');
