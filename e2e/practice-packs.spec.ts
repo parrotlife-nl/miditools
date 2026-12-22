@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type FileChooser } from '@playwright/test';
 
 // The page clock runs 20× real time with the simulated player (?simspeed), so a take never waits on real time.
 const URL = '/practice/?simspeed=20';
@@ -8,9 +8,24 @@ const FIX = 'tests/fixtures/practice';
 type Hook = { exercisesOpened(): Promise<void> };
 const opened = (page: Page) => page.evaluate(() => (window as unknown as { __practice: Hook }).__practice.exercisesOpened());
 
+/** Opens files as you would: Open… → From this computer… → the file dialog (ui-conventions §3.5). */
+async function pickFile(page: Page, files: Parameters<FileChooser['setFiles']>[0]) {
+  await page.locator('#open-menu').click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('dialog', { name: 'Open' }).getByRole('button', { name: 'From this computer…' }).click(),
+  ]);
+  await chooser.setFiles(files);
+}
+/** Opens the Packs panel: Open… → Exercise packs… (ui-conventions §8.3 #1). */
+async function openPacks(page: Page) {
+  await page.locator('#open-menu').click();
+  await page.getByRole('dialog', { name: 'Open' }).getByRole('button', { name: 'Exercise packs…' }).click();
+}
+
 /** Opens the Packs panel, narrows it to one pack and chooses an exercise by its title. */
 async function choose(page: Page, pack: string, title: string) {
-  await page.getByRole('button', { name: 'Open pack…' }).click();
+  await openPacks(page);
   await page.getByLabel('Pack', { exact: true }).selectOption({ label: pack });
   await page.getByRole('button', { name: title, exact: true }).click();
 }
@@ -37,7 +52,7 @@ test('open a pack, filter, pick an exercise and play the demo take to a score', 
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(URL);
-  await page.getByRole('button', { name: 'Open pack…' }).click();
+  await openPacks(page);
   await expect(page.getByRole('heading', { name: 'Packs' })).toBeVisible();
   await expect(page.locator('.pack-problem')).toHaveCount(0);
   // All three packs: 166 + 17 + 10 exercises.
@@ -77,7 +92,10 @@ test('keyboard only: open the packs, reach an exercise with Tab, open it with En
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(URL);
-  await page.locator('#packs-btn').focus();
+  await page.locator('#open-menu').focus();
+  await page.keyboard.press('Enter');
+  // The Open… menu: its first row is From this computer…, Exercise packs… is the extra row after it.
+  await page.getByRole('dialog', { name: 'Open' }).getByRole('button', { name: 'Exercise packs…' }).focus();
   await page.keyboard.press('Enter');
   // The keyboard lands on the first filter.
   await expect(page.locator('#pack-filter')).toBeFocused();
@@ -104,7 +122,7 @@ test('keyboard only: open the packs, reach an exercise with Tab, open it with En
 
 test('a timing drill opens in Groove mode with the pads part on the drum channel', async ({ page }) => {
   await page.goto(URL);
-  await page.getByRole('button', { name: 'Open pack…' }).click();
+  await openPacks(page);
   await page.getByLabel('Pack', { exact: true }).selectOption({ label: 'Timing drills' });
   await page.getByLabel('Tag').selectOption('pads');
   await expect(page.locator('#pack-exercises caption')).toHaveText('5 exercises');
@@ -157,10 +175,10 @@ test('a file opened while an exercise still loads stays open, with its own mode 
   const release = await hold(page, '**/off-beats-*.mid');
   await setTempo(page, 60);
   // A timing drill (Groove mode, 100 %) is chosen; its file is held back.
-  await page.getByRole('button', { name: 'Open pack…' }).click();
+  await openPacks(page);
   await page.getByLabel('Pack', { exact: true }).selectOption({ label: 'Timing drills' });
   await page.getByRole('button', { name: 'Off-beat 8ths: only the "and" (keys)', exact: true }).click();
-  await page.locator('#file').setInputFiles(`${FIX}/scale-late.mid`);
+  await pickFile(page, `${FIX}/scale-late.mid`);
   await expect(page.locator('.ptitle')).toHaveText('scale-late.mid');
   release();
   await opened(page);
@@ -172,7 +190,7 @@ test('a file opened while an exercise still loads stays open, with its own mode 
 test('of two exercises chosen in turn, the later one stays open', async ({ page }) => {
   await page.goto(URL);
   const release = await hold(page, '**/off-beats-*.mid');
-  await page.getByRole('button', { name: 'Open pack…' }).click();
+  await openPacks(page);
   await page.getByLabel('Pack', { exact: true }).selectOption({ label: 'Timing drills' });
   await page.getByRole('button', { name: 'Off-beat 8ths: only the "and" (keys)', exact: true }).click();
   // The held drill leaves the panel open: a second choice, a Keys exercise in Notes and timing.
@@ -185,18 +203,18 @@ test('of two exercises chosen in turn, the later one stays open', async ({ page 
   await expect(page.locator('#mode-notes')).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('Done closes the panel and gives the keyboard back to Open pack', async ({ page }) => {
+test('Done closes the panel and gives the keyboard back to Open…', async ({ page }) => {
   await page.goto(URL);
-  await page.getByRole('button', { name: 'Open pack…' }).click();
+  await openPacks(page);
   await page.locator('#packs-done').click();
   await expect(page.locator('#panel')).toBeHidden();
-  await expect(page.locator('#packs-btn')).toBeFocused();
+  await expect(page.locator('#open-menu')).toBeFocused();
 });
 
 test('at 1024x768 the Packs panel uses the free height: at least 8 exercise rows are visible', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto(URL);
-  await page.getByRole('button', { name: 'Open pack…' }).click();
+  await openPacks(page);
   await expect(page.locator('#pack-exercises tbody tr').first()).toBeVisible();
   // A row counts when its whole box lies inside the panel's visible area, whichever element scrolls.
   const visible = await page.evaluate(() => {

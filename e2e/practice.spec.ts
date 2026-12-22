@@ -1,14 +1,40 @@
 import { mkdirSync, readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type FileChooser } from '@playwright/test';
 
 const FIX = 'tests/fixtures/practice';
 // The page clock runs 20× real time with the simulated player (?simspeed), so a take never waits on real time.
 const URL = '/practice/?simspeed=20';
 const SHOTS = process.env.PRACTICE_SHOTS;
 
+
+/** Opens files as you would: Open… → From this computer… → the file dialog (ui-conventions §3.5). */
+async function pickFile(page: Page, files: Parameters<FileChooser['setFiles']>[0]) {
+  await page.locator('#open-menu').click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('dialog', { name: 'Open' }).getByRole('button', { name: 'From this computer…' }).click(),
+  ]);
+  await chooser.setFiles(files);
+}
 async function open(page: Page, name: string) {
-  await page.locator('#file').setInputFiles(`${FIX}/${name}`);
+  await pickFile(page, `${FIX}/${name}`);
   await expect(page.locator('.ptitle')).toHaveText(name);
+}
+
+/** Opens the ⚙ popover if it is closed (ui-conventions §8.3 #1): Strictness, Grid, Speed trainer and Clock live there. */
+async function settings(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'Practice settings' });
+  if (!(await dialog.isVisible())) await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** Opens the MIDI chip's popover if it is closed: the calibration line lives in its Setup part. */
+async function midiPopover(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'MIDI devices' });
+  if (!(await dialog.isVisible())) await page.locator('.mt-shell-midi .mt-midi-chip').click();
+  await expect(dialog).toBeVisible();
+  return dialog;
 }
 
 async function useTake(page: Page, name: string) {
@@ -29,7 +55,8 @@ test('the page loads with its designed states', async ({ page }) => {
   };
   expect(start.heading).toBe('Open a part to practise.');
   expect(start.checks).toHaveLength(3);
-  expect(start.checks[0]).toContain('drop one anywhere on this page');
+  // Step 1 names the ways in that are on the page: Open… and its items, and the drop.
+  expect(start.checks[0]).toBe('Open a part with Open…: a MIDI file from this computer or the shelf, or an exercise from Exercise packs… (or drop a MIDI file anywhere on this page). Or choose Groove to play against the grid.');
   expect(start.buttons.map((b) => [b.label, b.primary])).toEqual([
     ['Try a demo exercise', true],
     ['Open a MIDI file…', false],
@@ -38,7 +65,9 @@ test('the page loads with its designed states', async ({ page }) => {
   await expect(page.locator('#start').getByRole('listitem')).toHaveCount(3);
   await expect(page.locator('#play')).toBeDisabled();
   // No latency calibration stored: the warning shows in the top bar.
+  await midiPopover(page);
   await expect(page.locator('#calibration')).toHaveText('Not calibrated');
+  await page.keyboard.press('Escape');
   // No MIDI access asked for yet: the MIDI chip in the app bar shows the demo player in use (ui-conventions §3.2),
   // and no notice repeats it.
   const chip = () => page.evaluate(() => (window as unknown as { __practice: { chip(): { state: string; text: string; open: boolean } } }).__practice.chip());
@@ -89,8 +118,10 @@ test('a take of scale-late through the simulated player gives the fixture’s sc
   expect(await page.locator('.lg-missed').first().evaluate((e) => getComputedStyle(e, '::after').fontSize)).toBe('12px');
 
   // Strictness re-judges the same take: at Relaxed (×1.5) 30 ms is On (≤ 30), so the score is 100.
+  await settings(page);
   await page.getByLabel('Strictness').selectOption('relaxed');
   await expect(panel.locator('#take-score')).toHaveText('100');
+  await settings(page);
   await page.getByLabel('Strictness').selectOption('normal');
   await expect(panel.locator('#take-score')).toHaveText('70');
   // Pressing the role the track already has changes nothing: the take stays judged.
@@ -127,12 +158,15 @@ test('Play with no input in use opens the MIDI popover instead of starting a tak
   expect(await page.evaluate(() => (window as unknown as { __practice: { running(): boolean } }).__practice.running())).toBe(false);
 });
 
-test('the start card: the demo exercise opens with the demo player; Open a MIDI file… opens the file chooser', async ({ page }) => {
+test('the start card: the demo exercise opens with the demo player; Open a MIDI file… opens the Open… menu', async ({ page }) => {
   await page.goto(URL);
   const card = page.locator('#start');
-  // Open a MIDI file…: the file chooser.
-  const chooser = page.waitForEvent('filechooser');
+  // Open a MIDI file…: the Open… menu, whose From this computer… gives the file chooser.
   await card.getByRole('button', { name: 'Open a MIDI file…' }).click();
+  const openDialog = page.getByRole('dialog', { name: 'Open' });
+  await expect(openDialog).toBeVisible();
+  const chooser = page.waitForEvent('filechooser');
+  await openDialog.getByRole('button', { name: 'From this computer…' }).click();
   await chooser;
   // Try a demo exercise: the first exercise of the first pack (Drums), its drum part to play, the demo player as input.
   await card.getByRole('button', { name: 'Try a demo exercise' }).click();
@@ -194,6 +228,10 @@ test('keyboard focus on a groove strip zone stays when the take is judged again'
   await page.keyboard.press('Space');
   const strip = page.locator('#take-groove-strip');
   await expect(strip).toBeVisible();
+  // Strictness lives in the ⚙ popover, which takes the keyboard while open: it is opened once and closed again, so
+  // the select stays in the page and the strip gets the keyboard back.
+  await settings(page);
+  await page.keyboard.press('Escape');
   // The strip's one zone in the tab order, then one step on (the strip's roving keys), so focus is not just the tab stop.
   await strip.locator('.zone[tabindex="0"]').focus();
   await page.keyboard.press('ArrowRight');
@@ -319,11 +357,12 @@ test('Space and Enter on a focused control do that control’s action, not the t
   await open(page, 'scale-late.mid');
   const running = () => page.evaluate(() => (window as unknown as { __practice: { running(): boolean } }).__practice.running());
   for (const key of ['Enter', 'Space']) {
-    await page.getByRole('button', { name: 'Open file…' }).focus();
-    const chooser = page.waitForEvent('filechooser');
+    await page.locator('#open-menu').focus();
     await page.keyboard.press(key);
-    await chooser;
+    await expect(page.getByRole('dialog', { name: 'Open' })).toBeVisible();
     expect(await running()).toBe(false);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Open' })).toBeHidden();
   }
   await page.locator('#metronome').focus();
   await page.keyboard.press('Space');
@@ -426,11 +465,12 @@ test('single-key shortcuts work with a button or select focused, not in the Spee
   await page.keyboard.press('l');
   await expect(loop).toHaveAttribute('aria-pressed', 'true');
   await expect(metronome).toBeFocused();
-  // A focused select: K turns the metronome off, the select's value stays.
-  await page.locator('#strictness').focus();
+  // A focused select in the tool bar (Count-in; Strictness is inside the ⚙ dialog, whose keys are its own): K turns
+  // the metronome off, the select's value stays (1 bar is the default).
+  await page.locator('#count-in').focus();
   await page.keyboard.press('k');
   await expect(metronome).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('#strictness')).toHaveValue('normal');
+  await expect(page.locator('#count-in')).toHaveValue('1');
   // The Speed field takes keys as typing: L there leaves the loop on.
   await page.locator('#tempo').focus();
   await page.keyboard.press('l');
@@ -440,6 +480,7 @@ test('single-key shortcuts work with a button or select focused, not in the Spee
 test('keyboard focus stays on the control being changed', async ({ page }) => {
   await page.goto(URL);
   await open(page, 'scale-late.mid');
+  await settings(page);
   await page.locator('#strictness').focus();
   // Chromium changes a closed select's value with the arrow keys.
   await page.keyboard.press('ArrowDown');
@@ -503,9 +544,14 @@ test('a two-bar loop of loop-speed-trainer with the speed trainer: each pass jud
   await page.locator('#main').click();
   await page.keyboard.press('l');
   await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'false');
+  await settings(page);
   await expect(page.locator('#trainer')).toBeDisabled();
+  await expect(page.locator('#trainer-why')).toHaveText('Needs Loop on.');
+  // Keys typed inside the open ⚙ dialog are the dialog's: close it, then L.
+  await page.keyboard.press('Escape');
   await page.keyboard.press('l');
   await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'true');
+  await settings(page);
   await page.locator('#trainer').check();
   await page.locator('#tempo').fill('80');
   await page.locator('#tempo').press('Tab');
@@ -556,6 +602,7 @@ test('the demo player in a loop with the speed trainer: the passes after a tempo
   await page.keyboard.press('l');
   await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#loop-range')).toHaveText('bars 1–2');
+  await settings(page);
   await page.locator('#trainer').check();
   await page.locator('#tempo').fill('80');
   await page.locator('#tempo').press('Tab');
@@ -655,15 +702,18 @@ test('a wait-mode take of wait-mode scores notes only, as expected.json', async 
   // With backing on a MIDI output, the Clock box says as text why it is off in wait mode.
   await page.evaluate(() => (window as unknown as { __practice: { addOutput(): void } }).__practice.addOutput());
   await page.evaluate((n) => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort(n, 'output'), 'Demo receiver (simulated)');
+  await settings(page);
   await expect(page.locator('#send-clock')).toBeEnabled();
   await page.locator('#wait').click();
   await expect(page.locator('#wait')).toHaveAttribute('aria-pressed', 'true');
+  await settings(page);
   await expect(page.locator('#send-clock')).toBeDisabled();
-  await expect(page.locator('#clock-why')).toHaveText('No clock in wait mode: playback waits for you.');
-  await expect(page.locator('#send-clock')).toHaveAttribute('aria-describedby', 'clock-why');
+  await expect(page.locator('#send-clock-why')).toHaveText('No clock in wait mode: playback waits for you.');
+  await expect(page.locator('#send-clock')).toHaveAttribute('aria-describedby', 'send-clock-why');
   await page.locator('#wait').click();
   await expect(page.locator('#wait')).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('#clock-why')).toHaveCount(0);
+  await settings(page);
+  await expect(page.locator('#send-clock-why')).toHaveText('Sends MIDI clock and Start/Stop on the output, so a drum machine or sequencer follows.');
   // Clock belongs to the output it was turned on for: unplugged (with the input too) and plugged back, it is still on.
   await page.locator('#send-clock').check();
   const port = (f: string, arg?: unknown) => page.evaluate(`window.__practice.${f}(${arg === undefined ? '' : JSON.stringify(arg)})`);
@@ -717,11 +767,12 @@ test('speed % with the + and − keys: 5 % steps from 25 to 120, with its BPM, s
   for (let i = 0; i < 25; i++) await page.keyboard.press('-');
   await expect(page.locator('#tempo')).toHaveValue('25');
   expect(await hook(page, (h) => h.tempo())).toBe(25);
-  // A focused select is not a field: + still steps the speed (ui-conventions §5.4), and Strictness keeps its value.
-  await page.locator('#strictness').focus();
+  // A focused select is not a field: + still steps the speed (ui-conventions §5.4), and Count-in keeps its value.
+  // (Count-in, a select left in the tool bar: keys typed inside the ⚙ dialog are the dialog's.)
+  await page.locator('#count-in').focus();
   await page.keyboard.press('+');
   await expect(page.locator('#tempo')).toHaveValue('30');
-  await expect(page.locator('#strictness')).toHaveValue('normal');
+  await expect(page.locator('#count-in')).toHaveValue('1');
   await page.locator('#main').click();
   for (let i = 0; i < 12; i++) await page.keyboard.press('+');
   await expect(page.locator('#tempo')).toHaveValue('90');
@@ -827,7 +878,9 @@ test('Home leaves a judged take alone: a strictness change after it re-judges th
   await page.keyboard.press('Home');
   expect(await hook(page, (h) => h.restAt())).toBe(1920);
   // Strict and back to Normal: the same take judged again, so the same score as before Home.
+  await settings(page);
   await page.locator('#strictness').selectOption('strict');
+  await settings(page);
   await page.locator('#strictness').selectOption('normal');
   await expect(panel.locator('#take-score')).toHaveText('70');
   expect(await hook(page, (h) => h.summary()?.score)).toBe(70);
@@ -854,6 +907,7 @@ test('Home after a loop keeps its passes through a strictness change', async ({ 
   await page.keyboard.press('l');
   await page.keyboard.press('Home');
   expect(await hook(page, (h) => h.restAt())).toBe(0);
+  await settings(page);
   await page.locator('#strictness').selectOption('strict');
   expect((await hook(page, (h) => h.passes())).length).toBe(passes);
   await expect(page.locator('#take-passes')).toBeVisible();
@@ -978,9 +1032,14 @@ test('Practice sits in the shared shell: tool switcher, ] for the Take panel, st
     'tempo', 'sep',
     'metronome', 'count-in', 'sep',
     'Mode', 'wait', 'View',
-    'spacer',
-    'open-file', 'packs-btn', 'shelf-btn', 'sep', 'calibration', 'calibrate', 'sep', 'send-clock', 'sep', 'strictness', 'trainer',
   ]);
+  // After the spacer: Open… and ⚙ (Settings), nothing else; Shelf, Open pack…, Calibrate, Clock, Strictness and the
+  // trainer moved into those popovers and the MIDI popover.
+  const rest = await page.evaluate(() => {
+    const bar = document.getElementById('play')!.closest('.transport')!.parentElement!.parentElement!;
+    return [...bar.children].map((el) => (el.classList.contains('toolbar-menus') ? [...el.querySelectorAll('button[aria-controls]')].map((b) => b.id || b.getAttribute('aria-label') || b.getAttribute('title')) : el.className));
+  });
+  expect(rest).toEqual(['toolbar-left', 'spacer', ['open-menu', 'Settings']]);
   await expect(page.locator('#play')).toHaveAttribute('aria-label', 'Play');
   await expect(page.locator('#stop')).toHaveAttribute('aria-label', 'Stop');
   await expect(page.locator('#loop')).toHaveAttribute('aria-label', 'Loop');
@@ -1077,4 +1136,115 @@ test('Practice sits in the shared shell: tool switcher, ] for the Take panel, st
     mkdirSync(SHOTS, { recursive: true });
     await page.screenshot({ path: `${SHOTS}/practice-shell.png` });
   }
+});
+
+// ui-conventions §8.3 #1, §3.5: Open… (with the packs as its extra row), ⚙ with Practice's settings, calibration in
+// the MIDI popover, and a drop anywhere on the main area.
+test('Open… lists From this computer… and Exercise packs…; Exercise packs… opens the Packs panel; Ctrl/Cmd+O opens Open…; there is no Shelf button', async ({ page }) => {
+  await page.goto(URL);
+  await expect(page.getByRole('button', { name: 'Shelf', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Open file…' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Open pack…' })).toHaveCount(0);
+  await page.locator('#open-menu').click();
+  const dialog = page.getByRole('dialog', { name: 'Open' });
+  await expect(dialog.getByRole('button', { name: 'From this computer…' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Exercise packs…' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'From the shelf' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Exercise packs…' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#panel')).toBeVisible();
+  await expect(page.locator('#pack-filter')).toBeVisible();
+  await page.locator('#packs-done').click();
+  await expect(page.locator('#panel')).toBeHidden();
+  await expect(page.locator('#open-menu')).toBeFocused();
+  // Ctrl/Cmd+O from the page opens the same menu.
+  await page.locator('#main').click();
+  await page.keyboard.press('ControlOrMeta+o');
+  await expect(dialog).toBeVisible();
+});
+
+test('⚙ shows Strictness, Speed trainer and Clock (and Grid in Groove) with the reasons for what is off', async ({ page }) => {
+  await page.goto(URL);
+  const dialog = await settings(page);
+  await expect(dialog.locator('label')).toHaveText(['Strictness', 'Speed trainer', 'Clock']);
+  // Browser sound is the default output: no MIDI clock to send. Loop is off: nothing to train on.
+  await expect(page.locator('#send-clock')).toBeDisabled();
+  await expect(page.locator('#send-clock-why')).toHaveText('Needs a MIDI output: choose one in the MIDI popover.');
+  await expect(page.locator('#trainer')).toBeDisabled();
+  await expect(page.locator('#trainer-why')).toHaveText('Needs Loop on.');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  // Groove without a file adds the Grid, after Strictness.
+  await page.locator('#mode-timing').click();
+  await settings(page);
+  await expect(dialog.locator('label')).toHaveText(['Strictness', 'Grid', 'Speed trainer', 'Clock']);
+  await expect(page.locator('#subdivision')).toBeEnabled();
+});
+
+test('the MIDI popover shows Not calibrated, and Calibrate opens the calibration panel', async ({ page }) => {
+  await page.goto(URL);
+  const dialog = await midiPopover(page);
+  await expect(dialog.locator('#calibration')).toHaveText('Not calibrated');
+  await dialog.getByRole('button', { name: 'Calibrate', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Latency calibration' })).toBeVisible();
+});
+
+test('a .mid dropped on the main area opens it; a .txt is refused in the status bar', async ({ page }) => {
+  await page.goto(URL);
+  const bytes = [...readFileSync(`${FIX}/scale-late.mid`)];
+  const drop = (name: string, data: number[]) =>
+    page.evaluate(([n, d]) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array(d as number[])], n as string));
+      const main = document.getElementById('main')!;
+      for (const type of ['dragenter', 'drop']) main.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }, [name, data] as const);
+  await drop('notes.txt', [0x68, 0x69]);
+  await expect(page.locator('#status-message')).toHaveText('Error: Practice opens .mid and .midi files.');
+  await expect(page.locator('.ptitle')).toHaveCount(0);
+  await drop('scale-late.mid', bytes);
+  await expect(page.locator('.ptitle')).toHaveText('scale-late.mid');
+  // During a take a drop waits: the take goes on and the part stays. Loop on keeps the take running on the fast clock.
+  await page.locator('#main').click();
+  await page.keyboard.press('l');
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Space');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'true');
+  await drop('again.mid', bytes);
+  await expect(page.locator('#status-message')).toHaveText('Not during a take.');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.ptitle')).toHaveText('scale-late.mid');
+  await page.keyboard.press('Space');
+});
+
+test('during a take Ctrl/Cmd+O is the page’s (not the browser’s Open dialog), and ⚙ says why its settings wait', async ({ page }) => {
+  await page.goto(URL);
+  await pickFile(page, `${FIX}/scale-late.mid`);
+  await expect(page.locator('.ptitle')).toHaveText('scale-late.mid');
+  // Loop on keeps the take running on the fast clock while the test looks at it.
+  await page.locator('#main').click();
+  await page.keyboard.press('l');
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Space');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'true');
+  // The key's default (the browser's own Open dialog) is prevented even while Open… waits.
+  const prevented = await page.evaluate(() => {
+    const mac = navigator.platform.startsWith('Mac');
+    const ev = new KeyboardEvent('keydown', { key: 'o', code: 'KeyO', ctrlKey: !mac, metaKey: mac, bubbles: true, cancelable: true });
+    document.getElementById('main')!.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  });
+  expect(prevented).toBe(true);
+  await expect(page.locator('#status-message')).toHaveText('Not during a take.');
+  await expect(page.getByRole('dialog', { name: 'Open' })).toBeHidden();
+  const dialog = await settings(page);
+  for (const id of ['strictness', 'trainer', 'send-clock']) {
+    await expect(dialog.locator(`#${id}`)).toBeDisabled();
+    await expect(dialog.locator(`#${id}-why`)).toHaveText('Not during a take.');
+  }
+  await page.keyboard.press('Escape');
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
 });
