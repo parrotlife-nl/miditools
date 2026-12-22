@@ -194,14 +194,17 @@ export class App {
     onOpen: async (file: File, source: FileSource) => {
       const entry = source.from === 'shelf' ? source.entry : undefined;
       const failed = this.openData(file.name.replace(/\.midi?$/i, ''), new Uint8Array(await file.arrayBuffer()), entry ? { device: entry.device, slot: entry.slot } : undefined, false, file.name);
-      this.opening[failed ? 'failed' : 'opened'].push(failed ?? file.name);
+      if (failed) this.openFailed.push(failed);
       this.renderSoon();
     },
   };
 
   private renderQueued = false;
-  /** Files opened together since the last render: a failure must not be lost under the next file's "Opened". */
-  private opening: { opened: string[]; failed: string[] } = { opened: [], failed: [] };
+  /**
+   * Files that could not be read, until the notice listing them is dismissed. Several files arrive one at a time, so
+   * the status line's "Could not open" would go under the next file's "Opened"; the notice keeps it.
+   */
+  private openFailed: string[] = [];
 
   /** One render for several files opened together: Open… and the drop hand them over one at a time. */
   private renderSoon() {
@@ -209,12 +212,6 @@ export class App {
     this.renderQueued = true;
     setTimeout(() => {
       this.renderQueued = false;
-      const { opened, failed } = this.opening;
-      this.opening = { opened: [], failed: [] };
-      // One file: its own line stands. Several, with a failure: every failure, then how many opened.
-      if (failed.length && opened.length + failed.length > 1) {
-        this.flash(`${failed.join('; ')}${opened.length ? ` · Opened ${opened.length} other ${opened.length === 1 ? 'file' : 'files'}` : ''}`, true);
-      }
       this.render();
     });
   }
@@ -618,8 +615,8 @@ export class App {
   }
 
   /**
-   * One notice at a time (ui-conventions §3.7), derived from state on every render: a stopped batch or a failed step
-   * first, then a damaged file, then recipes that could not be kept, then information about the file. When none
+   * One notice at a time (ui-conventions §3.7), derived from state on every render: a stopped batch, files that could not be
+   * opened or a failed step first, then a damaged file, then recipes that could not be kept, then information about the file. When none
    * applies, the last one is cleared. File notices belong to the file view, as the file's own states; the recipe
    * storage notice belongs to the recipe and Batch views, where the recipes are.
    */
@@ -643,6 +640,7 @@ export class App {
     const file = this.centre === 'file' && c && v;
     const all: [about: string, n: Notice | null][] = [
       ['', this.recipes.batchNotice()],
+      [this.openFailed.join('\n'), this.openFailed.length ? { id: 'open-failed', kind: 'problem', state: this.openFailed.length === 1 ? 'A file could not be opened.' : `${this.openFailed.length} files could not be opened.`, text: this.openFailed.join(' ') } : null],
       [`${c?.id}:${v?.error}`, file && v.error ? { id: 'step-failed', kind: 'problem', state: 'An operation failed.', text: v.error } : null],
       [`${c?.id}`, file && c.skipped.length ? {
         id: 'damaged-file', kind: 'problem', state: 'Damaged or non-standard file.',
@@ -657,7 +655,11 @@ export class App {
       if (!n) continue;
       const key = `${n.id}|${about}|${n.id === 'batch-stopped' ? n.text : ''}`;
       if (this.dismissed.has(key)) continue;
-      return { ...n, onDismiss: () => { this.dismissed.add(key); this.render(); } };
+      return { ...n, onDismiss: () => {
+        if (n.id === 'open-failed') this.openFailed = [];
+        else this.dismissed.add(key);
+        this.render();
+      } };
     }
     return null;
   }

@@ -960,8 +960,12 @@ test('several files at once: a file that can not be read is still named after th
     for (const type of ['dragenter', 'dragover', 'drop']) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
   }, [...faulty()]);
   await expect(page.getByRole('list', { name: 'Opened files' }).getByRole('listitem')).toHaveCount(1);
-  const status = page.locator('#status-message');
-  await expect(status).toContainText('Could not open broken.mid');
-  await expect(status).toContainText('Opened 1 other file');
-  await expect(status).toHaveAttribute('data-error', /.*/);
+  // The status line moves on to the good file; the notice keeps the failure until it is dismissed.
+  const notice = page.locator('#notice .mt-notice');
+  await expect(notice).toHaveAttribute('data-notice-id', 'open-failed');
+  await expect(notice).toHaveAttribute('data-kind', 'problem');
+  await expect(notice).toContainText('A file could not be opened.');
+  await expect(notice).toContainText('Could not open broken.mid');
+  await notice.getByRole('button', { name: /dismiss/i }).click();
+  await expect(page.locator('#notice .mt-notice')).toHaveCount(0);
 });
