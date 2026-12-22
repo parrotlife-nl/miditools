@@ -61,7 +61,8 @@ test('opens a file, fixes a problem, transposes, undoes, redoes and exports', as
   await expect(page.getByRole('button', { name: /^MIDI: / })).toHaveText(/No MIDI device/);
   await expect(page.getByLabel('Play to')).toHaveCount(0);
   // Group 7 (§3.5): Open…, then Export at the end.
-  expect(order.slice(-2)).toEqual(['Open…', 'Export']);
+  expect(order.at(-1)).toBe('Export');
+  await expect(page.locator('.mt-shell-toolbar > *').nth(-2).getByRole('button', { name: 'Open…' })).toBeVisible();
   // §3.4: icon buttons in the order To start, Play, Stop, Loop, each naming its key; then the A/B segment.
   const transport = page.locator('.mt-shell-toolbar').getByRole('group', { name: 'Transport' });
   await expect(transport.locator('.tbtn')).toHaveCount(4);
@@ -535,6 +536,8 @@ test('the shared shelf: put the result on it, open it back, see it in the storag
   // The status sentence is the shelf's own wording (packages/ui); the row under Shelf is what this tool checks.
   const row = shelf.locator('.mt-shelf-row', { hasText: 'faulty-edited' });
   await expect(row).toContainText('Toolbox');
+  // With its extension, so Open… → From the shelf (filtered by type) lists it, here and in the other tools.
+  await expect(row).toContainText('faulty-edited.mid');
 
   await row.getByRole('button', { name: 'Open' }).click();
   await expect(page.locator('#status-message')).toContainText('Opened faulty-edited');

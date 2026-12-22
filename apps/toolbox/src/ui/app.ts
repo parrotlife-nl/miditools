@@ -497,7 +497,8 @@ export class App {
   private shelfInput(): ShelfPut | null {
     const shown = this.view?.shown;
     if (!this.cur || !shown) return null;
-    const name = `${shown.name}${this.cur.history.steps.some((s) => !s.off) ? '-edited' : ''}`;
+    // With its extension, as the other tools put theirs: Open… lists shelf files by type (ui-conventions §3.5).
+    const name = `${this.outName(shown.name)}.mid`;
     const home = this.cur.home;
     return { name, source: 'toolbox', data: writeMidiFile(shown.file), ...(home?.device ? { device: home.device, ...(home.slot ? { slot: home.slot } : {}) } : {}) };
   }
