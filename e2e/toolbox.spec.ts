@@ -906,3 +906,46 @@ test('the Export menu: its items, why one is off, a ZIP of every result and the 
   }
   await expect(menu.getByRole('menuitem', { name: 'Put on shelf' })).toHaveAttribute('title', 'Pick a file under Files to put it on the shelf.');
 });
+
+// ui-conventions §3.5: every file dropped anywhere on the page opens, as Open… does; a file Toolbox can't read is refused.
+test('a drop anywhere opens every .mid in it, and a file of another type is refused', async ({ page }) => {
+  await page.goto('/toolbox/');
+  const drop = (names: string[], on: string) =>
+    page.evaluate(([names, bytes, on]) => {
+      const dt = new DataTransfer();
+      for (const n of names as string[]) dt.items.add(new File([new Uint8Array(bytes as number[])], n));
+      const el = document.querySelector(on as string)!;
+      for (const type of ['dragenter', 'dragover', 'drop']) el.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }, [names, [...faulty()], on] as const);
+  const opened = page.getByRole('list', { name: 'Opened files' }).getByRole('listitem');
+  const status = page.locator('#status-message');
+
+  // Two at once, on the app bar, outside the main area: both open, the last one is shown.
+  await drop(['one.mid', 'two.midi'], 'header.mt-shell-appbar');
+  await expect(opened).toHaveCount(2);
+  await expect(page.locator('#status')).toContainText('two.midi · ');
+  await expect(status).not.toHaveAttribute('data-error');
+
+  // A text file opens nothing and says so as an error.
+  await drop(['notes.txt'], '#main');
+  await expect(status).toHaveAttribute('data-error', /.*/);
+  await expect(opened).toHaveCount(2);
+
+  // Two through Open… → From this computer… open the same way.
+  await page.getByRole('button', { name: 'Open…' }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('dialog', { name: 'Open' }).getByRole('button', { name: 'From this computer…' }).click();
+  await (await chooser).setFiles([
+    { name: 'three.mid', mimeType: 'audio/midi', buffer: faulty() },
+    { name: 'four.mid', mimeType: 'audio/midi', buffer: faulty() },
+  ]);
+  await expect(opened).toHaveCount(4);
+  await expect(page.locator('#status')).toContainText('four.mid · ');
+  // Focus comes back to Open… (packages/ui) and stays there after the page renders the new files.
+  await expect(page.getByRole('button', { name: 'Open…' })).toBeFocused();
+});
+
+// Known gap: a file from a device (with its device and slot) opened through Open… → From the shelf keeps them, so
+// it can go back. Seeding such a shelf entry needs a supported packages/ui hook (asked in #7); the test must not
+// write the shelf's storage itself.
+test.fixme('a device file opened through Open… → From the shelf keeps its device and slot', () => {});
