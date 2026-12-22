@@ -273,3 +273,46 @@ test('a running send can’t be left either; Stop says what was sent', async ({ 
   expect(await page.evaluate(() => (window as unknown as Hooks).miditools.demoFmReceived())).toHaveLength(1);
   await expect(library).not.toHaveAttribute('aria-disabled', 'true');
 });
+
+test('Esc stops a running restore, as Stop does', async ({ page }) => {
+  await openDemo(page);
+  await backUpEverything(page);
+  await page.evaluate(() => {
+    const m = (window as unknown as Hooks).miditools;
+    m.demoEdit(0, 2, 'Night Pad');
+    m.demoEdit(0, 3, 'Night Keys');
+  });
+  await page.getByRole('button', { name: 'Restore…' }).click();
+  await page.getByRole('region', { name: 'Restore from a backup' }).getByRole('link').first().click();
+  await page.getByRole('button', { name: 'Check what will change' }).click();
+  await expect(page.getByRole('table', { name: 'Slots that will change' }).getByRole('row')).toHaveCount(3);
+  for (const box of await page.locator('.confirm-extra input').all()) await box.check();
+  await page.evaluate(() => (window as unknown as Hooks).miditools.demoHoldAfter(1));
+  await page.getByRole('button', { name: 'Restore 2 programs' }).click();
+  await expect(page.locator('.progress')).toContainText('Reading back program A04 · 2 of 2');
+  await expect(page.getByRole('button', { name: 'Stop' })).toHaveAttribute('title', 'Stop (Esc)');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Restore stopped' })).toBeFocused();
+  await expect(page.locator('.result')).toContainText('Written and verified: program A03.');
+});
+
+test('Esc stops a running send, as Stop does', async ({ page }) => {
+  await page.goto(URL);
+  await page.getByRole('link', { name: 'Open Demo FM (simulated)' }).click();
+  const sendBank = async () => {
+    await page.getByRole('checkbox', { name: /recipe has not been checked on hardware/ }).check();
+    await page.getByRole('button', { name: 'Send the bank to the Demo FM' }).click();
+  };
+  await page.locator('#syx').setInputFiles({ name: 'bank.syx', mimeType: 'application/octet-stream', buffer: Buffer.from(bank()) });
+  await sendBank();
+  await expect(page.getByRole('heading', { name: 'Sent the bank of 32 sounds' })).toBeFocused();
+  // The port paces from its last message: the next send waits out a pace far longer than the test.
+  await page.evaluate(() => (window as unknown as Hooks).miditools.demoFmPaceMs(1_000_000_000));
+  await page.getByRole('button', { name: /^Send again: / }).click();
+  await sendBank();
+  await expect(page.locator('.progress')).toContainText('Sending to the Demo FM…');
+  await expect(page.getByRole('button', { name: 'Stop' })).toHaveAttribute('title', 'Stop (Esc)');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Sending stopped' })).toBeFocused();
+  await expect(page.locator('.result')).toContainText('Nothing was sent.');
+});
