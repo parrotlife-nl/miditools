@@ -968,4 +968,14 @@ test('several files at once: a file that can not be read is still named after th
   await expect(notice).toContainText('Could not open broken.mid');
   await notice.getByRole('button', { name: /dismiss/i }).click();
   await expect(page.locator('#notice .mt-notice')).toHaveCount(0);
+
+  // After a dismissal, new failures show again: two files, the first one's reason and the other's name.
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    for (const n of ['bad-a.mid', 'bad-b.mid']) dt.items.add(new File([new TextEncoder().encode('not a MIDI file')], n));
+    for (const type of ['dragenter', 'dragover', 'drop']) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await expect(notice).toContainText('2 files could not be opened.');
+  await expect(notice).toContainText('Could not open bad-a.mid');
+  await expect(notice).toContainText('Also: bad-b.mid.');
 });
