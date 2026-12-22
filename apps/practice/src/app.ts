@@ -1107,7 +1107,7 @@ export class App {
       id: 'start-card',
       heading: 'Open a part to practise.',
       checks: [
-        'Open a part: Open file… for a MIDI file (or drop one anywhere on this page), Open pack… for an exercise, or choose Groove to play against the grid.',
+        'Open a part with Open…: a MIDI file from this computer or the shelf, or an exercise from Exercise packs… (or drop a MIDI file anywhere on this page). Or choose Groove to play against the grid.',
         'In the part bar, set the track you play to Play; the other tracks play along as Backing.',
         'Press Play (Space) and play along: each take’s score shows in the Take panel.',
       ],
@@ -1135,7 +1135,7 @@ export class App {
     return pack && exercise ? { pack, exercise } : null;
   }
 
-  /** Toggles the Packs panel; opened, the keyboard goes to its first filter. */
+  /** Opens the Packs panel; opened, the keyboard goes to its first filter. */
   private openPacks() {
     this.packMessage = null;
     this.showView('packs');

@@ -55,7 +55,8 @@ test('the page loads with its designed states', async ({ page }) => {
   };
   expect(start.heading).toBe('Open a part to practise.');
   expect(start.checks).toHaveLength(3);
-  expect(start.checks[0]).toContain('drop one anywhere on this page');
+  // Step 1 names the ways in that are on the page: Open… and its items, and the drop.
+  expect(start.checks[0]).toBe('Open a part with Open…: a MIDI file from this computer or the shelf, or an exercise from Exercise packs… (or drop a MIDI file anywhere on this page). Or choose Groove to play against the grid.');
   expect(start.buttons.map((b) => [b.label, b.primary])).toEqual([
     ['Try a demo exercise', true],
     ['Open a MIDI file…', false],
