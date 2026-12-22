@@ -32,9 +32,7 @@ select { max-width: 220px; }
 .voice .name { flex: 1; min-width: 0; }
 .voice .abbr { width: 56px; }
 .voice .ch { width: 28px; color: var(--text-dim); font-size: var(--fs-label); }
-.voice .order { display: flex; flex-direction: column; }
-.voice .order button { height: 14px; line-height: 10px; font-size: 10px; padding: 0 4px; background: none; border: 1px solid transparent; color: var(--text-dim); cursor: pointer; }
-.voice .order button:hover { border-color: var(--line); }
+.voice .order { display: flex; gap: var(--s1); }
 .voice[draggable='true'] { cursor: grab; }
 .voice.drop { box-shadow: inset 0 2px 0 var(--text-dim); }
 .chk { display: inline-flex; align-items: center; gap: var(--s1); font-size: var(--fs-label); color: var(--text-dim); }
@@ -60,7 +58,9 @@ select { max-width: 220px; }
 #score g.note, #score g.rest, #score g.mRest, #score g.chord { cursor: pointer; }
 #score g.pgHead, #score g.label, #score g.labelAbbr { cursor: text; }
 #score g.pgHead:hover, #score g.label:hover, #score g.labelAbbr:hover { fill: var(--accent); }
-.inline-edit { position: fixed; z-index: 50; padding: 2px 6px; font-family: 'Times New Roman', serif; color: #111; background: #fff; border: 2px solid var(--accent); border-radius: 4px; box-shadow: 0 4px 16px rgba(0, 0, 0, .35); }
+/* Over the paper, so paper and ink; the focus colour marks the field being edited (--accent is for problems). The
+   element name makes it as specific as the text-field rule above, and being later wins. */
+input.inline-edit { position: fixed; z-index: 50; padding: 2px var(--s2); font-family: var(--font-ui); color: var(--ink); background: var(--paper); border: 2px solid var(--focus); border-radius: var(--r); box-shadow: var(--paper-shadow); }
 #score .sel, #score .sel * { fill: var(--accent) !important; stroke: var(--accent); }
 #score .playing, #score .playing * { fill: var(--accent) !important; }
 #score g.measure.loop > .staff > path:first-of-type { stroke: var(--accent); }

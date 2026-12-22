@@ -947,3 +947,26 @@ test("the start card's Try the demo sequencer picks the demo and records it; the
 // screen but New in ⚙, so registerKeys gets no `start` yet.
 test.fixme('? → Getting started brings the start card back', () => {});
 
+
+test('the voice reorder buttons and the inline editor follow the tokens (ui-conventions §8.1 #9)', async ({ page }) => {
+  await page.goto('/score/');
+  await page.locator('input[type=file]').setInputFiles({ name: 'drums.mid', mimeType: 'audio/midi', buffer: Buffer.from(drumLoop()) });
+  await expectNotation(page);
+  // Small buttons (DESIGN.md: --control-h-sm, 22px; --fs-label, 12px), not 10px text on 14px.
+  const up = page.getByRole('button', { name: 'Move voice down' }).first();
+  await expect(up).toHaveClass(/\bbtn\b.*\bsmall\b|\bsmall\b.*\bbtn\b/);
+  expect(await up.evaluate((b) => [getComputedStyle(b).height, getComputedStyle(b).fontSize])).toEqual(['22px', '12px']);
+
+  // The title on the page opens the inline editor: the UI font, ink on paper, a --focus border (#7aa7ff).
+  await page.locator('#score g.pgHead text').first().click();
+  const edit = page.getByRole('textbox', { name: 'Edit text' });
+  await expect(edit).toBeVisible();
+  const look = await edit.evaluate((e) => {
+    const s = getComputedStyle(e);
+    return { font: s.fontFamily, ui: getComputedStyle(document.documentElement).getPropertyValue('--font-ui').trim(), color: s.color, bg: s.backgroundColor, border: s.borderTopColor };
+  });
+  expect(look.font.replace(/"/g, "'")).toBe(look.ui.replace(/"/g, "'"));
+  expect(look.font).not.toContain('Times');
+  expect({ color: look.color, bg: look.bg, border: look.border }).toEqual({ color: 'rgb(0, 0, 0)', bg: 'rgb(255, 255, 255)', border: 'rgb(122, 167, 255)' });
+  await page.keyboard.press('Escape');
+});
