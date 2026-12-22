@@ -23,6 +23,6 @@ export const noNotesNotice = (name: string): Notice => ({
 export const startCard = (buttons: readonly StateButton[]): StateCardContent => ({
   id: 'start-card',
   heading: 'Play something, see what it is.',
-  lines: ['Pick an input under Inputs and press Record (R), or open a MIDI file.'],
+  lines: ['Pick an input under MIDI at the top right and press Record (R), or open a MIDI file.'],
   buttons,
 });

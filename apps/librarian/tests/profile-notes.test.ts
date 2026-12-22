@@ -27,6 +27,8 @@ function ctxFor(profile: DeviceProfile, device: () => Device): Ctx {
     devices: () => [device()],
     exportReminder: () => document.createElement('div'),
     blockLeaving: () => {},
+    notify: () => {},
+    clearNotice: () => {},
   };
 }
 

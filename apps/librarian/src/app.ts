@@ -4,9 +4,9 @@
  * demo synth and the receive-only demo FM are simulated in the page, so everything can be tried, and tested, without
  * hardware; ?simspeed=N runs them faster than real time.
  */
-import { buildStorageDump, createReceiver, download, fillStorageWrite, MidiHub, simulatedDeviceFor, noteExport, pageClock, PROFILES_VERSION, profileLoader } from '@miditools/core';
+import { buildStorageDump, createReceiver, download, fillStorageWrite, MidiHub, simulatedDeviceFor, noteExport, PROFILES_VERSION, profileLoader } from '@miditools/core';
 import type { DeviceProfile, MidiInputPort, MidiOutputPort, ProfileLoader, SysexPorts, TimerClock, SysexDevice } from '@miditools/core';
-import { exportReminderBanner, h, mountAppShell, type AppShell, type ExportReminderBanner, type ShellPart } from '@miditools/ui';
+import { exportReminderBanner, h, mountAppShell, noticeBar, showNotice, stateCard, type AppShell, type ExportReminderBanner, type ShellPart, type StateCard, type StateCardContent } from '@miditools/ui';
 import { DEMO_DEVICE_ID, DEMO_FM_PROFILE, DEMO_PROFILE, demoProgram, demoPrograms } from './demo';
 import { askIdentity, recognise, replyDeviceId, replyFirmware } from './detect';
 import { DeviceView } from './device-view';
@@ -45,6 +45,23 @@ function inputFor(out: MidiOutputPort, inputs: MidiInputPort[]): MidiInputPort |
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** Focus on a heading (ui-conventions §4); -1 keeps it out of the Tab order. */
+function focusOn(heading: HTMLElement | null): void {
+  if (!heading) return;
+  heading.setAttribute('tabindex', '-1');
+  heading.focus();
+}
+
+/** What makes a control the same one when a screen is drawn anew: its id, else its tag, role and accessible name. */
+function controlKey(el: HTMLElement): string {
+  if (el.id) return `#${el.id}`;
+  return [el.tagName, el.getAttribute('role') ?? '', el.getAttribute('type') ?? '', el.getAttribute('aria-label') ?? el.textContent?.trim() ?? ''].join('|');
+}
+
+/** The Devices screen's start card (ui-conventions §3.8), decisions in #239. */
+const START_HEADING = 'Back up what is stored in your devices.';
+const START_STEPS = ['Click Use MIDI devices and allow MIDI with SysEx when the browser asks.', 'Open a device and click Back up everything.', 'Find every backup under Library.'];
+
 /** A screen that holds a device or a run: disposed when the address changes. */
 interface View {
   readonly el: HTMLElement;
@@ -57,25 +74,30 @@ interface View {
 const receivesOnly = (p: DeviceProfile) => receiveOnlyTypes(p).length > 0 && readableTypes(p).length === 0;
 
 export class App {
-  readonly clock: TimerClock = pageClock(location.search);
+  /** The page's clock: the browser's, or faster for simulated ports; tests pass a virtual one. */
+  constructor(readonly clock: TimerClock) {
+    this.demo = simulatedDeviceFor(DEMO_PROFILE, demoPrograms(), {
+      clock: this.clock,
+      writable: true,
+      deviceId: DEMO_DEVICE_ID,
+      name: DEMO_NAME,
+      // Checked before the stored programs: a dump request while holding is kept instead of answered.
+      rules: [{ match: (req) => this.holds(req), reply: () => [] }],
+    });
+    this.demoFm = createReceiver({ clock, name: DEMO_FM_NAME, sysex: true });
+    this.ctx = this.makeCtx();
+  }
   private readonly hub = new MidiHub({ sysex: true });
   private readonly loader: ProfileLoader = profileLoader();
-  /** The demo synth: writable, so a restore can later be read back from it. */
   /**
    * Test hook state (demoHoldAfter): after `after` dump requests the demo synth holds its answers, kept here, until
    * demoRelease. Null: it answers at once.
    */
   private hold: { after: number; seen: number; held: Uint8Array[] } | null = null;
-  readonly demo: SysexDevice = simulatedDeviceFor(DEMO_PROFILE, demoPrograms(), {
-    clock: this.clock,
-    writable: true,
-    deviceId: DEMO_DEVICE_ID,
-    name: DEMO_NAME,
-    // Checked before the stored programs: a dump request while holding is kept instead of answered.
-    rules: [{ match: (req) => this.holds(req), reply: () => [] }],
-  });
+  /** The demo synth: writable, so a restore can later be read back from it. */
+  readonly demo: SysexDevice;
   /** The receive-only demo device: it keeps every message it gets (demoFmReceived). */
-  readonly demoFm = createReceiver({ clock: this.clock, name: DEMO_FM_NAME, sysex: true });
+  readonly demoFm: ReturnType<typeof createReceiver>;
   private devices = new Map<string, Device>();
   /** Published profiles of receive-only devices, which can't say who they are: picked by hand on the Devices screen. */
   private receiveOnly: Promise<DeviceProfile[]> | null = null;
@@ -94,6 +116,14 @@ export class App {
   /** The device picked for a folder ('' for any device), kept while the Devices screen is drawn again; null before a pick. */
   private cardChoice: string | null = null;
   private view: View | null = null;
+  /** The Devices screen's start card (ui-conventions §3.8), kept across repaints so a button keeps the keyboard. */
+  private startCard: StateCard | null = null;
+  /** The next screen drawn takes focus on its heading once drawn (set by a button that leaves for it). */
+  private focusNext = false;
+  /** The notice showing ends when the device `key` is listed again (it was unplugged); null for any other notice. */
+  private noticeUntil: { id: string; key: string } | null = null;
+  /** The receive-only profiles once loaded, so the Devices screen draws its by-hand choice at once when drawn again. */
+  private receiveOnlyList: DeviceProfile[] | null = null;
   /** The frame (ui-conventions §2): app bar with the switcher and the Devices | Library nav, main area, status bar. */
   shell!: AppShell;
   private main!: HTMLElement;
@@ -137,35 +167,43 @@ export class App {
     e.preventDefault();
     this.status(this.leaving.message);
   };
-  private readonly ctx: Ctx = {
-    clock: this.clock,
-    go: (hash) => (location.hash = hash),
-    library: async () => (await listBackups()).entries,
-    profileFor: (id) => (id === DEMO_PROFILE.id ? Promise.resolve(DEMO_PROFILE) : this.loader.profile(id).catch(() => null)),
-    exportBackup: (id) => this.exportBackup(id),
-    exportAll: () => this.exportAll(),
-    // A held demo synth (test hook) answers only when released, so no answer may time out meanwhile.
-    replyTimeoutMs: () => (this.hold ? HOLD_TIMEOUT_MS : undefined),
-    isConnected: (d) => this.devices.get(d.key) === d,
-    onPortsChange: (fn) => {
-      this.portListeners.add(fn);
-      return () => this.portListeners.delete(fn);
-    },
-    devices: () => [...this.devices.values()],
-    exportReminder: () => {
-      void this.reminder?.refresh();
-      return this.reminderEl;
-    },
-    blockLeaving: (message) => {
-      this.leaving = message ? { hash: location.hash, message } : null;
-      if (message) window.addEventListener('beforeunload', this.onBeforeUnload);
-      else {
-        window.removeEventListener('beforeunload', this.onBeforeUnload);
-        this.status('');
-      }
-      this.shell.setNavigationLocked(!!message);
-    },
-  };
+  private readonly ctx: Ctx;
+  private makeCtx(): Ctx {
+    return {
+      clock: this.clock,
+      go: (hash) => (location.hash = hash),
+      library: async () => (await listBackups()).entries,
+      profileFor: (id) => (id === DEMO_PROFILE.id ? Promise.resolve(DEMO_PROFILE) : this.loader.profile(id).catch(() => null)),
+      exportBackup: (id) => this.exportBackup(id),
+      exportAll: () => this.exportAll(),
+      // A held demo synth (test hook) answers only when released, so no answer may time out meanwhile.
+      replyTimeoutMs: () => (this.hold ? HOLD_TIMEOUT_MS : undefined),
+      isConnected: (d) => this.devices.get(d.key) === d,
+      onPortsChange: (fn) => {
+        this.portListeners.add(fn);
+        return () => this.portListeners.delete(fn);
+      },
+      devices: () => [...this.devices.values()],
+      exportReminder: () => {
+        void this.reminder?.refresh();
+        return this.reminderEl;
+      },
+      blockLeaving: (message) => {
+        this.leaving = message ? { hash: location.hash, message } : null;
+        if (message) window.addEventListener('beforeunload', this.onBeforeUnload);
+        else {
+          window.removeEventListener('beforeunload', this.onBeforeUnload);
+          this.status('');
+        }
+        this.shell.setNavigationLocked(!!message);
+      },
+      notify: (n, until) => {
+        showNotice(this.shell.notice, n);
+        this.noticeUntil = until ? { id: n.id, key: until.key } : null;
+      },
+      clearNotice: (id) => noticeBar(this.shell.notice).clear(id),
+    };
+  }
   private portListeners = new Set<() => void>();
 
   init(root: HTMLElement): void {
@@ -211,6 +249,8 @@ export class App {
     this.unguardDrops = null;
     this.view?.dispose();
     this.view = null;
+    this.startCard?.dispose();
+    this.startCard = null;
     this.hub.remove(this.demo.output);
     this.hub.remove(this.demo.input);
     this.hub.remove(this.demoFm.output);
@@ -308,7 +348,7 @@ export class App {
       this.receiveOnly = this.loader
         .index()
         .then((idx) => Promise.all(idx.profiles.filter((p) => p.known.storage).map((p) => this.loader.profile(p.id).catch(() => null))))
-        .then((list) => list.filter((p): p is DeviceProfile => !!p && receivesOnly(p)))
+        .then((list) => (this.receiveOnlyList = list.filter((p): p is DeviceProfile => !!p && receivesOnly(p))))
         .catch(() => {
           this.receiveOnly = null;
           return [];
@@ -336,6 +376,11 @@ export class App {
     for (const p of pairs) {
       seen.add(p.key);
       if (this.devices.has(p.key)) continue;
+      // Plugged back in: its unplugged notice has ended (ui-conventions §3.7).
+      if (this.noticeUntil?.key === p.key) {
+        noticeBar(this.shell.notice).clear(this.noticeUntil.id);
+        this.noticeUntil = null;
+      }
       const d: Device = { ...p, state: p.profile ? 'found' : p.ports ? 'asking' : 'no-input', profile: p.profile ?? null, deviceId: 0x7f };
       this.devices.set(p.key, d);
       if (d.ports && !d.profile) void this.identify(d);
@@ -377,7 +422,8 @@ export class App {
       this.status(message(e));
     }
     if (this.page() === 'devices') this.renderDevices();
-    else if (this.page() === 'device' && this.view?.device === d) this.route();
+    // Drawn again with what it turned out to be; focus on the old screen goes to the new one's heading.
+    else if (this.page() === 'device' && this.view?.device === d) this.route(this.main.contains(document.activeElement));
   }
 
   private status(text: string): void {
@@ -391,6 +437,10 @@ export class App {
   /** Draws the screen for the address; `focusHeading` puts focus on its heading once drawn (after a delete). */
   private route(focusHeading = false): void {
     const ticket = ++this.ticket;
+    focusHeading ||= this.focusNext;
+    this.focusNext = false;
+    // A notice said what failed on the screen being left (an import, a folder that could not be opened).
+    noticeBar(this.shell.notice).clear();
     this.view?.dispose();
     this.view = null;
     const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
@@ -398,26 +448,30 @@ export class App {
     const show = (el: HTMLElement) => {
       if (ticket !== this.ticket) return;
       this.main.replaceChildren(el);
-      const heading = focusHeading ? el.querySelector('h2') : null;
-      if (heading) {
-        heading.setAttribute('tabindex', '-1');
-        heading.focus();
-      }
+      if (focusHeading) focusOn(el.querySelector('h2'));
     };
-    const fail = (e: unknown) => show(state('Something went wrong', [message(e)], null, 'h2'));
+    const fail = (e: unknown) => {
+      // Focus that was in the screen, or was to go to its heading, goes to the error's heading, never to the page.
+      const focus = focusHeading || this.main.contains(document.activeElement);
+      show(state('Something went wrong', [message(e)], { level: 2 }));
+      if (focus && ticket === this.ticket) focusOn(this.main.querySelector('h2'));
+    };
     // Any other address shows the Devices screen.
     const sub = page === 'device' || page === 'card' || PAGE_WORDS.has(page);
     setCurrentView(this.shell, !sub ? '#/' : page === 'library' ? '#/library' : null);
     document.title = pageTitle(!sub ? null : page === 'device' ? (this.devices.get(parts[1] ?? '')?.name ?? 'Device unplugged') : page === 'card' ? (this.card ? cardTitle(this.card) : 'No folder open') : PAGE_WORDS.get(page)!);
     if (page === 'device') {
       const d = this.devices.get(parts[1] ?? '');
-      if (!d) return show(state('Device unplugged', ['This device is no longer connected. Plug it back in, or pick another on the Devices screen.'], h('a', { class: 'btn', href: '#/' }, '← Devices'), 'h2'));
+      if (!d) return show(state('Device unplugged', ['This device is no longer connected. Plug it back in, or pick another on the Devices screen.'], { level: 2, link: h('a', { class: 'btn', href: '#/' }, '← Devices') }));
       const view: View = d.profile && receivesOnly(d.profile) ? new ReceiveView(d, this.ctx) : new DeviceView(d, this.ctx);
       this.view = view;
       show(view.el);
-      void view.init();
+      // The device's heading is drawn by init: focus waits for it.
+      void view.init().then(() => {
+        if (focusHeading && ticket === this.ticket) focusOn(view.el.querySelector('h2'));
+      }, fail);
     } else if (page === 'card') {
-      if (!this.card) return show(state('No folder open', ['Open an SD card or drive folder on the Devices screen first.'], h('a', { class: 'btn', href: '#/' }, '← Devices'), 'h2'));
+      if (!this.card) return show(state('No folder open', ['Open an SD card or drive folder on the Devices screen first.'], { level: 2, link: h('a', { class: 'btn', href: '#/' }, '← Devices') }));
       const view = new CardView(this.card, this.ctx);
       this.view = view;
       show(view.el);
@@ -442,18 +496,23 @@ export class App {
 
   private paintDevices(entries: LibraryEntry[]): void {
     if (this.page() !== 'devices') return;
+    // The screen is drawn anew: a control that had the keyboard is put back, or the keyboard stays in the screen.
+    const had = this.main.contains(document.activeElement) && document.activeElement !== this.main ? (document.activeElement as HTMLElement) : null;
+    const was = had && controlKey(had);
     const s = this.hub.status;
-    const ask = (label: string) => h('button', { class: 'btn', type: 'button', onclick: () => void this.hub.request() }, label);
+    const rows = [...this.devices.values()].sort((a, b) => Number(a.simulated) - Number(b.simulated));
+    const hardware = rows.filter((d) => !d.simulated);
+    const start = hardware.length ? null : this.startCardFor(s);
+    const ask = { label: 'Use MIDI devices', onClick: () => void this.hub.request() };
     const boxes: HTMLElement[] = [];
     if (s === 'unsupported')
       boxes.push(state('Web MIDI is not available in this browser', ['Backing up a device needs Chrome, Edge or Firefox. The library and the demo synth still work here.']));
     else if (s === 'denied')
-      boxes.push(state('No SysEx permission', ['The browser refused MIDI with SysEx, so the Librarian cannot read your devices. Allow MIDI and SysEx for this site in the browser’s site settings, then ask again.', ...(this.hub.error ? [this.hub.error] : [])], ask('Ask again')));
+      boxes.push(state('No SysEx permission', ['The browser refused MIDI with SysEx, so the Librarian cannot read your devices. Allow MIDI and SysEx for this site in the browser’s site settings, then ask again.', ...(this.hub.error ? [this.hub.error] : [])], { buttons: [{ ...ask, label: 'Ask again' }] }));
     else if (s === 'requesting') boxes.push(state('Asking for MIDI access…', ['Answer the browser’s question to see your devices.']));
-    else if (s === 'idle') boxes.push(state('Connect your devices', PERMISSION_LINES, ask('Use MIDI devices')));
+    // One Use MIDI devices on the page: while the start card offers it, this box only explains.
+    else if (s === 'idle') boxes.push(state('Connect your devices', PERMISSION_LINES, { buttons: start ? [] : [ask] }));
     const last = (p: DeviceProfile | null) => entries.find((e) => p && e.manifest.device.profile === p.id)?.manifest.created;
-    const rows = [...this.devices.values()].sort((a, b) => Number(a.simulated) - Number(b.simulated));
-    const hardware = rows.filter((d) => !d.simulated);
     const table = h(
       'table',
       { class: 'grid devices', 'aria-label': 'Devices' },
@@ -480,17 +539,52 @@ export class App {
         'div',
         { class: 'page' },
         h('h2', {}, 'Devices'),
+        start,
         ...boxes,
-        s === 'ready' && !hardware.length ? h('p', { class: 'dim' }, 'No MIDI devices are connected. Connect one with a cable both ways, or try the demo synth.') : null,
         table,
         this.folderSection(),
       ),
     );
+    if (had && was && !this.main.contains(document.activeElement)) {
+      // The same control drawn again (a table's Open, the folder's device choice) takes the keyboard back.
+      const again = had.isConnected ? had : [...this.main.querySelectorAll<HTMLElement>(had.tagName)].find((el) => controlKey(el) === was);
+      if (again) again.focus();
+      // The control pressed is gone (Use MIDI devices, Ask again): focus goes to what it led to, the MIDI state's card.
+      else focusOn(boxes[0]?.querySelector<HTMLElement>('.mt-state-heading') ?? start?.querySelector<HTMLElement>('.mt-state-heading') ?? this.main.querySelector('h2'));
+    }
+  }
+
+  /** The start card, while the Devices table lists no real device; its element, updated in place. */
+  private startCardFor(s: MidiHub['status']): HTMLElement {
+    const content: StateCardContent = {
+      id: 'start-card',
+      heading: START_HEADING,
+      level: 3,
+      checks: START_STEPS,
+      buttons: [
+        {
+          label: 'Open the demo synth',
+          onClick: () => {
+            this.focusNext = true;
+            this.ctx.go('#/device/demo');
+          },
+        },
+        ...(s === 'idle' ? [{ label: 'Use MIDI devices', onClick: () => void this.hub.request() }] : []),
+      ],
+    };
+    if (this.startCard) this.startCard.update(content);
+    else {
+      this.startCard = stateCard(content);
+      this.startCard.el.classList.add('lib-state', 'start');
+    }
+    return this.startCard.el;
   }
 
   /** Open an SD card or drive folder (Librarian proposal §9): the device it is from, then the folder (see folderSection). */
   private folderSection(): HTMLElement {
     return folderSection({
+      notify: this.ctx.notify,
+      clearNotice: this.ctx.clearNotice,
       profiles: this.folderProfiles(),
       choice: this.cardChoice,
       onChoice: (id) => (this.cardChoice = id),
@@ -509,7 +603,7 @@ export class App {
   private pickByHand(d: Device): HTMLElement | null {
     if (d.simulated || d.profile || (d.state !== 'silent' && d.state !== 'no-input')) return null;
     const box = h('span', { class: 'by-hand' });
-    void this.receiveOnlyProfiles().then((list) => {
+    const fill = (list: DeviceProfile[]) => {
       if (!list.length) return;
       const pick = h(
         'select',
@@ -528,7 +622,10 @@ export class App {
         list.map((p) => h('option', { value: p.id }, `${p.manufacturer} ${p.model}`)),
       );
       box.replaceChildren(' ', pick);
-    });
+    };
+    // Loaded before: drawn at once, so a choice that had the keyboard is there again when the screen is redrawn.
+    if (this.receiveOnlyList) fill(this.receiveOnlyList);
+    else void this.receiveOnlyProfiles().then(fill);
     return box;
   }
 

@@ -12,6 +12,16 @@ export {
   type MidiChipState, type MidiChipTestHook, type MidiPanelState,
 } from './midichip';
 export { FakeMidiHub } from './midichip-fake';
+export { popover, type Popover, type PopoverKind, type PopoverOptions, type PopoverTestHook } from './popover';
+export {
+  exportMenu, openMenu, settingsPopover,
+  type ExportItem, type ExportMenu, type ExportMenuOptions, type MenuAction, type MenuItemReading, type MenuTestHook, type OpenMenu,
+  type OpenMenuOptions, type OpenMenuTestHook, type SettingsItem, type SettingsPopover, type SettingsPopoverOptions,
+} from './menus';
+export {
+  acceptDrop, dropLineText, fileTypeWords, opensFile, refusalText,
+  type AcceptDropOptions, type DropTarget, type DropTestHook, type FileSource, type OpenFiles,
+} from './drop';
 export {
   SHARED_KEYS, registerKeys,
   type KeyDef, type KeyRow, type Keys, type KeysOptions, type KeysTestHook, type SharedKey, type SharedKeyId,

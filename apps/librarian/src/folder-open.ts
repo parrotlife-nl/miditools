@@ -4,14 +4,16 @@
  * onto the drop zone. The button stays the way in for keyboard and screen-reader users; the drop zone is an extra.
  */
 import { readDroppedTree, readFolderTree, type DeviceProfile, type FolderPicker, type FolderTree } from '@miditools/core';
-import { h } from '@miditools/ui';
+import { h, type Notice } from '@miditools/ui';
 import type { OpenCard } from './card-view';
-import { state } from './common';
 
 /** Core's error name for an empty folder picked through the file input, which can't name an empty folder. */
 const EMPTY_FOLDER = 'EmptyFolderError';
 
 export const EMPTY_FOLDER_TEXT = 'This folder is empty: nothing to back up.';
+/** The notice of a folder that could not be opened: one id, so a new try clears it. */
+export const FOLDER_NOTICE = 'folder-open-failed';
+
 export const DROP_ONE_FOLDER_TEXT = 'Drop one folder here, the card or drive itself or a folder on it: not single files, and not several at once.';
 
 /** Why a folder could not be opened, in the musician's words. */
@@ -64,11 +66,16 @@ export interface FolderSectionOptions {
   onOpen(card: OpenCard): void;
   /** What the button opens; the browser's folder picker when absent (a simulated one in tests). */
   picker?: FolderPicker;
+  /**
+   * A folder could not be opened: the Devices screen goes on, so it is a notice (ui-conventions §3.7), which also
+   * outlives the screen being drawn again when a device comes or goes.
+   */
+  notify(notice: Notice): void;
+  clearNotice(id: string): void;
 }
 
 export function folderSection(o: FolderSectionOptions): HTMLElement {
   const pick = h('select', { id: 'card-device', 'aria-label': 'Which device is the folder from?' }, h('option', { value: '' }, 'Any device (whole folder)'));
-  const notice = h('div', { role: 'alert' });
   let list: DeviceProfile[] = [];
   void o.profiles.then((ps) => {
     list = ps;
@@ -77,18 +84,19 @@ export function folderSection(o: FolderSectionOptions): HTMLElement {
   });
   pick.addEventListener('change', () => o.onChoice(pick.value));
   /** Takes the device as it is when the folder is chosen, and waits for the read. */
+  const failed = (state: string, text: string) => o.notify({ id: FOLDER_NOTICE, kind: 'problem', state, text });
   const read = (reading: Promise<FolderTree | null>, none?: () => void) => {
     const profile = list.find((p) => p.id === pick.value) ?? null;
     o.onChoice(pick.value);
-    notice.replaceChildren();
+    o.clearNotice(FOLDER_NOTICE);
     reading.then(
       (picked) => {
         if (!picked) return none?.();
         // The folder picker and a drop give an empty folder as an empty tree; the file input throws EmptyFolderError.
-        if (!picked.files.length && !picked.failed.length) return notice.replaceChildren(state('The folder could not be opened', [EMPTY_FOLDER_TEXT]));
+        if (!picked.files.length && !picked.failed.length) return failed('The folder could not be opened.', EMPTY_FOLDER_TEXT);
         o.onOpen({ profile, picked });
       },
-      (e: unknown) => notice.replaceChildren(state('The folder could not be opened', [openFailureText(e)])),
+      (e: unknown) => failed('The folder could not be opened.', openFailureText(e)),
     );
   };
   const open = h('button', { class: 'btn', type: 'button', onclick: () => read(readFolderTree(o.picker)) }, 'Open an SD card or drive folder');
@@ -105,7 +113,7 @@ export function folderSection(o: FolderSectionOptions): HTMLElement {
     zone.classList.remove('over');
     // readDroppedTree first, before anything awaits: the browser empties the drop's items once the handler yields.
     const reading = e.dataTransfer ? readDroppedTree(e.dataTransfer) : Promise.resolve(null);
-    read(reading, () => notice.replaceChildren(state('Drop one folder', [DROP_ONE_FOLDER_TEXT])));
+    read(reading, () => failed('Drop one folder.', DROP_ONE_FOLDER_TEXT));
   });
   return h(
     'section',
@@ -114,6 +122,5 @@ export function folderSection(o: FolderSectionOptions): HTMLElement {
     h('p', { class: 'dim' }, 'Devices that keep their memory on a card, or show up as a USB drive in a backup mode: pick the device, then open the card or drive. The whole folder is kept byte for byte.'),
     h('div', { class: 'actions' }, pick, open),
     zone,
-    notice,
   );
 }

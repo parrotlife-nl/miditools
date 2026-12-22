@@ -4,7 +4,7 @@
  */
 import { createScheduler, download, extensionFromProfile, formatBytes, GENERAL_MIDI_ID, MidiHub, noteExport, pageClock, ProfileError, PROFILES_VERSION, profileLoader } from '@miditools/core';
 import type { DeviceExtension, DeviceProfile, DeviceType, ProfileIndex, ProfileLoader, Scheduler, VerificationStatus } from '@miditools/core';
-import { exportReminderBanner, h, loadingLine, mountAppShell, mountStorageView, noticeBar, registerKeys, type AppShell, type Keys, type LoadingLine, type MidiChipTestHook, type ShellPart } from '@miditools/ui';
+import { exportReminderBanner, h, loadingLine, mountAppShell, mountStorageView, noticeBar, registerKeys, stateCard, type AppShell, type Keys, type LoadingLine, type MidiChipTestHook, type ShellPart, type StateCard, type StateCardContent } from '@miditools/ui';
 import { contributePanel } from './contribute-panel';
 import { devicePage, focusSection, listStatusChip, SECTION_NAV, STATUS_LEGEND, type MinePage } from './device';
 import { DeviceEditor } from './editor';
@@ -13,7 +13,7 @@ import { allDevicesZip, minePage, type MineFocus, type MinePage as MinePageHandl
 import { browse, deviceName, deviceTypes, EMPTY_BROWSE, FILTER_LABEL, KNOWN_LABEL, KNOWN_ORDER, statusesPresent, TYPE_LABEL, type BrowseState } from './model';
 import { BROWSE_HREF, deviceHref, MINE_HREF, mineEditHref, mineHref, parseRoute, type Route } from './route';
 import { SandboxPanel } from './sandbox-panel';
-import { stateCard, withLinks, type LevelledStateCardContent, type StateCard } from './state-card';
+import { withLinks } from './state-card';
 import { revealMain, setCurrentView } from './shell-views';
 import { TestPanel } from './test-panel';
 
@@ -278,7 +278,7 @@ export class App {
   // ---- shared states ----
 
   /** A state card in place of a page (`level` 2, the page's heading), or in place of the device list under its heading (3). */
-  private card(content: LevelledStateCardContent, links: readonly { label: string; href: string }[] = []): HTMLElement {
+  private card(content: StateCardContent, links: readonly { label: string; href: string }[] = []): HTMLElement {
     const card = stateCard(content);
     this.pendingCard = card;
     return withLinks(card.el, links);
