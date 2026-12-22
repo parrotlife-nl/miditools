@@ -145,7 +145,4 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
 #files .storage > summary { cursor: pointer; color: var(--text-dim); font-size: var(--fs-label); }
 #files .storage .mt-storage-title { display: none; } /* the summary line already says it */
 
-/* ui-conventions §3.8: the start card's steps are numbered; Core's card lists checks unnumbered. */
-#start-card .mt-state-checks { list-style: decimal; }
-#start-card .drop-line { margin-top: var(--s3); }
 .report .failed { color: var(--accent); margin: var(--s2) 0; }

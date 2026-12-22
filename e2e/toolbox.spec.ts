@@ -30,11 +30,12 @@ async function exportPick(page: Page, label: string) {
 test('opens a file, fixes a problem, transposes, undoes, redoes and exports', async ({ page }) => {
   await page.goto('/toolbox/');
   await expect(page).toHaveTitle('Toolbox · Miditools');
-  // The start card (ui-conventions §3.8): Core's state card, three numbered steps, one primary button, the drop line under it.
+  // The start card (ui-conventions §3.8): Core's state card, three numbered steps, one primary button, the drop line as its note.
   const start = page.getByRole('region', { name: 'Open a MIDI file to inspect it.' });
   await expect(start).toBeVisible();
   await expect(start.getByRole('listitem')).toHaveCount(3);
-  await expect(start.getByRole('list')).toHaveCSS('list-style-type', 'decimal');
+  // Numbered steps: packages/ui's ordered list (§3.8); its look is packages/ui's to test.
+  await expect(start.locator('ol').getByRole('listitem')).toHaveCount(3);
   await expect(start.getByRole('button')).toHaveText(['Open files…']);
   await expect(start.getByRole('button', { name: 'Open files…' })).toHaveClass(/primary/);
   // It opens Open… (§3.5), with From this computer… first.

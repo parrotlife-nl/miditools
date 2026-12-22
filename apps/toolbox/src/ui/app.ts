@@ -720,22 +720,18 @@ export class App {
     const m = this.shell.main;
     if (this.centre !== 'file') return void m.replaceChildren(this.recipes.mainEl());
     if (!this.cur || !v || this.startShown) {
-      m.replaceChildren(this.card('start', () => {
-        const c = stateCard({
+      m.replaceChildren(this.card('start', () => stateCard({
           id: 'start-card',
           heading: 'Open a MIDI file to inspect it.',
-          checks: [
+          steps: [
             'Press Open files… to load one or more MIDI files.',
             'Read the Summary and Problems; press Fix to repair a problem.',
             'Pick an operation under Operations, such as Transpose, and press Apply. Every step can be undone.',
           ],
           // Opens Open… until packages/ui has OpenMenu.pick() (PM ruling in #7).
           buttons: [{ label: 'Open files…', onClick: () => this.open.open() }],
-        });
-        // ui-conventions §3.8: the drop line goes under the buttons; the card has no slot of its own for it.
-        c.card.append(h('p', { class: 'lbl drop-line' }, 'You can also drop a .mid file anywhere on this page.'));
-        return c;
-      }));
+          note: 'You can also drop a .mid file anywhere on this page.',
+        })));
       return;
     }
 
