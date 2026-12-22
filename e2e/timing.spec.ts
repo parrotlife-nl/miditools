@@ -191,7 +191,8 @@ test('round trips on two setups: compare and export the comparison', async ({ pa
   expect(exported.runs.map((r: { setupName: string }) => r.setupName).sort()).toEqual(['My setup', 'Through the hub']);
 
   // The exported file reads back in through Open…: the same two runs, both already here, and the comparison opens again.
-  await openRun(page).setInputFiles(await file.path());
+  // Under its download name: Playwright keeps a download under a temporary name without the extension.
+  await openRun(page).setInputFiles({ name: file.suggestedFilename(), mimeType: 'application/json', buffer: readFileSync(await file.path()) });
   await expect(page.locator('#flash')).toContainText('Imported 2 runs (all already here)');
   await expect(compare.locator('table.compare-table thead')).toContainText('A · My setup');
   await expect(compare.locator('table.compare-table thead')).toContainText('B · Through the hub');
