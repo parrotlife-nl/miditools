@@ -172,6 +172,105 @@ describe('stateCard', () => {
     });
   });
 
+  // ui-conventions §3.8, Analyzer's start card, written out by hand.
+  const start = {
+    heading: 'Play something, see what it is.',
+    steps: ['Pick an input under MIDI at the top right.', 'Press Record (R) and play.', 'Or open a MIDI file.'],
+    buttons: [{ label: 'Try the demo sequencer', onClick: () => {} }, { label: 'Open a MIDI file…', onClick: () => {} }],
+    link: { label: 'Use your own device', onClick: () => {} },
+    note: 'You can also drop a .mid file anywhere on this page.',
+  };
+
+  it('a start card: numbered steps, two buttons, the text link, then the dim note line, in that order', () => {
+    const c = card(start);
+    const ol = c.el.querySelector('ol')!;
+    expect([...ol.children].map((li) => [li.tagName, li.textContent])).toEqual([
+      ['LI', 'Pick an input under MIDI at the top right.'],
+      ['LI', 'Press Record (R) and play.'],
+      ['LI', 'Or open a MIDI file.'],
+    ]);
+    expect(c.el.querySelector('ul')!.hidden).toBe(true);
+    const parts = [...c.card.children].filter((e) => !(e as HTMLElement).hidden).map((e) => e.className);
+    expect(parts).toEqual(['mt-state-heading', 'mt-state-steps', 'mt-state-actions', 'mt-state-link', 'mt-state-note']);
+    // The text link is not one of the two buttons: it is a plain button of its own.
+    expect(c.card.querySelectorAll('.mt-state-actions > *')).toHaveLength(2);
+    const link = c.card.querySelector<HTMLButtonElement>('.mt-state-link')!;
+    expect([link.tagName, link.type, link.textContent]).toEqual(['BUTTON', 'button', 'Use your own device']);
+    expect(c.card.querySelector('.mt-state-note')!.tagName).toBe('P');
+    expect(c.test.read()).toEqual({
+      heading: 'Play something, see what it is.',
+      lines: [],
+      checks: [],
+      steps: ['Pick an input under MIDI at the top right.', 'Press Record (R) and play.', 'Or open a MIDI file.'],
+      buttons: [{ label: 'Try the demo sequencer', primary: true, disabled: false }, { label: 'Open a MIDI file…', primary: false, disabled: false }],
+      link: 'Use your own device',
+      note: 'You can also drop a .mid file anywhere on this page.',
+    });
+  });
+
+  it('steps count with lines and checks: one to three; the note and the link do not', () => {
+    expect(() => stateCard({ heading: 'H', lines: ['a'], steps: ['1', '2', '3'] })).toThrow(RangeError);
+    expect(() => stateCard({ heading: 'H', steps: ['1', '2'], checks: ['c', 'd'] })).toThrow(RangeError);
+    expect(() => stateCard({ heading: 'H', note: 'n' })).toThrow(RangeError);
+    expect(() => stateCard(start).dispose()).not.toThrow();
+  });
+
+  it('the text link calls the newest handler; an update without it hides it, and focus on it goes to the heading', () => {
+    const calls: string[] = [];
+    const c = card({ ...start, link: { label: 'Use your own device', onClick: () => calls.push('old'), id: 'own' } });
+    const link = c.card.querySelector<HTMLButtonElement>('.mt-state-link')!;
+    expect(link.id).toBe('own');
+    c.update({ ...start, link: { label: 'Use your own device', onClick: () => calls.push('new') } });
+    expect(link.hasAttribute('id')).toBe(false);
+    link.click();
+    expect(calls).toEqual(['new']);
+    link.focus();
+    c.update({ heading: start.heading, steps: start.steps });
+    expect(c.card.querySelector('.mt-state-link, .mt-state-note')).toBeNull();
+    expect(document.activeElement).toBe(c.el.querySelector('h2'));
+    expect(c.test.read()).toEqual({ heading: start.heading, lines: [], checks: [], steps: start.steps, buttons: [] });
+  });
+
+  it('a { label, href } action is an a.btn with that href, so middle-click and Open in new tab work', () => {
+    const c = card({ heading: 'No device open', lines: ['Pick one on the Devices screen.'], buttons: [{ label: '← Devices', href: '#/' }, { label: 'Open Profiles', href: '/profiles/', id: 'to-profiles', title: 'All devices' }] });
+    const [a, b] = [...c.card.querySelectorAll<HTMLAnchorElement>('.mt-state-actions > *')];
+    expect([a.tagName, a.className, a.getAttribute('href'), a.textContent]).toEqual(['A', 'btn primary', '#/', '← Devices']);
+    expect([b.tagName, b.className, b.getAttribute('href'), b.id, b.title]).toEqual(['A', 'btn', '/profiles/', 'to-profiles', 'All devices']);
+    expect(c.test.read().buttons).toEqual([
+      { label: '← Devices', primary: true, disabled: false, href: '#/' },
+      { label: 'Open Profiles', primary: false, disabled: false, href: '/profiles/' },
+    ]);
+  });
+
+  it('an update turns a button slot into a link and back, keeping focus in that slot', () => {
+    const onClick = vi.fn();
+    const c = card({ heading: 'H', lines: ['a'], buttons: [{ label: 'Try again', onClick }] });
+    buttons(c.el)[0]!.focus();
+    c.update({ heading: 'H', lines: ['a'], buttons: [{ label: '← Devices', href: '#/' }] });
+    const a = c.card.querySelector('.mt-state-actions > *') as HTMLElement;
+    expect([a.tagName, a.className, a.getAttribute('href'), a.hasAttribute('disabled')]).toEqual(['A', 'btn primary', '#/', false]);
+    expect(document.activeElement).toBe(a);
+    c.update({ heading: 'H', lines: ['a'], buttons: [{ label: 'Try again', onClick }] });
+    const btn = c.card.querySelector('.mt-state-actions > *') as HTMLButtonElement;
+    expect([btn.tagName, btn.type, btn.hasAttribute('href')]).toEqual(['BUTTON', 'button', false]);
+    expect(document.activeElement).toBe(btn);
+    btn.click();
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("role 'status': the host is a polite live region and the card stays a region named by its heading", () => {
+    const plain = card({ heading: 'H', lines: ['a'] });
+    expect(plain.el.hasAttribute('role')).toBe(false);
+    const c = card({ heading: 'Demo synth was unplugged', lines: ['Plug it back in.'], role: 'status', level: 3 });
+    expect(c.el.getAttribute('role')).toBe('status');
+    expect(c.card.tagName).toBe('SECTION');
+    expect(c.card.getAttribute('aria-labelledby')).toBe(c.el.querySelector('h3')!.id);
+    // An update may leave it out; another role is refused, as another level is.
+    c.update({ heading: 'Restore stopped', lines: ['Nothing was written.'] });
+    expect(c.el.getAttribute('role')).toBe('status');
+    expect(() => plain.update({ heading: 'H', lines: ['a'], role: 'status' })).toThrow(RangeError);
+  });
+
   it('dispose removes the card, and its buttons no longer call the tool', () => {
     const onClick = vi.fn();
     const c = stateCard({ heading: 'H', lines: ['a'], buttons: [{ label: 'Go', onClick }] });
@@ -229,6 +328,40 @@ describe('notice bar', () => {
     mo.disconnect();
     (slot.querySelector('.mt-notice-action') as HTMLButtonElement).click();
     expect(calls).toEqual(['new']);
+  });
+
+  it('again: the same notice is put in as new nodes, so the live region reads it again, with focus kept on its button', () => {
+    const retry = vi.fn();
+    const failed: Notice = { id: 'not-saved', kind: 'problem', state: 'Not saved.', text: 'The browser refused the write.', actions: [{ label: 'Try again', onClick: retry }] };
+    showNotice(slot, failed);
+    const first = slot.querySelector('.mt-notice')!;
+    (first.querySelector('.mt-notice-action') as HTMLButtonElement).focus();
+    const mo = watch(slot);
+    showNotice(slot, failed, { again: true });
+    const added = mo.takeRecords().flatMap((r) => [...r.addedNodes]);
+    mo.disconnect();
+    const next = slot.querySelector('.mt-notice')!;
+    expect(next).not.toBe(first);
+    expect(added).toEqual([next]);
+    expect(slot.querySelectorAll('.mt-notice')).toHaveLength(1);
+    expect(next.querySelector('.mt-notice-sentence')!.textContent).toBe('The browser refused the write.');
+    expect(document.activeElement).toBe(next.querySelector('.mt-notice-action'));
+    (document.activeElement as HTMLButtonElement).click();
+    expect(retry).toHaveBeenCalledTimes(1);
+    // Without again it stays as it is.
+    const mo2 = watch(slot);
+    showNotice(slot, failed);
+    expect(mo2.takeRecords()).toEqual([]);
+    mo2.disconnect();
+  });
+
+  it('again brings back a notice the user dismissed: the state happened once more', () => {
+    showNotice(slot, clock);
+    noticeBar(slot).test.dismiss();
+    showNotice(slot, clock);
+    expect(noticeBar(slot).current()).toBeNull();
+    noticeBar(slot).show(clock, { again: true });
+    expect(noticeBar(slot).test.read()).toEqual({ id: 'clock-lost', kind: 'problem', state: 'Clock lost.', text: 'Tempo is estimated from the notes.', actions: [] });
   });
 
   it('actions are small buttons before Dismiss; at most two', () => {

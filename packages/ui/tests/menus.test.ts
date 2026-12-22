@@ -310,6 +310,36 @@ describe('openMenu', () => {
     expect(document.activeElement).toBe(o.button);
   });
 
+  it('pick() with the menu open closes it before the file dialog opens', () => {
+    const { o } = mount({});
+    const input = panelOf(o.button).querySelector<HTMLInputElement>('input[type=file]')!;
+    let openAtClick: boolean | undefined;
+    vi.spyOn(input, 'click').mockImplementation(() => void (openAtClick = o.test.isOpen()));
+    o.open();
+    o.pick();
+    expect(openAtClick).toBe(false);
+    expect(o.test.isOpen()).toBe(false);
+  });
+
+  it('pick() opens the file dialog with the menu closed (a start card’s Open a MIDI file…), and the chosen files open', async () => {
+    const { o, opened } = mount({ multiple: true });
+    const input = panelOf(o.button).querySelector<HTMLInputElement>('input[type=file]')!;
+    // The dialog is the menu's own picker: the same input as From this computer…
+    const click = vi.spyOn(input, 'click').mockImplementation(() => {
+      Object.defineProperty(input, 'files', { value: [file('a.mid'), file('b.midi')], configurable: true });
+      input.dispatchEvent(new Event('change'));
+    });
+    o.pick();
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(o.test.isOpen()).toBe(false);
+    expect(o.button.getAttribute('aria-expanded')).toBe('false');
+    await settle();
+    expect(opened).toEqual([
+      { name: 'a.mid', source: { from: 'computer' }, bytes: 26 },
+      { name: 'b.midi', source: { from: 'computer' }, bytes: 26 },
+    ]);
+  });
+
   it('a file picked in the dialog goes to the tool', async () => {
     const { o, opened } = mount();
     const input = panelOf(o.button).querySelector<HTMLInputElement>('input[type=file]')!;

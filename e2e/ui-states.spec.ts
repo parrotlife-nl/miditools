@@ -92,6 +92,41 @@ test.describe('ui state card and notice bar', () => {
     expect(await style(page, '.mt-state button.primary', ['font-weight', 'border-top-color'])).toEqual({ 'font-weight': '600', 'border-top-color': 'rgb(230, 231, 233)' });
   });
 
+  test('a start card: numbered steps, a link action that looks like a button, the underlined text link, a dim note', async ({ page }) => {
+    await mount(page);
+    await page.evaluate(() => {
+      const w = window as unknown as Win;
+      w.shell.main.append(w.MtStates.stateCard({
+        heading: 'Back up what is stored in your devices.',
+        steps: ['Press Open the demo synth.', 'Press Back up.', 'Open the backup to see its sounds.'],
+        buttons: [{ label: 'Open the demo synth', onClick: () => {} }, { label: 'All devices', href: '/profiles/' }],
+        link: { label: 'Use your own device', onClick: () => {} },
+        note: 'You can also drop a .mid file anywhere on this page.',
+        role: 'status',
+      }).el);
+    });
+    const card = page.getByRole('region', { name: 'Back up what is stored in your devices.' });
+    await expect(card.getByRole('listitem')).toHaveText(['Press Open the demo synth.', 'Press Back up.', 'Open the backup to see its sounds.']);
+    expect(await style(page, '.mt-state-steps', ['list-style-type'])).toEqual({ 'list-style-type': 'decimal' });
+    // A real link, so middle-click and Open in new tab work; with .btn's look: 28px high (--control-h), no underline.
+    const link = card.getByRole('link', { name: 'All devices' });
+    await expect(link).toHaveAttribute('href', '/profiles/');
+    expect((await link.boundingBox())!.height).toBe(28);
+    expect((await card.getByRole('button', { name: 'Open the demo synth' }).boundingBox())!.height).toBe(28);
+    expect(await style(page, '.mt-state-actions a.btn', ['text-decoration-line', 'border-top-width'])).toEqual({ 'text-decoration-line': 'none', 'border-top-width': '1px' });
+    // The text link: the card's --text #e6e7e9, underlined, no border or background, 12px (--s3) under the buttons.
+    expect(await style(page, '.mt-state-link', ['color', 'text-decoration-line', 'border-top-width', 'background-color', 'font-size'])).toEqual({
+      color: 'rgb(230, 231, 233)', 'text-decoration-line': 'underline', 'border-top-width': '0px', 'background-color': 'rgba(0, 0, 0, 0)', 'font-size': '13px',
+    });
+    const actions = await box(page, '.mt-state-actions');
+    const textLink = await box(page, '.mt-state-link');
+    expect(textLink.y).toBe(actions.y + actions.height + 12);
+    // The note: --text-dim #9aa0a8, 13px body text.
+    expect(await style(page, '.mt-state-note', ['color', 'font-size'])).toEqual({ color: 'rgb(154, 160, 168)', 'font-size': '13px' });
+    // role 'status': a third status region, next to the notice slot and the status bar message.
+    await expect(page.getByRole('status')).toHaveCount(3);
+  });
+
   test('a card has one look: no variant, a 1px --line border even for a problem', async ({ page }) => {
     await mount(page);
     await page.evaluate(() => {
