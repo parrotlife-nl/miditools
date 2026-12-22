@@ -87,9 +87,6 @@ table.grid { border-collapse: collapse; width: 100%; }
 .test .field label { font-size: var(--fs-label); color: var(--text-dim); }
 .test #test-ch { width: 72px; }
 .test .actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.midi-state { border: 1px dashed var(--line); padding: var(--s2) var(--s3); margin: var(--s3) 0; }
-.midi-state h4 { margin-top: 0; }
-.midi-state p { margin: 0 0 var(--s2); }
 input[type='range'].send { accent-color: var(--data); width: 140px; vertical-align: middle; }
 .slider { display: inline-flex; align-items: center; gap: var(--s2); white-space: nowrap; }
 .slider output { min-width: 3ch; text-align: right; }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The Test on the device section on a device page: the no-Web-MIDI state (jsdom has no Web MIDI, like Safari), the
- * Play buttons and sliders that appear once an output is chosen, and the clean-up when the page goes.
+ * The Test on the device section on a device page and its MIDI chip: the no-Web-MIDI state (jsdom has no Web MIDI,
+ * like Safari), the Play buttons and sliders that appear once an output is chosen, and the clean-up when the page goes.
  */
 import { describe, expect, test } from 'vitest';
 import { MidiHub, Scheduler, SimulatedOutput, VirtualClock } from '@miditools/core';
@@ -36,24 +36,26 @@ function setup(p = profile()) {
   const clock = new VirtualClock();
   const hub = new MidiHub({ sysex: true });
   const slot = document.createElement('div');
-  const panel = new TestPanel(hub, p, { scheduler: new Scheduler({ clock, ticks: clock.ticks() }), notice: slot });
+  const midi = document.createElement('div');
+  const panel = new TestPanel(hub, p, { scheduler: new Scheduler({ clock, ticks: clock.ticks() }), notice: slot, midi });
   const page = devicePage(p, { test: panel });
-  document.body.replaceChildren(slot, page);
-  return { clock, hub, panel, page, slot };
+  document.body.replaceChildren(midi, slot, page);
+  return { clock, hub, panel, page, slot, midi };
 }
 
-function choose(page: HTMLElement, id: string, value: string) {
-  const s = page.querySelector<HTMLSelectElement>(`#${id}`)!;
-  s.value = value;
-  s.dispatchEvent(new Event('change'));
-}
+/** Picks the simulated device as the output in the MIDI chip, as the user would. */
+const chooseSim = (panel: TestPanel) => panel.chip.test.pick('Box, silent (simulated)', 'output');
+const picked = (panel: TestPanel, d: 'input' | 'output') => panel.chip.test.options(d).filter((o) => o.picked).map((o) => o.label);
 
 describe('Test on the device', () => {
-  test('without Web MIDI it says which browsers can test, and the simulated device is still offered', () => {
+  test('without Web MIDI the chip says so, and the simulated device is still offered', () => {
     const { panel, page } = setup();
-    const sec = page.querySelector('#sec-test')!;
-    expect(sec.querySelector('.midi-state h4')!.textContent).toBe('Testing on a device needs Chrome, Edge or Firefox');
-    expect([...sec.querySelectorAll('#test-out option')].map((o) => o.textContent)).toEqual(['Choose…', 'Box, silent (simulated)']);
+    expect(panel.chip.test.chipText()).toBe('No Web MIDI here');
+    expect(panel.chip.test.heading()).toBe('Web MIDI is not available in this browser');
+    expect(panel.chip.test.lines().at(-1)).toBe('Browsing works here, and the demo device shows what each Play button and slider would send.');
+    expect(panel.chip.test.options('output')).toEqual([{ group: 'Simulated (no hardware)', label: 'Box, silent (simulated)', picked: false }]);
+    // No state boxes in the page: the chip holds the MIDI states (ui-conventions §3.2, §3.7).
+    expect(page.querySelector('#sec-test [role="status"] h4')).toBeNull();
     // The rest of the page is there as before.
     expect(page.querySelector('#sec-voices h3')!.textContent).toBe('Voices');
     panel.dispose();
@@ -63,10 +65,10 @@ describe('Test on the device', () => {
     const { clock, panel, page } = setup();
     expect(page.hasAttribute('data-testing')).toBe(false);
     expect((page.querySelector<HTMLSelectElement>('#test-ch'))!.value).toBe('10');
-    choose(page, 'test-out', panel.sim.output.id);
+    chooseSim(panel);
     expect(page.hasAttribute('data-testing')).toBe(true);
     // The simulated device's own input is picked for replies with it.
-    expect(page.querySelector<HTMLSelectElement>('#test-in')!.value).toBe(panel.sim.input.id);
+    expect(picked(panel, 'input')).toEqual(['Box, silent (simulated)']);
 
     page.querySelector<HTMLButtonElement>('button[aria-label="Play Bass drum"]')!.click();
     page.querySelector<HTMLButtonElement>('button[aria-label="Play Rim shot"]')!.click();
@@ -85,7 +87,7 @@ describe('Test on the device', () => {
 
   test('the Identity Reply is shown in hex with its match', async () => {
     const { clock, panel, page } = setup();
-    choose(page, 'test-out', panel.sim.output.id);
+    chooseSim(panel);
     [...page.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Send Identity Request')!.click();
     for (let i = 0; i < 5; i++) await Promise.resolve();
     clock.advance(10);
@@ -102,7 +104,7 @@ describe('Test on the device', () => {
     const p = profile();
     p.identity = { id: 'box', manufacturer: 'Acme', model: 'Box' };
     const { clock, panel, page } = setup(p);
-    choose(page, 'test-out', panel.sim.output.id);
+    chooseSim(panel);
     page.querySelector<HTMLButtonElement>('#test-identify')!.click();
     for (let i = 0; i < 5; i++) await Promise.resolve();
     clock.advance(1100);
@@ -117,7 +119,7 @@ describe('Test on the device', () => {
 
   test('leaving the page ends the notes and takes the simulated device off the port list', () => {
     const { clock, hub, panel, page } = setup();
-    choose(page, 'test-out', panel.sim.output.id);
+    chooseSim(panel);
     page.querySelector<HTMLButtonElement>('button[aria-label="Play Bass drum"]')!.click();
     clock.advance(10);
     panel.dispose();
@@ -134,14 +136,15 @@ describe('Test on the device', () => {
 
   test('an unplugged output is a notice while it is gone, and the controls go', () => {
     const { hub, panel, page, slot } = setup();
-    choose(page, 'test-out', panel.sim.output.id);
+    chooseSim(panel);
     expect(page.hasAttribute('data-testing')).toBe(true);
     hub.remove(panel.sim.output);
     expect(page.hasAttribute('data-testing')).toBe(false);
     // ui-conventions §3.7, Device unplugged: a notice, not a box in the panel.
     expect(noticeBar(slot).test.read()).toEqual({ id: 'unplugged', kind: 'problem', state: 'Box, silent (simulated) was unplugged.', text: 'Plug it back in, or choose another port.', actions: [] });
     expect(page.textContent).not.toContain('Device unplugged');
-    expect(page.querySelector<HTMLSelectElement>('#test-out')!.selectedOptions[0].textContent).toBe('Box, silent (simulated) (unplugged)');
+    expect(picked(panel, 'output')).toEqual(['Box, silent (simulated) (unplugged)']);
+    expect(panel.chip.test.chipText()).toBe('Box, silent unplugged');
     // Back again: the same choice works again.
     hub.add(panel.sim.output);
     expect(page.hasAttribute('data-testing')).toBe(true);
@@ -149,25 +152,40 @@ describe('Test on the device', () => {
     panel.dispose();
   });
 
-  test('a port plugged in redraws the lists and keeps the focus and the choice', () => {
+  test('a port plugged in is offered and keeps the choice', () => {
     const { hub, panel, page } = setup();
-    choose(page, 'test-out', panel.sim.output.id);
-    page.querySelector<HTMLSelectElement>('#test-out')!.focus();
+    chooseSim(panel);
     const identify = page.querySelector('#test-identify');
     const other = new SimulatedOutput({ id: 'other', name: 'Other synth' }, () => {});
     hub.add(other);
-    const out = page.querySelector<HTMLSelectElement>('#test-out')!;
-    expect([...out.options].map((o) => o.textContent)).toContain('Other synth');
-    expect(out.value).toBe(panel.sim.output.id);
-    expect(document.activeElement).toBe(out);
+    expect(panel.chip.test.options('output').map((o) => o.label)).toContain('Other synth');
+    expect(picked(panel, 'output')).toEqual(['Box, silent (simulated)']);
+    expect(page.hasAttribute('data-testing')).toBe(true);
     // Action buttons are the same nodes: a redraw never takes a button from under a click.
     expect(page.querySelector('#test-identify')).toBe(identify);
     panel.dispose();
   });
 
+  test('Send Identity Request with an output and no input opens the MIDI popover and sends nothing', async () => {
+    const { clock, panel, page } = setup();
+    chooseSim(panel);
+    panel.chip.test.pick(null, 'input');
+    expect(picked(panel, 'input')).toEqual([]);
+    const identify = page.querySelector<HTMLButtonElement>('#test-identify')!;
+    expect(identify.disabled).toBe(false);
+    expect(identify.hasAttribute('title')).toBe(false);
+    expect(panel.chip.test.isOpen()).toBe(false);
+    identify.click();
+    expect(panel.chip.test.isOpen()).toBe(true);
+    clock.advance(10);
+    expect(hex(panel)).toEqual([]);
+    expect(page.querySelector('[aria-label="Identity Reply"]')!.textContent).toBe('');
+    panel.dispose();
+  });
+
   test('a broken identity_reply pattern is reported as a profile problem', async () => {
     const { clock, panel, page } = setup(profile('F0 7E 10 06 02 7D zz F7'));
-    choose(page, 'test-out', panel.sim.output.id);
+    chooseSim(panel);
     page.querySelector<HTMLButtonElement>('#test-identify')!.click();
     for (let i = 0; i < 5; i++) await Promise.resolve();
     clock.advance(10);
