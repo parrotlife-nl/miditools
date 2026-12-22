@@ -73,7 +73,7 @@ test('the start card shows before anything plays, and goes once a file is opened
     lines: [],
     checks: [],
     steps: [
-      'Pick your keyboard or sequencer as Input under MIDI at the top right.',
+      'Tick your keyboard or sequencer under Inputs in MIDI at the top right.',
       'Press Record (R) and play: tempo, key and chords show as you go.',
     ],
     buttons: [

@@ -430,7 +430,7 @@ test('a fresh page shows the start card; it goes once something plays or a file 
   await expect(card.getByRole('button', { name: 'Try the demo sequencer' })).toHaveClass(/primary/);
   await expect(card.getByRole('button', { name: 'Open a MIDI file…' })).toBeVisible();
   await expect(card.locator('ol > li')).toHaveText([
-    'Pick your keyboard or sequencer as Input under MIDI at the top right.',
+    'Tick your keyboard or sequencer under Inputs in MIDI at the top right.',
     'Press Record (R) and play: tempo, key and chords show as you go.',
   ]);
   await expect(card.getByText('You can also drop a .mid file anywhere on this page.', { exact: true })).toBeVisible();

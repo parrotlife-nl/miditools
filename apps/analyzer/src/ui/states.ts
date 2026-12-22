@@ -30,7 +30,7 @@ export const startCard = (buttons: readonly StateButton[], link: StateTextLink):
   id: 'start-card',
   heading: 'Play something, see what it is.',
   steps: [
-    'Pick your keyboard or sequencer as Input under MIDI at the top right.',
+    'Tick your keyboard or sequencer under Inputs in MIDI at the top right.',
     'Press Record (R) and play: tempo, key and chords show as you go.',
   ],
   buttons,
