@@ -12,7 +12,8 @@ type TestApp = {
   keys: Keys;
   keyDefs(): KeyDef[];
   startCard: StateCard;
-  el: { dash: HTMLElement; file: HTMLInputElement };
+  el: { dash: HTMLElement };
+  openMenu: { open(): void; refresh(): void };
   inputs: { hub: object };
   chip: object;
   takeWaitsForMidi: boolean;
@@ -80,9 +81,11 @@ test('the start card shows before anything plays, and goes once a file is opened
   // No notice while nothing is wrong: the card is the only state shown.
   expect(noticeBar(a.shell.notice).current()).toBeNull();
 
-  const pick = vi.spyOn(a.el.file, 'click').mockImplementation(() => {});
+  // Open a MIDI file… opens Open…, whose first item is the file dialog (ui-conventions §3.5).
+  const open = vi.fn();
+  a.openMenu = { open, refresh: () => {} };
   a.startCard.card.querySelectorAll<HTMLButtonElement>('.mt-state-actions button')[1].click();
-  expect(pick).toHaveBeenCalledTimes(1);
+  expect(open).toHaveBeenCalledTimes(1);
 
   a.openBytes('one.mid', oneNote());
   expect(a.el.dash.contains(a.startCard.el)).toBe(false);
