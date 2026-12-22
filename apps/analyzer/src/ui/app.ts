@@ -391,6 +391,8 @@ export class App {
   /** `Put marker range on shelf…`'s options in the right panel, in the card library's place; Back or Esc returns. */
   private showRange(show: boolean) {
     const was = !this.exports.range.hidden;
+    // Closing a view that is not showing changes nothing (a take reset closes it whether or not it is open).
+    if (!show && !was) return;
     this.exports.range.hidden = !show;
     this.library.el.hidden = show;
     this.shell.setPanelTitle('right', show ? 'Marker range' : 'Card library');
