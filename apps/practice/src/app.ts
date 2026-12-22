@@ -205,6 +205,8 @@ export class App {
   private fileHash: string | null = null;
   private history: PieceHistory | null = null;
   private fullTakes: FullTake[] = [];
+  /** The piece `history` and `fullTakes` were read for: until it equals historyKey(), they belong to the piece before. */
+  private loadedKey: string | null = null;
   /** History or settings that can't be read (another version, damaged): shown, and the piece is not written to. */
   private historyProblem: string | null = null;
   /** The open file's saved settings can't be read: they are not saved over until deleted in the storage view. */
@@ -772,6 +774,7 @@ export class App {
     if (key !== this.historyKey()) return;
     this.history = history;
     this.fullTakes = full;
+    this.loadedKey = key;
     this.historyProblem = problem;
     if (this.replay && !full.some((t) => t.id === this.replay!.id)) this.replay = null;
     this.render();
@@ -1461,22 +1464,34 @@ export class App {
    * The take Export saves: the one replayed in Progress, else the latest kept take of this piece (the one the take
    * panel shows after playing). Its name is the one Progress lists it under.
    */
-  private exportTake(): { take: FullTake; name: string } | null {
-    const take = this.replay ?? this.fullTakes[this.fullTakes.length - 1] ?? null;
+  private exportTake(): { take: FullTake; name: string; replayed: boolean } | null {
+    // History still being read for another piece: nothing of this piece to save yet.
+    if (this.loadedKey === null || this.loadedKey !== this.historyKey()) return null;
+    // The replay counts while Progress shows it; back at play, the take you just played is the one meant.
+    const replayed = this.view === 'progress' && !!this.replay;
+    const take = (replayed ? this.replay : null) ?? this.fullTakes[this.fullTakes.length - 1] ?? null;
     if (!take) return null;
     const n = (this.history?.takes.findIndex((x) => x.id === take.id) ?? -1) + 1;
-    return { take, name: takeName(n, take) };
+    return { take, name: takeName(n, take), replayed };
   }
 
   /** Export's items (ui-conventions §8.3 #6), asked on every opening. */
   private exportItems(): ExportItem[] {
     const target = this.exportTake();
-    const why = this.transport.running ? NOT_DURING_TAKE : target ? null : 'No take yet: play one first.';
+    const why = this.transport.running
+      ? NOT_DURING_TAKE
+      : target
+        ? null
+        : this.last && this.historyProblem
+          ? `This take was not kept in this browser: ${this.historyProblem}`
+          : 'No take yet: play one first.';
+    // Which take the items save, as Progress names it.
+    const note = target ? `${target.name}${target.replayed ? ', replayed in Progress' : ''}` : undefined;
     const t = target?.take;
     const base = target ? `${this.stem()} ${target.name.replace(/ · /g, ' ')}` : '';
     const r = () => judgeData(t!.data, t!.strictness, t!.drums);
     return [
-      { id: 'export-midi', label: 'Take as MIDI file', why, run: () => this.save(`${base}.mid`, takeMidi(t!, this.pieceName()), 'audio/midi') },
+      { id: 'export-midi', label: 'Take as MIDI file', why, note, run: () => this.save(`${base}.mid`, takeMidi(t!, this.pieceName()), 'audio/midi') },
       { id: 'export-csv', label: 'Take as CSV', why, run: () => this.save(`${base}.csv`, takeCsv(r(), t!), 'text/csv') },
       { id: 'export-json', label: 'Take as JSON', why, run: () => this.save(`${base}.json`, takeJson(r(), t!, this.pieceName()), 'application/json') },
       { id: 'export-shelf', label: 'Put take on shelf', why, put: () => ({ name: `${base}.mid`, source: 'practice', data: takeMidi(t!, this.pieceName()) }) },

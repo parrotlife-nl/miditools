@@ -1278,6 +1278,31 @@ test('Export: the take as MIDI, CSV and JSON and on the shelf; disabled with a w
   await exportBtn.click();
   await menu.getByRole('menuitem', { name: 'Put take on shelf' }).click();
   await expect(page.locator('#status-message')).toHaveText('“scale-late Take 1.mid” is on the shelf.');
+  // A second take: Export saves it, the latest, and its note says so.
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  await expect(page.locator('#nav-progress')).toBeVisible();
+  const note = page.locator('.mt-menu-note');
+  await expect.poll(async () => {
+    await exportBtn.click();
+    const text = await note.textContent();
+    await page.keyboard.press('Escape');
+    return text;
+  }).toBe('Take 2');
+  await exportBtn.click();
+  const second = page.waitForEvent('download');
+  await menu.getByRole('menuitem', { name: 'Take as MIDI file' }).click();
+  expect((await second).suggestedFilename()).toBe('scale-late Take 2.mid');
+  // Replayed in Progress, Take 1 is the one saved; back at Practise, the latest again.
+  await page.locator('#nav-progress').click();
+  await page.locator('#progress-kept li').last().getByRole('button', { name: 'Replay' }).click();
+  await exportBtn.click();
+  await expect(note).toHaveText('Take 1, replayed in Progress');
+  await page.keyboard.press('Escape');
+  await page.locator('#nav-practise').click();
+  await exportBtn.click();
+  await expect(note).toHaveText('Take 2');
+  await page.keyboard.press('Escape');
   // During a take (Loop keeps it running on the fast clock) the items wait.
   await page.locator('#main').click();
   await page.keyboard.press('l');
