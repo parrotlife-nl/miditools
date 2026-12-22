@@ -688,7 +688,9 @@ export class App {
       this.el.openSlot,
       this.el.exportSlot,
     );
-    this.el.pickerSlot.replaceChildren(devices.pickerEl());
+    // The same element each time, updated in place; put in once so it keeps focus.
+    const picker = devices.pickerEl();
+    if (picker.parentElement !== this.el.pickerSlot) this.el.pickerSlot.append(picker);
     this.undoBtn.disabled = !c?.history.canUndo;
     if (!this.linked) this.linkControls();
     this.redoBtn.disabled = !c?.history.canRedo;
