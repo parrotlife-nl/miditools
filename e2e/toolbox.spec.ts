@@ -464,9 +464,12 @@ test('target device: a TR-8S problem is fixed, drums are mapped with the table, 
 
   const target = page.getByLabel('Target device');
   await expect(target.locator('option', { hasText: 'Roland TR-8S' })).toHaveCount(1);
+  await target.focus();
   await target.selectOption({ label: 'Roland TR-8S' });
   const problems = page.getByRole('region', { name: 'Problems' });
   await expect(problems).toContainText('Parts on channels the TR-8S doesn’t use');
+  // The page has redrawn for the new device; someone choosing with the keyboard is still on the picker.
+  await expect(target).toBeFocused();
   // Whether the TR-8S profile has sequencer data is the profiles' business; devices.test.ts covers both cases.
   const steps = page.getByRole('list', { name: 'Steps' });
 
