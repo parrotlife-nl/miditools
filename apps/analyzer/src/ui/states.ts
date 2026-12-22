@@ -1,5 +1,5 @@
 /** Designed states that depend only on what was opened, kept apart from the App so they can be tested alone. */
-import type { Notice, StateButton, StateCardContent } from '@miditools/ui';
+import type { Notice, StateButton, StateCardContent, StateTextLink } from '@miditools/ui';
 import type { EngineInput } from '../engine';
 
 export const NOTHING_PLAYING = 'Nothing playing yet.';
@@ -19,10 +19,21 @@ export const noNotesNotice = (name: string): Notice => ({
   text: 'It holds MIDI, but no notes to analyse (only tempo, controllers or SysEx, for example).',
 });
 
-/** The start card (ui-conventions §3.8): what the Analyzer gives, and the zero-setup start first. */
-export const startCard = (buttons: readonly StateButton[]): StateCardContent => ({
+/** The start card's last line (ui-conventions §3.8): a file opens from anywhere on the page. */
+export const DROP_NOTE = 'You can also drop a .mid file anywhere on this page.';
+
+/**
+ * The start card (ui-conventions §3.8): what the Analyzer gives, the zero-setup start first, and `link` the third way
+ * in, `Use your own device`.
+ */
+export const startCard = (buttons: readonly StateButton[], link: StateTextLink): StateCardContent => ({
   id: 'start-card',
   heading: 'Play something, see what it is.',
-  lines: ['Pick an input under MIDI at the top right and press Record (R), or open a MIDI file.'],
+  steps: [
+    'Pick your keyboard or sequencer as Input under MIDI at the top right.',
+    'Press Record (R) and play: tempo, key and chords show as you go.',
+  ],
   buttons,
+  link,
+  note: DROP_NOTE,
 });

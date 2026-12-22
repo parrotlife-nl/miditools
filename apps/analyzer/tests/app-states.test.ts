@@ -13,7 +13,7 @@ type TestApp = {
   keyDefs(): KeyDef[];
   startCard: StateCard;
   el: { dash: HTMLElement };
-  openMenu: { open(): void; refresh(): void };
+  openMenu: { open(): void; pick(): void; refresh(): void };
   inputs: { hub: object };
   chip: object;
   takeWaitsForMidi: boolean;
@@ -70,22 +70,29 @@ test('the start card shows before anything plays, and goes once a file is opened
   expect(a.el.dash.contains(a.startCard.el)).toBe(true);
   expect(a.startCard.test.read()).toEqual({
     heading: 'Play something, see what it is.',
-    lines: ['Pick an input under MIDI at the top right and press Record (R), or open a MIDI file.'],
+    lines: [],
     checks: [],
+    steps: [
+      'Pick your keyboard or sequencer as Input under MIDI at the top right.',
+      'Press Record (R) and play: tempo, key and chords show as you go.',
+    ],
     buttons: [
       { label: 'Try the demo sequencer', primary: true, disabled: false },
       { label: 'Open a MIDI file…', primary: false, disabled: false },
     ],
+    link: 'Use your own device',
+    note: 'You can also drop a .mid file anywhere on this page.',
   });
-  expect(a.startCard.card.querySelector('.start-link')?.textContent).toBe('Use your own device');
   // No notice while nothing is wrong: the card is the only state shown.
   expect(noticeBar(a.shell.notice).current()).toBeNull();
 
-  // Open a MIDI file… opens Open…, whose first item is the file dialog (ui-conventions §3.5).
+  // Open a MIDI file… goes straight to the file dialog, not through the Open… menu.
   const open = vi.fn();
-  a.openMenu = { open, refresh: () => {} };
+  const pick = vi.fn();
+  a.openMenu = { open, pick, refresh: () => {} };
   a.startCard.card.querySelectorAll<HTMLButtonElement>('.mt-state-actions button')[1].click();
-  expect(open).toHaveBeenCalledTimes(1);
+  expect(pick).toHaveBeenCalledTimes(1);
+  expect(open).not.toHaveBeenCalled();
 
   a.openBytes('one.mid', oneNote());
   expect(a.el.dash.contains(a.startCard.el)).toBe(false);
@@ -98,6 +105,8 @@ test('granted with no MIDI device, the card is the shared no-devices card with t
   const read = a.startCard.test.read();
   expect(read.heading).toBe(noMidiDevicesCard().heading);
   expect(read.buttons.map((b) => b.label)).toEqual(['Try the demo sequencer', 'Open a MIDI file…']);
+  expect(read.link).toBe('Use your own device');
+  expect(read.note).toBe('You can also drop a .mid file anywhere on this page.');
   expect(noticeBar(a.shell.notice).current()).toBeNull();
 });
 
