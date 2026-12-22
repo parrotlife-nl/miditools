@@ -170,10 +170,6 @@ export class App {
     this.player.onStop = () => this.renderTransport();
     // Every file dropped anywhere on the page opens, as Open… does (§3.5).
     acceptDrop(this.shell.main, { ...this.fileOpts, multiple: true });
-    // A drag in the roll holds a mouse button; Esc then only cancels the drag (onKey).
-    this.roll.el.addEventListener('pointerdown', () => (this.rollPointerDown = true));
-    document.addEventListener('pointerup', () => (this.rollPointerDown = false));
-    document.addEventListener('pointercancel', () => (this.rollPointerDown = false));
     devices.onChange = () => this.render();
     void devices.init();
     mountShelf(this.el.shelf, { onOpen: (entry, data) => this.openData(entry.name.replace(/\.midi?$/i, ''), data, { device: entry.device, slot: entry.slot }, true, entry.name) });
@@ -526,7 +522,7 @@ export class App {
     return [
       { id: 'play', shared: 'play', when: play, run: () => this.togglePlay(), hint: () => (this.player.playing ? 'stop' : 'play') },
       // Esc while the mouse is down in the roll cancelled its drag (the roll doesn't mark that key as used); it stops nothing.
-      { id: 'escape', shared: 'escape', when: () => play() && this.player.playing && !this.rollPointerDown, run: () => this.togglePlay() },
+      { id: 'escape', shared: 'escape', when: () => play() && this.player.playing, run: () => this.togglePlay() },
       { id: 'loop', shared: 'loop', when: play, run: () => this.toggleLoop(), hint: 'loop' },
       { id: 'home', shared: 'home', when: play, run: () => this.toStart(), hint: 'start' },
       { id: 'undo', shared: 'undo', when: () => !!this.cur?.history.canUndo, run: () => this.undo() },
@@ -785,7 +781,6 @@ export class App {
     if (hadFocus && stage === this.roll.el) this.roll.focus();
   }
 
-  private rollPointerDown = false;
   /** Made once, so their key titles (registerKeys) stay. */
   private undoBtn = h('button', { class: 'btn', type: 'button', onclick: () => this.undo() }, 'Undo') as HTMLButtonElement;
   private redoBtn = h('button', { class: 'btn', type: 'button', onclick: () => this.redo() }, 'Redo') as HTMLButtonElement;

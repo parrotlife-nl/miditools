@@ -311,7 +311,7 @@ test('edits notes by hand in the piano roll, undoes, plays and switches A/B', as
   await page.keyboard.press('Space');
   await expect(page.getByRole('button', { name: 'A: original' })).toHaveAttribute('aria-pressed', 'true');
   await expect(state).toHaveText('Stopped');
-  // Esc during a drag in the roll cancels the drag and leaves playback running.
+  // Esc during a drag in the roll cancels the drag and leaves playback running: the roll marks that Esc as handled.
   await play.click();
   await expect(state).toHaveText(/^Playing/);
   const n = await noteAt(page, 2);
