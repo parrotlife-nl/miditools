@@ -34,7 +34,7 @@ import {
   type Tapper,
   type TimerClock,
 } from '@miditools/core';
-import { GrooveStrip, type GrooveStripOptions, ICON, exportReminderBanner, formatBytes, h, mountAppShell, mountShelf, mountStorageView, noteName, midiChip, putOnShelfButton, registerKeys, type MidiChip, type MidiChipSelection, select, stateCard, type KeyDef, type Keys, type AppShell, type StateCard, type StateCardContent, type StateCardReading, type ShelfView, type ShellTestHook } from '@miditools/ui';
+import { GrooveStrip, type GrooveStripOptions, ICON, exportReminderBanner, formatBytes, h, acceptDrop, mountAppShell, mountStorageView, openMenu, settingsPopover, type OpenMenu, type SettingsItem, type SettingsPopover, noteName, midiChip, putOnShelfButton, registerKeys, type MidiChip, type MidiChipSelection, select, stateCard, type KeyDef, type Keys, type AppShell, type StateCard, type StateCardContent, type StateCardReading, type ShellTestHook } from '@miditools/ui';
 import { TAP_CLICKS, TapTest, type TapResult } from './calibration/taptest';
 import { takeEvents } from './files';
 import { TEMPO_MAX_PCT, TEMPO_MIN_PCT, clampTempoPct, grooveSteps, nextTempoPct, type Key, type Subdivision, type TakeResult, type WaitResult } from './judge';
@@ -73,14 +73,16 @@ const SUBDIVISION_NAMES: Record<Subdivision, string> = { '8th': '8ths', '16th': 
 const STORAGE_NEARLY_FULL = 0.9;
 
 /** What the main area shows: the falling notes, or a panel in their place (DESIGN.md: states of one layout). */
-type View = 'play' | 'progress' | 'shelf' | 'packs' | 'calibrate';
+type View = 'play' | 'progress' | 'packs' | 'calibrate';
 /** The control that opens each panel (Progress: its link in the app bar's view nav): the keyboard goes back to it when the panel closes. */
-const PANEL_BUTTONS: Record<Exclude<View, 'play'>, string> = { progress: 'nav-progress', shelf: 'shelf-btn', packs: 'packs-btn', calibrate: 'calibrate' };
 /**
  * The app bar's views (ui-conventions §8.3 #1): Progress is a panel of this page, not a page of its own. Its link's
  * hash opens it when the page is loaded or the hash changes; a click shows it without touching the URL.
  */
 const PROGRESS_HASH = '#progress';
+/** The files Practice opens (§3.5). */
+const MIDI_TYPES = ['.mid', '.midi'];
+
 const VIEWS = [
   { label: 'Practise', href: './', current: true },
   { label: 'Progress', href: PROGRESS_HASH },
@@ -206,7 +208,12 @@ export class App {
   private tapper: Tapper | null = null;
   private tapTest: TapTest | null = null;
   private tapState: TapState = { kind: 'idle' };
-  private shelfView: ShelfView | null = null;
+  private openCtl!: OpenMenu;
+  private settings!: SettingsPopover;
+  /** The tool bar's left part, rebuilt on each render; Open… and ⚙ stay put after the spacer, so an open popover stays. */
+  private readonly toolLeft = h('span', { class: 'toolbar-left' });
+  private readonly calBadge = h('span', { class: 'badge', id: 'calibration' });
+  private readonly calButton = h('button', { class: 'btn', type: 'button', id: 'calibrate' }, 'Calibrate');
   /** The bundled packs, read when the Packs panel first opens. */
   private packs: LoadedPacks | null = null;
   private startCard: StateCard | null = null;
@@ -367,24 +374,38 @@ export class App {
       this.render();
     });
     this.keys = registerKeys({ tool: 'practice', shell: this.shell, transport: this.transportEl, keys: this.keyDefs() });
+    const say = (text: string, error?: boolean) => this.shell.say(text, error);
+    acceptDrop(this.shell.main, { tool: 'practice', types: MIDI_TYPES, say, onOpen: (f) => this.openFile(f) });
+    const menus = h('span', { class: 'toolbar-menus' });
+    this.shell.toolbar!.replaceChildren(this.toolLeft, h('span', { class: 'spacer' }), menus);
+    this.openCtl = openMenu(menus, {
+      tool: 'practice',
+      types: MIDI_TYPES,
+      say,
+      onOpen: (f) => this.openFile(f),
+      extras: () => [{ label: 'Exercise packs…', run: () => this.togglePacks(), why: this.transport.running ? 'Not during a take' : null }],
+    });
+    this.openCtl.button.id = 'open-menu';
+    this.keys.link('open', this.openCtl.button);
+    this.settings = settingsPopover(menus, { tool: 'practice', items: () => this.settingsItems(), say });
     this.chip = midiChip(this.shell.midi!, this.hub, {
       inputs: 'one',
       output: true,
       worksWithoutMidi: 'You can still practise here with the demo player, from MIDI files and exercise packs.',
       onChange: (sel) => this.onMidiChange(sel),
     });
-    this.chip.setup.append(h('p', { class: 'small dim' }, 'With no output chosen, Practice plays through the browser’s sound.'));
+    // The audio delay matters only when click and backing come through the browser's sound (§9.6), so calibration
+    // sits with the ports (ui-conventions §8.3 #1).
+    this.calButton.addEventListener('click', () => {
+      this.chip.close();
+      this.showView(this.view === 'calibrate' ? 'play' : 'calibrate');
+    });
+    this.chip.setup.append(
+      h('p', { class: 'small dim' }, 'With no output chosen, Practice plays through the browser’s sound.'),
+      h('div', { class: 'cal-row' }, this.calBadge, this.calButton),
+    );
     // Until you pick an input, the demo player plays (§3.2: not asked yet, demo in use).
     this.chip.setSelection({ inputs: [this.player.id] });
-    this.shell.root.addEventListener('dragover', (ev) => {
-      if (ev.dataTransfer?.types.includes('Files')) ev.preventDefault();
-    });
-    this.shell.root.addEventListener('drop', (ev) => {
-      const f = ev.dataTransfer?.files[0];
-      if (!f) return;
-      ev.preventDefault();
-      void this.openFile(f);
-    });
     new ResizeObserver(() => {
       this.notation.relayout();
       this.paint();
@@ -450,7 +471,7 @@ export class App {
     }
     this.last = null;
     this.replay = null;
-    if (this.view === 'shelf' || this.view === 'packs') this.showView('play');
+    if (this.view === 'packs') this.showView('play');
     this.partChanged();
     const song = this.song;
     if (!song || this.problem) return null;
@@ -896,6 +917,7 @@ export class App {
           }
         },
       },
+      { id: 'open', shared: 'open', when: idle, run: () => this.openCtl.open() },
       { id: 'loop', shared: 'loop', when: idle, run: () => this.setLoop(!this.loopOn), hint: 'loop' },
       {
         id: 'metronome',
@@ -938,14 +960,18 @@ export class App {
 
   // ------------------------------------------------------------------ panels in the main area
 
+  /** The control that opened a panel, which gets the keyboard back when the panel closes. */
+  private panelButton(v: View): HTMLElement | null {
+    if (v === 'progress') return document.getElementById('nav-progress');
+    if (v === 'packs') return this.openCtl.button;
+    if (v === 'calibrate') return this.shell.midi?.querySelector('button') ?? null;
+    return null;
+  }
+
   showView(v: View) {
     if (v === this.view) return;
     const was = this.view;
     const panelFocus = !!this.els && this.els.panel.contains(document.activeElement);
-    if (this.view === 'shelf') {
-      this.shelfView?.destroy();
-      this.shelfView = null;
-    }
     if (this.view === 'calibrate') {
       this.tapTest?.cancel();
       this.tapTest = null;
@@ -960,7 +986,7 @@ export class App {
     this.renderPanel();
     this.render();
     // The control that had the keyboard went with the panel: give it to the panel's own button, not the page.
-    if (v === 'play' && was !== 'play' && (panelFocus || document.activeElement === document.body || document.activeElement === this.shell.main)) document.getElementById(PANEL_BUTTONS[was])?.focus();
+    if (v === 'play' && was !== 'play' && (panelFocus || document.activeElement === document.body || document.activeElement === this.shell.main)) this.panelButton(was)?.focus();
   }
 
   /**
@@ -1021,17 +1047,7 @@ export class App {
     el.hidden = this.view === 'play';
     if (this.view === 'calibrate') this.renderCalibrate(el);
     else if (this.view === 'progress') this.renderProgress(el);
-    else if (this.view === 'shelf') {
-      if (!this.shelfView) {
-        const list = h('div', { 'aria-label': 'Shared shelf' });
-        el.replaceChildren(
-          h('h2', {}, 'Shared shelf'),
-          h('p', { class: 'dim' }, 'MIDI files put on the shelf by Score, Analyzer, Toolbox and the other tools. Open one to practise it.'),
-          list,
-        );
-        this.shelfView = mountShelf(list, { onOpen: (entry, data) => void this.openBytes(data, entry.name) });
-      }
-    } else if (this.view === 'packs') {
+    else if (this.view === 'packs') {
       this.packs ??= loadPacks(bundledPacks());
       el.replaceChildren(
         ...packsPanel({
@@ -1140,7 +1156,7 @@ export class App {
     } else this.render();
     // Ready to play: the keyboard goes to Play.
     const active = document.activeElement;
-    if (!active || active === document.body || active.id === 'packs-btn') document.getElementById('play')?.focus();
+    if (!active || active === document.body || active === this.openCtl.button) document.getElementById('play')?.focus();
   }
 
   // ------------------------------------------------------------------ calibration (§9.6)
@@ -1630,35 +1646,13 @@ export class App {
     const running = this.transport.running;
     // The ports can't change under a take (ui-conventions §3.2).
     this.chip.setBusy(running);
-    const waitOn = !!this.song && this.wait && this.mode === 'notes';
-    // Wait mode holds the timeline for as long as you take: there is no steady clock to send. Said as text, so the
-    // reason reaches the keyboard and screen readers, not only a mouse hovering.
-    const clockWhy = waitOn && this.outputId !== BROWSER ? h('span', { class: 'small dim', id: 'clock-why' }, 'No clock in wait mode: playback waits for you.') : null;
     const field = (label: string, id: string, control: HTMLElement) => h('div', { class: 'field' }, h('label', { for: id }, label), control);
-    // The audio delay matters only when click and backing come through the browser's sound (§9.6).
-    const calibrated =
-      this.outputId !== BROWSER
-        ? null
-        : this.latencyMs === null
-        ? h('span', { class: 'badge warn', id: 'calibration', title: 'No latency calibration for this setup yet: offsets include the delay of your audio output.' }, 'Not calibrated')
-        : h('span', { class: 'badge', id: 'calibration' }, `calibrated: ${Math.round(this.latencyMs)} ms`);
-    const trainer = h(
-      'label',
-      { class: 'check', title: `After a pass scoring 90 or more the speed goes up ${TEMPO_STEP_PCT}% until 100%` },
-      h('input', {
-        type: 'checkbox',
-        id: 'trainer',
-        checked: this.trainer,
-        disabled: running || !this.loopOn,
-        onchange: (ev: Event) => {
-          this.trainer = (ev.target as HTMLInputElement).checked;
-          this.render();
-        },
-      }),
-      'Speed trainer',
-    );
-    // ui-conventions §2.3's group order: transport · speed · practice aids · Practice's own · spacer · the rest.
-    this.shell.toolbar!.replaceChildren(...nodes(
+    this.renderCalibration();
+    this.openCtl.button.disabled = running;
+    this.settings.refresh();
+    // ui-conventions §2.3's group order: transport · speed · practice aids · Practice's own; Open… and ⚙ stay after
+    // the spacer.
+    this.toolLeft.replaceChildren(...nodes(
       this.transportBox(),
       h('span', { class: 'sep' }),
       this.tempoField(),
@@ -1694,91 +1688,63 @@ export class App {
       ),
       h('span', { class: 'sep' }),
       ...this.practiceGroup(),
-      h('span', { class: 'spacer' }),
-      h(
-        'button',
-        { class: 'btn', type: 'button', id: 'open-file', disabled: running, onclick: () => this.els.file.click() },
-        'Open file…',
-      ),
-      h(
-        'button',
-        {
-          class: 'btn',
-          type: 'button',
-          id: 'packs-btn',
-          'aria-pressed': String(this.view === 'packs'),
-          disabled: running,
-          title: 'Exercises that come with Practice: scales, arpeggios, melodies, basslines, drum grooves and fills, timing drills',
-          onclick: () => this.togglePacks(),
-        },
-        'Open pack…',
-      ),
-      this.viewButton('shelf', 'Shelf', 'MIDI files other tools put on the shared shelf, to open as a part'),
-      h('span', { class: 'sep' }),
-      calibrated,
-      h(
-        'button',
-        {
-          class: 'btn',
-          type: 'button',
-          id: 'calibrate',
-          'aria-pressed': String(this.view === 'calibrate'),
-          disabled: running || this.outputId !== BROWSER,
-          title: this.outputId === BROWSER ? 'Tap along with 16 clicks to measure the delay of your audio output' : 'Needed only with browser sound: MIDI gear plays what it receives without the browser’s audio delay',
-          onclick: () => this.showView(this.view === 'calibrate' ? 'play' : 'calibrate'),
-        },
-        'Calibrate',
-      ),
-      h('span', { class: 'sep' }),
-      h(
-        'label',
-        { class: 'check', title: 'Send MIDI clock and Start/Stop on the output, so a drum machine or sequencer follows' },
-        h('input', {
-          type: 'checkbox',
-          id: 'send-clock',
-          checked: this.sendClock && !waitOn,
-          disabled: running || this.outputId === BROWSER || waitOn,
-          'aria-describedby': clockWhy ? 'clock-why' : undefined,
-          onchange:(ev: Event) => (this.sendClock = (ev.target as HTMLInputElement).checked) }),
-        'Clock',
-      ),
-      clockWhy,
-      h('span', { class: 'sep' }),
-      field(
-        'Strictness',
-        'strictness',
-        select(
-          [
-            ['relaxed', 'Relaxed'],
-            ['normal', 'Normal'],
-            ['strict', 'Strict'],
-          ],
-          this.strictness,
-          (v) => this.setStrictness(v as Strictness),
-          { id: 'strictness', disabled: running },
-        ),
-      ),
-      this.grid
-        ? field(
-            'Grid',
-            'subdivision',
-            select(
-              [
-                ['8th', '8ths'],
-                ['16th', '16ths'],
-                ['triplet', 'Triplets'],
-              ],
-              this.subdivision,
-              (v) => {
-                this.subdivision = v as Subdivision;
-                void this.loadHistory();
-              },
-              { id: 'subdivision', disabled: running },
-            ),
-          )
-        : null,
-      trainer,
     ));
+  }
+
+  /** The calibration line in the MIDI popover: needed only with the browser's sound (§9.6). */
+  private renderCalibration() {
+    const browser = this.outputId === BROWSER;
+    const b = this.calBadge;
+    b.hidden = !browser;
+    b.className = this.latencyMs === null ? 'badge warn' : 'badge';
+    b.textContent = this.latencyMs === null ? 'Not calibrated' : `calibrated: ${Math.round(this.latencyMs)} ms`;
+    b.title = this.latencyMs === null ? 'No latency calibration for this setup yet: offsets include the delay of your audio output.' : '';
+    const c = this.calButton;
+    c.disabled = this.transport.running || !browser;
+    c.setAttribute('aria-pressed', String(this.view === 'calibrate'));
+    c.title = browser ? 'Tap along with 16 clicks to measure the delay of your audio output' : 'Needed only with browser sound: MIDI gear plays what it receives without the browser’s audio delay';
+  }
+
+  /** The ⚙ popover (ui-conventions §8.3 #1): Strictness, Grid (Groove), Speed trainer and Clock. Changes apply at once. */
+  private settingsItems(): SettingsItem[] {
+    const running = this.transport.running;
+    const waitOn = !!this.song && this.wait && this.mode === 'notes';
+    const pick = (id: string, options: [string, string][], value: string, set: (v: string) => void) => select(options, value, (v) => {
+      set(v);
+      this.render();
+    }, { id, disabled: running });
+    const check = (id: string, checked: boolean, disabled: boolean, set: (on: boolean) => void) =>
+      h('input', { type: 'checkbox', id, checked, disabled, onchange: (ev: Event) => {
+        set((ev.target as HTMLInputElement).checked);
+        this.render();
+      } }) as HTMLInputElement;
+    const items: SettingsItem[] = [
+      { kind: 'control', label: 'Strictness', control: pick('strictness', [['relaxed', 'Relaxed'], ['normal', 'Normal'], ['strict', 'Strict']], this.strictness, (v) => this.setStrictness(v as Strictness)) },
+    ];
+    if (this.grid)
+      items.push({
+        kind: 'control',
+        label: 'Grid',
+        control: pick('subdivision', [['8th', '8ths'], ['16th', '16ths'], ['triplet', 'Triplets']], this.subdivision, (v) => {
+          this.subdivision = v as Subdivision;
+          void this.loadHistory();
+        }),
+      });
+    items.push({
+      kind: 'control',
+      label: 'Speed trainer',
+      control: check('trainer', this.trainer, running || !this.loopOn, (on) => (this.trainer = on)),
+      why: this.loopOn ? `After a pass scoring 90 or more the speed goes up ${TEMPO_STEP_PCT}% until 100%.` : 'Needs Loop on.',
+    });
+    // Wait mode holds the timeline for as long as you take: there is no steady clock to send.
+    const clockWhy = this.outputId === BROWSER ? 'Needs a MIDI output: choose one in the MIDI popover.' : waitOn ? 'No clock in wait mode: playback waits for you.' : 'Sends MIDI clock and Start/Stop on the output, so a drum machine or sequencer follows.';
+    items.push({
+      kind: 'control',
+      label: 'Clock',
+      control: check('send-clock', this.sendClock && !waitOn, running || this.outputId === BROWSER || waitOn, (on) => (this.sendClock = on)),
+      why: clockWhy,
+    });
+    return items;
   }
 
   /** Links a control to its key (title and aria-keyshortcuts, §4) and returns it, for building in place. */
@@ -1892,15 +1858,6 @@ export class App {
         viewButton('notation', 'Notation', 'Show the part as notation instead of falling notes (V switches back and forth)'),
       ),
     ];
-  }
-
-  /** A top-bar button that shows a panel in the main area in place of the falling notes; pressed again, it closes it. */
-  private viewButton(v: View, label: string, title: string): HTMLElement {
-    return h(
-      'button',
-      { class: 'btn', type: 'button', id: `${v}-btn`, 'aria-pressed': String(this.view === v), disabled: this.transport.running, title, onclick: () => this.showView(this.view === v ? 'play' : v) },
-      label,
-    );
   }
 
   private tempoField(): HTMLElement {

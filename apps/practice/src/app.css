@@ -185,3 +185,6 @@ table.data thead th { color: var(--text-dim); font-weight: 400; }
 #start .mt-state-checks { list-style: decimal; }
 /* The transport buttons' box (registerKeys' transport): its buttons sit in the tool bar as if it weren't there. */
 .transport { display: contents; }
+/* The tool bar's two parts sit in it as if they weren't there (§2.3's group order). */
+.toolbar-left, .toolbar-menus { display: contents; }
+.cal-row { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s2); }
