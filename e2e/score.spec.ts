@@ -906,3 +906,44 @@ test('the saved output survives an unplug, and Choose… forgets it for the next
   await page.keyboard.press('Escape');
   expect(await page.evaluate(() => localStorage.getItem('miditools.score.output'))).toBeNull();
 });
+
+test('the start card: three steps, the demo, Open a MIDI file… straight to the file dialog, and the MIDI popover', async ({ page }) => {
+  await page.goto('/score/');
+  const card = page.getByRole('region', { name: 'Record MIDI, get sheet music.' });
+  await expect(card).toBeVisible();
+  await expect(card.locator('ol > li')).toHaveText([
+    'Connect your sequencer, drum machine or keyboard, then pick it as Input under MIDI.',
+    'Without MIDI clock from your device, set BPM and Time signature first; with clock, both come from the device.',
+    'Press Record (R) or start your sequencer, then Esc or Stop to finish.',
+  ]);
+  await expect(card.getByRole('button', { name: 'Try the demo sequencer' })).toHaveClass(/primary/);
+  await expect(card.getByText('You can also drop a .mid file or a Score project anywhere on this page.', { exact: true })).toBeVisible();
+
+  // Use your own device opens the MIDI popover (§3.8).
+  await card.getByRole('button', { name: 'Use your own device' }).click();
+  await expect(page.getByRole('dialog', { name: 'MIDI devices' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Open a MIDI file… opens the file dialog itself, without the Open… menu; the opened file takes the card's place.
+  const chooser = page.waitForEvent('filechooser');
+  await card.getByRole('button', { name: 'Open a MIDI file…' }).click();
+  await expect(page.getByRole('dialog', { name: 'Open' })).toBeHidden();
+  await (await chooser).setFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
+  await expect(page.locator('#status-message')).toContainText('Opened bassline.mid');
+  await expect(card).toHaveCount(0);
+});
+
+test("the start card's Try the demo sequencer picks the demo and records it; the card goes", async ({ page }) => {
+  await page.goto('/score/');
+  const card = page.getByRole('region', { name: 'Record MIDI, get sheet music.' });
+  await card.getByRole('button', { name: 'Try the demo sequencer' }).click();
+  await expect(page.getByRole('button', { name: /^MIDI: / })).toHaveAccessibleName('MIDI: Demo sequencer');
+  // The demo sends Start on its own; the live piano roll takes the card's place once the take runs.
+  await expect(page.locator('#roll')).toBeVisible({ timeout: 10_000 });
+  await expect(card).toHaveCount(0);
+});
+
+// ui-conventions §3.8: the card comes back from ? → Getting started. Score has no way back from a score to the start
+// screen but New in ⚙, so registerKeys gets no `start` yet.
+test.fixme('? → Getting started brings the start card back', () => {});
+

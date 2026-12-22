@@ -70,8 +70,6 @@ select { max-width: 220px; }
 .sheet { background: var(--frame-1); border: 1px solid var(--line); max-width: 640px; width: 100%; padding: var(--s5); margin-top: var(--s6); }
 .sheet p { margin: 0 0 var(--s3); }
 .sheet .big { font-size: var(--fs-title); font-weight: 600; }
-.steps { display: grid; grid-template-columns: 24px 1fr; gap: var(--s3); margin: var(--s4) 0; }
-.steps .n { font-family: var(--font-num); color: var(--text-dim); }
 .warn { color: var(--accent); }
 
 /* live */
