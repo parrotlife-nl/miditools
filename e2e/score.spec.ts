@@ -360,9 +360,12 @@ test('the shared shelf: put the score on it, open it back, delete the saved proj
   await page.getByRole('button', { name: 'Open…' }).click();
   const shelf = page.getByRole('dialog', { name: 'Open' });
   await expect(shelf.locator('.mt-shelf-row', { hasText: 'bassline.mid' })).toContainText('Score');
-  page.once('dialog', (d) => void d.accept());
+  // A score is open, so opening from the shelf asks before replacing it.
+  const shelfAsked: string[] = [];
+  page.once('dialog', (d) => { shelfAsked.push(d.message()); void d.accept(); });
   await shelf.getByRole('button', { name: 'Open bassline.mid' }).click();
   await expect(page.locator('#status-message')).toContainText('Opened bassline.mid');
+  expect(shelfAsked).toEqual(['Open bassline.mid? The current recording and score will be replaced.']);
   await expect(shelf).toBeHidden();
   await expectNotation(page);
   // Opening a file goes back to the Selection view, title and all.
@@ -385,9 +388,11 @@ test('a score saved as MusicXML opens again as notation', async ({ page }) => {
   const musicXml = await exportItem(page, 'Score as MusicXML');
   const [dl] = await Promise.all([page.waitForEvent('download'), musicXml.click()]);
   const xml = await (await dl.createReadStream()).toArray();
-  page.once('dialog', (d) => void d.accept());
+  const asked: string[] = [];
+  page.once('dialog', (d) => { asked.push(d.message()); void d.accept(); });
   await page.locator('input[type=file]').setInputFiles({ name: 'bassline.musicxml', mimeType: 'application/xml', buffer: Buffer.concat(xml) });
   await expect(page.locator('#status-message')).toContainText(/Opened bassline\.musicxml: 1 part, \d+ bars/);
+  expect(asked).toEqual(['Open bassline.musicxml? The current recording and score will be replaced.']);
   await expectNotation(page);
   // No recording behind it: nothing to re-transcribe, and no recording to export as played.
   await expect(page.locator('#inspector').getByText('Grid', { exact: true })).toHaveCount(0);
