@@ -943,7 +943,36 @@ test("the start card's Try the demo sequencer picks the demo and records it; the
   await expect(card).toHaveCount(0);
 });
 
-// ui-conventions §3.8: the card comes back from ? → Getting started. Score has no way back from a score to the start
-// screen but New in ⚙, so registerKeys gets no `start` yet.
-test.fixme('? → Getting started brings the start card back', () => {});
+test('? → Getting started brings the start card back over a score; Esc returns to the same score', async ({ page }) => {
+  await page.goto('/score/');
+  const card = page.getByRole('region', { name: 'Record MIDI, get sheet music.' });
+  await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
+  await expectNotation(page);
+  await expect(card).toHaveCount(0);
+
+  await page.keyboard.press('?');
+  const overlay = page.getByRole('dialog', { name: 'Keys' });
+  await overlay.getByRole('button', { name: 'Getting started' }).click();
+  await expect(overlay).toBeHidden();
+  await expect(card).toBeVisible();
+  await expect(card.getByRole('heading', { name: 'Record MIDI, get sheet music.' })).toBeFocused();
+  await expect(page.locator('#score svg')).toHaveCount(0);
+  await expect(page.locator('#status-message')).toHaveText('Esc goes back to the score.');
+  // The score is kept, not cleared: Export still has it.
+  await expect(page.getByRole('button', { name: 'Export' })).toBeEnabled();
+
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  await expectNotation(page);
+
+  // Asked again, then another file opens: its score takes the card's place.
+  await page.keyboard.press('?');
+  await overlay.getByRole('button', { name: 'Getting started' }).click();
+  await expect(card).toBeVisible();
+  page.once('dialog', (d) => void d.accept());
+  await page.locator('input[type=file]').setInputFiles({ name: 'second.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
+  await expect(page.locator('#status-message')).toContainText('Opened second.mid');
+  await expect(card).toHaveCount(0);
+  await expectNotation(page);
+});
 

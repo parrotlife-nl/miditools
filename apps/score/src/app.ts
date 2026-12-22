@@ -164,6 +164,11 @@ export class App {
   /** The engraver's error card, once loading failed; kept so each render shows the same card. */
   engraverCard: StateCard | null = null;
   private start: StateCard | null = null;
+  /**
+   * ? → Getting started asked for the start card over this score: it shows until Esc, or until another score or a
+   * take replaces this one (a new History), so the score itself is never cleared by asking.
+   */
+  private startOver: C.History | null | undefined = undefined;
   /** Holds the loading line across renders, which empty the score area. */
   private engraverLoading = h('div', {});
   /** The clock-lost notice is up for this take, so its return is news (`Clock back.`). */
@@ -257,7 +262,7 @@ export class App {
       right: { title: SIDE_TITLES.inspect, id: 'inspector' },
       help: () => this.keys.toggleOverlay(),
     });
-    this.keys = registerKeys({ tool: 'score', shell: this.shell, transport: this.transportGroup, keys: this.keyDefs() });
+    this.keys = registerKeys({ tool: 'score', shell: this.shell, transport: this.transportGroup, keys: this.keyDefs(), start: () => this.showStart() });
     this.shell.main.append(score);
     this.shell.setFacts([h('button', { class: 'linkbtn', onclick: () => this.toggleSide('about') }, 'About & licences')]);
     this.setupFiles();
@@ -1123,7 +1128,10 @@ export class App {
 
   /** Esc (§5.1): the open panel view first, then the selection, then the transport. */
   private escape() {
-    if (this.side !== 'inspect') this.toggleSide(this.side);
+    if (this.score && this.startOver === this.history) {
+      this.startOver = undefined;
+      this.renderScore();
+    } else if (this.side !== 'inspect') this.toggleSide(this.side);
     else if (this.selection) this.setSelection(null);
     else if (this.transport !== 'idle') this.stop();
   }
@@ -1996,7 +2004,7 @@ export class App {
       sheet(h('p', { class: 'big' }, 'Waiting for Start…'), h('p', {}, this.input.isDemo ? 'Starting the demo sequencer.' : 'Start your sequencer: recording begins at bar 1.'));
       return;
     }
-    if (!this.score) return void root.append(this.startCard().el);
+    if (!this.score || this.startOver === this.history) return void root.append(this.startCard().el);
     if (this.engraverCard) {
       root.append(this.engraverCard.el);
       return;
@@ -2016,6 +2024,20 @@ export class App {
     }
     if (this.selection) root.querySelector(`[data-id="${this.selection}"]`)?.classList.add('sel');
     console.debug(`rendered in ${(performance.now() - t0).toFixed(0)} ms`);
+  }
+
+  /** ? → Getting started (ui-conventions §3.8): the start card in the main area, its heading focused. */
+  private showStart() {
+    // A take keeps its live view; the card can wait until it ends.
+    if (this.transport === 'recording' || this.transport === 'countin' || this.transport === 'armed') return;
+    // Playback follows the engraved score, which the card replaces.
+    if (this.transport === 'playing') this.stopPlayback();
+    if (this.score) {
+      this.startOver = this.history;
+      this.flash('Esc goes back to the score.');
+    }
+    this.renderScore();
+    this.startCard().focus();
   }
 
   /** The start card (ui-conventions §3.8), built once: renders put the same element back, so focus and handlers stay. */
