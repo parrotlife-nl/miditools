@@ -68,20 +68,17 @@ function page(p = profile()) {
   const clock = new VirtualClock();
   const scheduler = new Scheduler({ clock, ticks: clock.ticks() });
   let sandbox: SandboxPanel | null = null;
-  const test = new TestPanel(new MidiHub({ sysex: true }), p, { scheduler, notice: document.createElement('div'), onChange: () => sandbox?.portsChanged() });
-  sandbox = new SandboxPanel(p, { scheduler, ports: () => test.sysexPorts(), channel: () => test.midiChannel, defer: now });
+  const test = new TestPanel(new MidiHub({ sysex: true }), p, { scheduler, notice: document.createElement('div'), midi: document.createElement('div'), onChange: () => sandbox?.portsChanged() });
+  sandbox = new SandboxPanel(p, { scheduler, ports: () => test.sysexPorts(), openMidi: () => test.chip.open(), channel: () => test.midiChannel, defer: now });
   const el = devicePage(p, { test, sandbox });
   document.body.replaceChildren(el);
-  const s = test.sim.output;
-  const out = el.querySelector<HTMLSelectElement>('#test-out')!;
-  out.value = s.id;
-  out.dispatchEvent(new Event('change'));
+  test.chip.test.pick(test.sim.output.name, 'output');
   return { clock, test, sandbox, el, sec: el.querySelector<HTMLElement>('#sec-sandbox')! };
 }
 
 /** The sandbox alone, on ports the test gives it. */
 function alone(ports: SysexPorts | null, clock: VirtualClock, p = profile()) {
-  const sandbox = new SandboxPanel(p, { scheduler: new Scheduler({ clock, ticks: clock.ticks() }), ports: () => ports, channel: () => 1, defer: now });
+  const sandbox = new SandboxPanel(p, { scheduler: new Scheduler({ clock, ticks: clock.ticks() }), ports: () => ports, openMidi: () => {}, channel: () => 1, defer: now });
   document.body.replaceChildren(sandbox.section);
   return sandbox;
 }
@@ -213,9 +210,17 @@ describe('SysEx sandbox', () => {
     const clock = new VirtualClock();
     const dev = createSysexDevice({ clock, sysex: true, writable: false, rules: [{ match: 'F0 7D 10 11 00 F7', reply: [SLOT1_DUMP] }] });
     let ports: SysexPorts | null = null;
-    const sandbox = new SandboxPanel(profile(), { scheduler: new Scheduler({ clock, ticks: clock.ticks() }), ports: () => ports, channel: () => 1 });
+    let opened = 0;
+    const sandbox = new SandboxPanel(profile(), { scheduler: new Scheduler({ clock, ticks: clock.ticks() }), ports: () => ports, openMidi: () => opened++, channel: () => 1 });
     document.body.replaceChildren(sandbox.section);
-    expect(text(sandbox.section.querySelector('.sbx-ports section.mt-state h4'))).toBe('Choose the ports first');
+    const card = sandbox.section.querySelector('.sbx-ports section.mt-state')!;
+    expect(text(card.querySelector('h4'))).toBe('Choose the ports first');
+    expect(text(card.querySelector('p'))).toBe('Choose an output and an input for replies under MIDI in the top bar; the sandbox sends and listens through them.');
+    expect(sandbox.section.querySelector<HTMLButtonElement>('#sbx-read')!.title).toBe('Choose an output and an input under MIDI in the top bar first');
+    // The card's action opens the MIDI popover, where the ports are.
+    const choose = [...card.querySelectorAll('button')].find((b) => b.textContent === 'Choose ports')!;
+    choose.click();
+    expect(opened).toBe(1);
     expect(sandbox.section.querySelector<HTMLButtonElement>('#sbx-read')!.disabled).toBe(true);
 
     ports = { output: dev.output, input: dev.input };
