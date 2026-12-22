@@ -105,10 +105,14 @@ export interface PracticeTestHook {
   started(): number;
   /** Make the next loop pass's view update (at its tempo decision, inside the scheduler's refill) throw once. */
   failNextViewUpdate(): void;
-  /** Offer a simulated MIDI output ("Demo receiver (simulated)"), as if a device were plugged in. */
-  addOutput(): void;
+  /** Offer a simulated MIDI output (default "Demo receiver (simulated)"), as if a device were plugged in. */
+  addOutput(name?: string): void;
   /** Unplug the simulated player, as a cable pulled mid-take. */
   unplugPlayer(): void;
+  /** Plug the simulated player back in. */
+  replugPlayer(): void;
+  /** Unplug or plug back the simulated output that addOutput offered. */
+  plugOutput(connected: boolean): void;
   /** Plug in a simulated player who taps along with the clicks, hearing them `audioDelayMs` late, and choose it as input. */
   useTapper(audioDelayMs: number, offsets?: number[]): void;
   /** The current setup's audio output latency, or null. */
@@ -148,6 +152,10 @@ export class App {
   private countIn = 1;
   private metronome = true;
   private sendClock = false;
+  /** The output Clock was turned on for, by name (Core §4.1: devices are recognised by name). */
+  private clockFor: string | null = null;
+  /** The test hook's simulated output, kept to unplug and plug it back. */
+  private receiverOut: ReturnType<typeof createReceiver>['output'] | null = null;
   private inputId = '';
   private outputId = BROWSER;
   private lookAheadS = 3;
@@ -283,7 +291,16 @@ export class App {
       failNextViewUpdate: () => {
         this.failViewUpdate = true;
       },
-      addOutput: () => this.hub.add(createReceiver({ clock: this.clock, name: 'Demo receiver (simulated)' }).output),
+      addOutput: (name = 'Demo receiver (simulated)') => {
+        this.receiverOut = createReceiver({ clock: this.clock, name }).output;
+        this.hub.add(this.receiverOut);
+      },
+      plugOutput: (connected) => {
+        const out = this.receiverOut!;
+        out.state = connected ? 'connected' : 'disconnected';
+        if (connected) this.hub.add(out);
+        else this.hub.remove(out);
+      },
       useTapper: (audioDelayMs, offsets) => {
         if (this.tapper) this.hub.remove(this.tapper.input);
         this.tapper = createTapper({ clock: this.clock, audioDelayMs, offset: offsets ? { kind: 'list', values: offsets } : 0 });
@@ -313,6 +330,10 @@ export class App {
       unplugPlayer: () => {
         this.player.state = 'disconnected';
         this.hub.remove(this.player);
+      },
+      replugPlayer: () => {
+        this.player.state = 'connected';
+        this.hub.add(this.player);
       },
       restAt: () => this.restAt,
       shell: () => this.shell.test,
@@ -1739,7 +1760,10 @@ export class App {
           checked: this.sendClock && !waitOn,
           disabled: running || this.outputId === BROWSER || waitOn,
           'aria-describedby': clockWhy ? 'clock-why' : undefined,
-          onchange:(ev: Event) => (this.sendClock = (ev.target as HTMLInputElement).checked) }),
+          onchange: (ev: Event) => {
+            this.sendClock = (ev.target as HTMLInputElement).checked;
+            this.clockFor = this.hub.output(this.outputId)?.name ?? null;
+          } }),
         'Clock',
       ),
       clockWhy,
@@ -1961,7 +1985,9 @@ export class App {
     if (input && id !== this.inputId && this.problem?.kind === 'unplugged') this.problem = null;
     this.inputId = id;
     this.outputId = sel.output?.id ?? BROWSER;
-    if (!sel.output) this.sendClock = false;
+    // Clock belongs to the output it was turned on for: it waits while no output is in use (unplugged, or Choose…)
+    // and goes on when that output is back; another output turns it off.
+    if (sel.output && sel.output.name !== this.clockFor) this.sendClock = false;
     this.render();
   }
 

@@ -27,6 +27,10 @@ select:disabled, input:disabled { opacity: 0.5; }
 .setup-row { display: flex; gap: var(--s2); }
 .setup-name { flex: 1; min-width: 0; }
 
+/* The start card sits among the test page's sections: no full-height host, and the link-style third way in. */
+#panel > .mt-state-host { min-height: 0; padding: 0 0 var(--s4); }
+.start-link { display: block; margin-top: var(--s3); padding: 0; background: none; border: 0; color: var(--text); text-decoration: underline; cursor: pointer; }
+
 /* test list */
 #tests-body { padding: var(--s2) 0; }
 .testlist { list-style: none; margin: 0; padding: 0; }
@@ -104,19 +108,9 @@ table.kv-table th { color: var(--text-dim); width: 50%; }
 .meta dd { margin: 0; overflow-wrap: anywhere; }
 .btnrow { display: flex; gap: var(--s2); margin-top: var(--s3); }
 
-/* export menu (tool bar) */
-.menu { position: relative; }
-.menu > summary { list-style: none; display: inline-flex; align-items: center; }
-.menu > summary::-webkit-details-marker { display: none; }
-.menu > summary::after { content: ' ▾'; color: var(--text-dim); margin-left: var(--s1); }
-.menu-list { position: absolute; right: 0; top: calc(100% + var(--s1)); z-index: 10; min-width: 200px; display: flex; flex-direction: column; background: var(--frame-1); border: 1px solid var(--line); border-radius: var(--r); padding: var(--s1) 0; }
-.menu-item { display: block; text-align: left; background: none; border: none; padding: var(--s2) var(--s3); cursor: pointer; font-size: var(--fs-body); }
-.menu-item:hover:not(:disabled) { background: var(--frame-2); }
-.menu-item:disabled { color: var(--text-dim); opacity: 0.6; cursor: default; }
-.menu-sep { border-top: 1px solid var(--line); margin: var(--s1) 0; }
-.menu-note { padding: 0 var(--s3) var(--s2); color: var(--text-dim); font-size: var(--fs-label); max-width: 320px; }
-.menu-note ul { margin: var(--s1) 0 0; padding-left: var(--s4); }
-.menu-note li { font-family: var(--font-num); }
+/* The port pickers are redrawn inside their own box, which lays out as part of the tool bar. */
+.tb-ports { display: contents; }
+.tb-menus { display: flex; align-items: center; gap: var(--s2); }
 
 /* new-setup suggestion: a quiet line, not a modal */
 .hint { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin: var(--s3) 0; padding: var(--s2) 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--text-dim); }

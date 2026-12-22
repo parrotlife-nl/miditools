@@ -29,7 +29,27 @@ import {
   type SetupFloor,
   type TimerClock,
 } from '@miditools/core';
-import { h, midiChip, mountAppShell, mountStorageView, registerKeys, select, type AppShell, type Keys, type MidiChip, type StorageView } from '@miditools/ui';
+import {
+  acceptDrop,
+  exportMenu,
+  h,
+  midiChip,
+  mountAppShell,
+  mountStorageView,
+  openMenu,
+  registerKeys,
+  select,
+  stateCard,
+  type AppShell,
+  type DropTarget,
+  type ExportItem,
+  type ExportMenu,
+  type Keys,
+  type MidiChip,
+  type OpenMenu,
+  type StateCard,
+  type StorageView,
+} from '@miditools/ui';
 import { plannedDuration, RUNNERS } from './runners/index';
 import type { Progress, RunHandle } from './runners/api';
 import { createSimulatedRig, SIMULATED_PORT_NAMES, type SimulatedRig } from './sim/rig';
@@ -104,6 +124,13 @@ export class App {
    * inputs in use with setSelection.
    */
   chip!: MidiChip;
+  /** Open… and Export (ui-conventions §3.5, §8.4 #4), made once in the tool bar's last group; drop anywhere imports. */
+  openMenu!: OpenMenu;
+  exportMenu!: ExportMenu;
+  drop!: DropTarget;
+  /** The tool bar's port pickers, drawn again on every change; the menus after them stay. */
+  private tbPorts = h('div', { class: 'tb-ports' });
+  private tbMenus = h('div', { class: 'tb-menus' });
   private els!: { top: HTMLElement; tests: HTMLElement; panel: HTMLElement; report: HTMLElement };
   /** The status-bar message last handed to the shell, so a redraw does not announce it again. */
   private said = '';
@@ -209,13 +236,34 @@ export class App {
       midi: true,
     });
     this.chip = midiChip(this.shell.midi!, this.hub, { inputs: 'none', worksWithoutMidi: 'The simulated ports run every test without hardware.' });
-    // One key, so no status-bar hints (they come 2–4 at a time, §2.6): the bar shows `? keys`, the buttons their key.
+    // Space and Ctrl/Cmd+O (§5.1, §5.2); the status bar hints both while idle. A run keeps only Space (on its Stop
+    // button), and hints come 2–4 at a time (§2.6), so the bar shows just `? keys` then.
     this.keys = registerKeys({
       tool: 'timing',
       shell: this.shell,
-      keys: [{ id: 'play', shared: 'play', label: 'Start / stop the test', run: () => (this.running ? this.stop() : this.start()) }],
+      keys: [
+        { id: 'play', shared: 'play', label: 'Start / stop the test', run: () => (this.running ? this.stop() : this.start()), hint: 'start' },
+        // Checked in run, not with `when`: a press during a run still must not reach the browser's own Open dialog.
+        { id: 'open', shared: 'open', label: 'Open a run', run: () => { if (!this.running) this.openMenu.open(); }, hint: 'open' },
+      ],
+      start: () => this.showStart(),
     });
     this.els = { top: this.shell.toolbar!, tests: this.shell.left!, panel: this.shell.main, report: this.shell.right! };
+    this.els.top.replaceChildren(this.tbPorts, h('div', { class: 'spacer' }), this.tbMenus);
+    const files = {
+      tool: 'timing' as const,
+      types: [MTRUN_EXT],
+      say: (text: string, error?: boolean) => this.shell.say(text, error),
+      onOpen: async (file: File) => {
+        // An import changes the test, the view and the shown run: not under a live run. The message goes to the status bar.
+        if (this.running) throw new Error('A test is running: open the run once it has finished.');
+        await this.importText(await file.text());
+      },
+    };
+    this.openMenu = openMenu(this.tbMenus, { ...files, fromComputer: `Open a run (${MTRUN_EXT})…`, shelf: false });
+    this.keys.link('open', this.openMenu.button);
+    this.exportMenu = exportMenu(this.tbMenus, { say: files.say, items: () => this.exportItems() });
+    this.drop = acceptDrop(this.shell.main, files);
 
     await this.loadStore();
     this.render();
@@ -385,6 +433,10 @@ export class App {
   }
 
   private toldChip: string | null = null;
+  /** ? → Getting started brought the start card back; picking a port or starting a run puts it away again. */
+  private startAsked = false;
+  /** The start card as last drawn, for Getting started to focus. */
+  private shownStart: StateCard | null = null;
 
   /**
    * The chip names the inputs the current test uses and says when one is unplugged. Told only when they change: each
@@ -405,6 +457,7 @@ export class App {
 
   private choosePort(which: 'input' | 'output' | 'inputB', id: string): void {
     this.sel[which] = id || undefined;
+    this.startAsked = false;
     this.tellChip();
     const list = which === 'output' ? this.outputs : this.inputs;
     const p = list.find((x) => x.id === id);
@@ -473,12 +526,10 @@ export class App {
       h('div', { class: 'field' }, h('label', { for: 'setup-pick' }, 'Setup'), setupSel),
       h('div', { class: 'setup-row' }, name, h('button', { id: 'setup-new', class: 'btn', type: 'button', disabled: !!this.running, onclick: () => void this.createSetup() }, 'New')),
     );
-    this.els.top.replaceChildren(
+    this.tbPorts.replaceChildren(
       this.portSelect('port-in', 'input', this.inputs, need.inputB ? 'Input A' : 'Input'),
       need.inputB ? this.portSelect('port-in-b', 'inputB', this.inputs, 'Input B') : '',
       this.portSelect('port-out', 'output', this.outputs, 'Output'),
-      h('div', { class: 'spacer' }),
-      this.exportMenu(),
     );
     // Every change of setup, test, setting or port draws the tool bar again: the chip follows from here.
     this.tellChip();
@@ -498,50 +549,24 @@ export class App {
     ]);
   }
 
-  /** Export in the tool bar (Timing §5): what the centre or report card shows, plus import. */
-  private exportMenu(): HTMLElement {
+  /** Export's items (Timing §5, ui-conventions §3.5), asked on every opening: what the centre or report card shows. */
+  private exportItems(): ExportItem[] {
     const cmp = this.view === 'compare' && this.compared.length > 0;
-    const run = this.reported;
-    const has = cmp || !!run;
-    const menu = h('details', { class: 'menu', id: 'export-menu' });
-    const item = (id: string, label: string, fn: () => void, disabled = false) =>
-      h('button', { id, type: 'button', class: 'menu-item', role: 'menuitem', disabled, onclick: () => { menu.open = false; fn(); } }, label);
-    const file = h('input', { id: 'import-file', type: 'file', accept: `${MTRUN_EXT},application/json`, class: 'sr-only', tabindex: -1 });
-    file.addEventListener('change', () => {
-      const f = file.files?.[0];
-      file.value = '';
-      menu.open = false;
-      if (f) void f.text().then((t) => this.importText(t));
-    });
-    const csvOk = has && samplesCsv(this.exportRuns()) !== null;
-    const columns = csvOk ? csvColumns(this.exportRuns()) : null;
-    menu.append(
-      h('summary', { class: 'btn', 'aria-label': 'Export and import' }, 'Export'),
-      h(
-        'div',
-        { class: 'menu-list', role: 'menu' },
-        item('export-mtrun', cmp ? 'Comparison (.mtrun)' : 'Run (.mtrun)', () => this.exportMtrun(), !has),
-        item('export-csv', 'Samples (CSV)', () => this.exportCsv(), !csvOk),
-        columns &&
-          h(
-            'div',
-            { class: 'menu-note', id: 'csv-columns' },
-            h('p', {}, 'One row per sample, times in ms:'),
-            h('ul', {}, ...columns.map((c) => h('li', {}, c))),
-          ),
-        item('export-print', cmp ? 'Printable comparison' : 'Printable report', () => window.print(), !has),
-        item('export-zip', 'All runs of this setup (.zip)', () => void this.exportZip(), this.runIndex.length === 0),
-        h('div', { class: 'menu-sep', role: 'separator' }),
-        h('label', { for: 'import-file', class: 'menu-item', role: 'menuitem', tabindex: 0, onkeydown: ((e: KeyboardEvent) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            file.click();
-          }
-        }) as EventListener }, `Import ${MTRUN_EXT}…`),
-        file,
-      ),
-    );
-    return menu;
+    const has = cmp || !!this.reported;
+    const none = 'Nothing to export yet: run a test, or open a run.';
+    const columns = has ? csvColumns(this.exportRuns()) : null;
+    return [
+      { id: 'export-mtrun', label: cmp ? 'Comparison (.mtrun)' : 'Run (.mtrun)', run: () => this.exportMtrun(), why: has ? null : none },
+      {
+        id: 'export-csv',
+        label: 'Samples (CSV)',
+        run: () => this.exportCsv(),
+        why: columns ? null : has ? (cmp ? 'These runs keep no samples.' : 'This run keeps no samples.') : none,
+        ...(columns ? { note: `One row per sample, times in ms: ${columns.join(', ')}.` } : {}),
+      },
+      { id: 'export-print', label: cmp ? 'Printable comparison' : 'Printable report', run: () => window.print(), why: has ? null : none },
+      { id: 'export-zip', label: 'All runs of this setup (.zip)', run: () => this.exportZip(), why: this.runIndex.length ? null : 'No runs in this setup yet.' },
+    ];
   }
 
   // ---------------------------------------------------------------- export and import
@@ -978,31 +1003,67 @@ export class App {
     this.render();
   }
 
-  /**
-   * For the tests a loopback cable serves (both ends on one loop): picks the demo loopback in both pickers and moves
-   * focus to Start, so a first visitor without a cable can see a test run (UI conventions §3.6).
-   */
-  private demoLoopbackButton(): HTMLElement | null {
+  /** The demo loopback's two ends, for the tests a loopback cable serves, when they are not both picked already. */
+  private demoLoopback(): { input: MidiInputPort; output: MidiOutputPort } | null {
     if (!LOOPBACK_TESTS.has(this.test)) return null;
     const input = this.inputs.find((p) => p.name === SIMULATED_PORT_NAMES.loopback);
     const output = this.outputs.find((p) => p.name === SIMULATED_PORT_NAMES.loopback);
     if (!input || !output || (this.sel.input === input.id && this.sel.output === output.id)) return null;
-    return h(
-      'button',
-      {
-        id: 'try-demo-loopback',
-        class: 'btn',
-        type: 'button',
-        disabled: !!this.running,
-        onclick: () => {
-          this.choosePort('input', input.id);
-          this.choosePort('output', output.id);
-          this.renderTop();
-          document.getElementById('start')?.focus();
-        },
-      },
-      'Try the demo loopback',
-    );
+    return { input, output };
+  }
+
+  /**
+   * Picks the demo loopback in both pickers and moves focus to Start, so a first visitor without a cable can see a
+   * test run (ui-conventions §3.6, §3.8).
+   */
+  private useDemoLoopback(d: { input: MidiInputPort; output: MidiOutputPort }): void {
+    this.choosePort('input', d.input.id);
+    this.choosePort('output', d.output.id);
+    this.renderTop();
+    document.getElementById('start')?.focus();
+  }
+
+  /** The device hints' way to the demo loopback, once the start card is gone. */
+  private demoLoopbackButton(): HTMLElement | null {
+    const d = this.demoLoopback();
+    if (!d) return null;
+    return h('button', { id: 'try-demo-loopback', class: 'btn', type: 'button', onclick: () => this.useDemoLoopback(d) }, 'Try the demo loopback');
+  }
+
+  /**
+   * The start card (ui-conventions §3.8), under the test's name: while this setup has no runs and the test's ports
+   * are not all picked, or after ? → Getting started. The self-test page asks the tool's question; the others their
+   * test's question.
+   */
+  private startCard(need: ReturnType<typeof needs>): HTMLElement | null {
+    if (this.running) return null;
+    const missing = (need.input && !this.sel.input) || (need.output === true && !this.sel.output) || (need.inputB && !this.sel.inputB);
+    if (!this.startAsked && !(this.runIndex.length === 0 && missing)) return null;
+    const d = this.demoLoopback();
+    // Step 2 names the pickers this test uses, as the tool bar labels them; the self-test's optional Output too, as its
+    // wiring shows it.
+    const pickers = [need.input ? (need.inputB ? 'Input A' : 'Input') : null, need.inputB ? 'Input B' : null, need.output ? 'Output' : null].filter((x): x is string => !!x);
+    const named = pickers.length > 1 ? `${pickers.slice(0, -1).join(', ')} and ${pickers.at(-1)}` : pickers[0];
+    const card = stateCard({
+      id: 'start-card',
+      level: 3,
+      heading: this.test === 'self-test' ? 'How tight is your setup?' : testInfo(this.test).question,
+      lines: ['1. Wire it as shown under Wiring below.', `2. Pick ${pickers.length > 1 ? 'those ports' : 'that port'} as ${named} in the tool bar.`, '3. Press Start.'],
+      buttons: d ? [{ id: 'try-demo-loopback', label: 'Try the demo loopback', onClick: () => this.useDemoLoopback(d) }] : [],
+    });
+    // The third way in (§3.8): the MIDI popover, where Use MIDI devices is.
+    card.card.append(h('button', { id: 'own-device', type: 'button', class: 'start-link', onclick: () => this.chip.open() }, 'Use your own device'));
+    this.shownStart = card;
+    return card.el;
+  }
+
+  /** ? → Getting started: the self-test page with its start card, its heading focused. */
+  private showStart(): void {
+    // A run keeps its test and its live view; the card can wait until it ends.
+    if (this.running) return;
+    this.startAsked = true;
+    this.chooseTest('self-test');
+    this.shownStart?.focus();
   }
 
   private stateBox(m: StateMessage, cls = ''): HTMLElement {
@@ -1039,12 +1100,15 @@ export class App {
 
     const planned = plannedDuration(this.test, s);
     const need = needs(this.test, s);
-    const demo = this.demoLoopbackButton();
+    const start = this.startCard(need);
+    const demo = start ? null : this.demoLoopbackButton();
     const ports = { input: this.portName(this.sel.input, this.inputs), output: this.portName(this.sel.output, this.outputs), inputB: this.portName(this.sel.inputB, this.inputs) };
 
     this.els.panel.replaceChildren(
       h('h2', {}, info.name),
-      h('p', { class: 'dim question' }, info.question),
+      // A test page's start card asks the test's own question.
+      start && this.test !== 'self-test' ? '' : h('p', { class: 'dim question' }, info.question),
+      ...(start ? [start] : []),
       ...states,
       h('h3', {}, 'Wiring'),
       wiringDiagram(this.test, s, ports),
@@ -1203,6 +1267,7 @@ export class App {
 
   start(): void {
     if (this.running) return;
+    this.startAsked = false;
     if (this.view !== 'test') {
       this.view = 'test';
       this.render();
@@ -1410,8 +1475,8 @@ export class App {
       }
     }
     this.reported = run;
-    // The export menu depends on what the report card shows; only it is replaced, so focus elsewhere stays.
-    this.els.top.querySelector('#export-menu')?.replaceWith(this.exportMenu());
+    // Export's items follow what the report card shows; an open menu shows the new ones.
+    this.exportMenu.refresh();
     // Compare holds its own numbers per run; the report card of an earlier run beside it would read as part of the
     // comparison.
     if (this.view === 'compare' && this.compared.length > 0) {
@@ -1454,5 +1519,6 @@ export class App {
       this.said = this.message;
       this.shell.say(this.message);
     }
+    this.keys.hints(this.running ? [] : ['play', 'open']);
   }
 }

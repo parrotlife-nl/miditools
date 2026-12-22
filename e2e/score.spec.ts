@@ -19,6 +19,12 @@ async function pickInput(page: Page, label: string) {
   await expect(page.getByRole('dialog', { name: 'MIDI devices' })).toBeHidden();
 }
 
+/** Opens the Export menu and finds one of its items. */
+async function exportItem(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  return page.getByRole('menu', { name: 'Export' }).getByRole('menuitem', { name, exact: true });
+}
+
 test('records the demo sequencer and engraves it', async ({ page }) => {
   await page.goto('/score/');
   // The demo input is always offered, with or without Web MIDI, so no hardware or permission is involved.
@@ -74,7 +80,7 @@ test('opens a MIDI file and engraves it', async ({ page }) => {
   await expect(page.locator('#status-message')).toContainText('Opened bassline.mid');
   await expectNotation(page);
   // The shared base CSS draws the primary button bold (DESIGN.md, Buttons); Score's own rules don't reset it.
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await (await exportItem(page, 'Score as PDF…')).click();
   await expect(page.getByRole('button', { name: 'Save PDF' })).toHaveCSS('font-weight', '600');
 });
 
@@ -173,23 +179,25 @@ test('keys follow the shared map: K metronome, Esc closes then deselects, Space 
   expect(errors).toEqual([]);
   // Esc closes the open panel view first, then clears the selection.
   const nothing = page.locator('#inspector').getByText('Click a note or rest.');
+  const pdfView = page.locator('#inspector').getByRole('heading', { name: 'PDF', exact: true });
   await page.locator('#score g.note').first().dispatchEvent('click');
   await expect(nothing).toHaveCount(0);
-  const shelf = page.getByRole('button', { name: 'Shelf', exact: true });
-  await shelf.click();
-  await expect(shelf).toHaveAttribute('aria-pressed', 'true');
+  await (await exportItem(page, 'Score as PDF…')).click();
+  await expect(pdfView).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(shelf).toHaveAttribute('aria-pressed', 'false');
+  await expect(pdfView).toHaveCount(0);
   await expect(nothing).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(nothing).toHaveCount(1);
   // Space on a focused button presses it instead of playing; on a transport button it plays.
   const play = page.getByRole('button', { name: 'Play' });
-  await shelf.focus();
+  const open = page.getByRole('button', { name: 'Open…' });
+  await open.focus();
   await page.keyboard.press(' ');
-  await expect(shelf).toHaveAttribute('aria-pressed', 'true');
+  await expect(open).toHaveAttribute('aria-expanded', 'true');
   await expect(play).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('Escape');
+  await expect(open).toHaveAttribute('aria-expanded', 'false');
   await page.getByRole('button', { name: 'Stop' }).focus();
   await page.keyboard.press(' ');
   await expect(play).toHaveAttribute('aria-pressed', 'true');
@@ -209,6 +217,8 @@ test('? shows the key map: shared keys under Everywhere, Score keys under Score,
   await expect(metronome).toHaveAttribute('aria-keyshortcuts', 'K');
   await expect(page.getByRole('button', { name: 'Record' })).toHaveAttribute('title', 'Record (R)');
   await expect(page.getByRole('button', { name: 'Undo' })).toHaveAttribute('title', 'Undo (Ctrl+Z)');
+  // ui-conventions §3.5: Open… carries §5.1's open key.
+  await expect(page.getByRole('button', { name: 'Open…' })).toHaveAttribute('title', 'Open… (Ctrl+O)');
 
   const overlay = page.getByRole('dialog', { name: 'Keys' });
   await page.keyboard.press('?');
@@ -218,10 +228,10 @@ test('? shows the key map: shared keys under Everywhere, Score keys under Score,
   const all = await rows();
   // §5.1's keys in its order (their words are the shared map's), with Score's own words where it refines them.
   expect(all.filter((r) => r.column === 'Everywhere').map((r) => r.keys)).toEqual([
-    ['Space'], ['R'], ['Esc'], ['L'], ['K'], ['Home'], ['Ctrl+Z'], ['Ctrl+Shift+Z', 'Ctrl+Y'], ['?'], ['[', ']'],
+    ['Space'], ['R'], ['Esc'], ['L'], ['K'], ['Home'], ['Ctrl+Z'], ['Ctrl+Shift+Z', 'Ctrl+Y'], ['Ctrl+O'], ['?'], ['[', ']'],
     ['←', '→'], ['↑'], ['↓'], ['Delete', 'Backspace'],
   ]);
-  expect(all.filter((r) => r.column === 'Everywhere').slice(10).map((r) => r.action)).toEqual(['Select note', 'Semitone up', 'Semitone down', 'Turn into a rest']);
+  expect(all.filter((r) => r.column === 'Everywhere').slice(11).map((r) => r.action)).toEqual(['Select note', 'Semitone up', 'Semitone down', 'Turn into a rest']);
   // No M: Score has no markers (ui-conventions §5.1).
   expect(all.some((r) => r.keys.includes('M'))).toBe(false);
   expect(all.filter((r) => r.column === 'Score')).toEqual([
@@ -342,24 +352,29 @@ test('the shared shelf: put the score on it, open it back, delete the saved proj
   await page.goto('/score/');
   await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
   await expectNotation(page);
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
-  await page.getByRole('button', { name: 'Put on shelf' }).click();
-  await expect(page.locator('#status-message')).toContainText('"bassline" is on the shelf');
+  await (await exportItem(page, 'Put score on shelf')).click();
+  await expect(page.locator('#status-message')).toContainText('bassline.mid');
+  await expect(page.locator('#status-message')).toContainText('is on the shelf');
 
-  await page.getByRole('button', { name: 'Shelf', exact: true }).click();
-  const shelf = page.getByLabel('Shared shelf');
-  await expect(shelf.locator('.mt-shelf-row', { hasText: 'bassline' })).toContainText('Score');
-  page.once('dialog', (d) => void d.accept());
-  await shelf.getByRole('button', { name: 'Open bassline' }).click();
-  await expect(page.locator('#status-message')).toContainText('Opened bassline');
+  // The shelf is in Open… (ui-conventions §3.5), filtered to what Score opens.
+  await page.getByRole('button', { name: 'Open…' }).click();
+  const shelf = page.getByRole('dialog', { name: 'Open' });
+  await expect(shelf.locator('.mt-shelf-row', { hasText: 'bassline.mid' })).toContainText('Score');
+  // A score is open, so opening from the shelf asks before replacing it.
+  const shelfAsked: string[] = [];
+  page.once('dialog', (d) => { shelfAsked.push(d.message()); void d.accept(); });
+  await shelf.getByRole('button', { name: 'Open bassline.mid' }).click();
+  await expect(page.locator('#status-message')).toContainText('Opened bassline.mid');
+  expect(shelfAsked).toEqual(['Open bassline.mid? The current recording and score will be replaced.']);
+  await expect(shelf).toBeHidden();
   await expectNotation(page);
   // Opening a file goes back to the Selection view, title and all.
   await expect(page.locator('#inspector').getByRole('heading', { name: 'Selection', exact: true })).toBeVisible();
 
-  // The auto-saved project shows in Score's storage view (the open panel follows each save) and can be deleted there,
-  // even while the save queued by opening from the shelf is still to come.
-  await page.getByRole('button', { name: 'Shelf', exact: true }).click();
-  await expect(page.locator('.mt-storage-row[data-ns="score"]')).toBeVisible();
+  // The auto-saved project shows in Score's storage view, in ⚙ (the open popover follows each save), and can be
+  // deleted there, even while the save queued by opening from the shelf is still to come.
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByRole('dialog', { name: 'Score settings' }).locator('.mt-storage-row[data-ns="score"]')).toBeVisible();
   await page.getByRole('button', { name: 'Delete your Score projects…' }).click();
   await page.getByRole('button', { name: 'Delete your Score projects now' }).click();
   await expect(page.locator('#status-message')).toContainText('Deleted the saved project');
@@ -370,17 +385,109 @@ test('a score saved as MusicXML opens again as notation', async ({ page }) => {
   await page.goto('/score/');
   await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
   await expectNotation(page);
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save MusicXML' }).click()]);
+  const musicXml = await exportItem(page, 'Score as MusicXML');
+  const [dl] = await Promise.all([page.waitForEvent('download'), musicXml.click()]);
   const xml = await (await dl.createReadStream()).toArray();
-  page.once('dialog', (d) => void d.accept());
+  const asked: string[] = [];
+  page.once('dialog', (d) => { asked.push(d.message()); void d.accept(); });
   await page.locator('input[type=file]').setInputFiles({ name: 'bassline.musicxml', mimeType: 'application/xml', buffer: Buffer.concat(xml) });
   await expect(page.locator('#status-message')).toContainText(/Opened bassline\.musicxml: 1 part, \d+ bars/);
+  expect(asked).toEqual(['Open bassline.musicxml? The current recording and score will be replaced.']);
   await expectNotation(page);
-  // No recording behind it: nothing to re-transcribe, and "as played" is the notated score.
+  // No recording behind it: nothing to re-transcribe, and no recording to export as played.
   await expect(page.locator('#inspector').getByText('Grid', { exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'As played' })).toBeEnabled();
+  const played = await exportItem(page, 'Recording as MIDI file');
+  await expect(played).toHaveAttribute('aria-disabled', 'true');
+  await expect(played).toHaveAttribute('title', 'No recording behind this score: it was opened as notation.');
+});
+
+// ui-conventions §2.3 group 7 and §3.5, §8.1 #5: Open… (with the shelf), Export (Score as PDF… in the right panel),
+// ⚙ with New, and a drop anywhere on the page.
+test('group 7: Open… with the shelf, Export with Score as PDF…, ⚙ with New, and a file dropped on the page', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/score/');
+  const status = page.locator('#status-message');
+  const openBtn = page.getByRole('button', { name: 'Open…' });
+  const exportBtn = page.getByRole('button', { name: 'Export', exact: true });
+  const gearBtn = page.getByRole('button', { name: 'Settings' });
+  // The tool bar is one row at 1280px (§2.3): group 7 sits level with the transport, and New and Shelf are gone.
+  // Controls of different heights are centred on the row, so the centres are compared, not the tops.
+  const middle = async (b: ReturnType<Page['getByRole']>) => {
+    const box = (await b.boundingBox())!;
+    return box.y + box.height / 2;
+  };
+  expect(Math.abs((await middle(gearBtn)) - (await middle(page.getByRole('button', { name: 'Record' }))))).toBeLessThan(2);
+  await expect(page.locator('.mt-shell-toolbar').getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
+  await expect(page.locator('.mt-shell-toolbar').getByRole('button', { name: 'Shelf', exact: true })).toHaveCount(0);
+
+  // With no recording and no score: Export is disabled and ⚙'s New too.
+  await expect(exportBtn).toBeDisabled();
+  await gearBtn.click();
+  const settings = page.getByRole('dialog', { name: 'Score settings' });
+  await expect(settings.getByRole('button', { name: 'New', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(settings).toBeHidden();
+
+  // A file dragged over the page shows the drop line; dropped, it opens. One Score can't read is refused.
+  const bytes = [...bassline()];
+  const drag = (type: string, name: string) =>
+    page.evaluate(([type, name, bytes]) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array(bytes as number[])], name as string));
+      document.getElementById('main')!.dispatchEvent(new DragEvent(type as string, { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }, [type, name, bytes] as const);
+  await drag('dragenter', 'bassline.mid');
+  await expect(page.getByText('Drop to open .mid, .midi, .musicxml, .mxl, .xml and .mtproj files')).toBeVisible();
+  await drag('drop', 'notes.txt');
+  await expect(status).toHaveText('Error: Score opens .mid, .midi, .musicxml, .mxl, .xml and .mtproj files.');
+  await expect(page.getByText('Drop to open .mid, .midi, .musicxml, .mxl, .xml and .mtproj files')).toBeHidden();
+  await drag('drop', 'bassline.mid');
+  await expect(status).toHaveText('Opened bassline.mid.');
+  await expectNotation(page);
+
+  // Export: Score's files, then Put score on shelf after a separator.
+  await exportBtn.click();
+  const menu = page.getByRole('menu', { name: 'Export' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Score as PDF…', 'Score as MIDI file', 'Recording as MIDI file', 'Score as MusicXML', 'Project (.mtproj)', 'Put score on shelf']);
+  await expect(menu.getByRole('separator')).toHaveCount(1);
+  const [dl] = await Promise.all([page.waitForEvent('download'), menu.getByRole('menuitem', { name: 'Score as MIDI file' }).click()]);
+  expect(dl.suggestedFilename()).toBe('bassline.mid');
+  await expect(menu).toBeHidden();
+  // Score as PDF… opens the PDF options in the right panel; Back returns to the score's settings.
+  await (await exportItem(page, 'Score as PDF…')).click();
+  const inspector = page.locator('#inspector');
+  await expect(inspector.getByRole('heading', { name: 'PDF', exact: true })).toBeVisible();
+  await expect(inspector.getByRole('button', { name: 'Save PDF' })).toBeVisible();
+  await inspector.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(inspector.getByRole('heading', { name: 'Selection', exact: true })).toBeVisible();
+  await (await exportItem(page, 'Put score on shelf')).click();
+  await expect(status).toContainText('bassline.mid');
+
+  // Open…: From this computer… (the file dialog), and the shelf listing what Score put there.
+  await openBtn.click();
+  const open = page.getByRole('dialog', { name: 'Open' });
+  await expect(open.getByRole('button', { name: 'From this computer…' })).toBeVisible();
+  await expect(open.getByRole('heading', { name: 'From the shelf' })).toBeVisible();
+  await expect(open.getByRole('button', { name: 'Open bassline.mid' })).toBeVisible();
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), open.getByRole('button', { name: 'From this computer…' }).click()]);
+  await expect(open).toBeHidden();
+  page.once('dialog', (d) => void d.accept());
+  await chooser.setFiles({ name: 'again.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
+  await expect(status).toHaveText('Opened again.mid.');
+
+  // ⚙ → New: closes first, asks, then clears back to the start screen.
+  await gearBtn.click();
+  const msgs: string[] = [];
+  page.once('dialog', (d) => {
+    msgs.push(d.message());
+    void d.accept();
+  });
+  await settings.getByRole('button', { name: 'New', exact: true }).click();
+  await expect(status).toHaveText('Cleared. Ready for a new recording.');
+  expect(msgs).toEqual(['Clear the recording and the score and go back to the start screen? Download the project first (Export) if you want to keep it.']);
+  await expect(settings).toBeHidden();
+  await expect(page.getByText('Record MIDI, get sheet music.')).toBeVisible();
+  await expect(exportBtn).toBeDisabled();
 });
 
 test('a note on the lower staff of a grand staff is clicked and edited', async ({ page }) => {
@@ -563,10 +670,10 @@ test('below 1100px the columns are the tabs Voices | Score | Selection', async (
   await page.locator('#main').focus();
   await page.keyboard.press('[');
   expect(await page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.tab())).toBe('left');
-  // Opening a view from the tool bar brings its tab forward.
-  await page.getByRole('button', { name: 'Shelf', exact: true }).click();
+  // Opening a view from the status bar brings its tab forward.
+  await page.locator('#status').getByRole('button', { name: 'About & licences' }).click();
   expect(await page.evaluate(() => (window as unknown as WithShell).miditools.shell.test.tab())).toBe('right');
-  await expect(page.getByLabel('Shared shelf')).toBeVisible();
+  await expect(page.locator('#inspector')).toContainText('About Miditools Score');
 });
 
 // Score's own take and MIDI entry, reached through window.miditools. The page clock is Playwright's, paused, so the

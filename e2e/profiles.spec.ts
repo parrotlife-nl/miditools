@@ -225,6 +225,22 @@ test('a broken escape in the device id still shows the unknown-device state', as
 /** What the simulated device of the current or last device page received, as hex (the app's test hook). */
 const received = (page: import('@playwright/test').Page) => page.evaluate(() => (window as unknown as { miditools: { simulatedReceived(): string[] } }).miditools.simulatedReceived());
 
+type ChipHook = { state(): string; panel(): string; heading(): string | null; button(): string | null; options(d: 'input'): { label: string; picked: boolean }[] };
+/** The current device page's MIDI chip, read through its test hook; null on pages without a chip. */
+const chipHook = (page: Page) =>
+  page.evaluate(() => {
+    const c = (window as unknown as { miditools: { midiChip(): ChipHook | null } }).miditools.midiChip();
+    return c && { state: c.state(), panel: c.panel(), heading: c.heading(), button: c.button(), replies: c.options('input').filter((o) => o.picked).map((o) => o.label) };
+  });
+
+/** Picks an output in the MIDI chip's popover, as the user would, and closes the popover. */
+async function pickOutput(page: Page, label: string) {
+  await page.getByRole('button', { name: /^MIDI: / }).click();
+  await page.getByRole('dialog', { name: 'MIDI devices' }).getByLabel('Output', { exact: true }).selectOption({ label });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'MIDI devices' })).toBeHidden();
+}
+
 test('test on the device: play a note, move a CC, send an Identity Request to the simulated device', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -235,8 +251,9 @@ test('test on the device: play a note, move a CC, send an Identity Request to th
   // No Play buttons or sliders until an output is chosen.
   await expect(page.getByRole('button', { name: 'Play Bass (C4)' })).toBeHidden();
 
-  await sec.getByLabel('Output', { exact: true }).selectOption({ label: 'TB-3, silent (simulated)' });
-  await expect(sec.getByLabel('Input for replies')).toHaveValue(/sim-/);
+  await pickOutput(page, 'TB-3, silent (simulated)');
+  // The simulated device's own input is picked for replies with it.
+  await expect.poll(async () => (await chipHook(page))?.replies).toEqual(['TB-3, silent (simulated)']);
   await sec.getByLabel('Channel').selectOption('3');
 
   // The bass voice is melodic: it plays middle C (60 = 3C) on channel 3, Note Off 300 ms later.
@@ -265,11 +282,100 @@ test('test on the device: play a note, move a CC, send an Identity Request to th
   expect(errors).toEqual([]);
 });
 
+// Headless Chromium answers the MIDI permission prompt with a refusal, so any ask shows as refused: a chip that never
+// reads refused never asked.
+test('the MIDI chip: browsing never asks; refused shows in the chip and a notice, each with Ask again', async ({ page }) => {
+  const chip = page.getByRole('button', { name: /^MIDI: / });
+  const pop = page.getByRole('dialog', { name: 'MIDI devices' });
+  const notice = page.locator('#notice .mt-notice');
+
+  // The device list has no chip (ui-conventions §2.2); a device page has one, and neither asks.
+  await page.goto('/profiles/');
+  await expect(page.getByRole('table', { name: 'Devices' }).getByRole('link', { name: 'Roland TB-3' })).toBeVisible();
+  await expect(chip).toBeHidden();
+  await page.goto('/profiles/#/device/tb3');
+  await expect(chip).toHaveAccessibleName('MIDI: No MIDI device');
+  await chip.click();
+  await expect(pop.getByRole('heading', { name: 'Connect your devices' })).toBeVisible();
+  await expect(pop).toContainText('Profiles asks for SysEx too, so this page can send an Identity Request.');
+  await expect(pop).toContainText('Firefox asks you to add a site-permission add-on for MIDI, and asks again for SysEx.');
+  // The simulated device needs no permission.
+  await pop.getByLabel('Output', { exact: true }).selectOption({ label: 'TB-3, silent (simulated)' });
+  await expect(chip).toHaveAccessibleName('MIDI: TB-3, silent');
+  await expect(notice).toHaveCount(0);
+
+  // Only Use MIDI devices asks. Refused: the chip, the popover and the notice say so, each with Ask again.
+  await pop.getByRole('button', { name: 'Use MIDI devices' }).click();
+  await expect(chip).toHaveAccessibleName('MIDI: MIDI refused');
+  expect(await chipHook(page)).toEqual({ state: 'refused', panel: 'refused', heading: 'MIDI access was refused', button: 'Ask again', replies: ['TB-3, silent (simulated)'] });
+  await expect(notice).toHaveAttribute('data-notice-id', 'midi-refused');
+  await expect(notice).toContainText('MIDI access was refused.');
+  await expect(notice).toContainText('Allow MIDI devices for this site with the icon left of the address bar, then press Ask again.');
+  await expect(page.locator('#sec-test [role="status"] h4')).toHaveCount(0);
+
+  // The simulated device still plays while MIDI is refused.
+  await page.keyboard.press('Escape');
+  await expect(pop).toBeHidden();
+  await page.getByRole('button', { name: 'Play Bass (C4)' }).click();
+  await expect.poll(async () => (await received(page)).some((m) => /^9[0-9A-F] 3C 64$/.test(m))).toBe(true);
+
+  // Still refused, Ask again from the popover is refused again.
+  await chip.click();
+  await pop.getByRole('button', { name: 'Ask again' }).click();
+  await expect(chip).toHaveAccessibleName('MIDI: MIDI refused');
+  await page.keyboard.press('Escape');
+  await expect(pop).toBeHidden();
+
+  // Back to the list: no chip, no notice.
+  await page.getByRole('navigation', { name: 'Profiles pages' }).getByRole('link', { name: 'All devices' }).click();
+  await expect(chip).toBeHidden();
+  await expect(notice).toHaveCount(0);
+});
+
+// Known gap: on CI's Linux Chromium a permission granted after a refusal does not reach the page, so the second ask is
+// refused again and the chip stays `MIDI refused` (run 51139135959, both tries). It passes on Windows Chromium. Only
+// Core may name the Web MIDI API, so the test can't count the asks instead; it needs a way to make the ask succeed on CI.
+test.fixme('once MIDI is allowed, the notice’s Ask again asks again and the refusal goes', async ({ page, context }) => {
+  const chip = page.getByRole('button', { name: /^MIDI: / });
+  const pop = page.getByRole('dialog', { name: 'MIDI devices' });
+  const notice = page.locator('#notice .mt-notice');
+  await page.goto('/profiles/#/device/tb3');
+  await chip.click();
+  await pop.getByRole('button', { name: 'Use MIDI devices' }).click();
+  await expect(chip).toHaveAccessibleName('MIDI: MIDI refused');
+  await page.keyboard.press('Escape');
+  await expect(pop).toBeHidden();
+  await context.grantPermissions(['midi', 'midi-sysex']);
+  await notice.getByRole('button', { name: 'Ask again' }).click();
+  await expect(chip).not.toHaveAccessibleName('MIDI: MIDI refused');
+  await expect(notice).toHaveCount(0);
+});
+
+test('Send Identity Request with an output and no input opens the MIDI popover, as Score’s Record does', async ({ page }) => {
+  await page.goto('/profiles/#/device/tb3');
+  await pickOutput(page, 'TB-3, silent (simulated)');
+  const chip = page.getByRole('button', { name: /^MIDI: / });
+  const pop = page.getByRole('dialog', { name: 'MIDI devices' });
+  // The simulated device's input came with its output; take it away.
+  await chip.click();
+  await pop.getByLabel('Input for replies').selectOption('');
+  await page.keyboard.press('Escape');
+  await expect(pop).toBeHidden();
+
+  const identify = page.locator('#sec-test').getByRole('button', { name: 'Send Identity Request' });
+  await expect(identify).toBeEnabled();
+  await expect(identify).not.toHaveAttribute('title');
+  await identify.click();
+  await expect(pop).toBeVisible();
+  // Nothing was sent: no Identity Request reached the simulated device.
+  expect(await received(page)).toEqual([]);
+});
+
 test('test on the device: a drum machine starts on its MIDI Guide channel', async ({ page }) => {
   await page.goto('/profiles/#/device/tr8s');
   const sec = page.locator('#sec-test');
   await expect(sec.getByLabel('Channel')).toHaveValue('10');
-  await sec.getByLabel('Output', { exact: true }).selectOption({ label: 'TR-8S, silent (simulated)' });
+  await pickOutput(page, 'TR-8S, silent (simulated)');
   await page.getByRole('table', { name: 'Voices' }).getByRole('button', { name: 'Play Bass drum', exact: true }).click();
   await expect.poll(() => received(page)).toContain('99 24 64');
   // The TR-8S profile has no Identity Reply yet: the reply is shown, without a verdict.
@@ -281,7 +387,7 @@ test('SysEx sandbox: read the TB-3 Patch block with its recipe, then send a raw 
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/profiles/#/device/tb3');
-  await page.locator('#sec-test').getByLabel('Output', { exact: true }).selectOption({ label: 'TB-3, silent (simulated)' });
+  await pickOutput(page, 'TB-3, silent (simulated)');
   const sbx = page.locator('#sec-sandbox');
   await expect(sbx.getByRole('heading', { name: 'SysEx sandbox' })).toBeVisible();
   await expect(sbx).toContainText('Demo data');
@@ -404,7 +510,7 @@ test('My devices: import a CSV, edit a CC name, open its page, export CSV and .m
   await expect(contribute.getByRole('list', { name: 'What’s missing' })).toContainText('Identity: SysEx manufacturer id');
 
   await page.getByRole('link', { name: '← My devices' }).click();
-  const [all] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export all (.zip)' }).click()]);
+  const [all] = await Promise.all([page.waitForEvent('download'), exportAllMyDevices(page)]);
   expect(all.suggestedFilename()).toBe('My devices.zip');
   await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('Saved My devices.zip.');
   await expect(page.getByRole('main').getByText('Saved My devices.zip.', { exact: true })).toHaveCount(0);
@@ -442,6 +548,66 @@ test('My devices: a file that is not MIDI Guide CSV shows what is wrong and save
   const alert = page.getByRole('alert').filter({ hasText: 'These files can’t be imported' });
   await expect(alert).toContainText('notes.csv: Not a MIDI Guide CC CSV');
   await expect(page.getByRole('heading', { name: 'No devices of your own yet' })).toBeVisible();
+});
+
+/** Export, then All my devices (.zip), in the My devices tool bar (ui-conventions §8.7 #8). */
+async function exportAllMyDevices(page: Page): Promise<void> {
+  await page.locator('.mt-shell-toolbar').getByRole('button', { name: 'Export' }).click();
+  await page.getByRole('menu', { name: 'Export' }).getByRole('menuitem', { name: 'All my devices (.zip)' }).click();
+}
+
+type ExportItems = { miditools: { exportMenu: { test: { items(): { label: string; disabled: boolean; why: string | null; note: string | null }[] } } } };
+
+test('My devices tool bar: Export alone; All my devices says why it is disabled, then saves My devices.zip', async ({ page }) => {
+  const toolbar = page.locator('.mt-shell-toolbar');
+  // All devices and device pages have no tool bar (ui-conventions §2.3, §8.7 #8).
+  await page.goto('/profiles/');
+  await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
+  await expect(toolbar).toBeHidden();
+  await page.getByRole('link', { name: 'Roland TB-3', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: 'Sections' })).toBeVisible();
+  await expect(toolbar).toBeHidden();
+
+  await page.getByRole('navigation', { name: 'Profiles pages' }).getByRole('link', { name: 'My devices' }).click();
+  await expect(page.getByRole('heading', { name: 'No devices of your own yet' })).toBeVisible();
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar.getByRole('button')).toHaveText(['Export']);
+  await expect(page.getByRole('button', { name: 'Export all (.zip)' })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as ExportItems).miditools.exportMenu.test.items())).toEqual([
+    { label: 'All my devices (.zip)', disabled: true, why: 'No devices of your own yet: start one below.', note: null },
+  ]);
+  await toolbar.getByRole('button', { name: 'Export' }).click();
+  const item = page.getByRole('menu', { name: 'Export' }).getByRole('menuitem', { name: 'All my devices (.zip)' });
+  await expect(item).toHaveAttribute('aria-disabled', 'true');
+  await expect(item).toHaveAttribute('title', 'No devices of your own yet: start one below.');
+  await page.keyboard.press('Escape');
+
+  await page.getByLabel('Start from').selectOption({ label: 'A MIDI Guide CSV file' });
+  await page.getByLabel('MIDI Guide CSV files').setInputFiles({ name: 'Box Two.csv', mimeType: 'text/csv', buffer: Buffer.from(BOX_CSV) });
+  await page.getByRole('group', { name: 'Where do the CC and note rows come from?' }).getByLabel('My own data').check();
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(page).toHaveURL(/#\/mine\/.+\/edit$/);
+  // The editor is not the My devices page: no tool bar.
+  await expect(toolbar).toBeHidden();
+  await page.goto('/profiles/#/mine');
+  await expect(page.getByRole('table', { name: 'My devices' }).locator('tbody tr')).toHaveCount(1);
+  const [all] = await Promise.all([page.waitForEvent('download'), exportAllMyDevices(page)]);
+  expect(all.suggestedFilename()).toBe('My devices.zip');
+  await expect(page.getByRole('contentinfo').getByRole('status')).toHaveText('Saved My devices.zip.');
+  await expect(toolbar.getByRole('button', { name: 'Export' })).toBeFocused();
+});
+
+test('My devices with browser storage refused: the designed state, and no tool bar', async ({ page }) => {
+  // A private window or blocked site data: opening the browser's database fails.
+  await page.addInitScript(() => {
+    IDBFactory.prototype.open = () => {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    };
+  });
+  await page.goto('/profiles/#/mine');
+  await expect(page.getByRole('heading', { name: 'Browser storage is not available' })).toBeVisible();
+  await expect(page.locator('.mt-shell-toolbar')).toBeHidden();
+  expect(await page.evaluate(() => (window as unknown as ExportItems).miditools.exportMenu.test.items())).toEqual([]);
 });
 
 test('keys: / focuses Search, Esc clears it, a second Esc leaves it; / types normally inside a field', async ({ page }) => {
@@ -553,7 +719,7 @@ test('the shared base look: a weak status is the shared chip, a strong one the s
   await expect(send).toHaveCSS('border-top-color', 'rgb(56, 60, 66)');
   await expect(send).toHaveCSS('height', '28px');
   // A CC slider's value is --data (#4ea1ff), not --accent: sending a CC stores nothing on the device.
-  await page.locator('#sec-test').getByLabel('Output', { exact: true }).selectOption({ label: 'TB-3, silent (simulated)' });
+  await pickOutput(page, 'TB-3, silent (simulated)');
   const cutoff = page.locator('#sec-controls').getByRole('group', { name: 'Filter', exact: true }).getByRole('slider', { name: 'Cutoff value', exact: true });
   await expect(cutoff).toHaveCSS('accent-color', 'rgb(78, 161, 255)');
 
