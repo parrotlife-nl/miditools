@@ -14,7 +14,7 @@ import { receiveOnlyTypes } from './receive-only';
 import { ReceiveView } from './receive-view';
 import { RestoreView } from './restore-view';
 import { listBackups, loadBackup, OLD_CARD_TEXT, onLibraryChange, type LibraryEntry } from './library';
-import { backupView, compareView, IMPORT_LABEL, importMtlib, libraryView, MTLIB_TYPES, type BackupScreen } from './library-view';
+import { backupView, compareView, IMPORT_LABEL, importedText, importMtlib, libraryView, MTLIB_TYPES, type BackupScreen } from './library-view';
 import { mtlibFileName, writeMtlib, type Backup } from './mtlib';
 import { exportAllInto } from './export-all';
 import { readableTypes, typeWord } from './slots';
@@ -246,8 +246,14 @@ export class App {
       ],
       help: () => this.keys.toggleOverlay(),
     });
-    // Ctrl/Cmd+O (§5.1) opens the Library's Open…; on the pages without one the Librarian leaves the key unused.
-    const openKey = { id: 'open', shared: 'open' as const, when: () => this.page() === 'library', run: () => this.openCtl?.open() };
+    // Ctrl/Cmd+O (§5.1) opens the Library's Open…; on the pages without one the Librarian leaves the key unused. While a
+    // run blocks leaving, the key is taken on every page: the browser's own Open would leave the page (PM ruling, #7).
+    const openKey = {
+      id: 'open',
+      shared: 'open' as const,
+      when: () => !!this.leaving || this.page() === 'library',
+      run: () => (this.leaving ? this.status(this.leaving.message) : this.openCtl?.open()),
+    };
     this.keys = registerKeys({ tool: 'librarian', shell: this.shell, keys: [...librarianKeys(() => this.view), openKey], start: () => this.showStart() });
     this.main = this.shell.main;
     const group7 = h('span', { class: 'lib-bar' });
@@ -260,7 +266,12 @@ export class App {
       fromComputer: IMPORT_LABEL,
       // The Librarian puts nothing on the shelf, and no other tool puts an .mtlib there.
       shelf: false,
-      onOpen: (file) => importMtlib(this.ctx, file, () => this.route()),
+      // Drawn again only while the Library shows: an import that ends after the page moved on leaves that page alone.
+      onOpen: (file) =>
+        importMtlib(this.ctx, file, () => {
+          if (this.page() === 'library') this.route();
+          say(importedText(file.name));
+        }),
     });
     this.keys.link('open', this.openCtl.button);
     this.exportCtl = exportMenu(group7, { say, items: () => this.exports });

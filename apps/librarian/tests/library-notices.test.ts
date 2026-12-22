@@ -105,3 +105,6 @@ describe('Library notices', () => {
     expect(log.slice(1)).toEqual(['clear export-failed']);
   });
 });
+
+// Nothing holds an import at a known point yet, so leaving the Library mid-import can only be reached by timing.
+test.todo('an import that finishes after the user left the Library redraws nothing: a backup started meanwhile goes on');

@@ -31,6 +31,14 @@ test('the Devices list has no tool bar; a device’s page has Back up everything
   await expect(toolbar(page)).toBeVisible();
   // Stop shows only while a backup runs; nothing of group 7 on this page.
   await expect(toolbar(page).getByRole('button')).toHaveText(['Back up everything', 'Back up selected', 'Restore…']);
+  // Restore… in the tool bar opens the list in the page: aria-controls names it.
+  const restore = toolbar(page).getByRole('button', { name: 'Restore…' });
+  await expect(restore).toHaveAttribute('aria-controls', 'restore-pick');
+  await restore.click();
+  await expect(restore).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#restore-pick')).toHaveAccessibleName('Restore from a backup');
+  await expect(page.locator('#restore-pick')).toBeVisible();
+  await restore.click();
   await expect(page.locator('#main').getByRole('button', { name: /^Back up|^Restore…$/ })).toHaveCount(0);
   await page.evaluate(() => (window as unknown as { miditools: { demoHoldAfter(n: number): void } }).miditools.demoHoldAfter(2));
   await toolbar(page).getByRole('button', { name: 'Back up everything' }).click();
@@ -64,6 +72,8 @@ test('the Library’s tool bar is Open… alone, with Import .mtlib…; another 
   await expect(backups.getByRole('row')).toHaveCount(3);
   await expect(open).toBeHidden();
   await expect(toolbar(page).getByRole('button', { name: 'Open…' })).toBeFocused();
+  // Focus stays on Open…, so the status line says what happened.
+  await expect(page.locator('#status-message')).toHaveText(`Imported ${download.suggestedFilename()} into the library.`);
 
   // A file without the extension is refused (§3.5), and nothing is imported.
   await toolbar(page).getByRole('button', { name: 'Open…' }).click();
@@ -112,3 +122,7 @@ test('a backup that can’t be opened has nothing to export: no tool bar', async
   await expect(page.getByRole('heading', { level: 2, name: 'This backup is not in the library' })).toBeVisible();
   await expect(toolbar(page)).toBeHidden();
 });
+
+// Core's menus have no close() yet (asked of Core): on a route change an open Open… or Export is only hidden, so it
+// stays open and the next Esc goes to it rather than to the new page.
+test.fixme('a menu open at a route change is closed, and the next Esc is the new page’s', () => {});

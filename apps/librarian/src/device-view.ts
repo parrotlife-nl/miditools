@@ -50,14 +50,14 @@ export class DeviceView implements KeyScreen {
     all: h('button', { class: 'btn', type: 'button', onclick: () => void this.backUp(null) }, 'Back up everything'),
     selected: h('button', { class: 'btn', type: 'button', onclick: () => void this.backUp(this.ticked()) }, 'Back up selected'),
     stop: h('button', { class: 'btn', type: 'button', hidden: true, 'data-key': 'escape', onclick: () => this.stop?.abort() }, 'Stop'),
-    restore: h('button', { class: 'btn', type: 'button', 'aria-expanded': 'false', onclick: () => void this.toggleRestore() }, 'Restore…'),
+    restore: h('button', { class: 'btn', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'restore-pick', onclick: () => void this.toggleRestore() }, 'Restore…'),
   };
   /**
    * Tool-bar group 4 (ui-conventions §8.5 #8): the page puts it in the shell's tool bar. Filled once the slots are
    * drawn, emptied when there is nothing to back up from; an empty tool bar is left out.
    */
   readonly tools = h('span', { class: 'lib-bar' });
-  private restorePick = h('section', { class: 'restore-pick', hidden: true, 'aria-label': 'Restore from a backup' });
+  private restorePick = h('section', { class: 'restore-pick', id: 'restore-pick', hidden: true, 'aria-label': 'Restore from a backup' });
   private progress = h('div', { class: 'progress', role: 'status', 'aria-live': 'polite' });
   private result = h('div', { class: 'result', tabindex: -1 });
   private reminder = h('div', { class: 'reminder' });

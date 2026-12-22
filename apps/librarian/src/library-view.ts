@@ -53,11 +53,14 @@ export const MTLIB_TYPES = ['.mtlib'];
 /** The `Open…` item that imports one (§3.5: import of the tool's own files sits in Open…). */
 export const IMPORT_LABEL = 'Import .mtlib…';
 
-/** Imports an .mtlib into the library, then draws the Library again; a file it can't import is a notice. */
-export async function importMtlib(ctx: Ctx, f: File, rerender: () => void): Promise<void> {
+/** The status line after an import, so it is announced while focus stays on `Open…`. */
+export const importedText = (name: string) => `Imported ${name} into the library.`;
+
+/** Imports an .mtlib into the library, then `done` (the Library drawn again); a file it can't import is a notice. */
+export async function importMtlib(ctx: Ctx, f: File, done: () => void): Promise<void> {
   try {
     await saveBackup(await readMtlib(f));
-    rerender();
+    done();
   } catch (e) {
     failed(ctx, 'import-failed', 'This file can’t be imported')(e);
   }
