@@ -1204,4 +1204,46 @@ test('a .mid dropped on the main area opens it; a .txt is refused in the status 
   await expect(page.locator('.ptitle')).toHaveCount(0);
   await drop('scale-late.mid', bytes);
   await expect(page.locator('.ptitle')).toHaveText('scale-late.mid');
+  // During a take a drop waits: the take goes on and the part stays. Loop on keeps the take running on the fast clock.
+  await page.locator('#main').click();
+  await page.keyboard.press('l');
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Space');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'true');
+  await drop('again.mid', bytes);
+  await expect(page.locator('#status-message')).toHaveText('Not during a take.');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.ptitle')).toHaveText('scale-late.mid');
+  await page.keyboard.press('Space');
+});
+
+test('during a take Ctrl/Cmd+O is the page’s (not the browser’s Open dialog), and ⚙ says why its settings wait', async ({ page }) => {
+  await page.goto(URL);
+  await pickFile(page, `${FIX}/scale-late.mid`);
+  await expect(page.locator('.ptitle')).toHaveText('scale-late.mid');
+  // Loop on keeps the take running on the fast clock while the test looks at it.
+  await page.locator('#main').click();
+  await page.keyboard.press('l');
+  await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Space');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'true');
+  // The key's default (the browser's own Open dialog) is prevented even while Open… waits.
+  const prevented = await page.evaluate(() => {
+    const mac = navigator.platform.startsWith('Mac');
+    const ev = new KeyboardEvent('keydown', { key: 'o', code: 'KeyO', ctrlKey: !mac, metaKey: mac, bubbles: true, cancelable: true });
+    document.getElementById('main')!.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  });
+  expect(prevented).toBe(true);
+  await expect(page.locator('#status-message')).toHaveText('Not during a take.');
+  await expect(page.getByRole('dialog', { name: 'Open' })).toBeHidden();
+  const dialog = await settings(page);
+  for (const id of ['strictness', 'trainer', 'send-clock']) {
+    await expect(dialog.locator(`#${id}`)).toBeDisabled();
+    await expect(dialog.locator(`#${id}-why`)).toHaveText('Not during a take.');
+  }
+  await page.keyboard.press('Escape');
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
 });

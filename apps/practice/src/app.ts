@@ -74,7 +74,6 @@ const STORAGE_NEARLY_FULL = 0.9;
 
 /** What the main area shows: the falling notes, or a panel in their place (DESIGN.md: states of one layout). */
 type View = 'play' | 'progress' | 'packs' | 'calibrate';
-/** The control that opens each panel (Progress: its link in the app bar's view nav): the keyboard goes back to it when the panel closes. */
 /**
  * The app bar's views (ui-conventions §8.3 #1): Progress is a panel of this page, not a page of its own. Its link's
  * hash opens it when the page is loaded or the hash changes; a click shows it without touching the URL.
@@ -82,6 +81,8 @@ type View = 'play' | 'progress' | 'packs' | 'calibrate';
 const PROGRESS_HASH = '#progress';
 /** The files Practice opens (§3.5). */
 const MIDI_TYPES = ['.mid', '.midi'];
+/** The why of everything that waits for the take to end. */
+const NOT_DURING_TAKE = 'Not during a take.';
 
 const VIEWS = [
   { label: 'Practise', href: './', current: true },
@@ -388,7 +389,7 @@ export class App {
     });
     this.keys = registerKeys({ tool: 'practice', shell: this.shell, transport: this.transportEl, keys: this.keyDefs() });
     const say = (text: string, error?: boolean) => this.shell.say(text, error);
-    acceptDrop(this.shell.main, { tool: 'practice', types: MIDI_TYPES, say, onOpen: (f) => this.openFile(f) });
+    acceptDrop(this.shell.main, { tool: 'practice', types: MIDI_TYPES, say, onOpen: (f) => (this.transport.running ? say(NOT_DURING_TAKE) : this.openFile(f)) });
     const menus = h('span', { class: 'toolbar-menus' });
     this.shell.toolbar!.replaceChildren(this.toolLeft, h('span', { class: 'spacer' }), menus);
     this.openCtl = openMenu(menus, {
@@ -396,7 +397,7 @@ export class App {
       types: MIDI_TYPES,
       say,
       onOpen: (f) => this.openFile(f),
-      extras: () => [{ label: 'Exercise packs…', run: () => this.togglePacks(), why: this.transport.running ? 'Not during a take' : null }],
+      extras: () => [{ label: 'Exercise packs…', run: () => this.openPacks(), why: this.transport.running ? NOT_DURING_TAKE : null }],
     });
     this.openCtl.button.id = 'open-menu';
     this.keys.link('open', this.openCtl.button);
@@ -931,7 +932,8 @@ export class App {
           }
         },
       },
-      { id: 'open', shared: 'open', when: idle, run: () => this.openCtl.open() },
+      // No `when`: during a take the key must still be ours, or the browser's own Open dialog could leave the page.
+      { id: 'open', shared: 'open', run: () => (this.transport.running ? this.shell.say(NOT_DURING_TAKE) : this.openCtl.open()) },
       { id: 'loop', shared: 'loop', when: idle, run: () => this.setLoop(!this.loopOn), hint: 'loop' },
       {
         id: 'metronome',
@@ -1005,7 +1007,7 @@ export class App {
 
   /**
    * The shell renders the view nav once and has no call to change the current link, so Practice marks it itself
-   * (renderNav). The links get ids so a closing panel can give the keyboard back to its link (PANEL_BUTTONS).
+   * (renderNav). The links get ids so a closing panel can give the keyboard back to its link (panelButton).
    */
   private navLinks() {
     const link = (href: string) => this.shell.root.querySelector<HTMLAnchorElement>(`a[href="${href}"]`);
@@ -1134,11 +1136,7 @@ export class App {
   }
 
   /** Toggles the Packs panel; opened, the keyboard goes to its first filter. */
-  private togglePacks() {
-    if (this.view === 'packs') {
-      this.showView('play');
-      return;
-    }
+  private openPacks() {
     this.packMessage = null;
     this.showView('packs');
     document.getElementById('pack-filter')?.focus();
@@ -1734,7 +1732,7 @@ export class App {
         this.render();
       } }) as HTMLInputElement;
     const items: SettingsItem[] = [
-      { kind: 'control', label: 'Strictness', control: pick('strictness', [['relaxed', 'Relaxed'], ['normal', 'Normal'], ['strict', 'Strict']], this.strictness, (v) => this.setStrictness(v as Strictness)) },
+      { kind: 'control', label: 'Strictness', control: pick('strictness', [['relaxed', 'Relaxed'], ['normal', 'Normal'], ['strict', 'Strict']], this.strictness, (v) => this.setStrictness(v as Strictness)), why: running ? NOT_DURING_TAKE : undefined },
     ];
     if (this.grid)
       items.push({
@@ -1744,15 +1742,16 @@ export class App {
           this.subdivision = v as Subdivision;
           void this.loadHistory();
         }),
+        why: running ? NOT_DURING_TAKE : undefined,
       });
     items.push({
       kind: 'control',
       label: 'Speed trainer',
       control: check('trainer', this.trainer, running || !this.loopOn, (on) => (this.trainer = on)),
-      why: this.loopOn ? `After a pass scoring 90 or more the speed goes up ${TEMPO_STEP_PCT}% until 100%.` : 'Needs Loop on.',
+      why: running ? NOT_DURING_TAKE : this.loopOn ? `After a pass scoring 90 or more the speed goes up ${TEMPO_STEP_PCT}% until 100%.` : 'Needs Loop on.',
     });
     // Wait mode holds the timeline for as long as you take: there is no steady clock to send.
-    const clockWhy = this.outputId === BROWSER ? 'Needs a MIDI output: choose one in the MIDI popover.' : waitOn ? 'No clock in wait mode: playback waits for you.' : 'Sends MIDI clock and Start/Stop on the output, so a drum machine or sequencer follows.';
+    const clockWhy = running ? NOT_DURING_TAKE : this.outputId === BROWSER ? 'Needs a MIDI output: choose one in the MIDI popover.' : waitOn ? 'No clock in wait mode: playback waits for you.' : 'Sends MIDI clock and Start/Stop on the output, so a drum machine or sequencer follows.';
     items.push({
       kind: 'control',
       label: 'Clock',

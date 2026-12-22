@@ -145,7 +145,7 @@ table.data thead th { color: var(--text-dim); font-weight: 400; }
 .worst li { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
 #take-passes { margin-top: var(--s3); }
 
-/* Panels in the main area, in place of the falling notes: calibration, progress, the shelf. */
+/* Panels in the main area, in place of the falling notes: calibration, progress, the exercise packs. */
 #panel { position: absolute; inset: 0; overflow-y: auto; background: var(--frame-0); padding: var(--s4) var(--s5); z-index: 1; }
 #panel[hidden] { display: none; }
 #panel > * { max-width: 880px; }

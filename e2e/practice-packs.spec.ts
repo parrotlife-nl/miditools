@@ -8,8 +8,6 @@ const FIX = 'tests/fixtures/practice';
 type Hook = { exercisesOpened(): Promise<void> };
 const opened = (page: Page) => page.evaluate(() => (window as unknown as { __practice: Hook }).__practice.exercisesOpened());
 
-/** Opens the Packs panel, narrows it to one pack and chooses an exercise by its title. */
-
 /** Opens files as you would: Open… → From this computer… → the file dialog (ui-conventions §3.5). */
 async function pickFile(page: Page, files: Parameters<FileChooser['setFiles']>[0]) {
   await page.locator('#open-menu').click();
@@ -25,6 +23,7 @@ async function openPacks(page: Page) {
   await page.getByRole('dialog', { name: 'Open' }).getByRole('button', { name: 'Exercise packs…' }).click();
 }
 
+/** Opens the Packs panel, narrows it to one pack and chooses an exercise by its title. */
 async function choose(page: Page, pack: string, title: string) {
   await openPacks(page);
   await page.getByLabel('Pack', { exact: true }).selectOption({ label: pack });
