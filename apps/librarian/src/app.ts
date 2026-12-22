@@ -1,12 +1,12 @@
 /**
  * Librarian (Librarian proposal §9): Devices, a device's screen with its backup, Restore, a receive-only device's
- * screen, a card or drive folder's screen, the Library and Compare. Only core touches Web MIDI; the page asks for it with SysEx, after saying why. The
- * demo synth and the receive-only demo FM are simulated in the page, so everything can be tried, and tested, without
- * hardware; ?simspeed=N runs them faster than real time.
+ * screen, a card or drive folder's screen, the Library and Compare. Only core touches Web MIDI; the MIDI chip's popover
+ * asks for it with SysEx, after saying why. The demo synth and the receive-only demo FM are simulated in the page, so
+ * everything can be tried, and tested, without hardware; ?simspeed=N runs them faster than real time.
  */
 import { buildStorageDump, createReceiver, download, fillStorageWrite, MidiHub, simulatedDeviceFor, noteExport, PROFILES_VERSION, profileLoader } from '@miditools/core';
 import type { DeviceProfile, MidiInputPort, MidiOutputPort, ProfileLoader, SysexPorts, TimerClock, SysexDevice } from '@miditools/core';
-import { exportReminderBanner, h, mountAppShell, noticeBar, registerKeys, showNotice, stateCard, type AppShell, type ExportReminderBanner, type Keys, type ShellPart, type StateCard, type StateCardContent } from '@miditools/ui';
+import { exportReminderBanner, h, midiChip, mountAppShell, noticeBar, noWebMidiCard, registerKeys, showNotice, stateCard, type AppShell, type ExportReminderBanner, type Keys, type MidiChip, type ShellPart, type StateCard, type StateCardContent } from '@miditools/ui';
 import { DEMO_DEVICE_ID, DEMO_FM_PROFILE, DEMO_PROFILE, demoProgram, demoPrograms } from './demo';
 import { askIdentity, recognise, replyDeviceId, replyFirmware } from './detect';
 import { DeviceView } from './device-view';
@@ -32,11 +32,10 @@ const DEMO_DUMP_REQUEST = 0x11;
 /** Long enough for any test, short enough for a browser timer (which overflows past 2^31 - 1 ms). */
 const HOLD_TIMEOUT_MS = 1_000_000_000;
 
-const PERMISSION_LINES = [
-  'The Librarian reads what is stored in your instruments with SysEx, the messages devices use for their memory. The browser asks once whether this page may use MIDI devices, SysEx included: allow it to back them up.',
-  'Nothing is sent to a device until you start a backup, except an Identity Request, which asks each device what model it is.',
-  'Firefox asks you to add a site permission add-on for MIDI, and asks again for SysEx.',
-];
+/** The MIDI popover's one line saying why the Librarian asks for SysEx (ui-conventions §3.2). */
+const SYSEX_WHY = 'Librarian reads what is stored in your devices with SysEx, the messages devices use for their memory.';
+/** What still works without Web MIDI, in the popover and on the Devices screen's card (§3.2, §3.7). */
+const WORKS_WITHOUT_MIDI = 'The demo synth and the library work here.';
 
 /** The browser's input for an output: the same name, else one whose name contains the other's (Windows adds "MIDIIN2 (…)"). */
 function inputFor(out: MidiOutputPort, inputs: MidiInputPort[]): MidiInputPort | null {
@@ -137,6 +136,11 @@ export class App {
   shell!: AppShell;
   /** The Librarian's keys (ui-conventions §5): Esc, Ctrl+A in a bank, the `?` overlay; tests read `keys.test`. */
   keys!: Keys;
+  /**
+   * The MIDI chip (ui-conventions §3.2): permission, refusal, no Web MIDI and no devices. The Librarian uses every
+   * connected device, so it has no pickers (`inputs: 'all'`); the Devices table lists them.
+   */
+  chip!: MidiChip;
   private main!: HTMLElement;
   private unsubscribe: (() => void)[] = [];
   /** Removes the window's drop guard (guardWindowDrops), set for the page's lifetime. */
@@ -222,7 +226,7 @@ export class App {
     this.hub.add(this.demo.input);
     this.hub.add(this.demoFm.output);
     this.reminder = exportReminderBanner(this.bannerEl, 'librarian', () => this.exportAll());
-    // No panels, no tool bar (ui-conventions §2.1, §2.3); the MIDI chip waits for the shared one (§8.0 #2).
+    // No panels, no tool bar (ui-conventions §2.1, §2.3); the MIDI chip in the app bar (§3.2).
     this.shell = mountAppShell(root, {
       tool: 'librarian',
       main: { name: 'Librarian' },
@@ -231,7 +235,10 @@ export class App {
         { label: 'Library', href: '#/library' },
       ],
       help: () => this.keys.toggleOverlay(),
+      midi: true,
     });
+    // On mount it asks without a prompt, and only where access was given before (requestIfGranted).
+    this.chip = midiChip(this.shell.midi!, this.hub, { inputs: 'all', sysexWhy: SYSEX_WHY, worksWithoutMidi: WORKS_WITHOUT_MIDI });
     this.keys = registerKeys({ tool: 'librarian', shell: this.shell, keys: librarianKeys(() => this.view), start: () => this.showStart() });
     this.main = this.shell.main;
     this.shell.setFacts([['Profile data ', { num: PROFILES_VERSION }]]);
@@ -244,8 +251,6 @@ export class App {
     window.addEventListener('hashchange', this.onHash);
     this.unguardDrops = guardWindowDrops(window, () => this.status(STRAY_DROP_TEXT));
     this.portsChanged();
-    // Without a prompt, and only where access was given before.
-    void this.hub.requestIfGranted();
     this.route();
   }
 
@@ -265,6 +270,7 @@ export class App {
     this.startCard?.dispose();
     this.startCard = null;
     this.keys.dispose();
+    this.chip.dispose();
     this.hub.remove(this.demo.output);
     this.hub.remove(this.demo.input);
     this.hub.remove(this.demoFm.output);
@@ -527,15 +533,12 @@ export class App {
     const rows = [...this.devices.values()].sort((a, b) => Number(a.simulated) - Number(b.simulated));
     const hardware = rows.filter((d) => !d.simulated);
     const start = hardware.length && !this.startAsked ? null : this.startCardFor(s);
-    const ask = { label: 'Use MIDI devices', onClick: () => void this.hub.request() };
+    // Permission, asking and refusal are the MIDI chip's (§3.7); backups need Web MIDI, so its absence is a card here too.
     const boxes: HTMLElement[] = [];
-    if (s === 'unsupported')
-      boxes.push(state('Web MIDI is not available in this browser', ['Backing up a device needs Chrome, Edge or Firefox. The library and the demo synth still work here.']));
-    else if (s === 'denied')
-      boxes.push(state('No SysEx permission', ['The browser refused MIDI with SysEx, so the Librarian cannot read your devices. Allow MIDI and SysEx for this site in the browser’s site settings, then ask again.', ...(this.hub.error ? [this.hub.error] : [])], { buttons: [{ ...ask, label: 'Ask again' }] }));
-    else if (s === 'requesting') boxes.push(state('Asking for MIDI access…', ['Answer the browser’s question to see your devices.']));
-    // One Use MIDI devices on the page: while the start card offers it, this box only explains.
-    else if (s === 'idle') boxes.push(state('Connect your devices', PERMISSION_LINES, { buttons: start ? [] : [ask] }));
+    if (s === 'unsupported') {
+      const c = noWebMidiCard(WORKS_WITHOUT_MIDI);
+      boxes.push(state(c.heading, c.lines ?? []));
+    }
     const last = (p: DeviceProfile | null) => entries.find((e) => p && e.manifest.device.profile === p.id)?.manifest.created;
     const table = h(
       'table',
@@ -573,7 +576,7 @@ export class App {
       // The same control drawn again (a table's Open, the folder's device choice) takes the keyboard back.
       const again = had.isConnected ? had : [...this.main.querySelectorAll<HTMLElement>(had.tagName)].find((el) => controlKey(el) === was);
       if (again) again.focus();
-      // The control pressed is gone (Use MIDI devices, Ask again): focus goes to what it led to, the MIDI state's card.
+      // The control pressed is gone: focus goes to the first card's heading, else the screen's.
       else focusOn(boxes[0]?.querySelector<HTMLElement>('.mt-state-heading') ?? start?.querySelector<HTMLElement>('.mt-state-heading') ?? this.main.querySelector('h2'));
     }
     if (this.focusStart && start) {
@@ -606,7 +609,8 @@ export class App {
             this.ctx.go('#/device/demo');
           },
         },
-        ...(s === 'idle' ? [{ label: 'Use MIDI devices', onClick: () => void this.hub.request() }] : []),
+        // The way in to the MIDI popover, which says why before it asks (§3.2, §3.8); until access is granted.
+        ...(s === 'idle' || s === 'requesting' || s === 'denied' ? [{ label: 'Use MIDI devices', onClick: () => this.chip.open() }] : []),
       ],
     };
     if (this.startCard) this.startCard.update(content);

@@ -73,7 +73,7 @@ describe('the start card', () => {
       'Open a device and click Back up everything.',
       'Find every backup under Library.',
     ]);
-    // jsdom has no Web MIDI: only the demo synth; Use MIDI devices is offered only while the hub is idle.
+    // jsdom has no Web MIDI: only the demo synth; Use MIDI devices is offered only until access is granted, where it can be.
     expect([...card.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Open the demo synth']);
     // Above the Devices table.
     const table = document.querySelector('table.devices')!;
@@ -101,6 +101,15 @@ describe('the start card', () => {
     // The Web MIDI box is the shared card, a section under the Devices heading.
     const box = [...document.querySelectorAll('.mt-state')].find((s) => s.textContent!.startsWith('Web MIDI is not available in this browser'));
     expect(box).toBeTruthy();
+    // The shared no-Web-MIDI wording (ui-conventions §3.2, §3.7), with what still works in the Librarian.
+    expect([...box!.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
+      'Safari and iPhone/iPad have no Web MIDI. Open this page in Chrome, Edge or Firefox to use your devices.',
+      'The demo synth and the library work here.',
+    ]);
+    // The MIDI chip in the app bar says so too, and its popover has no permission button to press.
+    expect(app.chip.test.chipText()).toBe('No Web MIDI here');
+    expect(app.chip.test.heading()).toBe('Web MIDI is not available in this browser');
+    expect(app.chip.test.button()).toBeNull();
   });
 
   test('a control that had the keyboard keeps it when the Devices screen is drawn again for a port change', async () => {
