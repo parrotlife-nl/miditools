@@ -721,17 +721,17 @@ export class App {
     if (this.centre !== 'file') return void m.replaceChildren(this.recipes.mainEl());
     if (!this.cur || !v || this.startShown) {
       m.replaceChildren(this.card('start', () => stateCard({
-          id: 'start-card',
-          heading: 'Open a MIDI file to inspect it.',
-          steps: [
-            'Press Open files… to load one or more MIDI files.',
-            'Read the Summary and Problems; press Fix to repair a problem.',
-            'Pick an operation under Operations, such as Transpose, and press Apply. Every step can be undone.',
-          ],
-          // Opens Open… until packages/ui has OpenMenu.pick() (PM ruling in #7).
-          buttons: [{ label: 'Open files…', onClick: () => this.open.open() }],
-          note: 'You can also drop a .mid file anywhere on this page.',
-        })));
+        id: 'start-card',
+        heading: 'Open a MIDI file to inspect it.',
+        steps: [
+          'Press Open files… to load one or more MIDI files.',
+          'Read the Summary and Problems; press Fix to repair a problem.',
+          'Pick an operation under Operations, such as Transpose, and press Apply. Every step can be undone.',
+        ],
+        // Opens Open… until packages/ui has OpenMenu.pick() (PM ruling in #7).
+        buttons: [{ label: 'Open files…', onClick: () => this.open.open() }],
+        note: 'You can also drop a .mid file anywhere on this page.',
+      })));
       return;
     }
 

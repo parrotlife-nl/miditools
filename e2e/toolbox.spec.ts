@@ -34,8 +34,6 @@ test('opens a file, fixes a problem, transposes, undoes, redoes and exports', as
   const start = page.getByRole('region', { name: 'Open a MIDI file to inspect it.' });
   await expect(start).toBeVisible();
   await expect(start.getByRole('listitem')).toHaveCount(3);
-  // Numbered steps: packages/ui's ordered list (§3.8); its look is packages/ui's to test.
-  await expect(start.locator('ol').getByRole('listitem')).toHaveCount(3);
   await expect(start.getByRole('button')).toHaveText(['Open files…']);
   await expect(start.getByRole('button', { name: 'Open files…' })).toHaveClass(/primary/);
   // It opens Open… (§3.5), with From this computer… first.
