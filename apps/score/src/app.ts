@@ -609,6 +609,7 @@ export class App {
   }
 
   play() {
+    this.dismissStart();
     if (this.transport === 'playing') return this.stopPlayback();
     if (this.transport !== 'idle') return;
     const score = this.score;
@@ -1128,16 +1129,15 @@ export class App {
 
   /** Esc (§5.1): the open panel view first, then the selection, then the transport. */
   private escape() {
-    if (this.score && this.startOver === this.history) {
-      this.startOver = undefined;
-      this.renderScore();
-    } else if (this.side !== 'inspect') this.toggleSide(this.side);
+    if (this.dismissStart()) return;
+    if (this.side !== 'inspect') this.toggleSide(this.side);
     else if (this.selection) this.setSelection(null);
     else if (this.transport !== 'idle') this.stop();
   }
 
   /** ←/→: the next or previous note or rest; with nothing selected, the first one. */
   private selectNext(dir: 1 | -1) {
+    this.dismissStart();
     const s = this.score!;
     const sel = this.selection;
     if (!sel) this.setSelection(s.parts[0]?.staves[0].measures[0].voices[0].events[0]?.id ?? null);
@@ -1195,6 +1195,7 @@ export class App {
   }
 
   undo() {
+    this.dismissStart();
     if (this.history?.undo()) {
       if (this.selection && !C.locate(this.history.current, this.selection)) this.selection = null;
       this.renderAll();
@@ -1203,6 +1204,7 @@ export class App {
   }
 
   redo() {
+    this.dismissStart();
     if (this.history?.redo()) {
       this.renderAll();
       this.queueSave();
@@ -2034,10 +2036,23 @@ export class App {
     if (this.transport === 'playing') this.stopPlayback();
     if (this.score) {
       this.startOver = this.history;
+      // Nothing selected, so no note key edits the score behind the card.
+      this.setSelection(null);
       this.flash('Esc goes back to the score.');
     }
     this.renderScore();
     this.startCard().focus();
+  }
+
+  /**
+   * The score comes back from behind the start card: Esc, and every action that plays, undoes or moves through it, so
+   * nothing acts on a score the user cannot see. True when the card was up.
+   */
+  private dismissStart(): boolean {
+    if (!this.score || this.startOver !== this.history) return false;
+    this.startOver = undefined;
+    this.renderScore();
+    return true;
   }
 
   /** The start card (ui-conventions §3.8), built once: renders put the same element back, so focus and handlers stay. */

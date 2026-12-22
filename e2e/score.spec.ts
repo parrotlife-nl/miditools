@@ -965,6 +965,21 @@ test('? → Getting started brings the start card back over a score; Esc returns
   await expect(card).toHaveCount(0);
   await expectNotation(page);
 
+  // Nothing acts on the score behind the card: asking clears the selection, so T (tie) has nothing to edit, and
+  // Undo stays as it was. → brings the score back with its first note selected.
+  await page.locator('#score g.note').first().dispatchEvent('click');
+  await expect(page.locator('#score .sel')).toHaveCount(1);
+  await page.keyboard.press('?');
+  await overlay.getByRole('button', { name: 'Getting started' }).click();
+  await expect(card).toBeVisible();
+  await page.keyboard.press('t');
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
+  await expect(card).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(card).toHaveCount(0);
+  await expectNotation(page);
+  await expect(page.locator('#score .sel')).toHaveCount(1);
+
   // Asked again, then another file opens: its score takes the card's place.
   await page.keyboard.press('?');
   await overlay.getByRole('button', { name: 'Getting started' }).click();
