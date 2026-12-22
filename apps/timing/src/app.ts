@@ -29,7 +29,7 @@ import {
   type SetupFloor,
   type TimerClock,
 } from '@miditools/core';
-import { h, midiChip, mountAppShell, mountStorageView, registerKeys, select, stateCard, type AppShell, type Keys, type MidiChip, type StorageView } from '@miditools/ui';
+import { h, midiChip, mountAppShell, mountStorageView, registerKeys, select, stateCard, type AppShell, type Keys, type MidiChip, type StateCard, type StorageView } from '@miditools/ui';
 import { plannedDuration, RUNNERS } from './runners/index';
 import type { Progress, RunHandle } from './runners/api';
 import { createSimulatedRig, SIMULATED_PORT_NAMES, type SimulatedRig } from './sim/rig';
@@ -388,6 +388,8 @@ export class App {
   private toldChip: string | null = null;
   /** ? → Getting started brought the start card back; picking a port or starting a run puts it away again. */
   private startAsked = false;
+  /** The start card as last drawn, for Getting started to focus. */
+  private shownStart: StateCard | null = null;
 
   /**
    * The chip names the inputs the current test uses and says when one is unplugged. Told only when they change: each
@@ -1019,25 +1021,29 @@ export class App {
     const missing = (need.input && !this.sel.input) || (need.output === true && !this.sel.output) || (need.inputB && !this.sel.inputB);
     if (!this.startAsked && !(this.runIndex.length === 0 && missing)) return null;
     const d = this.demoLoopback();
+    // Step 2 names the pickers this test uses, as the tool bar labels them.
+    const pickers = [need.input ? (need.inputB ? 'Input A' : 'Input') : null, need.inputB ? 'Input B' : null, need.output === true ? 'Output' : null].filter((x): x is string => !!x);
+    const named = pickers.length > 1 ? `${pickers.slice(0, -1).join(', ')} and ${pickers.at(-1)}` : pickers[0];
     const card = stateCard({
       id: 'start-card',
       level: 3,
       heading: this.test === 'self-test' ? 'How tight is your setup?' : testInfo(this.test).question,
-      lines: ['1. Wire it as the Wiring diagram below shows.', '2. Pick those ports as Input and Output in the tool bar.', '3. Press Start.'],
+      lines: ['1. Wire it as shown under Wiring below.', `2. Pick ${pickers.length > 1 ? 'those ports' : 'that port'} as ${named} in the tool bar.`, '3. Press Start.'],
       buttons: d ? [{ id: 'try-demo-loopback', label: 'Try the demo loopback', onClick: () => this.useDemoLoopback(d) }] : [],
     });
     // The third way in (§3.8): the MIDI popover, where Use MIDI devices is.
     card.card.append(h('button', { id: 'own-device', type: 'button', class: 'start-link', onclick: () => this.chip.open() }, 'Use your own device'));
+    this.shownStart = card;
     return card.el;
   }
 
   /** ? → Getting started: the self-test page with its start card, its heading focused. */
   private showStart(): void {
+    // A run keeps its test and its live view; the card can wait until it ends.
+    if (this.running) return;
     this.startAsked = true;
-    this.view = 'test';
-    if (this.test !== 'self-test') this.test = 'self-test';
-    this.render();
-    document.querySelector<HTMLElement>('#start-card .mt-state-heading')?.focus();
+    this.chooseTest('self-test');
+    this.shownStart?.focus();
   }
 
   private stateBox(m: StateMessage, cls = ''): HTMLElement {

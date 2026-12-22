@@ -109,6 +109,13 @@ test('a run with the tab hidden is marked invalid', async ({ page }) => {
   await page.getByLabel('Length').selectOption('long');
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  // ? → Getting started during a run leaves the run, its test and its live view alone.
+  await page.locator('#panel').focus();
+  await page.keyboard.press('?');
+  await page.getByRole('dialog').getByRole('button', { name: 'Getting started' }).click();
+  await expect(page.getByRole('button', { name: /Clock stability/ })).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await expect(page.locator('#start-card')).toHaveCount(0);
   await page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
     document.dispatchEvent(new Event('visibilitychange'));
