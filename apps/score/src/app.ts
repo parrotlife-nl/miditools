@@ -163,6 +163,7 @@ export class App {
   engraver: Engraver | null = null;
   /** The engraver's error card, once loading failed; kept so each render shows the same card. */
   engraverCard: StateCard | null = null;
+  private start: StateCard | null = null;
   /** Holds the loading line across renders, which empty the score area. */
   private engraverLoading = h('div', {});
   /** The clock-lost notice is up for this take, so its return is news (`Clock back.`). */
@@ -1995,7 +1996,7 @@ export class App {
       sheet(h('p', { class: 'big' }, 'Waiting for Start…'), h('p', {}, this.input.isDemo ? 'Starting the demo sequencer.' : 'Start your sequencer: recording begins at bar 1.'));
       return;
     }
-    if (!this.score) return this.renderSetup(sheet);
+    if (!this.score) return void root.append(this.startCard().el);
     if (this.engraverCard) {
       root.append(this.engraverCard.el);
       return;
@@ -2017,25 +2018,26 @@ export class App {
     console.debug(`rendered in ${(performance.now() - t0).toFixed(0)} ms`);
   }
 
-  private renderSetup(sheet: (...c: (Node | string | false | null)[]) => void) {
-    // Permission, refusal and a missing Web MIDI are the chip's to show (ui-conventions §3.2): step 1 points there.
-    const steps = h('div', { class: 'steps' });
-    const step = (n: string, ...c: (Node | string | false)[]) => steps.append(h('span', { class: 'n' }, n), h('div', {}, ...c));
-    step('1', h('p', {}, 'Connect your sequencer, drum machine or keyboard by USB or a MIDI interface, then pick it as Input under MIDI at the top right.'));
-    step('2', h('p', {}, 'Timing: if your device sends MIDI clock, tempo and bar 1 come from it (the clock indicator at the top shows it). Without clock, set BPM and time signature; the count-in (one bar unless you pick another) plays before recording.'));
-    step('3', h('p', {}, 'Press ', h('kbd', {}, 'R'), ' or the record button, or just start your sequencer. Press ', h('kbd', {}, 'Esc'), ' or stop your sequencer to finish.'));
-    sheet(
-      h('p', { class: 'big' }, 'Record MIDI, get sheet music.'),
-      steps,
-      h('div', { class: 'btnrow' },
-        h('button', { class: 'btn', onclick: () => {
+  /** The start card (ui-conventions §3.8), built once: renders put the same element back, so focus and handlers stay. */
+  private startCard(): StateCard {
+    // Permission, refusal and a missing Web MIDI are the chip's to show (§3.2): step 1 points there.
+    return (this.start ??= stateCard({
+      heading: 'Record MIDI, get sheet music.',
+      steps: [
+        'Connect your sequencer, drum machine or keyboard, then pick it as Input under MIDI.',
+        'Without MIDI clock from your device, set BPM and Time signature first; with clock, both come from the device.',
+        'Press Record (R) or start your sequencer, then Esc or Stop to finish.',
+      ],
+      buttons: [
+        { label: 'Try the demo sequencer', onClick: () => {
           this.chip.setSelection({ inputs: [this.input.demo.id] });
           this.record();
-        } }, 'Try the demo sequencer'),
-        h('button', { class: 'btn', onclick: () => this.openMenu.open() }, 'Open a MIDI file…'),
-      ),
-      h('p', { class: 'lbl' }, 'You can also drop a .mid file or a Score project anywhere on this page.'),
-    );
+        } },
+        { label: 'Open a MIDI file…', onClick: () => this.openMenu.pick() },
+      ],
+      link: { label: 'Use your own device', onClick: () => this.chip.open() },
+      note: 'You can also drop a .mid file or a Score project anywhere on this page.',
+    }));
   }
 
   renderStatus() {
