@@ -31,6 +31,18 @@ const watch = (el: HTMLElement) => {
 };
 
 describe('stateCard', () => {
+  it('placement inline marks the host, fill is the default, and the placement stays as made', () => {
+    const fill = stateCard({ heading: 'Choose the ports first', lines: ['Pick an input and an output.'] });
+    expect(fill.el.className).toBe('mt-state-host');
+    const inline = stateCard({ heading: 'Choose the ports first', lines: ['Pick an input and an output.'], placement: 'inline' });
+    expect(inline.el.className).toBe('mt-state-host mt-state-host-inline');
+    inline.update({ heading: 'Ready', lines: ['Press Start.'] });
+    expect(inline.el.className).toBe('mt-state-host mt-state-host-inline');
+    expect(() => inline.update({ heading: 'Ready', lines: ['Press Start.'], placement: 'fill' })).toThrow(RangeError);
+    fill.dispose();
+    inline.dispose();
+  });
+
   it('inside a section headed h3 its heading is an h4', () => {
     const c = stateCard({ heading: 'Nothing came back', lines: ['The device did not answer the Identity Request.'], level: 4 });
     document.body.append(c.el);

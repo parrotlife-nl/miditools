@@ -5,6 +5,9 @@
 .mt-state-host {
   box-sizing: border-box; display: flex; min-height: 100%; padding: var(--s6) var(--s4);
 }
+/* Among a page's sections: as high as the card, the card at the column's left; a gap before the next section. */
+.mt-state-host-inline { min-height: 0; padding: 0 0 var(--s4); }
+.mt-state-host-inline > .mt-state { margin: 0; }
 /* Auto margins centre it both ways in the host; when it is taller than the host they are 0, so it starts at the top. */
 .mt-state {
   box-sizing: border-box; flex: 0 1 560px; max-width: 560px; margin: auto; padding: var(--s4) var(--s5);
