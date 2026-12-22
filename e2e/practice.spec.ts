@@ -11,6 +11,22 @@ async function open(page: Page, name: string) {
   await expect(page.locator('.ptitle')).toHaveText(name);
 }
 
+/** Opens the ⚙ popover if it is closed (ui-conventions §8.3 #1): Strictness, Grid, Speed trainer and Clock live there. */
+async function settings(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'Practice settings' });
+  if (!(await dialog.isVisible())) await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** Opens the MIDI chip's popover if it is closed: the calibration line lives in its Setup part. */
+async function midiPopover(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'MIDI devices' });
+  if (!(await dialog.isVisible())) await page.locator('.mt-shell-midi .mt-midi-chip').click();
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
 async function useTake(page: Page, name: string) {
   const bytes = [...readFileSync(`${FIX}/${name}`)];
   await page.evaluate((b) => (window as unknown as { __practice: { setTake(b: number[]): void } }).__practice.setTake(b), bytes);
@@ -38,7 +54,9 @@ test('the page loads with its designed states', async ({ page }) => {
   await expect(page.locator('#start').getByRole('listitem')).toHaveCount(3);
   await expect(page.locator('#play')).toBeDisabled();
   // No latency calibration stored: the warning shows in the top bar.
+  await midiPopover(page);
   await expect(page.locator('#calibration')).toHaveText('Not calibrated');
+  await page.keyboard.press('Escape');
   // No MIDI access asked for yet: the MIDI chip in the app bar shows the demo player in use (ui-conventions §3.2),
   // and no notice repeats it.
   const chip = () => page.evaluate(() => (window as unknown as { __practice: { chip(): { state: string; text: string; open: boolean } } }).__practice.chip());
@@ -89,8 +107,10 @@ test('a take of scale-late through the simulated player gives the fixture’s sc
   expect(await page.locator('.lg-missed').first().evaluate((e) => getComputedStyle(e, '::after').fontSize)).toBe('12px');
 
   // Strictness re-judges the same take: at Relaxed (×1.5) 30 ms is On (≤ 30), so the score is 100.
+  await settings(page);
   await page.getByLabel('Strictness').selectOption('relaxed');
   await expect(panel.locator('#take-score')).toHaveText('100');
+  await settings(page);
   await page.getByLabel('Strictness').selectOption('normal');
   await expect(panel.locator('#take-score')).toHaveText('70');
   // Pressing the role the track already has changes nothing: the take stays judged.
@@ -203,6 +223,7 @@ test('keyboard focus on a groove strip zone stays when the take is judged again'
   await strip.evaluate((el) => ((el as unknown as { mark: boolean }).mark = true));
   // Strictness changes without moving focus (as a render from a hub status change would): the take is judged again.
   for (const s of ['strict', 'relaxed']) {
+    await settings(page);
     await page.locator('#strictness').evaluate((el, v) => {
       (el as HTMLSelectElement).value = v;
       el.dispatchEvent(new Event('change', { bubbles: true }));
@@ -420,6 +441,7 @@ test('single-key shortcuts work with a button or select focused, not in the Spee
   await expect(loop).toHaveAttribute('aria-pressed', 'true');
   await expect(metronome).toBeFocused();
   // A focused select: K turns the metronome off, the select's value stays.
+  await settings(page);
   await page.locator('#strictness').focus();
   await page.keyboard.press('k');
   await expect(metronome).toHaveAttribute('aria-pressed', 'false');
@@ -433,6 +455,7 @@ test('single-key shortcuts work with a button or select focused, not in the Spee
 test('keyboard focus stays on the control being changed', async ({ page }) => {
   await page.goto(URL);
   await open(page, 'scale-late.mid');
+  await settings(page);
   await page.locator('#strictness').focus();
   // Chromium changes a closed select's value with the arrow keys.
   await page.keyboard.press('ArrowDown');
@@ -496,9 +519,11 @@ test('a two-bar loop of loop-speed-trainer with the speed trainer: each pass jud
   await page.locator('#main').click();
   await page.keyboard.press('l');
   await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'false');
+  await settings(page);
   await expect(page.locator('#trainer')).toBeDisabled();
   await page.keyboard.press('l');
   await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'true');
+  await settings(page);
   await page.locator('#trainer').check();
   await page.locator('#tempo').fill('80');
   await page.locator('#tempo').press('Tab');
@@ -549,6 +574,7 @@ test('the demo player in a loop with the speed trainer: the passes after a tempo
   await page.keyboard.press('l');
   await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#loop-range')).toHaveText('bars 1–2');
+  await settings(page);
   await page.locator('#trainer').check();
   await page.locator('#tempo').fill('80');
   await page.locator('#tempo').press('Tab');
@@ -696,6 +722,7 @@ test('speed % with the + and − keys: 5 % steps from 25 to 120, with its BPM, s
   await expect(page.locator('#tempo')).toHaveValue('25');
   expect(await hook(page, (h) => h.tempo())).toBe(25);
   // A focused select is not a field: + still steps the speed (ui-conventions §5.4), and Strictness keeps its value.
+  await settings(page);
   await page.locator('#strictness').focus();
   await page.keyboard.press('+');
   await expect(page.locator('#tempo')).toHaveValue('30');
@@ -805,7 +832,9 @@ test('Home leaves a judged take alone: a strictness change after it re-judges th
   await page.keyboard.press('Home');
   expect(await hook(page, (h) => h.restAt())).toBe(1920);
   // Strict and back to Normal: the same take judged again, so the same score as before Home.
+  await settings(page);
   await page.locator('#strictness').selectOption('strict');
+  await settings(page);
   await page.locator('#strictness').selectOption('normal');
   await expect(panel.locator('#take-score')).toHaveText('70');
   expect(await hook(page, (h) => h.summary()?.score)).toBe(70);
@@ -832,6 +861,7 @@ test('Home after a loop keeps its passes through a strictness change', async ({ 
   await page.keyboard.press('l');
   await page.keyboard.press('Home');
   expect(await hook(page, (h) => h.restAt())).toBe(0);
+  await settings(page);
   await page.locator('#strictness').selectOption('strict');
   expect((await hook(page, (h) => h.passes())).length).toBe(passes);
   await expect(page.locator('#take-passes')).toBeVisible();
