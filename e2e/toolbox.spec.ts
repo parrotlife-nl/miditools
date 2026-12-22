@@ -952,3 +952,23 @@ test('a drop anywhere opens every .mid in it, and a file of another type is refu
 // it can go back. Seeding such a shelf entry needs a supported packages/ui hook (asked in #7); the test must not
 // write the shelf's storage itself.
 test.fixme('a device file opened through Open… → From the shelf keeps its device and slot', () => {});
+
+// Files opened together: a file that can't be read keeps its error after the next file opens.
+test('several files at once: a file that can not be read is still named after the others open', async ({ page }) => {
+  await page.goto('/toolbox/');
+  await page.evaluate((good) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([new TextEncoder().encode('not a MIDI file')], 'broken.mid'));
+    dt.items.add(new File([new Uint8Array(good)], 'good.mid'));
+    for (const type of ['dragenter', 'dragover', 'drop']) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, [...faulty()]);
+  await expect(page.getByRole('list', { name: 'Opened files' }).getByRole('listitem')).toHaveCount(1);
+  // The status line moves on to the good file; the notice keeps the failure until it is dismissed.
+  const notice = page.locator('#notice .mt-notice');
+  await expect(notice).toHaveAttribute('data-notice-id', 'open-failed');
+  await expect(notice).toHaveAttribute('data-kind', 'problem');
+  await expect(notice).toContainText('A file could not be opened.');
+  await expect(notice).toContainText('Could not open broken.mid');
+  await notice.getByRole('button', { name: /dismiss/i }).click();
+  await expect(page.locator('#notice .mt-notice')).toHaveCount(0);
+});

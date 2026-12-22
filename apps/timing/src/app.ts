@@ -1048,11 +1048,12 @@ export class App {
       id: 'start-card',
       level: 3,
       heading: this.test === 'self-test' ? 'How tight is your setup?' : testInfo(this.test).question,
-      lines: ['1. Wire it as shown under Wiring below.', `2. Pick ${pickers.length > 1 ? 'those ports' : 'that port'} as ${named} in the tool bar.`, '3. Press Start.'],
+      steps: ['Wire it as shown under Wiring below.', `Pick ${pickers.length > 1 ? 'those ports' : 'that port'} as ${named} in the tool bar.`, 'Press Start.'],
       buttons: d ? [{ id: 'try-demo-loopback', label: 'Try the demo loopback', onClick: () => this.useDemoLoopback(d) }] : [],
+      // The third way in (§3.8): the MIDI popover, where Use MIDI devices is.
+      link: { id: 'own-device', label: 'Use your own device', onClick: () => this.chip.open() },
+      note: `You can also drop a ${MTRUN_EXT} file anywhere on this page.`,
     });
-    // The third way in (§3.8): the MIDI popover, where Use MIDI devices is.
-    card.card.append(h('button', { id: 'own-device', type: 'button', class: 'start-link', onclick: () => this.chip.open() }, 'Use your own device'));
     this.shownStart = card;
     return card.el;
   }
