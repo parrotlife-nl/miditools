@@ -169,8 +169,6 @@ pre.attribution { white-space: pre-wrap; font-family: var(--font-num); font-size
 .id-warning:empty { display: none; }
 .id-warning { font-size: var(--fs-label); border-left: 2px dashed var(--text-dim); padding-left: var(--s2); max-width: 32ch; }
 .rows-from .chk { gap: var(--s2); }
-/* State cards (ui-conventions §3.7): links follow a card in their own row; a card in a section sits in its flow. */
-.state-group > .mt-state-host { min-height: 0; padding-bottom: var(--s2); }
-.state-links { justify-content: center; }
+/* State cards (ui-conventions §3.7): a card in a section sits in its flow. */
 .state-in-section.mt-state-host { min-height: 0; padding: 0; margin: var(--s3) 0; }
 .state-in-section .mt-state { margin: 0; }
