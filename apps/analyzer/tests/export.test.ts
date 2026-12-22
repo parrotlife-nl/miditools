@@ -7,7 +7,8 @@ import { analyzeEvents, fileToInputs, type EngineInput, type Snapshot } from '..
 import { barFigures, barsCsv, barsExport, barsJson } from '../src/export/bars';
 import { exportName, markersExport, markersJson } from '../src/export/files';
 import { PPQ, sessionModel, timeline, type SessionMidiOptions, type SessionTiming } from '../src/export/midi';
-import { ExportMenu, markerTime, type ExportSource } from '../src/ui/export';
+import { exportMenu } from '@miditools/ui';
+import { Exports, markerTime, type ExportSource } from '../src/ui/export';
 import { Markers } from '../src/ui/markers';
 
 const fixture = (name: string) => new Uint8Array(readFileSync(`${process.cwd()}/tests/fixtures/midas/${name}.mid`));
@@ -199,29 +200,45 @@ describe('export menu', () => {
     say: () => {},
     project: () => '{}',
   });
-  const buttons = (menu: ExportMenu) => [...menu.pop.panel.querySelectorAll('button')];
+  /** The shared Export menu over the Analyzer's items, read through its test hook. */
+  const menu = (src: ExportSource) => {
+    const slot = document.createElement('div');
+    document.body.append(slot);
+    const m = exportMenu(slot, { say: src.say, items: () => new Exports(src).items() });
+    return { m, done: () => (m.dispose(), slot.remove()) };
+  };
+  const labels = ['Take as project (.mtproj)', 'Take as MIDI file', 'Event log as CSV (midicsv)', 'Bar by bar as CSV', 'Bar by bar as JSON', 'Markers as JSON', 'Dashboard as PNG', 'Put take on shelf'];
 
   test('items with nothing to export are disabled and say why', () => {
-    const menu = new ExportMenu(source([], analyzeEvents([])));
-    menu.pop.setOpen(true);
-    expect(buttons(menu).map((b) => b.textContent)).toEqual(['Take as project (.mtproj)', 'Take as MIDI file', 'Event log as CSV (midicsv)', 'Bar by bar as CSV', 'Bar by bar as JSON', 'Markers as JSON', 'Dashboard as PNG', 'Put take on shelf', 'Put marker range on shelf']);
+    const { m, done } = menu(source([], analyzeEvents([])));
+    const items = m.test.items();
+    // No marker range item without two markers.
+    expect(items.map((i) => i.label)).toEqual(labels);
     // Only the dashboard picture has something to show before anything is recorded.
-    expect(buttons(menu).map((b) => b.disabled)).toEqual([true, true, true, true, true, true, false, true, true]);
-    expect(menu.pop.panel.querySelector('.export-range')!.closest('li')!.hidden).toBe(true);
-    const midi = buttons(menu)[1];
-    expect(menu.pop.panel.querySelector(`#${midi.getAttribute('aria-describedby')}`)!.textContent).toBe('Nothing recorded yet: record, or open a file.');
+    expect(items.map((i) => i.disabled)).toEqual([true, true, true, true, true, true, false, true]);
+    expect(items[1].why).toBe('Nothing recorded yet: record, or open a file.');
+    expect(items[3].why).toBe('Nothing recorded yet: record, or open a file.');
+    expect(items[5].why).toBe('No markers yet: press M while it plays.');
+    expect(items[6].why).toBeNull();
+    done();
   });
 
-  test('a session with a grid enables all but markers; Escape closes and focus returns to the button', () => {
+  test('a session with a grid enables all but markers, which says why', () => {
     const events = session('a12-slash-chords');
-    const menu = new ExportMenu(source(events, analyzeEvents(events)));
-    document.body.append(menu.pop.el);
-    menu.pop.setOpen(true);
-    expect(buttons(menu).map((b) => b.disabled)).toEqual([false, false, false, false, false, true, false, false, false]);
-    buttons(menu)[0].focus();
-    buttons(menu)[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    expect(menu.pop.open).toBe(false);
-    expect(document.activeElement).toBe(menu.pop.button);
-    menu.pop.el.remove();
+    const { m, done } = menu(source(events, analyzeEvents(events)));
+    const items = m.test.items();
+    expect(items.map((i) => i.label)).toEqual(labels);
+    expect(items.map((i) => i.disabled)).toEqual([false, false, false, false, false, true, false, false]);
+    expect(items[5].why).toBe('No markers yet: press M while it plays.');
+    done();
+  });
+
+  test('a session with no beat found: the bar-by-bar items say so', () => {
+    const events = session('a12-slash-chords');
+    const { m, done } = menu({ ...source(events, analyzeEvents(events)), snapshot: () => ({ ...analyzeEvents(events), grid: null }) });
+    const items = m.test.items();
+    expect(items.slice(3, 5).map((i) => i.why)).toEqual(['No bars yet: the analysis has not found the beat.', 'No bars yet: the analysis has not found the beat.']);
+    expect(items[1].disabled).toBe(false);
+    done();
   });
 });

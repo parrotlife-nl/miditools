@@ -2,10 +2,11 @@
  * The Toolbox page: Files (left), Inspector and piano roll (centre), Operations and History (right).
  * The centre area shows the current file, a recipe being edited, or the Batch view (see recipes.ts).
  */
-import { download, readMidiFile, Scheduler, writeMidiFile, type ShelfDevice, type ShelfPut } from '@miditools/core';
-import { EditableRoll, ICON, barRange, bbt, h, midiChip, registerKeys, type MidiChip, type KeyDef, type Keys, mountAppShell, mountShelf, mountStorageView, noticeBar, putOnShelfButton, rollBars, showNotice, stateCard, type AppShell, type Notice, type RollBar, type RollEdit, type RollMerge, type RollNote, type StateCard } from '@miditools/ui';
+import { download, readMidiFile, Scheduler, writeMidiFile, zipFiles, type ShelfDevice, type ShelfPut } from '@miditools/core';
+import { EditableRoll, ICON, barRange, bbt, exportMenu, h, midiChip, openMenu, type FileSource, type OpenFiles, type OpenMenu, type ExportItem, registerKeys, type MidiChip, type KeyDef, type Keys, mountAppShell, mountShelf, mountStorageView, noticeBar, rollBars, showNotice, stateCard, type AppShell, type Notice, type RollBar, type RollEdit, type RollMerge, type RollNote, type StateCard } from '@miditools/ui';
 import { isEditStep, type Edit, type EditStep } from '../edit';
 import { History } from '../history';
+import { recipeFromHistory, serializeRecipe, slug } from '../recipes/recipe';
 import { findProblems } from '../inspect/problems';
 import { deviceFindings } from '../ops/device';
 import { fileLength, isDrumTrack, meterMap, pairNotes, trackName, type Note } from '../notes';
@@ -115,7 +116,6 @@ export class App {
   /** The frame: tool bar, Files (left), the editor (main), Operations and History (right), status bar. */
   shell!: AppShell;
   el = {
-    input: h('input', { type: 'file', accept: '.mid,.midi,audio/midi', multiple: true, hidden: true, 'aria-label': 'Open MIDI files' }) as HTMLInputElement,
     // Tool bar groups 1, 2 and the player's output in 4 (ui-conventions §2.3, §3.4); made once, filled by renderTransport.
     transport: h('div', { class: 'transport', role: 'group', 'aria-label': 'Transport' }),
     position: h('div', { class: 'position', role: 'group', 'aria-label': 'Position and playback' }),
@@ -124,17 +124,16 @@ export class App {
     shelf: h('div', { 'aria-label': 'Shared shelf' }),
     storage: h('div'),
     storageBox: h('details', { class: 'storage' }) as HTMLDetailsElement,
-    shelfSlot: h('span', { class: 'shelf-put' }),
+    // Tool bar group 7 (ui-conventions §3.5): the Export menu, made once in init.
+    openSlot: h('span', { class: 'open' }),
+    exportSlot: h('span', { class: 'export' }),
   };
-  /** Core's shelf button, made once; it reports in the status bar, so the tool bar never changes width. */
-  private shelfButton = putOnShelfButton(this.el.shelfSlot, () => this.shelfInput(), { say: (text, err) => this.flash(text, err) });
   /** The main area's state cards: made once each, their text never changes. */
   private cards: { start?: StateCard; empty?: StateCard; noNotes?: StateCard } = {};
   /** The notice this page showed last, so it can be cleared when its state ends. */
   private noticeId: string | null = null;
 
   init(root: HTMLElement) {
-    const { input } = this.el;
     Object.assign(this.roll.el, { roll: this.roll }); // the e2e tests read note positions from the roll
     this.shell = mountAppShell(root, {
       tool: 'toolbox',
@@ -161,17 +160,14 @@ export class App {
         this.renderTransport();
       },
     });
+    this.open = openMenu(this.el.openSlot, { ...this.fileOpts, multiple: true });
+    exportMenu(this.el.exportSlot, { say: (text, err) => this.flash(text, err), items: () => this.exportItems() });
     this.keys = registerKeys({ tool: 'toolbox', shell: this.shell, transport: this.tb.group, start: () => this.showStart(), keys: this.keyDefs() });
     // Outside the regions, which are re-rendered with replaceChildren.
-    root.append(input);
     this.shell.setFacts(['Works without Web MIDI']);
     const app = this.shell.root;
     this.player.onTick = (tick) => this.onPlayTick(tick);
     this.player.onStop = () => this.renderTransport();
-    input.addEventListener('change', () => {
-      void this.openFiles([...(input.files ?? [])]);
-      input.value = '';
-    });
     // The whole page takes drops, so a file let go next to the drop zone still opens.
     document.addEventListener('dragover', (e) => {
       e.preventDefault();
@@ -198,6 +194,19 @@ export class App {
   }
 
   // ── actions ──
+
+  /** What Toolbox opens, for Open… (ui-conventions §3.5): every file goes through openData, from disk or shelf. */
+  private fileOpts: OpenFiles = {
+    tool: 'toolbox',
+    types: ['.mid', '.midi'],
+    say: (text, err) => this.flash(text, err),
+    onOpen: async (file: File, source: FileSource) => {
+      const entry = source.from === 'shelf' ? source.entry : undefined;
+      this.openData(file.name.replace(/\.midi?$/i, ''), new Uint8Array(await file.arrayBuffer()), entry ? { device: entry.device, slot: entry.slot } : undefined, true, file.name);
+    },
+  };
+
+  private open!: OpenMenu;
 
   async openFiles(list: File[]) {
     const mids = list.filter((f) => /\.midi?$/i.test(f.name) || f.type === 'audio/midi');
@@ -433,21 +442,63 @@ export class App {
     this.changed();
   }
 
-  exportShown(all = false) {
+  /** The Export menu's items (ui-conventions §3.5, §8.6 #3), asked on each opening so reasons follow the state. */
+  private exportItems(): ExportItem[] {
+    const c = this.cur;
+    const v = this.view;
+    const onFile = this.centre === 'file' && !this.startShown;
+    const shown = onFile ? v?.shown : null;
+    // With no file open the answer is to open one; with files open but another view (Batch, a recipe, the start
+    // card) in front, it is to pick one under Files.
+    const pick = !!c && !onFile;
+    const none = pick ? 'Pick a file under Files to export it.' : 'Nothing to export yet: open a file.';
+    const active = c?.history.steps.filter((x) => !x.off) ?? [];
+    const recipeWhy = this.centre === 'recipe' ? null : !c || !onFile ? none : active.length ? null : 'No steps yet: apply an operation first.';
+    return [
+      { label: 'File as MIDI (.mid)', run: () => this.exportShown(), why: shown ? null : none },
+      { label: 'All results as ZIP', run: () => this.exportZip(), why: !shown ? none : (v?.outputs.length ?? 0) > 1 ? null : 'One result only: export it as a MIDI file.' },
+      { label: 'Recipe (.mtrecipe)', run: () => this.exportRecipe(), why: recipeWhy },
+      { label: 'Put on shelf', put: () => this.shelfInput(), why: shown ? null : pick ? 'Pick a file under Files to put it on the shelf.' : 'Nothing to put on the shelf yet: open a file.' },
+    ];
+  }
+
+  /** Never the opened file's own name once edited, so a download can't replace the original next to it. */
+  private outName(name: string): string {
+    return `${name}${this.cur?.history.steps.some((s) => !s.off) ? '-edited' : ''}`;
+  }
+
+  exportShown() {
+    const shown = this.view?.shown;
+    if (!this.cur || !shown) return;
+    const name = `${this.outName(shown.name)}.mid`;
+    download(writeMidiFile(shown.file), name, 'audio/midi');
+    this.flash(`Exported ${name}`);
+  }
+
+  private async exportZip() {
     const v = this.view;
     if (!this.cur || !v?.outputs.length) return;
-    const edited = this.cur.history.steps.some((s) => !s.off);
-    const list = all ? v.outputs : v.shown ? [v.shown] : [];
-    // Never the opened file's own name once edited, so a download can't replace the original next to it.
-    for (const out of list) download(writeMidiFile(out.file), `${out.name}${edited ? '-edited' : ''}.mid`, 'audio/midi');
-    this.flash(`Exported ${list.length === 1 ? `${list[0].name}${edited ? '-edited' : ''}.mid` : `${list.length} files`}`);
+    const name = `${this.outName(this.cur.name)}.zip`;
+    download(await zipFiles(v.outputs.map((o) => ({ name: `${this.outName(o.name)}.mid`, data: writeMidiFile(o.file) }))), name, 'application/zip');
+    this.flash(`Exported ${name} (${v.outputs.length} files)`);
+  }
+
+  /** The recipe being edited, or the shown file's steps as a recipe named after the file. */
+  private exportRecipe() {
+    if (this.centre === 'recipe') return this.recipes.exportDraft();
+    const c = this.cur;
+    if (!c) return;
+    const name = `${slug(c.name)}.mtrecipe`;
+    download(serializeRecipe(recipeFromHistory(c.history.steps.filter((x) => !x.off), c.name)), name, 'application/json');
+    this.flash(`Exported ${name}`);
   }
 
   /** The shown result for the shared shelf, with the device and slot of a Librarian file so it can go back. */
   private shelfInput(): ShelfPut | null {
     const shown = this.view?.shown;
     if (!this.cur || !shown) return null;
-    const name = `${shown.name}${this.cur.history.steps.some((s) => !s.off) ? '-edited' : ''}`;
+    // With its extension, as the other tools put theirs: Open… lists shelf files by type (ui-conventions §3.5).
+    const name = `${this.outName(shown.name)}.mid`;
     const home = this.cur.home;
     return { name, source: 'toolbox', data: writeMidiFile(shown.file), ...(home?.device ? { device: home.device, ...(home.slot ? { slot: home.slot } : {}) } : {}) };
   }
@@ -479,7 +530,7 @@ export class App {
       { id: 'home', shared: 'home', when: play, run: () => this.toStart(), hint: 'start' },
       { id: 'undo', shared: 'undo', when: () => !!this.cur?.history.canUndo, run: () => this.undo() },
       { id: 'redo', shared: 'redo', when: () => !!this.cur?.history.canRedo, run: () => this.redo() },
-      { id: 'open', shared: 'open', run: () => (this.centre === 'batch' ? this.recipes.pickBatchFiles() : this.el.input.click()) },
+      { id: 'open', shared: 'open', run: () => (this.centre === 'batch' ? this.recipes.pickBatchFiles() : this.open.open()) },
       { id: 'arrows', shared: 'arrows', label: 'Move the selected notes (Shift+↑/↓: an octave)', when: () => false, run: () => {} },
       { id: 'delete', shared: 'delete', label: 'Delete the selected notes', when: () => false, run: () => {} },
       { id: 'ab', key: 'B', label: 'Hear the original or the edited file (A/B)', when: play, run: () => this.toggleAB(), hint: 'A/B' },
@@ -506,6 +557,7 @@ export class App {
     this.keys.link('loop', t.loop, 'Loop (L): the selection, the bar range or the whole file. Or drag along the bar ruler to set a loop; drag its markers to change it.');
     this.keys.link('undo', this.undoBtn);
     this.keys.link('redo', this.redoBtn);
+    this.keys.link('open', this.open.button);
   }
 
   /** `?` → Getting started (ui-conventions §3.8): the start card, until a file is picked or opened. */
@@ -557,7 +609,7 @@ export class App {
     this.renderStatus();
     this.recipes.afterRender();
     // The Open files buttons say their key (§5.3) once they are in the page; each is linked once.
-    for (const b of [this.openBtn, this.cards.start?.el.querySelector('button')]) {
+    for (const b of [this.cards.start?.el.querySelector('button')]) {
       if (b?.isConnected && !this.openLinked.has(b)) {
         this.openLinked.add(b);
         this.keys.link('open', b);
@@ -617,7 +669,6 @@ export class App {
 
   private renderToolbar() {
     const c = this.cur;
-    const shown = this.view?.shown;
     this.shell.toolbar!.replaceChildren(
       // ui-conventions §2.3 group order: transport (1), position (2), tool controls (4), spacer (5), Undo and Redo (6),
       // export (7).
@@ -630,9 +681,8 @@ export class App {
       this.undoBtn,
       this.redoBtn,
       h('span', { class: 'sep' }),
-      (this.view?.outputs.length ?? 0) > 1 ? h('button', { class: 'btn', onclick: () => this.exportShown(true) }, `Export all (${this.view!.outputs.length})`) : '',
-      this.shelfSlotFor(!!shown),
-      h('button', { class: 'btn primary', disabled: !shown, onclick: () => this.exportShown() }, 'Export'),
+      this.el.openSlot,
+      this.el.exportSlot,
     );
     this.undoBtn.disabled = !c?.history.canUndo;
     if (!this.linked) this.linkControls();
@@ -640,19 +690,11 @@ export class App {
     this.renderTransport(); // the transport groups show from the start, disabled until a result has notes
   }
 
-  private shelfSlotFor(enabled: boolean): HTMLElement {
-    const b = this.shelfButton;
-    b.classList.replace('mt-shelf-btn', 'btn'); // Toolbox's own button style, like Export next to it
-    b.title = 'Put the shown file on the shared shelf, for the other tools';
-    b.disabled = !enabled;
-    return this.el.shelfSlot;
-  }
 
   private renderFiles() {
     this.shell.left!.replaceChildren(
       h('div', { class: 'drop' },
-        h('p', {}, 'Drop .mid files here'),
-        this.openBtn),
+        h('p', {}, 'Drop .mid files here')),
       this.files.length
         ? h('ul', { class: 'filelist', 'aria-label': 'Opened files' },
             ...this.files.map((f) => h('li', {},
@@ -680,7 +722,8 @@ export class App {
             'Read the Summary and Problems; press Fix to repair a problem.',
             'Pick an operation under Operations, such as Transpose, and press Apply. Every step can be undone.',
           ],
-          buttons: [{ label: 'Open files…', onClick: () => this.el.input.click() }],
+          // Opens Open… until packages/ui has OpenMenu.pick() (PM ruling in #7).
+          buttons: [{ label: 'Open files…', onClick: () => this.open.open() }],
         });
         // ui-conventions §3.8: the drop line goes under the buttons; the card has no slot of its own for it.
         c.card.append(h('p', { class: 'lbl drop-line' }, 'You can also drop a .mid file anywhere on this page.'));
@@ -726,7 +769,6 @@ export class App {
 
   private rollPointerDown = false;
   /** Made once, so their key titles (registerKeys) stay. */
-  private openBtn = h('button', { class: 'btn', type: 'button', onclick: () => this.el.input.click() }, 'Open files…') as HTMLButtonElement;
   private undoBtn = h('button', { class: 'btn', type: 'button', onclick: () => this.undo() }, 'Undo') as HTMLButtonElement;
   private redoBtn = h('button', { class: 'btn', type: 'button', onclick: () => this.redo() }, 'Redo') as HTMLButtonElement;
   private keys!: Keys;

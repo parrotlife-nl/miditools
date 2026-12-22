@@ -5,10 +5,12 @@
  */
 import { describe, expect, test } from 'vitest';
 import { simulatedDeviceFor, VirtualClock } from '@miditools/core';
+import { registerKeys } from '@miditools/ui';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
 import type { Notice } from '@miditools/ui';
 import type { Ctx, Device } from '../src/common';
 import { DeviceView } from '../src/device-view';
+import { librarianKeys } from '../src/keys';
 import type { LibraryEntry } from '../src/library';
 import { programs, testProfile } from './helpers';
 
@@ -116,10 +118,28 @@ describe('device screen, unplugged', () => {
     h.view.dispose();
   });
 
-  test('Ctrl+A in a bank ticks all its slots and only those; other keys, Ctrl+Shift+A and a disabled box are left alone', async () => {
+  test('Restore… left open when an idle unplug replaces the screen: Esc has nothing to close and goes on to the page', async () => {
+    const h = harness();
+    await h.view.init();
+    document.body.replaceChildren(h.view.tools, h.view.el);
+    const keys = registerKeys({ tool: 'librarian', keys: librarianKeys(() => h.view) });
+    button(h.view.tools, 'Restore…').click();
+    await flush();
+    expect(h.view.el.querySelector<HTMLElement>('.restore-pick')!.hidden).toBe(false);
+    h.unplug();
+    expect(h.view.el.textContent).toContain('Device unplugged');
+    expect(keys.test.press('Escape', document.body)).toBeNull();
+    keys.dispose();
+    h.view.dispose();
+    document.body.replaceChildren();
+  });
+
+  test('Ctrl+A in a bank ticks all its slots and only those; other keys, Ctrl+Shift+A and a disabled box are left alone; Esc clears the ticks', async () => {
     const h = harness(Promise.resolve([]), ['A', 'B']);
     await h.view.init();
-    document.body.replaceChildren(h.view.el);
+    document.body.replaceChildren(h.view.tools, h.view.el);
+    // The Librarian's keys, run by the shared registry as the app registers them.
+    const keys = registerKeys({ tool: 'librarian', keys: librarianKeys(() => h.view) });
     const [a, b] = [...h.view.el.querySelectorAll('fieldset.bank')] as HTMLFieldSetElement[];
     expect([a!.querySelector('legend')!.textContent, b!.querySelector('legend')!.textContent]).toEqual(['Bank A', 'Bank B']);
     const ticks = () => [...h.view.el.querySelectorAll<HTMLInputElement>('fieldset.bank input[type=checkbox]')].map((x) => (x.checked ? 1 : 0));
@@ -137,9 +157,28 @@ describe('device screen, unplugged', () => {
     expect(press(boxB, { key: 'a', ctrlKey: true })).toBe(true);
     expect(ticks()).toEqual([0, 0, 0, 0, 1, 1, 1, 0]);
     expect(button(h.view.tools, 'Back up selected').textContent).toBe('Back up selected (3)');
-    expect(press(a!.querySelector('input')!, { key: 'a', metaKey: true })).toBe(true);
+    const boxA = a!.querySelector('input')!;
+    boxA.focus();
+    expect(press(boxA, { key: 'a', metaKey: true })).toBe(true);
     expect(ticks()).toEqual([1, 1, 1, 1, 1, 1, 1, 0]);
     expect(button(h.view.tools, 'Back up selected').textContent).toBe('Back up selected (7)');
+    // Focus outside a bank: the press is the page's.
+    const all = button(h.view.tools, 'Back up everything');
+    all.focus();
+    expect(press(all, { key: 'a', ctrlKey: true })).toBe(false);
+    // In a text field Ctrl+A selects the field's text, not slots.
+    const field = document.createElement('input');
+    b!.append(field);
+    for (const x of b!.querySelectorAll<HTMLInputElement>('.slot input')) x.checked = false;
+    field.focus();
+    expect(press(field, { key: 'a', ctrlKey: true })).toBe(false);
+    expect(ticks()).toEqual([1, 1, 1, 1, 0, 0, 0, 0]);
+    // Esc clears the ticks; with none left it lets the press go on.
+    expect(press(all, { key: 'Escape' })).toBe(true);
+    expect(ticks()).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(button(h.view.tools, 'Back up selected').textContent).toBe('Back up selected');
+    expect(press(all, { key: 'Escape' })).toBe(false);
+    keys.dispose();
     h.view.dispose();
     document.body.replaceChildren();
   });

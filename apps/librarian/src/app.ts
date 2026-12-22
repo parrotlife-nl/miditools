@@ -6,7 +6,7 @@
  */
 import { buildStorageDump, createReceiver, download, fillStorageWrite, MidiHub, simulatedDeviceFor, noteExport, PROFILES_VERSION, profileLoader } from '@miditools/core';
 import type { DeviceProfile, MidiInputPort, MidiOutputPort, ProfileLoader, SysexPorts, TimerClock, SysexDevice } from '@miditools/core';
-import { exportMenu, exportReminderBanner, h, mountAppShell, noticeBar, openMenu, showNotice, stateCard, type AppShell, type ExportItem, type ExportMenu, type ExportReminderBanner, type OpenMenu, type ShellPart, type StateCard, type StateCardContent } from '@miditools/ui';
+import { exportMenu, exportReminderBanner, h, mountAppShell, noticeBar, openMenu, registerKeys, showNotice, stateCard, type AppShell, type ExportItem, type ExportMenu, type ExportReminderBanner, type Keys, type OpenMenu, type ShellPart, type StateCard, type StateCardContent } from '@miditools/ui';
 import { DEMO_DEVICE_ID, DEMO_FM_PROFILE, DEMO_PROFILE, demoProgram, demoPrograms } from './demo';
 import { askIdentity, recognise, replyDeviceId, replyFirmware } from './detect';
 import { DeviceView } from './device-view';
@@ -23,6 +23,7 @@ import { folderSection, guardWindowDrops, STRAY_DROP_TEXT } from './folder-open'
 import { hasFilesRoute } from './layout';
 import { state, type Ctx, type Device } from './common';
 import { setCurrentView } from './shell-views';
+import { librarianKeys, type KeyScreen } from './keys';
 
 const DEMO_NAME = 'Demo synth (simulated)';
 const DEMO_FM_NAME = 'Demo FM (simulated)';
@@ -63,11 +64,13 @@ const START_HEADING = 'Back up what is stored in your devices.';
 const START_STEPS = ['Click Use MIDI devices and allow MIDI with SysEx when the browser asks.', 'Open a device and click Back up everything.', 'Find every backup under Library.'];
 
 /** A screen that holds a device or a run: disposed when the address changes. */
-interface View {
+interface View extends KeyScreen {
   readonly el: HTMLElement;
   readonly device?: Device;
   /** Its tool-bar group 4, when it has one (a device's screen). */
   readonly tools?: HTMLElement;
+  /** Set by the app: the screen calls it when its status-bar keys change. */
+  onKeysChange?: () => void;
   init(): Promise<void>;
   dispose(): void;
 }
@@ -122,12 +125,20 @@ export class App {
   private startCard: StateCard | null = null;
   /** The next screen drawn takes focus on its heading once drawn (set by a button that leaves for it). */
   private focusNext = false;
+  /**
+   * Getting started (the keys overlay) asked for the start card: the Devices screen shows it even with real devices
+   * listed, until another screen is opened. `focusStart`: its heading takes focus once drawn.
+   */
+  private startAsked = false;
+  private focusStart = false;
   /** The notice showing ends when the device `key` is listed again (it was unplugged); null for any other notice. */
   private noticeUntil: { id: string; key: string } | null = null;
   /** The receive-only profiles once loaded, so the Devices screen draws its by-hand choice at once when drawn again. */
   private receiveOnlyList: DeviceProfile[] | null = null;
   /** The frame (ui-conventions §2): app bar with the switcher and the Devices | Library nav, main area, status bar. */
   shell!: AppShell;
+  /** The Librarian's keys (ui-conventions §5): Esc, Ctrl+A in a bank, the `?` overlay; tests read `keys.test`. */
+  keys!: Keys;
   private main!: HTMLElement;
   /**
    * The tool bar (ui-conventions §2.3, §8.5 #8): group 4 holds a device screen's backup buttons; group 7 the
@@ -233,7 +244,11 @@ export class App {
         { label: 'Devices', href: '#/' },
         { label: 'Library', href: '#/library' },
       ],
+      help: () => this.keys.toggleOverlay(),
     });
+    // Ctrl/Cmd+O (§5.1) opens the Library's Open…; on the pages without one the Librarian leaves the key unused.
+    const openKey = { id: 'open', shared: 'open' as const, when: () => this.page() === 'library', run: () => this.openCtl?.open() };
+    this.keys = registerKeys({ tool: 'librarian', shell: this.shell, keys: [...librarianKeys(() => this.view), openKey], start: () => this.showStart() });
     this.main = this.shell.main;
     const group7 = h('span', { class: 'lib-bar' });
     this.shell.toolbar!.append(this.group4, h('span', { class: 'spacer' }), group7);
@@ -247,6 +262,7 @@ export class App {
       shelf: false,
       onOpen: (file) => importMtlib(this.ctx, file, () => this.route()),
     });
+    this.keys.link('open', this.openCtl.button);
     this.exportCtl = exportMenu(group7, { say, items: () => this.exports });
     this.shell.setFacts([['Profile data ', { num: PROFILES_VERSION }]]);
     this.unsubscribe.push(
@@ -281,6 +297,7 @@ export class App {
     this.openCtl = this.exportCtl = null;
     this.startCard?.dispose();
     this.startCard = null;
+    this.keys.dispose();
     this.hub.remove(this.demo.output);
     this.hub.remove(this.demo.input);
     this.hub.remove(this.demoFm.output);
@@ -473,6 +490,7 @@ export class App {
     noticeBar(this.shell.notice).clear();
     this.view?.dispose();
     this.view = null;
+    this.refreshHints();
     const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
     const page = parts[0] || 'devices';
     // The tool bar of the screen being left goes with it; the Library's Open… shows at once, a backup's Export once loaded.
@@ -480,6 +498,7 @@ export class App {
     this.openCtl!.el.hidden = page !== 'library';
     this.exportCtl!.el.hidden = true;
     this.exports = [];
+    if (this.page() !== 'devices') this.startAsked = this.focusStart = false;
     const show = (el: HTMLElement) => {
       if (ticket !== this.ticket) return;
       this.main.replaceChildren(el);
@@ -506,28 +525,37 @@ export class App {
       const d = this.devices.get(parts[1] ?? '');
       if (!d) return show(state('Device unplugged', ['This device is no longer connected. Plug it back in, or pick another on the Devices screen.'], { level: 2, link: h('a', { class: 'btn', href: '#/' }, '← Devices') }));
       const view: View = d.profile && receivesOnly(d.profile) ? new ReceiveView(d, this.ctx) : new DeviceView(d, this.ctx);
-      this.view = view;
       if (view.tools) this.group4.replaceChildren(view.tools);
-      show(view.el);
       // The device's heading is drawn by init: focus waits for it.
-      void view.init().then(() => {
+      this.open(view, show).then(() => {
         if (focusHeading && ticket === this.ticket) focusOn(view.el.querySelector('h2'));
       }, fail);
     } else if (page === 'card') {
       if (!this.card) return show(state('No folder open', ['Open an SD card or drive folder on the Devices screen first.'], { level: 2, link: h('a', { class: 'btn', href: '#/' }, '← Devices') }));
-      const view = new CardView(this.card, this.ctx);
-      this.view = view;
-      show(view.el);
-      void view.init().catch(fail);
+      this.open(new CardView(this.card, this.ctx), show).catch(fail);
     } else if (page === 'restore') {
-      const view = new RestoreView(this.ctx, parts[1] ?? '', parts[2]);
-      this.view = view;
-      show(view.el);
-      void view.init().catch(fail);
+      this.open(new RestoreView(this.ctx, parts[1] ?? '', parts[2]), show).catch(fail);
     } else if (page === 'library') libraryView(this.ctx, (focus) => this.route(focus)).then(show, fail);
     else if (page === 'backup') backupView(this.ctx, parts[1] ?? '').then(showBackup, fail);
     else if (page === 'compare') compareView(this.ctx, parts[1] ?? '', parts[2] ?? '').then(show, fail);
     else this.renderDevices();
+  }
+
+  /** Shows a screen; once drawn, its Stop button carries Esc in its title and the status bar its keys. */
+  private async open(view: View, show: (el: HTMLElement) => void): Promise<void> {
+    this.view = view;
+    view.onKeysChange = () => this.refreshHints();
+    show(view.el);
+    await view.init();
+    if (this.view !== view) return;
+    // A device screen's Stop sits in the tool bar (its `tools`), not in the screen.
+    for (const el of [view.el, view.tools].flatMap((r) => (r ? [...r.querySelectorAll<HTMLElement>('[data-key]')] : []))) this.keys.link(el.dataset.key!, el);
+    this.refreshHints();
+  }
+
+  /** The status-bar keys of the screen shown (ui-conventions §2.6); `? keys` follows them. */
+  private refreshHints(): void {
+    this.keys.hints(this.view?.hints?.() ?? []);
   }
 
   private renderDevices(): void {
@@ -545,7 +573,7 @@ export class App {
     const s = this.hub.status;
     const rows = [...this.devices.values()].sort((a, b) => Number(a.simulated) - Number(b.simulated));
     const hardware = rows.filter((d) => !d.simulated);
-    const start = hardware.length ? null : this.startCardFor(s);
+    const start = hardware.length && !this.startAsked ? null : this.startCardFor(s);
     const ask = { label: 'Use MIDI devices', onClick: () => void this.hub.request() };
     const boxes: HTMLElement[] = [];
     if (s === 'unsupported')
@@ -595,6 +623,19 @@ export class App {
       // The control pressed is gone (Use MIDI devices, Ask again): focus goes to what it led to, the MIDI state's card.
       else focusOn(boxes[0]?.querySelector<HTMLElement>('.mt-state-heading') ?? start?.querySelector<HTMLElement>('.mt-state-heading') ?? this.main.querySelector('h2'));
     }
+    if (this.focusStart && start) {
+      this.focusStart = false;
+      this.startCard?.focus();
+    }
+  }
+
+  /** The overlay's Getting started (ui-conventions §5.3): the Devices screen with its start card, focus on its heading. */
+  private showStart(): void {
+    // A restore or a send that can't be left keeps its screen; the status bar says why, as for any other way out.
+    if (this.leaving) return this.status(this.leaving.message);
+    this.startAsked = this.focusStart = true;
+    if (this.page() === 'devices') this.renderDevices();
+    else this.ctx.go('#/');
   }
 
   /** The start card, while the Devices table lists no real device; its element, updated in place. */

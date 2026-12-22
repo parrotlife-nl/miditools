@@ -7,7 +7,9 @@ import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { storeKeys, storePut, zipFiles, type DeviceProfile, type TreeFile } from '@miditools/core';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
+import { registerKeys } from '@miditools/ui';
 import { CardView } from '../src/card-view';
+import { librarianKeys } from '../src/keys';
 import type { Ctx } from '../src/common';
 import { CASE_CLASH_REASON, makeFolderBackup } from '../src/folder-backup';
 import { listBackups, loadBackup, saveBackup } from '../src/library';
@@ -61,6 +63,30 @@ describe('card screen', () => {
   });
 
   beforeEach(() => installFakeIndexedDB());
+
+  test('Esc stops a running folder backup, as Stop does: the files read are saved as a partial backup', async () => {
+    installFakeIndexedDB();
+    let release: (b: ArrayBuffer) => void = () => {};
+    const pending = new Promise<ArrayBuffer>((r) => (release = r));
+    // Two files read at once, the rest held until released; of 20, the reads in flight at Stop end, the rest never start.
+    const files = Array.from({ length: 20 }, (_, i) => file(`R${i}.PRM`, 3, () => (i >= 2 ? pending : Promise.resolve(new ArrayBuffer(3)))));
+    const v = new CardView({ profile: null, picked: { name: 'SD', files, failed: [] } }, ctx, () => 0);
+    await v.init();
+    document.body.replaceChildren(v.el);
+    const keys = registerKeys({ tool: 'librarian', keys: librarianKeys(() => v) });
+    // Idle: nothing to stop, Esc goes on to the page.
+    expect(keys.test.press('Escape', document.body)).toBeNull();
+    [...v.el.querySelectorAll('button')].find((b) => b.textContent === 'Back up this folder')!.click();
+    for (let i = 0; i < 100 && !v.el.textContent!.includes('2 of 20 files'); i++) await new Promise((r) => setTimeout(r, 0));
+    expect(v.el.textContent).toContain('2 of 20 files');
+    expect(keys.test.press('Escape', document.body)).toBe('escape');
+    release(new ArrayBuffer(3));
+    for (let i = 0; i < 200 && !v.el.querySelector('.result h3'); i++) await new Promise((r) => setTimeout(r, 0));
+    expect(v.el.querySelector('.result h3')!.textContent).toBe('Backup stopped halfway');
+    keys.dispose();
+    v.dispose();
+    document.body.replaceChildren();
+  });
 
   test('a folder over its limit (4 GiB less its archive room, 4094 MB for one file): its size and the limit are said, and Back up is off', async () => {
     let reads = 0;

@@ -5,39 +5,46 @@
  */
 import { clearNamespace, measureTimestampResolution } from '@miditools/core';
 import {
+  acceptDrop,
   clockLostNotice,
+  exportMenu,
   h,
   ICON,
   midiChip,
   mountAppShell,
-  mountShelf,
+  mountStorageView,
   noMidiDevicesCard,
   noticeBar,
   nothingComingInNotice,
+  openMenu,
   refusedNotice,
   registerKeys,
+  settingsPopover,
   stateCard,
   unpluggedNotice,
   type AppShell,
+  type DropTarget,
+  type ExportMenu,
   type KeyDef,
   type MidiChip,
   type MidiChipSelection,
   type Keys,
   type Notice,
-  type ShelfView,
+  type OpenFiles,
+  type OpenMenu,
+  type SettingsPopover,
   type StateButton,
   type StateCard,
+  type StorageView,
 } from '@miditools/ui';
 import { emptySnapshot, fileToInputs, type EngineInput, type EngineOptions, type FromWorker, type Snapshot, type WindowSize } from '../engine';
 import { DEMO, Inputs } from '../midi/inputs';
 import { createAnalysis, type Analysis } from './analysis';
 import type { CardEnv } from './cards/card';
 import { Dashboard } from './dashboard';
-import { ExportMenu } from './export';
+import { Exports } from './export';
 import { Library } from './library';
-import { Popover } from './popover';
 import { defaultLayout } from './layout';
-import { Settings } from './settings';
 import { sameLink, type Link } from './link';
 import { markerLabel, Markers, NOTE_MAX, type Marker } from './markers';
 import { persistDashboard, type DashboardSaver } from './store';
@@ -68,6 +75,8 @@ const CLOCK_LOST_MS = 600;
 const ROLL_NOTES = 4000;
 /** Largest project file opened; a dense 60-minute take is a few tens of MB as JSON. */
 const PROJECT_MAX_BYTES = 100e6;
+/** Everything the Analyzer opens, from Open…, the shelf and a drop alike (ui-conventions §3.5). */
+const OPEN_TYPES = ['.mid', '.midi', '.mtproj'] as const;
 /** The MIDI popover's line under the no-Web-MIDI text: what the Analyzer still does without it (ui-conventions §3.2). */
 const WORKS_WITHOUT_MIDI = 'The demo sequencer and MIDI files work here.';
 
@@ -85,11 +94,11 @@ export class App {
   dashboard = new Dashboard();
   private saver: DashboardSaver | null = null;
   library = new Library(this.dashboard);
-  settings = new Settings(() => this.storageCleared());
   /** Why the stored dashboard was not loaded (another storage version, unreadable, no storage). */
   private layoutNotice: string | null = null;
   markers = new Markers();
-  exportMenu = new ExportMenu({
+  /** Export's items and the marker-range options (export.ts). */
+  exports = new Exports({
     events: () => this.session,
     snapshot: () => this.snap,
     markers: () => this.markers.list,
@@ -104,10 +113,20 @@ export class App {
   autosave = new SessionAutosave(undefined, () => this.flash('The take could not be kept in this browser; download it as a project to keep it.', true));
   /** Port names a reopened session brought along, for ports not plugged in now. */
   private savedPorts = new Map<string, string>();
-  private reopen = h('button', { class: 'btn small', type: 'button', hidden: true }, 'Reopen last take') as HTMLButtonElement;
-  /** Open: a file from disk, or a MIDI file from the shared shelf (Core spec §4.7), through the same path. */
-  openMenu = new Popover('open-panel', 'Open…', 'Open a Standard MIDI File (.mid) or an Analyzer project (.mtproj) from disk or from the shelf to analyse it', () => this.openShelf());
-  private shelf: ShelfView | null = null;
+  /** Tool-bar group 7 (ui-conventions §2.3): Open…, Export, ⚙. */
+  private group7 = h('div', { class: 'tgroup' });
+  /** Open… (§3.5): a file from this computer, the shelf, or the kept take. Tests read `openMenu.test`. */
+  openMenu!: OpenMenu;
+  /** Export (§3.5): the Analyzer's files, then its shelf items. Tests read `exportMenu.test`. */
+  exportMenu!: ExportMenu;
+  /** ⚙ (`Analyzer settings`): what the Analyzer keeps in this browser. Tests read `gear.test`. */
+  gear!: SettingsPopover;
+  /** The page-wide drop target (§3.5). Tests read `drop.test`. */
+  drop!: DropTarget;
+  /** What the Analyzer keeps in this browser, in ⚙; the storage view is mounted on ⚙'s first opening. */
+  private stored = h('section', { class: 'settings-stored', 'aria-label': 'Stored data' });
+  private storage: StorageView | null = null;
+  private exportSig = '';
   /** The marker whose stored analysis the dashboard and roll show; null = live (or the stopped session's result). */
   viewing: Marker | null = null;
   /** The marker the note field below the Marker button is for. */
@@ -146,7 +165,6 @@ export class App {
     handle: h('div', { id: 'roll-handle', role: 'separator', tabindex: '0', 'aria-orientation': 'horizontal', 'aria-label': 'Piano roll height', title: 'Drag (or use ↑/↓) to change the piano roll height' }),
     rollWrap: h('section', { id: 'rollwrap', 'aria-label': 'Piano roll' }),
     roll: h('canvas', { id: 'roll', role: 'img', 'aria-label': 'Piano roll: one lane per voice, chord names above the bars' }) as HTMLCanvasElement,
-    file: h('input', { type: 'file', accept: '.mid,.midi,.mtproj', class: 'sr-only', id: 'file-in', tabindex: '-1', 'aria-label': 'Open a MIDI file or an Analyzer project' }) as HTMLInputElement,
   };
 
   private bar = {
@@ -164,7 +182,7 @@ export class App {
   };
 
   init(root: HTMLElement) {
-    const { handle, rollWrap, roll, file } = this.el;
+    const { handle, rollWrap, roll } = this.el;
     this.shell = mountAppShell(root, {
       tool: 'analyzer',
       main: { name: 'Dashboard' },
@@ -176,8 +194,10 @@ export class App {
     this.keys = registerKeys({ tool: 'analyzer', shell: this.shell, transport: this.transportGroup, keys: this.keyDefs() });
     rollWrap.append(roll);
     this.el.dash.append(this.dashboard.el);
-    this.shell.main.append(this.el.dash, handle, rollWrap, this.dashboard.live, file);
-    this.shell.right!.append(this.library.el);
+    this.shell.main.append(this.el.dash, handle, rollWrap, this.dashboard.live);
+    this.shell.right!.append(this.library.el, this.exports.range);
+    this.exports.onRangeOpen = () => this.showRange(true);
+    this.exports.onRangeClose = () => this.showRange(false);
     // The last card was removed from the keyboard: focus goes to the library, which must be in view to take it.
     this.dashboard.focusLibrary = () => {
       this.shell.reveal('right');
@@ -186,11 +206,6 @@ export class App {
     this.buildBar();
     this.setRollHeight(this.rollHeight);
 
-    file.addEventListener('change', () => {
-      const f = file.files?.[0];
-      if (f) void this.openFile(f);
-      file.value = '';
-    });
     this.inputs.onMessage = (port, t, bytes) => this.onMidi(port, t, bytes);
     this.inputs.onChange = () => this.renderBar();
     // Mounting asks the browser silently, so a page granted before connects without a prompt.
@@ -232,7 +247,7 @@ export class App {
     // `data-dashboard-saved` says whether every change is written (tests reload only once it is).
     const mark = (busy: boolean) => {
       document.documentElement.dataset.dashboardSaved = busy ? 'no' : 'yes';
-      if (!busy) this.settings.saved();
+      if (!busy) this.storageSaved();
     };
     const { notice, saver } = await persistDashboard(
       this.dashboard,
@@ -260,7 +275,6 @@ export class App {
    */
   private async storageCleared() {
     this.dashboard.restore({ layout: defaultLayout(), saved: [] });
-    this.reopen.hidden = true;
     this.layoutNotice = null;
     this.renderBar();
     // A queued write (dashboard or kept session) may have started after the delete and would bring the old data back:
@@ -268,7 +282,7 @@ export class App {
     await this.autosave.cleared();
     if (this.saver) await this.saver.discard();
     await clearNamespace('analyzer');
-    this.settings.saved();
+    this.storageSaved();
   }
 
   // ------------------------------------------------------------------ tool bar
@@ -296,18 +310,6 @@ export class App {
       btn.addEventListener('click', () => this.setWindow(w));
       return btn;
     });
-    const pick = h('button', { class: 'btn small', type: 'button' }, 'Choose a MIDI file or project…');
-    this.reopen.addEventListener('click', () => {
-      this.openMenu.setOpen(false);
-      this.openMenu.button.focus();
-      void this.reopenLast();
-    });
-    pick.addEventListener('click', () => {
-      this.openMenu.setOpen(false);
-      this.el.file.click();
-    });
-    this.openMenu.panel.classList.add('open-panel');
-    this.openMenu.panel.append(pick, this.reopen, h('h2', { class: 'pop-title' }, 'From the shelf'), h('div', { class: 'open-shelf' }));
     this.transportGroup.append(b.rec, b.play, b.stop);
     this.shell.toolbar!.append(
       this.transportGroup,
@@ -318,22 +320,87 @@ export class App {
       h('span', { class: 'sep' }),
       h('div', { class: 'segs' }, h('span', { class: 'lbl' }, 'Window'), h('div', { class: 'seg', role: 'group', 'aria-label': 'Analysis window' }, ...b.windows)),
       h('span', { class: 'sep' }),
-      this.openMenu.el,
-      this.exportMenu.pop.el,
       b.marker,
       b.note,
       h('span', { class: 'spacer' }),
-      this.settings.wrap(),
+      this.group7,
     );
+    this.setupFiles();
     // Titles and aria-keyshortcuts from the key map (ui-conventions §5.3), once the controls are in the page.
     this.keys.link('record', b.rec, 'Record: listen live and keep the take');
     this.keys.link('play', b.play, 'Play the opened MIDI file through the analysis');
     this.keys.link('play', b.stop, 'Stop');
     this.keys.link('marker', b.marker, 'Drop a marker at the current bar');
-    // One drop-down panel at a time: they open in the same place under the bar and would cover each other.
-    const panels = [this.exportMenu.pop, this.openMenu, this.settings];
-    for (const p of panels) p.button.addEventListener('click', () => p.open && panels.forEach((o) => o !== p && o.open && o.setOpen(false)));
   }
+
+  /** Group 7 and the drop target: Open…, the shelf and a drop all open through `openFile`. */
+  private setupFiles() {
+    const say = (text: string, err?: boolean) => this.flash(text, err);
+    const files: OpenFiles = { tool: 'analyzer', types: OPEN_TYPES, say, onOpen: (f) => this.openFile(f) };
+    this.openMenu = openMenu(this.group7, {
+      ...files,
+      reopen: () => (this.autosave.stored ? { what: 'take', run: () => this.reopenLast() } : null),
+    });
+    this.keys.link('open', this.openMenu.button);
+    // A click opens it too: after its own handler, learn whether a take is kept and offer it.
+    this.openMenu.button.addEventListener('click', () => this.probeReopen());
+    this.exportMenu = exportMenu(this.group7, {
+      say,
+      items: () => this.exports.items(),
+      title: 'Save the take, its event log, the analysis bar by bar, the markers or a picture of the dashboard; or put the take on the shelf',
+    });
+    this.gear = settingsPopover(this.group7, { tool: 'analyzer', say, items: () => [{ kind: 'block', el: this.stored }] });
+    // After the popover's own click handler has opened it. Mounted on first opening, so a page that never opens ⚙
+    // never reads storage usage.
+    this.gear.button.addEventListener('click', () => {
+      if (!this.gearOpen()) return;
+      if (this.storage) void this.storage.refresh();
+      else
+        this.storage = mountStorageView(this.stored, {
+          ns: 'analyzer',
+          onDeleted: () => {
+            void this.storageCleared();
+            // The view rebuilds without the focused Delete button; keep focus in the popover rather than on the page.
+            this.stored.closest<HTMLElement>('[role="dialog"]')?.focus();
+          },
+        });
+    });
+    this.drop = acceptDrop(this.shell.main, files);
+  }
+
+  /** Open… from the start card or Ctrl+O. */
+  showOpen() {
+    this.openMenu.open();
+    this.probeReopen();
+  }
+
+  /** The kept take is learnt from storage on opening, so the page doesn't touch storage until asked. */
+  private probeReopen() {
+    const had = this.autosave.stored;
+    void this.autosave.probe().then((has) => has !== had && this.openMenu.refresh());
+  }
+
+  private gearOpen = () => this.gear?.button.getAttribute('aria-expanded') === 'true';
+
+  /** A save finished: the space used changed. Only worth reading while ⚙ shows it. */
+  private storageSaved() {
+    // Not while the user is inside the view (a Delete confirm would be rebuilt under them); the next opening refreshes.
+    if (this.gearOpen() && !this.stored.contains(document.activeElement)) void this.storage?.refresh();
+  }
+
+  /** `Put marker range on shelf…`'s options in the right panel, in the card library's place; Back or Esc returns. */
+  private showRange(show: boolean) {
+    const was = !this.exports.range.hidden;
+    // Closing a view that is not showing changes nothing (a take reset closes it whether or not it is open).
+    if (!show && !was) return;
+    this.exports.range.hidden = !show;
+    this.library.el.hidden = show;
+    this.shell.setPanelTitle('right', show ? 'Marker range' : 'Card library');
+    if (show) this.shell.reveal('right');
+    else if (was && this.exports.range.contains(document.activeElement)) this.exportMenu.button.focus();
+  }
+
+  private rangeShown = () => !this.exports.range.hidden;
 
   renderBar() {
     const b = this.bar;
@@ -343,7 +410,14 @@ export class App {
     b.play.disabled = !this.file || this.transport === 'recording';
     b.play.setAttribute('aria-pressed', String(this.transport === 'playing'));
     b.stop.disabled = !running;
-    this.exportMenu.update();
+    // Fewer than two markers left: there is no range to pick, so the view gives the panel back.
+    if (this.rangeShown() && this.markers.list.length < 2) this.showRange(false);
+    // Rebuilt only when what the items say changed: a rebuild under the pointer would lose a press.
+    const sig = this.exports.sig();
+    if (sig !== this.exportSig) {
+      this.exportSig = sig;
+      this.exportMenu?.refresh();
+    }
     b.pos.textContent = s.position ? `${s.position.bar}:${s.position.beat}` : '–:–';
     const m = s.meter;
     b.meter.textContent = m ? `${m.count}/${m.unit}` : '';
@@ -410,7 +484,8 @@ export class App {
   private startButtons(): StateButton[] {
     return [
       { label: 'Try the demo sequencer', onClick: () => this.tryDemo() },
-      { label: 'Open a MIDI file…', onClick: () => this.el.file.click() },
+      // Opens Open…, whose first item is the file dialog.
+      { label: 'Open a MIDI file…', onClick: () => this.showOpen() },
     ];
   }
 
@@ -661,6 +736,8 @@ export class App {
     this.open.clear();
     this.voices = [];
     this.markers.clear();
+    // The range view belongs to the take's markers: a new take closes it.
+    this.showRange(false);
     this.viewing = null;
     this.link = null;
     this.closeNote();
@@ -752,20 +829,6 @@ export class App {
     this.rollDirty = true;
   }
 
-  /** The shelf list is mounted the first time the panel opens, so the page doesn't touch storage until asked. */
-  private openShelf() {
-    void this.autosave.probe().then((has) => (this.reopen.hidden = !has));
-    if (this.shelf) return void this.shelf.refresh();
-    this.shelf = mountShelf(this.openMenu.panel.querySelector<HTMLElement>('.open-shelf')!, {
-      filter: (e) => /\.(midi?|mtproj)$/i.test(e.name),
-      onOpen: (entry, data) => {
-        this.openMenu.setOpen(false);
-        this.openMenu.button.focus();
-        this.openBytes(entry.name, data);
-      },
-    });
-  }
-
   async openFile(f: File) {
     if (this.tooLarge(f.name, f.size)) return;
     this.openBytes(f.name, new Uint8Array(await f.arrayBuffer()));
@@ -853,7 +916,7 @@ export class App {
       text = undefined;
     }
     if (text === undefined) {
-      this.reopen.hidden = true;
+      this.autosave.stored = false;
       this.flash('No take is kept in this browser.', true);
       return;
     }
@@ -963,10 +1026,11 @@ export class App {
       { id: 'play', shared: 'play', run: () => (running() ? this.stop() : this.play()), hint: () => (running() ? 'stop' : 'play') },
       { id: 'record', shared: 'record', run: () => this.toggleRecord(), hint: () => (this.transport === 'recording' ? 'stop' : 'record') },
       {
-        id: 'escape', shared: 'escape', when: () => !!this.viewing || running(),
-        run: () => (this.viewing ? this.closeMarker() : this.stop()),
+        id: 'escape', shared: 'escape', when: () => this.rangeShown() || !!this.viewing || running(),
+        run: () => (this.rangeShown() ? this.showRange(false) : this.viewing ? this.closeMarker() : this.stop()),
       },
       { id: 'marker', shared: 'marker', run: () => this.dropMarker(), hint: 'marker' },
+      { id: 'open', shared: 'open', run: () => this.showOpen() },
       { id: 'home', shared: 'home', when: () => this.transport === 'playing', run: () => this.toStart(), hint: 'to start' },
       // The focused card (dashboard.ts) and the roll handle (setupHandle) take these keys themselves before they reach
       // the document; they are registered for the overlay and never run from here.

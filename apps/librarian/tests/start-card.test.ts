@@ -122,6 +122,40 @@ describe('the start card', () => {
   });
 });
 
+describe('Getting started in the keys overlay', () => {
+  test('with a real device listed, it shows the start card on the Devices screen, focus on its heading, until another screen opens', async () => {
+    const a = start();
+    a['hub'].add(realSynth);
+    location.hash = '#/library';
+    await flush();
+    expect(startCard()).toBeNull();
+    const getStarted = () => {
+      a.keys.test.open();
+      [...document.querySelectorAll<HTMLButtonElement>('.mt-keys button')].find((b) => b.textContent === 'Getting started')!.click();
+    };
+    getStarted();
+    await flush();
+    expect(location.hash).toBe('#/');
+    expect(a.keys.test.isOpen()).toBe(false);
+    const card = startCard()!;
+    expect(card).not.toBeNull();
+    expect(document.querySelector('table.devices')!.textContent).toContain('Real Synth');
+    expect(document.activeElement).toBe(card.querySelector('.mt-state-heading'));
+    // Asked again on the Devices screen itself: the same card, focus back on its heading.
+    (document.querySelector('#card-device') as HTMLElement).focus();
+    getStarted();
+    await flush();
+    expect(document.activeElement).toBe(startCard()!.querySelector('.mt-state-heading'));
+    // Another screen and back: with a real device listed the card is gone again.
+    location.hash = '#/library';
+    await flush();
+    location.hash = '#/';
+    await flush();
+    expect(startCard()).toBeNull();
+    a['hub'].remove(realSynth);
+  });
+});
+
 describe('the unplugged notice', () => {
   test('unplugging the demo synth on its idle page shows the notice; plugging it back in clears it', async () => {
     const a = start();

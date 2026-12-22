@@ -9,6 +9,7 @@ import { labelFor, resultHeading, shownNotes, state, type Ctx, type Device } fro
 import { missingSlots, runBackup, type BackupResult, type SlotState } from './backup';
 import { runSummary } from './summary';
 import { DEMO_PROFILE } from './demo';
+import type { KeyScreen } from './keys';
 import { saveBackup } from './library';
 import { makeBackup } from './mtlib';
 import { restorableTypes } from './restore';
@@ -34,7 +35,7 @@ interface SlotCell {
 
 const capital = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 
-export class DeviceView {
+export class DeviceView implements KeyScreen {
   readonly el = h('div', { class: 'page device' });
   private readonly types: ReadableType[];
   private cells = new Map<string, SlotCell>();
@@ -43,10 +44,12 @@ export class DeviceView {
   /** The device went away during this screen's life. */
   private unplugged = false;
   private unlisten: () => void = () => {};
+  /** Called when what the keys do here changes (a run starts or ends, Restore… opens or closes). */
+  onKeysChange: () => void = () => {};
   private readonly buttons = {
     all: h('button', { class: 'btn', type: 'button', onclick: () => void this.backUp(null) }, 'Back up everything'),
     selected: h('button', { class: 'btn', type: 'button', onclick: () => void this.backUp(this.ticked()) }, 'Back up selected'),
-    stop: h('button', { class: 'btn', type: 'button', hidden: true, onclick: () => this.stop?.abort() }, 'Stop'),
+    stop: h('button', { class: 'btn', type: 'button', hidden: true, 'data-key': 'escape', onclick: () => this.stop?.abort() }, 'Stop'),
     restore: h('button', { class: 'btn', type: 'button', 'aria-expanded': 'false', onclick: () => void this.toggleRestore() }, 'Restore…'),
   };
   /**
@@ -107,6 +110,55 @@ export class DeviceView {
     );
     this.tools.replaceChildren(...[this.buttons.all, this.buttons.selected, restorableTypes(p).length ? this.buttons.restore : null, this.buttons.stop].filter((b): b is HTMLButtonElement => !!b));
     this.updateSelected();
+    this.onKeysChange();
+  }
+
+  /** Esc (ui-conventions §5.1): closes Restore…; else stops a run (the ticks are locked while it runs); else clears the ticks. */
+  escape(): (() => void) | null {
+    // Unplugged while idle, the screen is replaced: a Restore… left open is no longer there to close.
+    if (!this.restorePick.hidden && this.el.contains(this.restorePick)) {
+      return () => {
+        const inside = this.restorePick.contains(document.activeElement);
+        void this.toggleRestore();
+        // During a run Restore… is off, so focus goes to Stop rather than to a disabled button.
+        if (inside) (this.buttons.restore.disabled ? this.buttons.stop : this.buttons.restore).focus();
+      };
+    }
+    const stop = this.stop;
+    if (stop) return () => stop.abort();
+    const ticked = [...this.cells.values()].filter((c) => c.box.checked);
+    // Unplugged while idle, the grid is gone from the screen: nothing shown to clear.
+    if (!ticked.length || !this.el.contains(ticked[0]!.el)) return null;
+    return () => {
+      for (const c of ticked) c.box.checked = false;
+      this.updateSelected();
+    };
+  }
+
+  escapeHint(): string {
+    return this.restorePick.hidden ? 'clear' : 'close';
+  }
+
+  /** Ctrl/Cmd+A with focus in a bank (ui-conventions §5.2): ticks all its slots that can be ticked, not the page's text. */
+  selectAll(target: Element | null): (() => void) | null {
+    const bank = target?.closest('fieldset.bank');
+    if (!bank || !this.el.contains(bank)) return null;
+    const boxes = [...bank.querySelectorAll<HTMLInputElement>('.slot input[type=checkbox]')].filter((b) => !b.disabled);
+    if (!boxes.length) return null;
+    return () => {
+      for (const b of boxes) b.checked = true;
+      this.updateSelected();
+    };
+  }
+
+  /**
+   * Ctrl+A and Esc while Esc has something to close or clear. With nothing ticked and Restore… closed, Ctrl+A would be
+   * the one hint, and a single hint is refused (ui-conventions §2.6): none then, as during a run, where Esc alone
+   * (Stop) is left.
+   */
+  hints(): readonly string[] {
+    if (!this.cells.size || this.stop || this.unplugged || this.disposed) return [];
+    return !this.restorePick.hidden || this.ticked().length ? ['select-all', 'escape'] : [];
   }
 
   dispose(): void {
@@ -127,6 +179,7 @@ export class DeviceView {
       // Nothing was running, so nothing moves focus here: the notice line says it (ui-conventions §3.7).
       this.ctx.notify(unpluggedNotice(this.device.name, 'Plug it back in and open it again from the Devices screen.'), this.device);
     }
+    this.onKeysChange();
   }
 
   private typeSection(t: ReadableType, known: Map<string, string | null>): HTMLElement {
@@ -139,19 +192,7 @@ export class DeviceView {
       groups.map((g) =>
         h(
           'fieldset',
-          {
-            class: 'bank',
-            // Ctrl+A (Cmd+A) with focus in a bank ticks all its slots (ui-conventions §5.2), not the page's text.
-            onkeydown: (ev: Event) => {
-              const e = ev as KeyboardEvent;
-              if (e.key.toLowerCase() !== 'a' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-              const boxes = g.slots.map((ref) => this.cells.get(slotKey(ref))?.box).filter((b): b is HTMLInputElement => !!b && !b.disabled);
-              if (!boxes.length) return;
-              e.preventDefault();
-              for (const b of boxes) b.checked = true;
-              this.updateSelected();
-            },
-          },
+          { class: 'bank' },
           h('legend', {}, g.legend),
           h('div', { class: 'slot-grid' }, g.slots.map((ref) => this.cell(ref, known.get(slotKey(ref)) ?? null))),
         ),
@@ -174,6 +215,7 @@ export class DeviceView {
     const open = this.restorePick.hidden;
     this.restorePick.hidden = !open;
     this.buttons.restore.setAttribute('aria-expanded', String(open));
+    this.onKeysChange();
     if (!open) return;
     const p = this.device.profile!;
     const mine = (await this.ctx.library().catch(() => [])).filter((e) => e.manifest.device.profile === p.id && e.manifest.route === 'sysex' && e.manifest.items.length);
@@ -203,6 +245,7 @@ export class DeviceView {
     const n = this.ticked().length;
     this.buttons.selected.textContent = n ? `Back up selected (${n})` : 'Back up selected';
     this.buttons.selected.disabled = !n || !!this.stop || this.unplugged;
+    this.onKeysChange();
   }
 
   private setRunning(running: boolean): void {
