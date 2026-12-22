@@ -17,6 +17,14 @@ async function pickFile(page: Page, files: Parameters<FileChooser['setFiles']>[0
   ]);
   await chooser.setFiles(files);
 }
+/** Opens the ⚙ popover if it is closed (ui-conventions §8.3 #1): Strictness, Grid, Speed trainer and Clock live there. */
+async function settings(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'Practice settings' });
+  if (!(await dialog.isVisible())) await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
 async function open(page: Page, name: string) {
   await pickFile(page, `${FIX}/${name}`);
   await expect(page.locator('.ptitle')).toHaveText(name);
@@ -93,13 +101,16 @@ test('a take of scale-late on the score: all 16 Close with late ticks, re-colour
   }
 
   // Relaxed (×1.5): On up to 30 ms, so 30 ms late is On, with no tick. Strict (×0.6): Close up to 27 ms, so Off.
+  await settings(page);
   await page.getByLabel('Strictness').selectOption('relaxed');
   await expect(graded(page, 'on')).toHaveCount(16);
   await expect(nt.locator('.nt-mark[data-tick]')).toHaveCount(0);
   await expect(nt.locator('svg.nt-score g.nt-on')).toHaveCount(16);
+  await settings(page);
   await page.getByLabel('Strictness').selectOption('strict');
   await expect(graded(page, 'off')).toHaveCount(16);
   await expect(nt.locator('.nt-mark[data-tick="late"]')).toHaveCount(16);
+  await settings(page);
   await page.getByLabel('Strictness').selectOption('normal');
   await expect(graded(page, 'close')).toHaveCount(16);
   expect(errors).toEqual([]);

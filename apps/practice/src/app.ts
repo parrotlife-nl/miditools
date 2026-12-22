@@ -484,7 +484,8 @@ export class App {
     }
     this.last = null;
     this.replay = null;
-    if (this.view === 'packs') this.showView('play');
+    // A part opened is a part to play: Packs and Progress give way; a calibration in progress stays.
+    if (this.view === 'packs' || this.view === 'progress') this.showView('play');
     this.partChanged();
     const song = this.song;
     if (!song || this.problem) return null;

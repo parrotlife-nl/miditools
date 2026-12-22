@@ -59,8 +59,6 @@ function pageErrors(page: Page): string[] {
   return errors;
 }
 
-/** Records how long a step took, for the report; not an assertion (the spec states no budget). */
-
 /** Opens files as you would: Open… → From this computer… → the file dialog (ui-conventions §3.5). */
 async function pickFile(page: Page, files: Parameters<FileChooser['setFiles']>[0]) {
   await page.locator('#open-menu').click();
@@ -70,6 +68,23 @@ async function pickFile(page: Page, files: Parameters<FileChooser['setFiles']>[0
   ]);
   await chooser.setFiles(files);
 }
+/** Opens the ⚙ popover if it is closed (ui-conventions §8.3 #1): Strictness, Grid, Speed trainer and Clock live there. */
+async function settings(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'Practice settings' });
+  if (!(await dialog.isVisible())) await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** Opens the MIDI chip's popover if it is closed: the calibration line and Calibrate live in its Setup part. */
+async function midiPopover(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'MIDI devices' });
+  if (!(await dialog.isVisible())) await page.locator('.mt-shell-midi .mt-midi-chip').click();
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** Records how long a step took, for the report; not an assertion (the spec states no budget). */
 async function timed<T>(what: string, step: () => Promise<T>): Promise<T> {
   const t0 = Date.now();
   const out = await step();
@@ -292,11 +307,14 @@ test('goal 3: loop the worst four bars with the speed trainer until they are rig
   // The speed trainer is set with the loop on; it stays chosen while the loop is off.
   await page.locator('#main').click();
   await page.keyboard.press('l');
+  await settings(page);
   await page.locator('#trainer').check();
   await page.locator('#main').click();
   await page.keyboard.press('l');
   await expect(page.locator('#loop')).toHaveAttribute('aria-pressed', 'false');
+  await settings(page);
   await expect(page.locator('#trainer')).toBeChecked();
+  await page.keyboard.press('Escape');
 
   // A whole take first, to find the worst bars.
   await useTake(page, 'goal3-worst.take.mid');
@@ -351,11 +369,13 @@ test('goal 4: calibrate once through browser audio, come back later, and see pro
   const cal = one.settings.calibration!;
   const lat = one.settings.latency_ms;
   await page.goto(URL);
+  await midiPopover(page);
   await expect(page.locator('#calibration')).toHaveText('Not calibrated');
 
   // The tap test, with the click reaching the player 31 ms late through browser audio.
   await page.evaluate(([ms, offsets]) => (window as unknown as { __practice: Hook }).__practice.useTapper(ms as number, offsets as number[]), [cal.audio_delay_ms, cal.tap_offsets]);
   await page.getByRole('button', { name: 'Calibrate', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'MIDI devices' })).toBeHidden();
   await page.locator('#tap-start').click();
   await expect(page.locator('#calibration')).toHaveText(`calibrated: ${lat} ms`);
   expect(await hook(page, (h) => h.latency())).toBe(lat);
@@ -379,7 +399,9 @@ test('goal 4: calibrate once through browser audio, come back later, and see pro
 
   // Later: the page again, in the same browser. Calibration and the part chosen for this piece are kept.
   await page.reload();
+  await midiPopover(page);
   await expect(page.locator('#calibration')).toHaveText(`calibrated: ${lat} ms`);
+  await page.keyboard.press('Escape');
   expect(await hook(page, (h) => h.latency())).toBe(lat);
   await openSong(page, 'goal4-visit1');
   for (const [name, role] of Object.entries(two.settings.roles)) await expect(row(page, name).getByRole('button', { name: ROLE[role], exact: true })).toHaveAttribute('aria-pressed', 'true');
