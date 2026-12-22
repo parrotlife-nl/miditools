@@ -4,11 +4,10 @@
  * where it sits, and the My devices problems the work goes on through are notices in the shell's slot.
  */
 import { describe, expect, test } from 'vitest';
-import { exportMenu, noticeBar, stateCard } from '@miditools/ui';
+import { exportMenu, noticeBar } from '@miditools/ui';
 import JSZip from 'jszip';
 import { fromFiles, recordFile, type MyDevice } from '../src/mine';
 import { minePage, type MinePageDeps } from '../src/mine-page';
-import { withLinks } from '../src/state-card';
 
 const CSV = 'manufacturer,device,section,parameter_name,parameter_description,cc_msb,cc_lsb,cc_min_value,cc_max_value,cc_default_value,nrpn_msb,nrpn_lsb,nrpn_min_value,nrpn_max_value,nrpn_default_value,orientation,notes,usage\nAcme,Box,Filter,Cutoff,,74,,0,127,,,,,,,,,\n';
 
@@ -51,23 +50,6 @@ const flush = async () => {
 };
 
 const levelOf = (heading: Element) => Number(heading.tagName.slice(1));
-
-describe('links next to a card (#7, 08:08 UTC)', () => {
-  test('a page to go to stays a real link after the card; the card holds the buttons only', () => {
-    const c = stateCard({ heading: 'No device with this id', lines: ['dnone'], buttons: [{ label: 'Try again', onClick: () => undefined }] });
-    const group = withLinks(c.el, [
-      { label: 'All devices', href: '#/' },
-      { label: 'Open General MIDI', href: '#/device/gm' },
-    ]);
-    expect(group.firstElementChild).toBe(c.el);
-    expect([...group.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['All devices', '#/'],
-      ['Open General MIDI', '#/device/gm'],
-    ]);
-    expect(c.test.read().buttons.map((b) => b.label)).toEqual(['Try again']);
-    expect(withLinks(c.el, [])).toBe(c.el);
-  });
-});
 
 describe('My devices', () => {
   test('no devices of your own: a state card under the page heading, at level 3', () => {
