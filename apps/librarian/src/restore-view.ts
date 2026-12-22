@@ -5,9 +5,9 @@
  */
 import { PROFILES_VERSION } from '@miditools/core';
 import type { DeviceProfile } from '@miditools/core';
-import { h } from '@miditools/ui';
+import { h, unpluggedNotice } from '@miditools/ui';
 import { deviceChannel, usesChannel } from './channel';
-import { labelFor, state, type Ctx, type Device } from './common';
+import { labelFor, resultHeading, state, type Ctx, type Device } from './common';
 import { DEMO_PROFILE } from './demo';
 import { loadBackup, OLD_CARD_TEXT, saveBackup } from './library';
 import type { Backup } from './mtlib';
@@ -72,7 +72,7 @@ export class RestoreView {
     const loaded = await loadBackup(this.backupId);
     if (this.disposed) return;
     if (!('backup' in loaded)) {
-      this.el.replaceChildren(h('a', { class: 'back', href: '#/library' }, '← Library'), state('This backup can’t be opened', [loaded.problem === 'missing' ? 'It is no longer in the library.' : loaded.problem === 'old-card' ? OLD_CARD_TEXT : 'Its record in this browser’s storage can’t be read.']));
+      this.el.replaceChildren(h('a', { class: 'back', href: '#/library' }, '← Library'), state('This backup can’t be opened', [loaded.problem === 'missing' ? 'It is no longer in the library.' : loaded.problem === 'old-card' ? OLD_CARD_TEXT : 'Its record in this browser’s storage can’t be read.'], { level: 2 }));
       return;
     }
     const b = (this.backup = loaded.backup);
@@ -81,7 +81,7 @@ export class RestoreView {
     const fits = (d: Device) => d.state === 'found' && !!d.ports && d.profile?.id === m.device.profile;
     const d = this.ctx.devices().find((x) => x.key === this.deviceKey && fits(x)) ?? this.ctx.devices().find(fits) ?? null;
     if (!d) {
-      this.el.replaceChildren(back, h('h2', {}, `Restore · ${model}`), state(`Connect the ${model} to restore`, ['A restore writes into the device, so it must be connected both ways (MIDI in and out) and recognised on the Devices screen.'], h('a', { class: 'btn', href: '#/' }, 'Devices')));
+      this.el.replaceChildren(back, h('h2', {}, `Restore · ${model}`), state(`Connect the ${model} to restore`, ['A restore writes into the device, so it must be connected both ways (MIDI in and out) and recognised on the Devices screen.'], { link: h('a', { class: 'btn', href: '#/' }, 'Devices') }));
       return;
     }
     this.dev = d;
@@ -153,6 +153,8 @@ export class RestoreView {
     else {
       this.dry.replaceChildren();
       this.result.replaceChildren(state('Device unplugged', ['The device is no longer connected, so nothing can be restored. Plug it back in and open it again from the Devices screen.']));
+      // Nothing was running, so nothing moves focus here: the notice line says it (ui-conventions §3.7).
+      this.ctx.notify(unpluggedNotice(this.dev.name, 'Plug it back in and open it again from the Devices screen.'), this.dev);
     }
     this.setBusy(false);
   }
@@ -190,7 +192,7 @@ export class RestoreView {
 
   private focus(el: HTMLElement): void {
     if (this.disposed) return;
-    const heading = el.querySelector('h3');
+    const heading = resultHeading(el);
     heading?.setAttribute('tabindex', '-1');
     (heading ?? el).focus();
   }
@@ -418,6 +420,6 @@ export class RestoreView {
       title = `${tally(out.verified.map((r) => r.target))} restored and verified`;
       lines.push(safetyLine);
     }
-    this.result.replaceChildren(state(title, lines, safety));
+    this.result.replaceChildren(state(title, lines, { link: safety }));
   }
 }

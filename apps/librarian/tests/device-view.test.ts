@@ -7,6 +7,7 @@ import { describe, expect, test } from 'vitest';
 import { simulatedDeviceFor, VirtualClock } from '@miditools/core';
 import { registerKeys } from '@miditools/ui';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
+import type { Notice } from '@miditools/ui';
 import type { Ctx, Device } from '../src/common';
 import { DeviceView } from '../src/device-view';
 import { librarianKeys } from '../src/keys';
@@ -21,6 +22,8 @@ function harness(library: Promise<LibraryEntry[]> = Promise.resolve([]), banks?:
   const device: Device = { key: 't', name: 'Testbox', ports: { input: dev.input, output: dev.output }, output: dev.output, simulated: true, state: 'found', profile, deviceId: 0x10 };
   let connected = true;
   const listeners = new Set<() => void>();
+  /** Every notify call: the notice, and the device it waits for. */
+  const notices: [Notice, Device | undefined][] = [];
   const ctx: Ctx = {
     clock,
     go: () => {},
@@ -37,12 +40,14 @@ function harness(library: Promise<LibraryEntry[]> = Promise.resolve([]), banks?:
     devices: () => [device],
     exportReminder: () => document.createElement('div'),
     blockLeaving: () => {},
+    notify: (n, until) => void notices.push([n, until]),
+    clearNotice: () => {},
   };
   const unplug = () => {
     connected = false;
     for (const fn of [...listeners]) fn();
   };
-  return { clock, dev, view: new DeviceView(device, ctx), unplug };
+  return { clock, dev, device, notices, view: new DeviceView(device, ctx), unplug };
 }
 
 const flush = async () => {
@@ -72,6 +77,16 @@ describe('device screen, unplugged', () => {
     await init;
     expect(h.view.el.textContent).toContain('Device unplugged');
     expect(h.view.el.querySelectorAll('.slot')).toHaveLength(0);
+  });
+
+  test('unplugged while idle: the card says so, and the unplugged notice is asked for until this device is back', async () => {
+    const h = harness();
+    await h.view.init();
+    expect(h.notices).toEqual([]);
+    h.unplug();
+    expect(h.view.el.textContent).toContain('Device unplugged');
+    expect(h.notices).toEqual([[{ id: 'unplugged', kind: 'problem', state: 'Testbox was unplugged.', text: 'Plug it back in and open it again from the Devices screen.' }, h.device]]);
+    h.view.dispose();
   });
 
   test('unplugged during a backup: it stops, says so, and both backup buttons stay off', async () => {

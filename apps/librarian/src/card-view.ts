@@ -5,7 +5,7 @@
  */
 import { PROFILES_VERSION, type DeviceProfile, type FolderTree } from '@miditools/core';
 import { formatBytes, h } from '@miditools/ui';
-import { shownNotes, state, type Ctx } from './common';
+import { resultHeading, shownNotes, state, type Ctx } from './common';
 import { backUpFolder, filesText, folderLimitText, makeFolderBackup, PROGRESS_MS, saveFailureText, STOPPED_REASON, type FolderBackupResult } from './folder-backup';
 import { checkLayout, fileRecipes, normalise, type LayoutCheck } from './layout';
 import { saveBackup } from './library';
@@ -254,13 +254,13 @@ export class CardView {
     }
     if (this.disposed) return;
     const open = saved ? h('a', { class: 'btn', href: `#/backup/${encodeURIComponent(saved)}` }, 'Open in the library') : undefined;
-    this.result.replaceChildren(state(sum.title, sum.lines, open));
+    this.result.replaceChildren(state(sum.title, sum.lines, { link: open }));
     this.focusResult();
     if (saved) this.reminder.replaceChildren(this.ctx.exportReminder());
   }
 
   private focusResult(): void {
-    const heading = this.result.querySelector('h3');
+    const heading = resultHeading(this.result);
     heading?.setAttribute('tabindex', '-1');
     (heading ?? this.result).focus();
   }

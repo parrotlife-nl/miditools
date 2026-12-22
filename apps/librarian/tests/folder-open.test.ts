@@ -2,10 +2,11 @@
 /**
  * The Devices screen's folder section: a folder opened with the button or dragged onto the drop zone opens the card
  * screen with core's FolderTree, unreadable parts included; a drop that is not one folder, and an empty folder from the
- * file input, say why. Folders and drops are core's simulated ones; expected values by hand.
+ * file input, say why in a notice. Folders and drops are core's simulated ones; expected values by hand.
  */
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { simulatedDrop, simulatedFolder, SIMULATED_FOLDER_NAME, type DeviceProfile } from '@miditools/core';
+import type { Notice } from '@miditools/ui';
 import type { OpenCard } from '../src/card-view';
 import { folderSection, guardWindowDrops } from '../src/folder-open';
 import { testProfile } from './helpers';
@@ -18,7 +19,22 @@ const flush = async () => {
 function harness(picker?: Parameters<typeof folderSection>[0]['picker']) {
   const profile: DeviceProfile = { ...testProfile(8), id: 'cardbox', model: 'Cardbox' };
   const opened: OpenCard[] = [];
-  const el = folderSection({ profiles: Promise.resolve([profile]), choice: null, onChoice: () => {}, onOpen: (c) => opened.push(c), picker });
+  // The notice showing, as the shell's notice line keeps it: one at a time, cleared by its id.
+  let shown: Notice | null = null;
+  // Every notice asked for, so a test sees that each attempt said its own, not one left over from the attempt before.
+  const notices: Notice[] = [];
+  const el = folderSection({
+    profiles: Promise.resolve([profile]),
+    choice: null,
+    onChoice: () => {},
+    onOpen: (c) => opened.push(c),
+    picker,
+    notify: (n) => {
+      notices.push(n);
+      shown = n;
+    },
+    clearNotice: (id) => void (shown?.id === id && (shown = null)),
+  });
   document.body.replaceChildren(el);
   const zone = el.querySelector<HTMLElement>('.drop-zone')!;
   const drop = (data: DataTransfer | null) => {
@@ -27,7 +43,11 @@ function harness(picker?: Parameters<typeof folderSection>[0]['picker']) {
     zone.dispatchEvent(e);
     return e;
   };
-  return { el, opened, profile, drop, zone };
+  const read = (n: Notice | null | undefined) => n && { state: n.state, text: n.text, kind: n.kind };
+  /** The notices asked for since the last call: what each attempt said. */
+  let seen = 0;
+  const added = () => notices.slice(seen, (seen = notices.length)).map(read);
+  return { el, opened, profile, drop, zone, shown: () => read(shown), added };
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -43,7 +63,7 @@ describe('folder section', () => {
     expect(h.opened[0]!.profile).toBe(h.profile);
     expect(h.opened[0]!.picked.files.map((f) => f.path)).toEqual(['A.PRM']);
     expect(h.opened[0]!.picked.failed).toEqual([{ path: 'LOCKED/', error: 'NotAllowedError' }]);
-    expect(h.el.querySelector('[role=alert]')!.textContent).toBe('');
+    expect(h.shown()).toBeNull();
   });
 
   test('a folder dropped on the drop zone opens the same way, read in the handler before the browser empties the drop', async () => {
@@ -73,11 +93,10 @@ describe('folder section', () => {
     const folder = simulatedDrop([{ path: 'A.PRM', data: text('a') }]).items[0]!;
     const two = { items: Object.assign([folder, folder], { length: 2 }) } as unknown as DataTransfer;
     for (const data of [one, two, null]) {
-      h.el.querySelector('[role=alert]')!.replaceChildren();
       h.drop(data);
       await flush();
-      expect(h.el.querySelector('[role=alert] h3')!.textContent).toBe('Drop one folder');
-      expect(h.el.querySelector('[role=alert] p')!.textContent).toBe('Drop one folder here, the card or drive itself or a folder on it: not single files, and not several at once.');
+      expect(h.added()).toEqual([{ kind: 'problem', state: 'Drop one folder.', text: 'Drop one folder here, the card or drive itself or a folder on it: not single files, and not several at once.' }]);
+      expect(h.shown()).toEqual({ kind: 'problem', state: 'Drop one folder.', text: 'Drop one folder here, the card or drive itself or a folder on it: not single files, and not several at once.' });
     }
     expect(h.opened).toEqual([]);
   });
@@ -92,8 +111,7 @@ describe('folder section', () => {
     h.el.querySelector('button')!.click();
     await flush();
     expect(h.opened).toEqual([]);
-    expect(h.el.querySelector('[role=alert] h3')!.textContent).toBe('The folder could not be opened');
-    expect(h.el.querySelector('[role=alert] p')!.textContent).toBe('This folder is empty: nothing to back up.');
+    expect(h.shown()).toEqual({ kind: 'problem', state: 'The folder could not be opened.', text: 'This folder is empty: nothing to back up.' });
   });
 
   test('an empty folder from the folder picker or a drop says so too, and opens nothing', async () => {
@@ -101,12 +119,11 @@ describe('folder section', () => {
     await flush();
     h.el.querySelector('button')!.click();
     await flush();
-    expect(h.el.querySelector('[role=alert] h3')!.textContent).toBe('The folder could not be opened');
-    expect(h.el.querySelector('[role=alert] p')!.textContent).toBe('This folder is empty: nothing to back up.');
-    h.el.querySelector('[role=alert]')!.replaceChildren();
+    expect(h.added()).toEqual([{ kind: 'problem', state: 'The folder could not be opened.', text: 'This folder is empty: nothing to back up.' }]);
     h.drop(simulatedDrop([]));
     await flush();
-    expect(h.el.querySelector('[role=alert] p')!.textContent).toBe('This folder is empty: nothing to back up.');
+    expect(h.added()).toEqual([{ kind: 'problem', state: 'The folder could not be opened.', text: 'This folder is empty: nothing to back up.' }]);
+    expect(h.shown()).toEqual({ kind: 'problem', state: 'The folder could not be opened.', text: 'This folder is empty: nothing to back up.' });
     expect(h.opened).toEqual([]);
   });
 

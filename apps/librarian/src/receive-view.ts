@@ -4,8 +4,8 @@
  * of a device without MIDI out lives on the computer; anything kept there can be sent again from here.
  */
 import { PROFILES_VERSION } from '@miditools/core';
-import { h } from '@miditools/ui';
-import { shownNotes, state, type Ctx, type Device } from './common';
+import { h, unpluggedNotice } from '@miditools/ui';
+import { resultHeading, shownNotes, state, type Ctx, type Device } from './common';
 import { DEMO_FM_PROFILE } from './demo';
 import { isDx7VoiceRecipe } from './dx7';
 import { loadBackup, saveBackup, type LibraryEntry } from './library';
@@ -85,6 +85,8 @@ export class ReceiveView {
     else {
       this.loaded.replaceChildren();
       this.result.replaceChildren(state('Device unplugged', ['The device is no longer connected. Plug it back in and open it again from the Devices screen.']));
+      // Nothing was running, so nothing moves focus here: the notice line says it (ui-conventions §3.7).
+      this.ctx.notify(unpluggedNotice(this.device.name, 'Plug it back in and open it again from the Devices screen.'), this.device);
     }
   }
 
@@ -145,7 +147,7 @@ export class ReceiveView {
 
   private focus(el: HTMLElement): void {
     if (this.disposed) return;
-    const heading = el.querySelector('h3');
+    const heading = resultHeading(el);
     heading?.setAttribute('tabindex', '-1');
     (heading ?? el).focus();
   }
@@ -212,7 +214,7 @@ export class ReceiveView {
           `${what[0]!.toUpperCase()}${what.slice(1)} went out to the ${this.model}. Nothing is read back from a receive-only device, so the Librarian can’t check what it stored: play a few ${typeWord(l.type, 2)} on the device to hear that it arrived.`,
           ...(keep ? [keptId ? 'Kept in the library on this computer.' : `It could not be kept in the library: ${keepError}`] : []),
         ],
-        keptId ? h('a', { class: 'btn', href: `#/backup/${encodeURIComponent(keptId)}` }, 'Open in the library') : undefined,
+        { link: keptId ? h('a', { class: 'btn', href: `#/backup/${encodeURIComponent(keptId)}` }, 'Open in the library') : null },
       ),
     );
     this.focus(this.result);
