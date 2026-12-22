@@ -50,19 +50,24 @@ test('the page loads with its designed states', async ({ page }) => {
   // No file yet: the start card says what to do (ui-conventions §3.8); Play is disabled.
   const start = (await page.evaluate(() => (window as unknown as { __practice: { startCard(): unknown } }).__practice.startCard())) as {
     heading: string;
-    checks: string[];
+    steps: string[];
     buttons: { label: string; primary: boolean }[];
+    link: string;
+    note: string;
   };
   expect(start.heading).toBe('Open a part to practise.');
-  expect(start.checks).toHaveLength(3);
-  // Step 1 names the ways in that are on the page: Open… and its items, and the drop.
-  expect(start.checks[0]).toBe('Open a part with Open…: a MIDI file from this computer or the shelf, or an exercise from Exercise packs… (or drop a MIDI file anywhere on this page). Or choose Groove to play against the grid.');
+  expect(start.steps).toHaveLength(3);
+  // Step 1 names the ways in that are on the page: Open… and its items; the note names the drop.
+  expect(start.steps[0]).toBe('Open a part with Open… (a MIDI file from this computer or the shelf, or an exercise from Exercise packs…), or choose Groove to play against the grid.');
+  expect(start.link).toBe('Use your own device');
+  expect(start.note).toBe('You can also drop a .mid file anywhere on this page.');
   expect(start.buttons.map((b) => [b.label, b.primary])).toEqual([
     ['Try a demo exercise', true],
     ['Open a MIDI file…', false],
   ]);
   await expect(page.locator('#start').getByRole('heading', { name: 'Open a part to practise.' })).toBeVisible();
-  await expect(page.locator('#start').getByRole('listitem')).toHaveCount(3);
+  // Numbered: the steps are an ordered list.
+  await expect(page.locator('#start ol').getByRole('listitem')).toHaveCount(3);
   await expect(page.locator('#play')).toBeDisabled();
   // No latency calibration stored: the warning shows in the top bar.
   await midiPopover(page);
@@ -124,6 +129,9 @@ test('a take of scale-late through the simulated player gives the fixture’s sc
   await settings(page);
   await page.getByLabel('Strictness').selectOption('normal');
   await expect(panel.locator('#take-score')).toHaveText('70');
+  // ⚙ closed, so its popover doesn't cover the part bar.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Practice settings' })).toBeHidden();
   // Pressing the role the track already has changes nothing: the take stays judged.
   await row.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(panel.locator('#take-score')).toHaveText('70');
@@ -158,16 +166,18 @@ test('Play with no input in use opens the MIDI popover instead of starting a tak
   expect(await page.evaluate(() => (window as unknown as { __practice: { running(): boolean } }).__practice.running())).toBe(false);
 });
 
-test('the start card: the demo exercise opens with the demo player; Open a MIDI file… opens the Open… menu', async ({ page }) => {
+test('the start card: the demo exercise opens with the demo player; Open a MIDI file… opens the file dialog; Use your own device opens the MIDI popover', async ({ page }) => {
   await page.goto(URL);
   const card = page.locator('#start');
-  // Open a MIDI file…: the Open… menu, whose From this computer… gives the file chooser.
-  await card.getByRole('button', { name: 'Open a MIDI file…' }).click();
-  const openDialog = page.getByRole('dialog', { name: 'Open' });
-  await expect(openDialog).toBeVisible();
+  // Open a MIDI file…: straight to the file dialog, without the Open… menu.
   const chooser = page.waitForEvent('filechooser');
-  await openDialog.getByRole('button', { name: 'From this computer…' }).click();
+  await card.getByRole('button', { name: 'Open a MIDI file…' }).click();
   await chooser;
+  await expect(page.getByRole('dialog', { name: 'Open' })).toBeHidden();
+  // Use your own device: the MIDI popover.
+  await card.getByRole('button', { name: 'Use your own device' }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __practice: { chip(): { open: boolean } } }).__practice.chip().open)).toBe(true);
+  await page.keyboard.press('Escape');
   // Try a demo exercise: the first exercise of the first pack (Drums), its drum part to play, the demo player as input.
   await card.getByRole('button', { name: 'Try a demo exercise' }).click();
   await expect(page.locator('.ptitle')).toHaveText('Four on the floor: kick and off-beat hat');
@@ -1033,13 +1043,13 @@ test('Practice sits in the shared shell: tool switcher, ] for the Take panel, st
     'metronome', 'count-in', 'sep',
     'Mode', 'wait', 'View',
   ]);
-  // After the spacer: Open… and ⚙ (Settings), nothing else; Shelf, Open pack…, Calibrate, Clock, Strictness and the
+  // After the spacer: Open…, Export and ⚙ (Settings), nothing else; Shelf, Open pack…, Calibrate, Clock, Strictness and the
   // trainer moved into those popovers and the MIDI popover.
   const rest = await page.evaluate(() => {
     const bar = document.getElementById('play')!.closest('.transport')!.parentElement!.parentElement!;
     return [...bar.children].map((el) => (el.classList.contains('toolbar-menus') ? [...el.querySelectorAll('button[aria-controls]')].map((b) => b.id || b.getAttribute('aria-label') || b.getAttribute('title')) : el.className));
   });
-  expect(rest).toEqual(['toolbar-left', 'spacer', ['open-menu', 'Settings']]);
+  expect(rest).toEqual(['toolbar-left', 'spacer', ['open-menu', 'export-menu', 'Settings']]);
   await expect(page.locator('#play')).toHaveAttribute('aria-label', 'Play');
   await expect(page.locator('#stop')).toHaveAttribute('aria-label', 'Stop');
   await expect(page.locator('#loop')).toHaveAttribute('aria-label', 'Loop');
@@ -1247,4 +1257,70 @@ test('during a take Ctrl/Cmd+O is the page’s (not the browser’s Open dialog)
   await page.locator('#main').click();
   await page.keyboard.press('Space');
   await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('Export: the take as MIDI, CSV and JSON and on the shelf; disabled with a why before a take and during one', async ({ page }) => {
+  await page.goto(URL);
+  const exportBtn = page.locator('#export-menu');
+  const menu = page.getByRole('menu', { name: 'Export' });
+  const items = ['Take as MIDI file', 'Take as CSV', 'Take as JSON', 'Put take on shelf'];
+  // No take yet: every item is there, disabled, saying why.
+  await exportBtn.click();
+  await expect(menu.getByRole('menuitem')).toHaveText(items);
+  for (const label of items) {
+    const item = menu.getByRole('menuitem', { name: label });
+    await expect(item).toHaveAttribute('aria-disabled', 'true');
+    await expect(item).toHaveAttribute('title', 'No take yet: play one first.');
+  }
+  await page.keyboard.press('Escape');
+  await pickFile(page, `${FIX}/scale-late.mid`);
+  await useTake(page, 'scale-late.take.mid');
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('complementary', { name: 'Take' }).locator('#take-score')).toBeVisible();
+  // After the take: each file is named after the piece and the take, as Progress lists it.
+  for (const [label, name] of [['Take as MIDI file', 'scale-late Take 1.mid'], ['Take as CSV', 'scale-late Take 1.csv'], ['Take as JSON', 'scale-late Take 1.json']]) {
+    await exportBtn.click();
+    const download = page.waitForEvent('download');
+    await menu.getByRole('menuitem', { name: label }).click();
+    expect((await download).suggestedFilename()).toBe(name);
+  }
+  await exportBtn.click();
+  await menu.getByRole('menuitem', { name: 'Put take on shelf' }).click();
+  await expect(page.locator('#status-message')).toHaveText('“scale-late Take 1.mid” is on the shelf.');
+  // A second take: Export saves it, the latest, and its note says so.
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
+  await expect(page.locator('#nav-progress')).toBeVisible();
+  const note = page.locator('.mt-menu-note');
+  await expect.poll(async () => {
+    await exportBtn.click();
+    const text = await note.textContent();
+    await page.keyboard.press('Escape');
+    return text;
+  }).toBe('Take 2');
+  await exportBtn.click();
+  const second = page.waitForEvent('download');
+  await menu.getByRole('menuitem', { name: 'Take as MIDI file' }).click();
+  expect((await second).suggestedFilename()).toBe('scale-late Take 2.mid');
+  // Replayed in Progress, Take 1 is the one saved; back at Practise, the latest again.
+  await page.locator('#nav-progress').click();
+  await page.locator('#progress-kept li').last().getByRole('button', { name: 'Replay' }).click();
+  await exportBtn.click();
+  await expect(note).toHaveText('Take 1, replayed in Progress');
+  await page.keyboard.press('Escape');
+  await page.locator('#nav-practise').click();
+  await exportBtn.click();
+  await expect(note).toHaveText('Take 2');
+  await page.keyboard.press('Escape');
+  // During a take (Loop keeps it running on the fast clock) the items wait.
+  await page.locator('#main').click();
+  await page.keyboard.press('l');
+  await page.keyboard.press('Space');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'true');
+  await exportBtn.click();
+  await expect(menu.getByRole('menuitem', { name: 'Take as MIDI file' })).toHaveAttribute('title', 'Not during a take.');
+  await page.keyboard.press('Escape');
+  await page.locator('#main').click();
+  await page.keyboard.press('Space');
 });

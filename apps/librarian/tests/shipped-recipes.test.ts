@@ -115,7 +115,7 @@ describe('every shipped storage recipe through the Librarian', () => {
       box.checked = true;
       box.dispatchEvent(new Event('change'));
     }
-    [...view.el.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Back up selected'))!.click();
+    [...view.tools.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Back up selected'))!.click();
     await until(clock, () => !!view.el.querySelector('.result h3'));
     const result = view.el.querySelector('.result')!.textContent;
     expect(view.el.querySelector('.result h3')!.textContent, result ?? '').toMatch(/ backed up$/);

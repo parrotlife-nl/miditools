@@ -429,6 +429,11 @@ test('a fresh page shows the start card; it goes once something plays or a file 
   await expect(card).toBeVisible();
   await expect(card.getByRole('button', { name: 'Try the demo sequencer' })).toHaveClass(/primary/);
   await expect(card.getByRole('button', { name: 'Open a MIDI file…' })).toBeVisible();
+  await expect(card.locator('ol > li')).toHaveText([
+    'Tick your keyboard or sequencer under Inputs in MIDI at the top right.',
+    'Press Record (R) and play: tempo, key and chords show as you go.',
+  ]);
+  await expect(card.getByText('You can also drop a .mid file anywhere on this page.', { exact: true })).toBeVisible();
   // The start card is the only state shown: no notice with it.
   await expect(page.locator('#notice .mt-notice')).toHaveCount(0);
 
@@ -437,13 +442,10 @@ test('a fresh page shows the start card; it goes once something plays or a file 
   await expect(page.getByRole('dialog', { name: 'MIDI devices' })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // Open a MIDI file… opens Open…, whose first item is the file picker; the opened file takes the card's place.
-  await card.getByRole('button', { name: 'Open a MIDI file…' }).click();
-  const openDialog = page.getByRole('dialog', { name: 'Open' });
-  await expect(openDialog).toBeVisible();
-  const chooser = page.waitForEvent('filechooser');
-  await openDialog.getByRole('button').first().click();
-  await (await chooser).setFiles({ name: 'progression.mid', mimeType: 'audio/midi', buffer: Buffer.from(progression()) });
+  // Open a MIDI file… opens the file dialog itself, without the Open… menu; the opened file takes the card's place.
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), card.getByRole('button', { name: 'Open a MIDI file…' }).click()]);
+  await expect(page.getByRole('dialog', { name: 'Open' })).toBeHidden();
+  await chooser.setFiles({ name: 'progression.mid', mimeType: 'audio/midi', buffer: Buffer.from(progression()) });
   await expect(page.locator('#status-message')).toContainText('Opened progression.mid');
   await expect(card).toHaveCount(0);
   await expect(readout(page, 'key')).not.toHaveText('–');

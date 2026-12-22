@@ -6,7 +6,7 @@
  */
 import { buildStorageDump, createReceiver, download, fillStorageWrite, MidiHub, simulatedDeviceFor, noteExport, PROFILES_VERSION, profileLoader } from '@miditools/core';
 import type { DeviceProfile, MidiInputPort, MidiOutputPort, ProfileLoader, SysexPorts, TimerClock, SysexDevice } from '@miditools/core';
-import { exportReminderBanner, h, mountAppShell, noticeBar, registerKeys, showNotice, stateCard, type AppShell, type ExportReminderBanner, type Keys, type ShellPart, type StateCard, type StateCardContent } from '@miditools/ui';
+import { exportMenu, exportReminderBanner, h, mountAppShell, noticeBar, openMenu, registerKeys, showNotice, stateCard, type AppShell, type ExportItem, type ExportMenu, type ExportReminderBanner, type Keys, type OpenMenu, type ShellPart, type StateCard, type StateCardContent } from '@miditools/ui';
 import { DEMO_DEVICE_ID, DEMO_FM_PROFILE, DEMO_PROFILE, demoProgram, demoPrograms } from './demo';
 import { askIdentity, recognise, replyDeviceId, replyFirmware } from './detect';
 import { DeviceView } from './device-view';
@@ -14,7 +14,7 @@ import { receiveOnlyTypes } from './receive-only';
 import { ReceiveView } from './receive-view';
 import { RestoreView } from './restore-view';
 import { listBackups, loadBackup, OLD_CARD_TEXT, onLibraryChange, type LibraryEntry } from './library';
-import { backupView, compareView, libraryView } from './library-view';
+import { backupView, compareView, IMPORT_LABEL, importedText, importMtlib, libraryView, MTLIB_TYPES, type BackupScreen } from './library-view';
 import { mtlibFileName, writeMtlib, type Backup } from './mtlib';
 import { exportAllInto } from './export-all';
 import { readableTypes, typeWord } from './slots';
@@ -67,6 +67,8 @@ const START_STEPS = ['Click Use MIDI devices and allow MIDI with SysEx when the 
 interface View extends KeyScreen {
   readonly el: HTMLElement;
   readonly device?: Device;
+  /** Its tool-bar group 4, when it has one (a device's screen). */
+  readonly tools?: HTMLElement;
   /** Set by the app: the screen calls it when its status-bar keys change. */
   onKeysChange?: () => void;
   init(): Promise<void>;
@@ -138,6 +140,16 @@ export class App {
   /** The Librarian's keys (ui-conventions §5): Esc, Ctrl+A in a bank, the `?` overlay; tests read `keys.test`. */
   keys!: Keys;
   private main!: HTMLElement;
+  /**
+   * The tool bar (ui-conventions §2.3, §8.5 #8): group 4 holds a device screen's backup buttons; group 7 the
+   * Library's `Open…` or a backup's `Export`. The menus stay for the page's life, so drawing the Library again after an
+   * import keeps the keyboard on `Open…`; a page with nothing in the tool bar leaves it out (app.css).
+   */
+  private readonly group4 = h('span', { class: 'lib-bar' });
+  private openCtl: OpenMenu | null = null;
+  private exportCtl: ExportMenu | null = null;
+  /** The backup screen's Export items; asked on each opening of Export. */
+  private exports: readonly ExportItem[] = [];
   private unsubscribe: (() => void)[] = [];
   /** Removes the window's drop guard (guardWindowDrops), set for the page's lifetime. */
   private unguardDrops: (() => void) | null = null;
@@ -222,18 +234,47 @@ export class App {
     this.hub.add(this.demo.input);
     this.hub.add(this.demoFm.output);
     this.reminder = exportReminderBanner(this.bannerEl, 'librarian', () => this.exportAll());
-    // No panels, no tool bar (ui-conventions §2.1, §2.3); the MIDI chip waits for the shared one (§8.0 #2).
+    // No panels (ui-conventions §2.1); the tool bar only on the pages that have something for it (§8.5 #8); the MIDI
+    // chip waits for the shared one (§8.0 #2).
     this.shell = mountAppShell(root, {
       tool: 'librarian',
       main: { name: 'Librarian' },
+      toolbar: true,
       views: [
         { label: 'Devices', href: '#/' },
         { label: 'Library', href: '#/library' },
       ],
       help: () => this.keys.toggleOverlay(),
     });
-    this.keys = registerKeys({ tool: 'librarian', shell: this.shell, keys: librarianKeys(() => this.view), start: () => this.showStart() });
+    // Ctrl/Cmd+O (§5.1) opens the Library's Open…; on the pages without one the Librarian leaves the key unused. While a
+    // run blocks leaving, the key is taken on every page: the browser's own Open would leave the page (PM ruling, #7).
+    const openKey = {
+      id: 'open',
+      shared: 'open' as const,
+      when: () => !!this.leaving || this.page() === 'library',
+      run: () => (this.leaving ? this.status(this.leaving.message) : this.openCtl?.open()),
+    };
+    this.keys = registerKeys({ tool: 'librarian', shell: this.shell, keys: [...librarianKeys(() => this.view), openKey], start: () => this.showStart() });
     this.main = this.shell.main;
+    const group7 = h('span', { class: 'lib-bar' });
+    this.shell.toolbar!.append(this.group4, h('span', { class: 'spacer' }), group7);
+    const say = (text: string, error?: boolean) => this.shell.say(text, error);
+    this.openCtl = openMenu(group7, {
+      tool: 'librarian',
+      types: MTLIB_TYPES,
+      say,
+      fromComputer: IMPORT_LABEL,
+      // The Librarian puts nothing on the shelf, and no other tool puts an .mtlib there.
+      shelf: false,
+      // Drawn again only while the Library shows: an import that ends after the page moved on leaves that page alone.
+      onOpen: (file) =>
+        importMtlib(this.ctx, file, () => {
+          if (this.page() === 'library') this.route();
+          say(importedText(file.name));
+        }),
+    });
+    this.keys.link('open', this.openCtl.button);
+    this.exportCtl = exportMenu(group7, { say, items: () => this.exports });
     this.shell.setFacts([['Profile data ', { num: PROFILES_VERSION }]]);
     this.unsubscribe.push(
       this.hub.onStatusChange(() => this.portsChanged()),
@@ -262,6 +303,9 @@ export class App {
     this.unguardDrops = null;
     this.view?.dispose();
     this.view = null;
+    this.openCtl?.dispose();
+    this.exportCtl?.dispose();
+    this.openCtl = this.exportCtl = null;
     this.startCard?.dispose();
     this.startCard = null;
     this.keys.dispose();
@@ -460,15 +504,27 @@ export class App {
     this.refreshHints();
     const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
     const page = parts[0] || 'devices';
+    // The tool bar of the screen being left goes with it; the Library's Open… shows at once, a backup's Export once loaded.
+    this.group4.replaceChildren();
+    this.openCtl!.el.hidden = page !== 'library';
+    this.exportCtl!.el.hidden = true;
+    this.exports = [];
     if (this.page() !== 'devices') this.startAsked = this.focusStart = false;
     const show = (el: HTMLElement) => {
       if (ticket !== this.ticket) return;
       this.main.replaceChildren(el);
       if (focusHeading) focusOn(el.querySelector('h2'));
     };
+    const showBackup = (s: BackupScreen) => {
+      if (ticket !== this.ticket) return;
+      this.exports = s.exports ?? [];
+      this.exportCtl!.el.hidden = !s.exports;
+      show(s.el);
+    };
     const fail = (e: unknown) => {
       // Focus that was in the screen, or was to go to its heading, goes to the error's heading, never to the page.
       const focus = focusHeading || this.main.contains(document.activeElement);
+      if (ticket === this.ticket) this.group4.replaceChildren();
       show(state('Something went wrong', [message(e)], { level: 2 }));
       if (focus && ticket === this.ticket) focusOn(this.main.querySelector('h2'));
     };
@@ -480,6 +536,7 @@ export class App {
       const d = this.devices.get(parts[1] ?? '');
       if (!d) return show(state('Device unplugged', ['This device is no longer connected. Plug it back in, or pick another on the Devices screen.'], { level: 2, link: h('a', { class: 'btn', href: '#/' }, '← Devices') }));
       const view: View = d.profile && receivesOnly(d.profile) ? new ReceiveView(d, this.ctx) : new DeviceView(d, this.ctx);
+      if (view.tools) this.group4.replaceChildren(view.tools);
       // The device's heading is drawn by init: focus waits for it.
       this.open(view, show).then(() => {
         if (focusHeading && ticket === this.ticket) focusOn(view.el.querySelector('h2'));
@@ -490,7 +547,7 @@ export class App {
     } else if (page === 'restore') {
       this.open(new RestoreView(this.ctx, parts[1] ?? '', parts[2]), show).catch(fail);
     } else if (page === 'library') libraryView(this.ctx, (focus) => this.route(focus)).then(show, fail);
-    else if (page === 'backup') backupView(this.ctx, parts[1] ?? '').then(show, fail);
+    else if (page === 'backup') backupView(this.ctx, parts[1] ?? '').then(showBackup, fail);
     else if (page === 'compare') compareView(this.ctx, parts[1] ?? '', parts[2] ?? '').then(show, fail);
     else this.renderDevices();
   }
@@ -502,7 +559,8 @@ export class App {
     show(view.el);
     await view.init();
     if (this.view !== view) return;
-    for (const el of view.el.querySelectorAll<HTMLElement>('[data-key]')) this.keys.link(el.dataset.key!, el);
+    // A device screen's Stop sits in the tool bar (its `tools`), not in the screen.
+    for (const el of [view.el, view.tools].flatMap((r) => (r ? [...r.querySelectorAll<HTMLElement>('[data-key]')] : []))) this.keys.link(el.dataset.key!, el);
     this.refreshHints();
   }
 

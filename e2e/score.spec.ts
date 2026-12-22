@@ -906,3 +906,111 @@ test('the saved output survives an unplug, and Choose… forgets it for the next
   await page.keyboard.press('Escape');
   expect(await page.evaluate(() => localStorage.getItem('miditools.score.output'))).toBeNull();
 });
+
+test('the start card: three steps, the demo, Open a MIDI file… straight to the file dialog, and the MIDI popover', async ({ page }) => {
+  await page.goto('/score/');
+  const card = page.getByRole('region', { name: 'Record MIDI, get sheet music.' });
+  await expect(card).toBeVisible();
+  await expect(card.locator('ol > li')).toHaveText([
+    'Connect your sequencer, drum machine or keyboard, then pick it as Input under MIDI.',
+    'Without MIDI clock from your device, set BPM and Time signature first; with clock, both come from the device.',
+    'Press Record (R) or start your sequencer, then Esc or Stop to finish.',
+  ]);
+  await expect(card.getByRole('button', { name: 'Try the demo sequencer' })).toHaveClass(/primary/);
+  await expect(card.getByText('You can also drop a .mid file or a Score project anywhere on this page.', { exact: true })).toBeVisible();
+
+  // Use your own device opens the MIDI popover (§3.8).
+  await card.getByRole('button', { name: 'Use your own device' }).click();
+  await expect(page.getByRole('dialog', { name: 'MIDI devices' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Open a MIDI file… opens the file dialog itself, without the Open… menu; the opened file takes the card's place.
+  const chooser = page.waitForEvent('filechooser');
+  await card.getByRole('button', { name: 'Open a MIDI file…' }).click();
+  await expect(page.getByRole('dialog', { name: 'Open' })).toBeHidden();
+  await (await chooser).setFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
+  await expect(page.locator('#status-message')).toContainText('Opened bassline.mid');
+  await expect(card).toHaveCount(0);
+});
+
+test("the start card's Try the demo sequencer picks the demo and records it; the card goes", async ({ page }) => {
+  await page.goto('/score/');
+  const card = page.getByRole('region', { name: 'Record MIDI, get sheet music.' });
+  await card.getByRole('button', { name: 'Try the demo sequencer' }).click();
+  await expect(page.getByRole('button', { name: /^MIDI: / })).toHaveAccessibleName('MIDI: Demo sequencer');
+  // The demo sends Start on its own; the live piano roll takes the card's place once the take runs.
+  await expect(page.locator('#roll')).toBeVisible({ timeout: 10_000 });
+  await expect(card).toHaveCount(0);
+});
+
+test('? → Getting started brings the start card back over a score; Esc returns to the same score', async ({ page }) => {
+  await page.goto('/score/');
+  const card = page.getByRole('region', { name: 'Record MIDI, get sheet music.' });
+  await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
+  await expectNotation(page);
+  await expect(card).toHaveCount(0);
+
+  await page.keyboard.press('?');
+  const overlay = page.getByRole('dialog', { name: 'Keys' });
+  await overlay.getByRole('button', { name: 'Getting started' }).click();
+  await expect(overlay).toBeHidden();
+  await expect(card).toBeVisible();
+  await expect(card.getByRole('heading', { name: 'Record MIDI, get sheet music.' })).toBeFocused();
+  await expect(page.locator('#score svg')).toHaveCount(0);
+  await expect(page.locator('#status-message')).toHaveText('Esc goes back to the score.');
+  // The score is kept, not cleared: Export still has it.
+  await expect(page.getByRole('button', { name: 'Export' })).toBeEnabled();
+
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  await expectNotation(page);
+
+  // Nothing acts on the score behind the card: asking clears the selection, so T (tie) has nothing to edit, and
+  // Undo stays as it was. → brings the score back with its first note selected.
+  await page.locator('#score g.note').first().dispatchEvent('click');
+  await expect(page.locator('#score .sel')).toHaveCount(1);
+  await page.keyboard.press('?');
+  await overlay.getByRole('button', { name: 'Getting started' }).click();
+  await expect(card).toBeVisible();
+  await page.keyboard.press('t');
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
+  await expect(card).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(card).toHaveCount(0);
+  await expectNotation(page);
+  await expect(page.locator('#score .sel')).toHaveCount(1);
+
+  // Asked again, then another file opens: its score takes the card's place.
+  await page.keyboard.press('?');
+  await overlay.getByRole('button', { name: 'Getting started' }).click();
+  await expect(card).toBeVisible();
+  page.once('dialog', (d) => void d.accept());
+  await page.locator('input[type=file]').setInputFiles({ name: 'second.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
+  await expect(page.locator('#status-message')).toContainText('Opened second.mid');
+  await expect(card).toHaveCount(0);
+  await expectNotation(page);
+});
+
+
+test('the voice reorder buttons and the inline editor follow the tokens (ui-conventions §8.1 #9)', async ({ page }) => {
+  await page.goto('/score/');
+  await page.locator('input[type=file]').setInputFiles({ name: 'drums.mid', mimeType: 'audio/midi', buffer: Buffer.from(drumLoop()) });
+  await expectNotation(page);
+  // Small buttons (DESIGN.md: --control-h-sm, 22px; --fs-label, 12px), not 10px text on 14px.
+  const up = page.getByRole('button', { name: 'Move voice down' }).first();
+  await expect(up).toHaveClass(/\bbtn\b.*\bsmall\b|\bsmall\b.*\bbtn\b/);
+  expect(await up.evaluate((b) => [getComputedStyle(b).height, getComputedStyle(b).fontSize])).toEqual(['22px', '12px']);
+
+  // The title on the page opens the inline editor: the UI font, ink on paper, a --focus border (#7aa7ff).
+  await page.locator('#score g.pgHead text').first().click();
+  const edit = page.getByRole('textbox', { name: 'Edit text' });
+  await expect(edit).toBeVisible();
+  const look = await edit.evaluate((e) => {
+    const s = getComputedStyle(e);
+    return { font: s.fontFamily, ui: getComputedStyle(document.documentElement).getPropertyValue('--font-ui').trim(), color: s.color, bg: s.backgroundColor, border: s.borderTopColor };
+  });
+  expect(look.font.replace(/"/g, "'")).toBe(look.ui.replace(/"/g, "'"));
+  expect(look.font).not.toContain('Times');
+  expect({ color: look.color, bg: look.bg, border: look.border }).toEqual({ color: 'rgb(0, 0, 0)', bg: 'rgb(255, 255, 255)', border: 'rgb(122, 167, 255)' });
+  await page.keyboard.press('Escape');
+});

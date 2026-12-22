@@ -163,6 +163,12 @@ export class App {
   engraver: Engraver | null = null;
   /** The engraver's error card, once loading failed; kept so each render shows the same card. */
   engraverCard: StateCard | null = null;
+  private start: StateCard | null = null;
+  /**
+   * ? → Getting started asked for the start card over this score: it shows until Esc, or until another score or a
+   * take replaces this one (a new History), so the score itself is never cleared by asking.
+   */
+  private startOver: C.History | null | undefined = undefined;
   /** Holds the loading line across renders, which empty the score area. */
   private engraverLoading = h('div', {});
   /** The clock-lost notice is up for this take, so its return is news (`Clock back.`). */
@@ -256,7 +262,7 @@ export class App {
       right: { title: SIDE_TITLES.inspect, id: 'inspector' },
       help: () => this.keys.toggleOverlay(),
     });
-    this.keys = registerKeys({ tool: 'score', shell: this.shell, transport: this.transportGroup, keys: this.keyDefs() });
+    this.keys = registerKeys({ tool: 'score', shell: this.shell, transport: this.transportGroup, keys: this.keyDefs(), start: () => this.showStart() });
     this.shell.main.append(score);
     this.shell.setFacts([h('button', { class: 'linkbtn', onclick: () => this.toggleSide('about') }, 'About & licences')]);
     this.setupFiles();
@@ -603,6 +609,7 @@ export class App {
   }
 
   play() {
+    this.dismissStart();
     if (this.transport === 'playing') return this.stopPlayback();
     if (this.transport !== 'idle') return;
     const score = this.score;
@@ -1122,6 +1129,7 @@ export class App {
 
   /** Esc (§5.1): the open panel view first, then the selection, then the transport. */
   private escape() {
+    if (this.dismissStart()) return;
     if (this.side !== 'inspect') this.toggleSide(this.side);
     else if (this.selection) this.setSelection(null);
     else if (this.transport !== 'idle') this.stop();
@@ -1129,6 +1137,7 @@ export class App {
 
   /** ←/→: the next or previous note or rest; with nothing selected, the first one. */
   private selectNext(dir: 1 | -1) {
+    this.dismissStart();
     const s = this.score!;
     const sel = this.selection;
     if (!sel) this.setSelection(s.parts[0]?.staves[0].measures[0].voices[0].events[0]?.id ?? null);
@@ -1186,6 +1195,7 @@ export class App {
   }
 
   undo() {
+    this.dismissStart();
     if (this.history?.undo()) {
       if (this.selection && !C.locate(this.history.current, this.selection)) this.selection = null;
       this.renderAll();
@@ -1194,6 +1204,7 @@ export class App {
   }
 
   redo() {
+    this.dismissStart();
     if (this.history?.redo()) {
       this.renderAll();
       this.queueSave();
@@ -1556,8 +1567,8 @@ export class App {
           h('span', { class: 'ch num', title: 'MIDI channel' }, String(c.channel + 1)),
           nameIn,
           h('span', { class: 'order' },
-            h('button', { title: 'Move up', 'aria-label': 'Move voice up', disabled: idx === 0, onclick: () => reorder(idx, idx - 1) }, '▲'),
-            h('button', { title: 'Move down', 'aria-label': 'Move voice down', disabled: idx === list.length - 1, onclick: () => reorder(idx, idx + 1) }, '▼'),
+            h('button', { class: 'btn small', title: 'Move up', 'aria-label': 'Move voice up', disabled: idx === 0, onclick: () => reorder(idx, idx - 1) }, '▲'),
+            h('button', { class: 'btn small', title: 'Move down', 'aria-label': 'Move voice down', disabled: idx === list.length - 1, onclick: () => reorder(idx, idx + 1) }, '▼'),
           ),
         ),
         h('div', { class: 'row' },
@@ -1995,7 +2006,7 @@ export class App {
       sheet(h('p', { class: 'big' }, 'Waiting for Start…'), h('p', {}, this.input.isDemo ? 'Starting the demo sequencer.' : 'Start your sequencer: recording begins at bar 1.'));
       return;
     }
-    if (!this.score) return this.renderSetup(sheet);
+    if (!this.score || this.startOver === this.history) return void root.append(this.startCard().el);
     if (this.engraverCard) {
       root.append(this.engraverCard.el);
       return;
@@ -2017,25 +2028,53 @@ export class App {
     console.debug(`rendered in ${(performance.now() - t0).toFixed(0)} ms`);
   }
 
-  private renderSetup(sheet: (...c: (Node | string | false | null)[]) => void) {
-    // Permission, refusal and a missing Web MIDI are the chip's to show (ui-conventions §3.2): step 1 points there.
-    const steps = h('div', { class: 'steps' });
-    const step = (n: string, ...c: (Node | string | false)[]) => steps.append(h('span', { class: 'n' }, n), h('div', {}, ...c));
-    step('1', h('p', {}, 'Connect your sequencer, drum machine or keyboard by USB or a MIDI interface, then pick it as Input under MIDI at the top right.'));
-    step('2', h('p', {}, 'Timing: if your device sends MIDI clock, tempo and bar 1 come from it (the clock indicator at the top shows it). Without clock, set BPM and time signature; the count-in (one bar unless you pick another) plays before recording.'));
-    step('3', h('p', {}, 'Press ', h('kbd', {}, 'R'), ' or the record button, or just start your sequencer. Press ', h('kbd', {}, 'Esc'), ' or stop your sequencer to finish.'));
-    sheet(
-      h('p', { class: 'big' }, 'Record MIDI, get sheet music.'),
-      steps,
-      h('div', { class: 'btnrow' },
-        h('button', { class: 'btn', onclick: () => {
+  /** ? → Getting started (ui-conventions §3.8): the start card in the main area, its heading focused. */
+  private showStart() {
+    // A take keeps its live view; the card can wait until it ends.
+    if (this.transport === 'recording' || this.transport === 'countin' || this.transport === 'armed') return;
+    // Playback follows the engraved score, which the card replaces.
+    if (this.transport === 'playing') this.stopPlayback();
+    if (this.score) {
+      this.startOver = this.history;
+      // Nothing selected, so no note key edits the score behind the card.
+      this.setSelection(null);
+      this.flash('Esc goes back to the score.');
+    }
+    this.renderScore();
+    this.startCard().focus();
+  }
+
+  /**
+   * The score comes back from behind the start card: Esc, and every action that plays, undoes or moves through it, so
+   * nothing acts on a score the user cannot see. True when the card was up.
+   */
+  private dismissStart(): boolean {
+    if (!this.score || this.startOver !== this.history) return false;
+    this.startOver = undefined;
+    this.renderScore();
+    return true;
+  }
+
+  /** The start card (ui-conventions §3.8), built once: renders put the same element back, so focus and handlers stay. */
+  private startCard(): StateCard {
+    // Permission, refusal and a missing Web MIDI are the chip's to show (§3.2): step 1 points there.
+    return (this.start ??= stateCard({
+      heading: 'Record MIDI, get sheet music.',
+      steps: [
+        'Connect your sequencer, drum machine or keyboard, then pick it as Input under MIDI.',
+        'Without MIDI clock from your device, set BPM and Time signature first; with clock, both come from the device.',
+        'Press Record (R) or start your sequencer, then Esc or Stop to finish.',
+      ],
+      buttons: [
+        { label: 'Try the demo sequencer', onClick: () => {
           this.chip.setSelection({ inputs: [this.input.demo.id] });
           this.record();
-        } }, 'Try the demo sequencer'),
-        h('button', { class: 'btn', onclick: () => this.openMenu.open() }, 'Open a MIDI file…'),
-      ),
-      h('p', { class: 'lbl' }, 'You can also drop a .mid file or a Score project anywhere on this page.'),
-    );
+        } },
+        { label: 'Open a MIDI file…', onClick: () => this.openMenu.pick() },
+      ],
+      link: { label: 'Use your own device', onClick: () => this.chip.open() },
+      note: 'You can also drop a .mid file or a Score project anywhere on this page.',
+    }));
   }
 
   renderStatus() {
