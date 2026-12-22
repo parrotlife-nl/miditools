@@ -716,11 +716,8 @@ test('the ? overlay lists / Search only where Search is: on All devices, not on 
   await expect(page.getByRole('complementary', { name: 'Sections' })).toBeVisible();
   await page.getByRole('button', { name: 'Keys and help' }).click();
   await expect(overlay).toBeVisible();
-  expect(await rows()).toEqual([
-    { column: 'Everywhere', keys: ['Esc'], action: 'Close the open popover' },
-    { column: 'Everywhere', keys: ['?'], action: 'Show these keys' },
-    { column: 'Everywhere', keys: ['['], action: 'Hide / show the left panel' },
-  ]);
+  // Only Profiles' own rows are asserted: the shared rows' words are Core's.
+  expect((await rows()).filter((r) => r.column === 'Profiles')).toEqual([]);
   await expect(overlay).not.toContainText('Search');
   await page.keyboard.press('Escape');
   await expect(overlay).toBeHidden();
