@@ -606,10 +606,15 @@ test('Put marker range on shelf… opens the range in the right panel; the range
   await expect(range).toBeHidden();
   await expect(page.getByRole('complementary', { name: 'Card library' })).toBeVisible();
 
-  // The range is on the shelf and opens.
+  // The range is on the shelf and opens. Opened with the range view showing: the new take closes the view, whose
+  // markers belonged to the old one, and the card library is back.
+  await (await exportItem(page, 'Put marker range on shelf…')).click();
+  await expect(range).toBeVisible();
   await page.getByRole('button', { name: 'Open…', exact: true }).click();
   await page.getByRole('button', { name: /^Open analyzer-\d{4}-\d\d-\d\d-\d{4}-markers-1-2\.mid$/ }).click();
   await expect(page.locator('#status-message')).toContainText(/Opened analyzer-\d{4}-\d\d-\d\d-\d{4}-markers-1-2\.mid/);
+  await expect(range).toBeHidden();
+  await expect(page.getByRole('complementary', { name: 'Card library' })).toBeVisible();
 });
 
 test('put the demo session on the shelf, open it from there, and save the dashboard as a PNG', async ({ page }) => {

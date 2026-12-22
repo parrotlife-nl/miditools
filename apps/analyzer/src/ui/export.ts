@@ -69,7 +69,7 @@ export class Exports {
 
   /** What the items' state depends on: the menu is rebuilt only when it changes. */
   sig(): string {
-    return `${this.src.events().length}:${this.src.markers().length}:${!!this.src.snapshot().grid}`;
+    return `${this.src.events().length}:${this.src.markers().map((m) => m.id).join(',')}:${!!this.src.snapshot().grid}`;
   }
 
   /** Files first, then the shelf items; an item with nothing to export yet is disabled and says why. */

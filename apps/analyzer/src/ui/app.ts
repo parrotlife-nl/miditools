@@ -408,6 +408,8 @@ export class App {
     b.play.disabled = !this.file || this.transport === 'recording';
     b.play.setAttribute('aria-pressed', String(this.transport === 'playing'));
     b.stop.disabled = !running;
+    // Fewer than two markers left: there is no range to pick, so the view gives the panel back.
+    if (this.rangeShown() && this.markers.list.length < 2) this.showRange(false);
     // Rebuilt only when what the items say changed: a rebuild under the pointer would lose a press.
     const sig = this.exports.sig();
     if (sig !== this.exportSig) {
@@ -732,6 +734,8 @@ export class App {
     this.open.clear();
     this.voices = [];
     this.markers.clear();
+    // The range view belongs to the take's markers: a new take closes it.
+    this.showRange(false);
     this.viewing = null;
     this.link = null;
     this.closeNote();
