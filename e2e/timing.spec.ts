@@ -374,7 +374,7 @@ test('Timing sits in the shared shell: tool switcher, [ and ] panels, Space stil
   // Step 2 names the pickers the self-test's wiring shows: Input and Output.
   await expect(startCard).toContainText('Pick those ports as Input and Output in the tool bar.');
   // Three numbered steps, a list (§3.8), and the line that says files can be dropped.
-  await expect(startCard.locator('ol > li')).toHaveCount(3);
+  await expect(startCard.getByRole('list').getByRole('listitem')).toHaveCount(3);
   await expect(startCard).toContainText('You can also drop a .mtrun file anywhere on this page.');
   await startCard.getByRole('button', { name: 'Use your own device' }).click();
   await expect.poll(() => chip(page).isOpen()).toBe(true);

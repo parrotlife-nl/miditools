@@ -52,7 +52,8 @@ function notInGuide(load: () => Promise<UpstreamTodo>, notice: HTMLElement): HTM
       body.replaceChildren(h('p', { class: 'dim' }, 'The list could not be loaded.'));
       body.removeAttribute('aria-busy');
       loading = false;
-      // A device page left while the list loaded says nothing on the next page.
+      // A device page left while the list loaded says nothing on the next page. A Try again that fails the same way is
+      // said again, so the retry is not met with silence.
       if (group.isConnected)
         showNotice(notice, {
           id: LIST_NOTICE,
@@ -60,7 +61,7 @@ function notInGuide(load: () => Promise<UpstreamTodo>, notice: HTMLElement): HTM
           state: `${NOT_IN_GUIDE}: the list could not be loaded.`,
           text: message(e),
           actions: [{ label: 'Try again', onClick: () => void show(true) }],
-        });
+        }, { again });
       return;
     }
     body.replaceChildren(
