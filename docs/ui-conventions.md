@@ -370,6 +370,7 @@ Free for each tool, as long as they don’t clash with §5.1. Today’s keys fit
 - Single-key shortcuts are ignored while focus is in a text input, number input, textarea or contenteditable. Esc is the one exception: in a search or filter field it clears the field, and a second Esc leaves it.
 - On a focused button, checkbox, select or summary, Space and Enter keep their native meaning (press, tick, open), except on the transport buttons, where Space is play / stop. Practice and Timing already do this.
 - Shortcuts never fire with Ctrl, Alt or Meta held unless the map says so.
+- While leaving the page is blocked (a take not yet kept, a running test, a backup or restore), a tool takes Ctrl/Cmd+O on every page, even where it has no `Open…`, and says in the status bar what to stop first, as its locked links do: the browser's own Open dialog would leave the page.
 
 ## 6. Design tokens
 
