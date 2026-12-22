@@ -29,7 +29,7 @@ import {
   type SetupFloor,
   type TimerClock,
 } from '@miditools/core';
-import { h, midiChip, mountAppShell, mountStorageView, registerKeys, select, type AppShell, type Keys, type MidiChip, type StorageView } from '@miditools/ui';
+import { h, midiChip, mountAppShell, mountStorageView, registerKeys, select, stateCard, type AppShell, type Keys, type MidiChip, type StateCard, type StorageView } from '@miditools/ui';
 import { plannedDuration, RUNNERS } from './runners/index';
 import type { Progress, RunHandle } from './runners/api';
 import { createSimulatedRig, SIMULATED_PORT_NAMES, type SimulatedRig } from './sim/rig';
@@ -214,6 +214,7 @@ export class App {
       tool: 'timing',
       shell: this.shell,
       keys: [{ id: 'play', shared: 'play', label: 'Start / stop the test', run: () => (this.running ? this.stop() : this.start()) }],
+      start: () => this.showStart(),
     });
     this.els = { top: this.shell.toolbar!, tests: this.shell.left!, panel: this.shell.main, report: this.shell.right! };
 
@@ -385,6 +386,10 @@ export class App {
   }
 
   private toldChip: string | null = null;
+  /** ? → Getting started brought the start card back; picking a port or starting a run puts it away again. */
+  private startAsked = false;
+  /** The start card as last drawn, for Getting started to focus. */
+  private shownStart: StateCard | null = null;
 
   /**
    * The chip names the inputs the current test uses and says when one is unplugged. Told only when they change: each
@@ -405,6 +410,7 @@ export class App {
 
   private choosePort(which: 'input' | 'output' | 'inputB', id: string): void {
     this.sel[which] = id || undefined;
+    this.startAsked = false;
     this.tellChip();
     const list = which === 'output' ? this.outputs : this.inputs;
     const p = list.find((x) => x.id === id);
@@ -978,31 +984,67 @@ export class App {
     this.render();
   }
 
-  /**
-   * For the tests a loopback cable serves (both ends on one loop): picks the demo loopback in both pickers and moves
-   * focus to Start, so a first visitor without a cable can see a test run (UI conventions §3.6).
-   */
-  private demoLoopbackButton(): HTMLElement | null {
+  /** The demo loopback's two ends, for the tests a loopback cable serves, when they are not both picked already. */
+  private demoLoopback(): { input: MidiInputPort; output: MidiOutputPort } | null {
     if (!LOOPBACK_TESTS.has(this.test)) return null;
     const input = this.inputs.find((p) => p.name === SIMULATED_PORT_NAMES.loopback);
     const output = this.outputs.find((p) => p.name === SIMULATED_PORT_NAMES.loopback);
     if (!input || !output || (this.sel.input === input.id && this.sel.output === output.id)) return null;
-    return h(
-      'button',
-      {
-        id: 'try-demo-loopback',
-        class: 'btn',
-        type: 'button',
-        disabled: !!this.running,
-        onclick: () => {
-          this.choosePort('input', input.id);
-          this.choosePort('output', output.id);
-          this.renderTop();
-          document.getElementById('start')?.focus();
-        },
-      },
-      'Try the demo loopback',
-    );
+    return { input, output };
+  }
+
+  /**
+   * Picks the demo loopback in both pickers and moves focus to Start, so a first visitor without a cable can see a
+   * test run (ui-conventions §3.6, §3.8).
+   */
+  private useDemoLoopback(d: { input: MidiInputPort; output: MidiOutputPort }): void {
+    this.choosePort('input', d.input.id);
+    this.choosePort('output', d.output.id);
+    this.renderTop();
+    document.getElementById('start')?.focus();
+  }
+
+  /** The device hints' way to the demo loopback, once the start card is gone. */
+  private demoLoopbackButton(): HTMLElement | null {
+    const d = this.demoLoopback();
+    if (!d) return null;
+    return h('button', { id: 'try-demo-loopback', class: 'btn', type: 'button', onclick: () => this.useDemoLoopback(d) }, 'Try the demo loopback');
+  }
+
+  /**
+   * The start card (ui-conventions §3.8), under the test's name: while this setup has no runs and the test's ports
+   * are not all picked, or after ? → Getting started. The self-test page asks the tool's question; the others their
+   * test's question.
+   */
+  private startCard(need: ReturnType<typeof needs>): HTMLElement | null {
+    if (this.running) return null;
+    const missing = (need.input && !this.sel.input) || (need.output === true && !this.sel.output) || (need.inputB && !this.sel.inputB);
+    if (!this.startAsked && !(this.runIndex.length === 0 && missing)) return null;
+    const d = this.demoLoopback();
+    // Step 2 names the pickers this test uses, as the tool bar labels them; the self-test's optional Output too, as its
+    // wiring shows it.
+    const pickers = [need.input ? (need.inputB ? 'Input A' : 'Input') : null, need.inputB ? 'Input B' : null, need.output ? 'Output' : null].filter((x): x is string => !!x);
+    const named = pickers.length > 1 ? `${pickers.slice(0, -1).join(', ')} and ${pickers.at(-1)}` : pickers[0];
+    const card = stateCard({
+      id: 'start-card',
+      level: 3,
+      heading: this.test === 'self-test' ? 'How tight is your setup?' : testInfo(this.test).question,
+      lines: ['1. Wire it as shown under Wiring below.', `2. Pick ${pickers.length > 1 ? 'those ports' : 'that port'} as ${named} in the tool bar.`, '3. Press Start.'],
+      buttons: d ? [{ id: 'try-demo-loopback', label: 'Try the demo loopback', onClick: () => this.useDemoLoopback(d) }] : [],
+    });
+    // The third way in (§3.8): the MIDI popover, where Use MIDI devices is.
+    card.card.append(h('button', { id: 'own-device', type: 'button', class: 'start-link', onclick: () => this.chip.open() }, 'Use your own device'));
+    this.shownStart = card;
+    return card.el;
+  }
+
+  /** ? → Getting started: the self-test page with its start card, its heading focused. */
+  private showStart(): void {
+    // A run keeps its test and its live view; the card can wait until it ends.
+    if (this.running) return;
+    this.startAsked = true;
+    this.chooseTest('self-test');
+    this.shownStart?.focus();
   }
 
   private stateBox(m: StateMessage, cls = ''): HTMLElement {
@@ -1039,12 +1081,15 @@ export class App {
 
     const planned = plannedDuration(this.test, s);
     const need = needs(this.test, s);
-    const demo = this.demoLoopbackButton();
+    const start = this.startCard(need);
+    const demo = start ? null : this.demoLoopbackButton();
     const ports = { input: this.portName(this.sel.input, this.inputs), output: this.portName(this.sel.output, this.outputs), inputB: this.portName(this.sel.inputB, this.inputs) };
 
     this.els.panel.replaceChildren(
       h('h2', {}, info.name),
-      h('p', { class: 'dim question' }, info.question),
+      // A test page's start card asks the test's own question.
+      start && this.test !== 'self-test' ? '' : h('p', { class: 'dim question' }, info.question),
+      ...(start ? [start] : []),
       ...states,
       h('h3', {}, 'Wiring'),
       wiringDiagram(this.test, s, ports),
@@ -1203,6 +1248,7 @@ export class App {
 
   start(): void {
     if (this.running) return;
+    this.startAsked = false;
     if (this.view !== 'test') {
       this.view = 'test';
       this.render();

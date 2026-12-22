@@ -16,6 +16,7 @@ type ChipHook = { chipText(): string; open(): void; close(): void; isOpen(): boo
 // The MIDI chip's supported test hook (packages/ui, midiChip), reached through Timing's window.miditools.
 const chip = (page: Page) => ({
   text: () => page.evaluate(() => (window as unknown as { miditools: { chip: { test: ChipHook } } }).miditools.chip.test.chipText()),
+  isOpen: () => page.evaluate(() => (window as unknown as { miditools: { chip: { test: ChipHook } } }).miditools.chip.test.isOpen()),
   open: async () => {
     await page.evaluate(() => (window as unknown as { miditools: { chip: { test: ChipHook } } }).miditools.chip.test.open());
     await expect(page.getByLabel('Setup', { exact: true })).toBeVisible();
@@ -108,6 +109,13 @@ test('a run with the tab hidden is marked invalid', async ({ page }) => {
   await page.getByLabel('Length').selectOption('long');
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  // ? → Getting started during a run leaves the run, its test and its live view alone.
+  await page.locator('#panel').focus();
+  await page.keyboard.press('?');
+  await page.getByRole('dialog').getByRole('button', { name: 'Getting started' }).click();
+  await expect(page.getByRole('button', { name: /Clock stability/ })).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await expect(page.locator('#start-card')).toHaveCount(0);
   await page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
     document.dispatchEvent(new Event('visibilitychange'));
@@ -334,7 +342,17 @@ test('Timing sits in the shared shell: tool switcher, [ and ] panels, Space stil
   await expect(page.getByRole('button', { name: /Self-test/ })).toBeVisible();
 
   // Space on the page still starts the run, and the status bar says what happened.
-  await page.getByRole('button', { name: 'Try the demo loopback' }).click();
+  // A first visit: the start card (§3.8) under the self-test's name; Use your own device opens the MIDI popover.
+  const startCard = page.locator('#start-card');
+  await expect(startCard.getByRole('heading', { name: 'How tight is your setup?' })).toBeVisible();
+  // Step 2 names the pickers the self-test's wiring shows: Input and Output.
+  await expect(startCard).toContainText('Pick those ports as Input and Output in the tool bar.');
+  await startCard.getByRole('button', { name: 'Use your own device' }).click();
+  await expect.poll(() => chip(page).isOpen()).toBe(true);
+  await chip(page).close();
+  // The demo loopback picks both ports: the card has done its job and goes.
+  await startCard.getByRole('button', { name: 'Try the demo loopback' }).click();
+  await expect(startCard).toHaveCount(0);
   // The MIDI chip (§3.2) names the input in use; the setup is in its popover, the ports stay in the tool bar.
   await expect.poll(() => chip(page).text()).toContain('Loopback');
   await expect(page.getByLabel('Setup', { exact: true })).toBeHidden();
@@ -358,8 +376,10 @@ test('Timing sits in the shared shell: tool switcher, [ and ] panels, Space stil
   await page.keyboard.press('?');
   await expect.poll(async () => (await keys()).open).toBe(true);
   expect((await keys()).rows).toContainEqual(expect.objectContaining({ keys: ['Space'], action: 'Start / stop the test' }));
-  await page.keyboard.press('Escape');
-  await expect.poll(async () => (await keys()).open).toBe(false);
+  // The overlay's last line brings the start card back, its heading focused (§3.8, §5.3).
+  await page.getByRole('dialog').getByRole('button', { name: 'Getting started' }).click();
+  await expect(startCard.getByRole('heading', { name: 'How tight is your setup?' })).toBeFocused();
+  expect((await keys()).open).toBe(false);
 
   // A second setup through the clock master: the chip follows the input, and follows a switch back to the first setup.
   await chip(page).open();

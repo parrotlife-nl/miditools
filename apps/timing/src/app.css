@@ -27,6 +27,10 @@ select:disabled, input:disabled { opacity: 0.5; }
 .setup-row { display: flex; gap: var(--s2); }
 .setup-name { flex: 1; min-width: 0; }
 
+/* The start card sits among the test page's sections: no full-height host, and the link-style third way in. */
+#panel > .mt-state-host { min-height: 0; padding: 0 0 var(--s4); }
+.start-link { display: block; margin-top: var(--s3); padding: 0; background: none; border: 0; color: var(--text); text-decoration: underline; cursor: pointer; }
+
 /* test list */
 #tests-body { padding: var(--s2) 0; }
 .testlist { list-style: none; margin: 0; padding: 0; }
