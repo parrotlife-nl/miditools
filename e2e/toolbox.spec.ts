@@ -948,10 +948,25 @@ test('a drop anywhere opens every .mid in it, and a file of another type is refu
   await expect(page.getByRole('button', { name: 'Open…' })).toBeFocused();
 });
 
-// Known gap: a file from a device (with its device and slot) opened through Open… → From the shelf keeps them, so
-// it can go back. Seeding such a shelf entry needs a supported packages/ui hook (asked in #7); the test must not
-// write the shelf's storage itself.
-test.fixme('a device file opened through Open… → From the shelf keeps its device and slot', () => {});
+// A file from a device opened through Open… → From the shelf keeps its device and slot, so it can go back: putting it
+// on the shelf again carries them. The entry is seeded through Open…'s test hook, never the shelf's storage.
+test('a device file opened through Open… → From the shelf keeps its device and slot', async ({ page }) => {
+  type Hook = { miditools: { open: { test: { seedShelf(f: unknown): Promise<void> } } } };
+  await page.goto('/toolbox/');
+  await page.evaluate((bytes) => (window as unknown as Hook).miditools.open.test.seedShelf({
+    name: 'pattern.mid', source: 'librarian', data: new Uint8Array(bytes), device: { profile: 'roland-tr-8s', alias: 'Studio TR' }, slot: 'A07',
+  }), [...faulty()]);
+  await page.getByRole('button', { name: 'Open…' }).click();
+  const open = page.getByRole('dialog', { name: 'Open' });
+  await open.getByRole('region', { name: 'From the shelf' }).locator('.mt-shelf-row', { hasText: 'pattern.mid' }).getByRole('button', { name: 'Open' }).click();
+  await expect(page.locator('#status')).toContainText('pattern.mid · ');
+
+  await exportPick(page, 'Put on shelf');
+  const rows = page.getByLabel('Shared shelf').locator('.mt-shelf-row', { hasText: 'Toolbox' });
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Studio TR');
+  await expect(rows).toContainText('A07');
+});
 
 // Files opened together: a file that can't be read keeps its error after the next file opens.
 test('several files at once: a file that can not be read is still named after the others open', async ({ page }) => {
