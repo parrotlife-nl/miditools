@@ -242,6 +242,9 @@ describe('the MIDI chip', () => {
     hub.remove(synthOut);
     await flush();
     expect(a.chip.test.chipText()).toBe('Second Synth');
+    // The device screen names it too: its heading stays, with the unplugged card under it.
+    expect(document.querySelector('main h2')!.textContent).toBe('Real Synth');
+    expect([...document.querySelectorAll('main .mt-state-heading')].map((e) => e.textContent)).toContain('Device unplugged');
     expect(noticeBar(a.shell.notice).test.read()).toEqual({ id: 'unplugged', kind: 'problem', state: 'Real Synth was unplugged.', text: 'Plug it back in and open it again from the Devices screen.', actions: [] });
 
     hub.remove(other);
