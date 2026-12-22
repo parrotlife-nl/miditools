@@ -146,7 +146,8 @@ keys.dispose();                                     // listeners, overlay, hints
 - Overlay: a `role="dialog"` named `Keys`, a popover's look at most 640px wide, under the app bar at the right, two
   columns that stack when the window is narrow: `Everywhere` (§5.1 keys the tool registered, Esc always, plus the
   shell's `?` and panels, in §5.1 order) and the tool's name (its own keys, in registration order), each key a
-  `<kbd>`. Focus moves into it; Escape, `?`, `Close`, a press outside or focus leaving close it, and focus goes back
+  `<kbd>`. A key with `when` is listed only while it holds, asked each time the overlay opens (Profiles' `/ Search`
+  on device pages only). Focus moves into it; Escape, `?`, `Close`, a press outside or focus leaving close it, and focus goes back
   where it was. It counts as the page's one open popover: opening it closes a popover, and opening a popover closes it.
 
 ### Tests
@@ -256,6 +257,14 @@ const card = stateCard({
   buttons: [{ label: 'Stop', onClick: stop }],       // at most two; the first is the primary button
   level: 2,                                          // 3 inside a section headed h2, 4 inside one headed h3; fixed once made (update() may leave it out)
 });
+const start = stateCard({
+  heading: 'Record MIDI, get sheet music.',
+  steps: ['Pick your keyboard under MIDI.', 'Press Record (R) and play.'], // numbered, an ol (§3.8); counts with lines and checks
+  buttons: [{ label: 'Try the demo sequencer', onClick: demo }, { label: 'All devices', href: '/profiles/' }], // { label, href }: an a.btn
+  link: { label: 'Use your own device', onClick: () => chip.open() }, // §3.8's text link under the buttons, not one of the two
+  note: 'You can also drop a .mid file anywhere on this page.',      // one dim line at the end
+  role: 'status',                                    // only for a card that arrives with no action of the user's; fixed once made
+});
 shell.main.replaceChildren(card.el);                 // el is the .mt-state-host; card.card is the .mt-state
 card.focus();                                        // after an action that replaced the main area (§4)
 card.update({ ...same, lines: [`${n} notes so far.`] }); // every tick: only changed text is written, focus stays
@@ -265,6 +274,7 @@ showNotice(shell.notice, { id: 'clock-lost', kind: 'problem', state: 'Clock lost
   actions: [{ label: 'Back to live', onClick: live }], onDismiss });   // kind 'info' for information
 noticeBar(shell.notice).clear('clock-lost');         // the state ended: clears it if it is still that one
 showNotice(shell.notice, clockLostNotice(port, 'Still recording at the last tempo.')); // §3.7's pinned wording
+showNotice(shell.notice, notSaved, { again: true }); // it happened once more (Try again failed the same way): said again
 
 const loading = loadingLine(area, 'Loading the engraver…'); // shows only after 300 ms
 loading.done();
@@ -277,13 +287,25 @@ loading.done();
   replaces the main area after an action, and focus on its heading reads it once; a live region would read the
   whole card again on every update. `update()` keeps every node whose text is unchanged and keeps the buttons
   (it swaps their handlers), so a tool may call it on each progress tick. If a focused button goes away, focus
-  moves to the heading. Lines are `p`, checks a `ul`; more than three of them together, none at all, or a third
-  button throw a `RangeError`.
+  moves to the heading. Lines are `p`, checks a `ul`, steps an `ol`; more than three of them together, none at all,
+  or a third button throw a `RangeError`.
+- **Start card parts** (§3.8). An action `{ label, href }` is an `a.btn` (`primary` when first), so middle-click and
+  "Open in new tab" work; `update()` may turn a slot from a button into a link and back, and focus stays in the slot.
+  `link` is a `button.mt-state-link` on its own line under the buttons: the card's text colour, underlined, no
+  border; it doesn't count as a button. `note` is a `p.mt-state-note` in `--text-dim` at the end. Both are in the
+  card only while the content has them; focus on a link that goes moves to the heading.
+- **`role: 'status'`** puts `role="status"` on `card.el` (the host), so the card stays a region named by its
+  heading inside a polite live region: changed text is read, unchanged text isn't. For a card that appears or
+  changes with no action of the user's (unplugged, refused); a card after an action gets `focus()` instead. Fixed
+  when the card is made, like the level.
 - **Notice.** A `.mt-notice` line in the slot: the state in bold, one sentence (cut with an ellipsis if the window
   is narrow; the whole sentence is its title), up to two `.btn.small` actions, then `Dismiss`. A 3px left border:
   `--accent` for `problem`, `--data` for `info`; the bold state says it too. The slot (`#notice`) is the polite live
   region. `show()` with the same content changes nothing in the page (only the handlers), so a tool can derive its
-  notice from state on every change without repeats. A newer notice replaces the one showing. After `Dismiss` the
+  notice from state on every change without repeats. `show(n, { again: true })` (or `showNotice(slot, n, { again:
+  true })`) is for a state that happened once more, such as a `Try again` that failed the same way: the notice is put
+  in as new nodes, which the live region reads again, focus on its button moves to the new one, and a notice the
+  user dismissed comes back. A newer notice replaces the one showing. After `Dismiss` the
   same notice stays away until `clear(id)` (the state ended) or a different notice; `onDismiss` tells the tool. If a
   newer notice replaces one holding focus, focus moves to the newer one's first button. If the notice holding
   focus is dismissed or cleared, focus moves to the shell's main area, or below 1100px, while a panel's tab hides
@@ -300,7 +322,8 @@ loading.done();
 
 ### Tests
 
-- Unit tests: `card.test.read()` gives `{ heading, lines, checks, buttons: [{ label, primary, disabled }] }`;
+- Unit tests: `card.test.read()` gives `{ heading, lines, checks, buttons: [{ label, primary, disabled }] }`, plus
+  `steps`, `link` (its label) and `note` only when the card has them, and `href` on a link action;
   `noticeBar(slot).test.read()` gives `{ id, kind, state, text, actions }` or null, and `test.dismiss()` presses
   Dismiss. `noticeBar(slot).current()` is the showing notice's id.
 - Playwright: the notice is `#notice .mt-notice` with `data-kind` and `data-notice-id`; buttons by role and name.
@@ -368,6 +391,8 @@ open.dispose(); exp.dispose(); gear.dispose(); drop.dispose();
 - `Open…`: its dialog `Open` holds, in §3.5's order, `From this computer…` (a file dialog taking `types`), `From the
   shelf` with the shelf list filtered to `types` (mounted on first opening), `Reopen last take|file`, then the
   extras. Every item closes the popover first. `open()` opens it; it has no key of its own (see `registerKeys`).
+  `pick()` opens the file dialog with the menu closed (a start card's `Open a MIDI file…`): the same input as `From
+  this computer…`, so the files open the same way, `multiple` included.
 - Opening a file, from any source: the first file whose name ends in one of `types` (case ignored) goes to
   `onOpen`; none, and the status bar says `Error: <Tool> opens <types> files.` When more files came and one opened
   (no `multiple`), it says `Opened <name>; <n> other files not opened.` (`1 other file` for one). A throw or rejection from `onOpen`, an
@@ -486,7 +511,8 @@ roll.destroy();                                          // when the roll leaves
   decides identity: give an edited note the same id and it stays selected across `setData`; ids that vanish drop out.
 - Click selects a note, Shift or Ctrl+click toggles one, dragging on empty space draws a box (Shift adds), and a
   click in the name column picks a lane or a row. Escape during a drag cancels it: nothing is sent, and the loop and the selection stay as they were before the
-  press. Notes are drawn in `--data`; selected notes in `--accent` with an outline.
+  press. An Escape that cancels a drag or clears the selection calls `preventDefault`, so the tool's own Escape
+  (registerKeys skips a prevented press) doesn't also stop; with neither to do, Escape is the page's. Notes are drawn in `--data`; selected notes in `--accent` with an outline.
 - Colours are read from the CSS tokens once and again when `prefers-color-scheme` changes; a host that switches
   its theme another way calls `refreshColors()`.
 - `destroy()` disconnects the resize observer, cancels the pending first fit, cancels a drag under way like Escape

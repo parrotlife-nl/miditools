@@ -550,6 +550,32 @@ describe('registerKeys', () => {
     ]);
   });
 
+  it('lists a key only while its condition holds, asked on each opening (Profiles: / Search on device pages)', () => {
+    let devicePage = false;
+    let selection = false;
+    const k = reg({
+      keys: [
+        { id: 'search', key: '/', label: 'Search', run: () => {}, when: () => devicePage },
+        { id: 'clear', shared: 'escape', label: 'Clear the selection', run: () => {}, when: () => selection },
+        { id: 'tie', key: 'T', label: 'Tie', run: () => {} },
+      ],
+    });
+    k.test.open();
+    expect(k.test.rows()).toEqual([
+      { column: 'Everywhere', keys: ['Esc'], action: 'Close the open popover' },
+      { column: 'Score', keys: ['T'], action: 'Tie' },
+    ]);
+    k.test.close();
+    devicePage = true;
+    selection = true;
+    k.test.open();
+    expect(k.test.rows()).toEqual([
+      { column: 'Everywhere', keys: ['Esc'], action: 'Clear the selection' },
+      { column: 'Score', keys: ['/'], action: 'Search' },
+      { column: 'Score', keys: ['T'], action: 'Tie' },
+    ]);
+  });
+
   it('review 9: Enter on a focused button presses it; elsewhere it runs the tool’s Enter (§5.4)', () => {
     const ran: string[] = [];
     const k = registerKeys({ tool: 'practice', keys: [{ id: 'restart', key: 'Enter', label: 'Restart the take', run: () => void ran.push('restart') }] });

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  EditableRoll, drawSpan, loopFromDrag, moveDelta, moveLoopEdge, noteRect, resizeEnds, rollBars, tickToX, velFromY, velocityLine,
+  EditableRoll, drawSpan, loopFromDrag, moveDelta, moveLoopEdge, noteRect, registerKeys, resizeEnds, rollBars, tickToX, velFromY, velocityLine,
   type RollData, type RollEdit, type RollNote,
 } from '@miditools/ui';
 
@@ -373,7 +373,8 @@ describe('EditableRoll editing', () => {
       expect(release).toHaveBeenCalledTimes(1);
       fire('pointerup', to);
     };
-    const escape = () => expect(key('Escape').defaultPrevented).toBe(false);
+    // The roll uses the press up, so the tool's Escape (registerKeys skips a prevented press) stops nothing.
+    const escape = () => expect(key('Escape').defaultPrevented).toBe(true);
 
     it('Escape cancels a move: nothing sent, the selection as before the press', () => {
       const [c4, e4] = data.notes;
@@ -382,9 +383,30 @@ describe('EditableRoll editing', () => {
       cancelled(p, { x: p.x + px(480), y: p.y }, escape);
       expect(edit).not.toHaveBeenCalled();
       expect([...roll.selectedIds]).toEqual([c4.id]);
-      // a second Escape, with no drag, selects none
-      key('Escape');
+      // a second Escape, with no drag, selects none, and is used up too
+      expect(key('Escape').defaultPrevented).toBe(true);
       expect(roll.selectedIds.size).toBe(0);
+      // with nothing to cancel or clear, Escape is the page's
+      expect(key('Escape').defaultPrevented).toBe(false);
+    });
+
+    it("the tool's Escape doesn't run when Escape cancels a drag or clears the selection, and runs after that", () => {
+      const stop = vi.fn();
+      const keys = registerKeys({ tool: 'toolbox', keys: [{ id: 'stop', shared: 'escape', run: stop }] });
+      try {
+        const [c4, e4] = data.notes;
+        roll.select([c4.id]);
+        const p = inside(e4);
+        cancelled(p, { x: p.x + px(480), y: p.y }, escape);
+        expect(stop).not.toHaveBeenCalled();
+        key('Escape');
+        expect(roll.selectedIds.size).toBe(0);
+        expect(stop).not.toHaveBeenCalled();
+        key('Escape');
+        expect(stop).toHaveBeenCalledTimes(1);
+      } finally {
+        keys.dispose();
+      }
     });
 
     it('Escape cancels a box select without changing the selection', () => {
