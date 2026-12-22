@@ -180,8 +180,8 @@ test('group 7: a dropped file opens, Open… in §3.5 order, Export says why, �
   await expect(page.getByRole('region', { name: 'Play something, see what it is.' })).toBeVisible();
 
   // A .mid dropped anywhere on the page opens: here on the app bar, outside the main area.
-  await drag('dragenter', 'progression.mid', undefined, '[role=banner]');
-  await drag('drop', 'progression.mid', undefined, '[role=banner]');
+  await drag('dragenter', 'progression.mid', undefined, 'header.mt-shell-appbar');
+  await drag('drop', 'progression.mid', undefined, 'header.mt-shell-appbar');
   await expect(status).toContainText('Opened progression.mid');
   await expect(status).not.toHaveAttribute('data-error');
   await expect(readout(page, 'key')).not.toHaveText('–');
