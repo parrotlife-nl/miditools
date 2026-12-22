@@ -205,7 +205,7 @@ Practice plays at a share of the file’s tempo: its control is `Speed` (`aria-l
 - `Reopen last <take|file>` when there is one
 - tool extras: Practice `Exercise packs…`
 
-**Drop.** Every tool that opens files accepts a drop anywhere on the page. While dragging, the main area gets a dashed `--focus` outline and the line `Drop to open <file types>`. A file the tool can't open: status bar `Error: <Tool> opens .mid and .midi files.` Librarian's folder drop (SD cards) keeps its own drop zone on the Devices page; elsewhere on its pages a drop gets its current message.
+**Drop.** Every tool that opens files accepts a drop anywhere on the page. While dragging, the main area gets a dashed `--focus` outline and the line `Drop to open <file types>`. A file the tool can't open: status bar `Error: <Tool> opens .mid and .midi files.` Librarian's folder drop (SD cards) keeps its own drop zone on the Devices page; elsewhere on its pages a drop gets its current message. Profiles opens no files: its imports are file fields in the start form, which need the form's answers, so it has no `Open…` and no page drop (Appendix A).
 
 **Shelf.** The shelf is reached from `Open…` → `From the shelf`, and filled from `Export` → `Put on shelf`. A tool may also show it as a panel (Toolbox's left panel, where files are the work) but not as an extra tool-bar button. Labels stay as `packages/ui` has them (`Put on shelf`, `Open`, `Rename`, `Remove`).
 

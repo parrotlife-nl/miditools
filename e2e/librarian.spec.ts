@@ -283,3 +283,120 @@ test('the skip link focuses the main area and keeps the address', async ({ page 
   expect(await page.evaluate(() => location.hash)).toBe('');
   await expect(page.getByRole('heading', { level: 2, name: 'Devices' })).toBeVisible();
 });
+
+// Keys (ui-conventions §5): the shared registry runs them, the status bar shows the screen's, `?` lists them.
+const hints = (page: Page) => page.locator('#status .mt-shell-key');
+
+test('? shows the keys: Esc under Everywhere, Ctrl+A under Librarian; Esc closes it', async ({ page }) => {
+  await page.goto(URL);
+  await expect(page.getByRole('heading', { level: 2, name: 'Devices' })).toBeVisible();
+  // The Devices list has no key of its own: only the overlay's hint.
+  await expect(hints(page)).toHaveText(['? keys']);
+  const overlay = page.getByRole('dialog', { name: 'Keys' });
+  await page.keyboard.press('?');
+  await expect(overlay).toBeVisible();
+  const everywhere = overlay.getByRole('region', { name: 'Everywhere' });
+  const librarian = overlay.getByRole('region', { name: 'Librarian' });
+  await expect(everywhere.locator('.mt-keys-row')).toHaveText(['EscClose, clear the selection or stop', '?Show these keys']);
+  await expect(librarian.locator('.mt-keys-row')).toHaveText(['Ctrl+ASelect all slots in the bank']);
+  await page.keyboard.press('Escape');
+  await expect(overlay).toBeHidden();
+});
+
+test('Getting started in the keys overlay goes to the Devices screen with the start card, its heading focused', async ({ page }) => {
+  await openDemo(page);
+  await expect(startCard(page)).toHaveCount(0);
+  await page.keyboard.press('?');
+  const overlay = page.getByRole('dialog', { name: 'Keys' });
+  await overlay.getByRole('button', { name: 'Getting started' }).click();
+  await expect(overlay).toBeHidden();
+  await expect(page).toHaveTitle('Librarian · Miditools');
+  await expect(page.getByRole('heading', { level: 2, name: 'Devices' })).toBeVisible();
+  await expect(startCard(page).getByRole('heading', { level: 3, name: 'Back up what is stored in your devices.' })).toBeFocused();
+});
+
+test('on a device page Ctrl+A ticks the focused bank, Esc closes Restore… and clears the ticks', async ({ page }) => {
+  await openDemo(page);
+  // Nothing ticked: Esc has nothing to clear, and Ctrl+A alone would be one hint (§2.6: 2–4), so only the overlay's.
+  await expect(hints(page)).toHaveText(['? keys']);
+  const bankA = page.getByRole('group', { name: 'Bank A' });
+  const bankB = page.getByRole('group', { name: 'Bank B' });
+  await bankB.getByRole('checkbox').first().focus();
+  await page.keyboard.press('Control+a');
+  await expect(bankB.locator('input:checked')).toHaveCount(32);
+  await expect(bankA.locator('input:checked')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Back up selected (32)' })).toBeVisible();
+  await expect(hints(page)).toHaveText(['Ctrl+A select bank', 'Esc clear', '? keys']);
+
+  const restore = page.getByRole('button', { name: 'Restore…' });
+  await restore.click();
+  await expect(restore).toHaveAttribute('aria-expanded', 'true');
+  await expect(hints(page)).toHaveText(['Ctrl+A select bank', 'Esc close', '? keys']);
+  await page.keyboard.press('Escape');
+  await expect(restore).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('region', { name: 'Restore from a backup' })).toBeHidden();
+  // Closing came first: the ticks are still there.
+  await expect(bankB.locator('input:checked')).toHaveCount(32);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('fieldset.bank input:checked')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Back up selected', exact: true })).toBeDisabled();
+  await expect(hints(page)).toHaveText(['? keys']);
+  // Restore… open with nothing ticked: Esc closes it, so both hints show.
+  await restore.click();
+  await expect(hints(page)).toHaveText(['Ctrl+A select bank', 'Esc close', '? keys']);
+});
+
+test('Esc closing Restore… during a run puts focus on Stop, not on the disabled Restore…', async ({ page }) => {
+  await openDemo(page);
+  await backUpEverything(page);
+  const restore = page.getByRole('button', { name: 'Restore…' });
+  await restore.click();
+  const picker = page.getByRole('region', { name: 'Restore from a backup' });
+  await expect(picker.getByRole('link')).toHaveCount(1);
+  await page.evaluate(() => (window as unknown as Hooks).miditools.demoHoldAfter(2));
+  await page.getByRole('button', { name: 'Back up everything' }).click();
+  const stop = page.getByRole('button', { name: 'Stop' });
+  await expect(stop).toBeFocused();
+  await expect(restore).toBeDisabled();
+  await picker.getByRole('link').focus();
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeHidden();
+  await expect(stop).toBeFocused();
+  // The run is still going: closing came first, the next Esc stops it.
+  await expect(page.locator('label.slot[data-slot="A03"]')).toContainText('reading…');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Backup stopped halfway' })).toBeFocused();
+});
+
+test('Esc stops a running backup, as Stop does; Stop says so in its title', async ({ page }) => {
+  await startHeldAtA03(page);
+  const stop = page.getByRole('button', { name: 'Stop' });
+  await expect(stop).toHaveAttribute('title', 'Stop (Esc)');
+  await expect(stop).toHaveAttribute('aria-keyshortcuts', 'Escape');
+  // During a run Ctrl+A does nothing, and a single key can't be a hint (§2.6: 2–4): only the overlay's.
+  await expect(hints(page)).toHaveText(['? keys']);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Backup stopped halfway' })).toBeFocused();
+  await expect(page.locator('.result')).toContainText('2 of 64 programs read and saved in the library as a partial backup.');
+  // Stopped, nothing failed, so nothing is ticked: only the overlay's hint again.
+  await expect(hints(page)).toHaveText(['? keys']);
+});
+
+test('Ctrl+A and Esc in the Note field of the Library are the field’s', async ({ page }) => {
+  await openDemo(page);
+  await backUpEverything(page);
+  await nav(page, 'Library');
+  const note = page.getByRole('textbox', { name: /^Note for backup of / });
+  await note.fill('gig set');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('x');
+  await expect(note).toHaveValue('x');
+  await page.keyboard.press('Escape');
+  await expect(note).toBeFocused();
+});
+
+// Ctrl/Cmd+O (ui-conventions §5.1) comes with the shared Open… menu, where Import .mtlib… moves (§8.5 #8); until then the browser keeps it.
+test.fixme('Ctrl+O opens the Open… menu', () => {});
+
+// Unplugged mid-run with Restore… open: after the run Restore… is off and Stop hidden, so Esc from inside the panel focuses the hidden Stop and focus falls to body. Fix: fall back to the page heading.
+test.fixme('Esc closing Restore… after a mid-run unplug keeps focus on the page', () => {});
