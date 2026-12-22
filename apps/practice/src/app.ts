@@ -1107,7 +1107,7 @@ export class App {
       id: 'start-card',
       heading: 'Open a part to practise.',
       steps: [
-        'Open a part with Open…: a MIDI file from this computer or the shelf, or an exercise from Exercise packs…. Or choose Groove to play against the grid.',
+        'Open a part with Open… (a MIDI file from this computer or the shelf, or an exercise from Exercise packs…), or choose Groove to play against the grid.',
         'In the part bar, set the track you play to Play; the other tracks play along as Backing.',
         'Press Play (Space) and play along: each take’s score shows in the Take panel.',
       ],
