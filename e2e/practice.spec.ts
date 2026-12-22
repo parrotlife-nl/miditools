@@ -124,6 +124,9 @@ test('a take of scale-late through the simulated player gives the fixture’s sc
   await settings(page);
   await page.getByLabel('Strictness').selectOption('normal');
   await expect(panel.locator('#take-score')).toHaveText('70');
+  // ⚙ closed, so its popover doesn't cover the part bar.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Practice settings' })).toBeHidden();
   // Pressing the role the track already has changes nothing: the take stays judged.
   await row.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(panel.locator('#take-score')).toHaveText('70');
