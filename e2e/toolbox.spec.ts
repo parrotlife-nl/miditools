@@ -954,7 +954,7 @@ test('a device file opened through Open… → From the shelf keeps its device a
   type Hook = { miditools: { open: { test: { seedShelf(f: unknown): Promise<void> } } } };
   await page.goto('/toolbox/');
   await page.evaluate((bytes) => (window as unknown as Hook).miditools.open.test.seedShelf({
-    name: 'pattern.mid', source: 'librarian', data: new Uint8Array(bytes), device: { profile: 'roland-tr-8s', alias: 'Studio TR' }, slot: 'A07',
+    name: 'pattern.mid', source: 'librarian', data: new Uint8Array(bytes), device: { profile: 'tr8s', alias: 'Studio TR' }, slot: 'A07',
   }), [...faulty()]);
   await page.getByRole('button', { name: 'Open…' }).click();
   const open = page.getByRole('dialog', { name: 'Open' });
