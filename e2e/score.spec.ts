@@ -917,7 +917,7 @@ test('the start card: three steps, the demo, Open a MIDI file… straight to the
     'Press Record (R) or start your sequencer, then Esc or Stop to finish.',
   ]);
   await expect(card.getByRole('button', { name: 'Try the demo sequencer' })).toHaveClass(/primary/);
-  await expect(card.locator('.mt-state-note')).toHaveText('You can also drop a .mid file or a Score project anywhere on this page.');
+  await expect(card.getByText('You can also drop a .mid file or a Score project anywhere on this page.', { exact: true })).toBeVisible();
 
   // Use your own device opens the MIDI popover (§3.8).
   await card.getByRole('button', { name: 'Use your own device' }).click();
@@ -932,3 +932,18 @@ test('the start card: three steps, the demo, Open a MIDI file… straight to the
   await expect(page.locator('#status-message')).toContainText('Opened bassline.mid');
   await expect(card).toHaveCount(0);
 });
+
+test("the start card's Try the demo sequencer picks the demo and records it; the card goes", async ({ page }) => {
+  await page.goto('/score/');
+  const card = page.getByRole('region', { name: 'Record MIDI, get sheet music.' });
+  await card.getByRole('button', { name: 'Try the demo sequencer' }).click();
+  await expect(page.getByRole('button', { name: /^MIDI: / })).toHaveAccessibleName('MIDI: Demo sequencer');
+  // The demo sends Start on its own; the live piano roll takes the card's place once the take runs.
+  await expect(page.locator('#roll')).toBeVisible({ timeout: 10_000 });
+  await expect(card).toHaveCount(0);
+});
+
+// ui-conventions §3.8: the card comes back from ? → Getting started. Score has no way back from a score to the start
+// screen but New in ⚙, so registerKeys gets no `start` yet.
+test.fixme('? → Getting started brings the start card back', () => {});
+
