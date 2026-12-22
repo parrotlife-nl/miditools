@@ -365,3 +365,6 @@ test('Ctrl+A and Esc in the Note field of the Library are the field’s', async 
   await page.keyboard.press('Escape');
   await expect(note).toBeFocused();
 });
+
+// Ctrl/Cmd+O (ui-conventions §5.1) comes with the shared Open… menu, where Import .mtlib… moves (§8.5 #8); until then the browser keeps it.
+test.fixme('Ctrl+O opens the Open… menu', () => {});

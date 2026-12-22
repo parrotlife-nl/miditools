@@ -131,7 +131,9 @@ describe('device screen, unplugged', () => {
     expect(press(boxB, { key: 'a', ctrlKey: true })).toBe(true);
     expect(ticks()).toEqual([0, 0, 0, 0, 1, 1, 1, 0]);
     expect(button(h.view.el, 'Back up selected').textContent).toBe('Back up selected (3)');
-    expect(press(a!.querySelector('input')!, { key: 'a', metaKey: true })).toBe(true);
+    const boxA = a!.querySelector('input')!;
+    boxA.focus();
+    expect(press(boxA, { key: 'a', metaKey: true })).toBe(true);
     expect(ticks()).toEqual([1, 1, 1, 1, 1, 1, 1, 0]);
     expect(button(h.view.el, 'Back up selected').textContent).toBe('Back up selected (7)');
     // Focus outside a bank: the press is the page's.

@@ -110,11 +110,13 @@ export class DeviceView implements KeyScreen {
 
   /** Esc (ui-conventions §5.1): closes Restore…; else stops a run (the ticks are locked while it runs); else clears the ticks. */
   escape(): (() => void) | null {
-    if (!this.restorePick.hidden) {
+    // Unplugged while idle, the screen is replaced: a Restore… left open is no longer there to close.
+    if (!this.restorePick.hidden && this.el.contains(this.restorePick)) {
       return () => {
         const inside = this.restorePick.contains(document.activeElement);
         void this.toggleRestore();
-        if (inside) this.buttons.restore.focus();
+        // During a run Restore… is off, so focus goes to Stop rather than to a disabled button.
+        if (inside) (this.buttons.restore.disabled ? this.buttons.stop : this.buttons.restore).focus();
       };
     }
     const stop = this.stop;
