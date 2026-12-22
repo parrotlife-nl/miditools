@@ -49,6 +49,11 @@ export class DeviceView {
     stop: h('button', { class: 'btn', type: 'button', hidden: true, onclick: () => this.stop?.abort() }, 'Stop'),
     restore: h('button', { class: 'btn', type: 'button', 'aria-expanded': 'false', onclick: () => void this.toggleRestore() }, 'Restore…'),
   };
+  /**
+   * Tool-bar group 4 (ui-conventions §8.5 #8): the page puts it in the shell's tool bar. Filled once the slots are
+   * drawn, emptied when there is nothing to back up from; an empty tool bar is left out.
+   */
+  readonly tools = h('span', { class: 'lib-bar' });
   private restorePick = h('section', { class: 'restore-pick', hidden: true, 'aria-label': 'Restore from a backup' });
   private progress = h('div', { class: 'progress', role: 'status', 'aria-live': 'polite' });
   private result = h('div', { class: 'result', tabindex: -1 });
@@ -94,13 +99,13 @@ export class DeviceView {
       h('p', { class: 'dim' }, `${p.manufacturer} ${p.model}${d.firmware ? ` · firmware ${d.firmware}` : ''}${d.simulated ? ' · simulated in this page' : ''}`),
       ...(checklist.length ? [h('section', { class: 'checklist' }, h('h3', {}, 'Before you start'), h('ul', {}, checklist.map((c) => h('li', {}, c))))] : []),
       ...(this.channel ? [h('div', { class: 'actions channel' }, h('label', { for: 'channel' }, 'MIDI channel'), this.channel, h('span', { id: 'channel-help', class: 'dim' }, channelHelp(d)))] : []),
-      h('div', { class: 'actions' }, this.buttons.all, this.buttons.selected, restorableTypes(p).length ? this.buttons.restore : null, this.buttons.stop),
       this.restorePick,
       this.progress,
       this.result,
       this.reminder,
       ...this.types.map((t) => this.typeSection(t, known)),
     );
+    this.tools.replaceChildren(...[this.buttons.all, this.buttons.selected, restorableTypes(p).length ? this.buttons.restore : null, this.buttons.stop].filter((b): b is HTMLButtonElement => !!b));
     this.updateSelected();
   }
 
@@ -118,6 +123,7 @@ export class DeviceView {
     if (this.stop) this.stop.abort();
     else {
       this.el.replaceChildren(h('a', { class: 'back', href: '#/' }, '← Devices'), h('h2', {}, this.device.name), unpluggedState());
+      this.tools.replaceChildren();
       // Nothing was running, so nothing moves focus here: the notice line says it (ui-conventions §3.7).
       this.ctx.notify(unpluggedNotice(this.device.name, 'Plug it back in and open it again from the Devices screen.'), this.device);
     }

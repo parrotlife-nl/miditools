@@ -81,8 +81,18 @@ describe('device screen, unplugged', () => {
     const h = harness();
     await h.view.init();
     expect(h.notices).toEqual([]);
+    // Tool-bar group 4 (ui-conventions §8.5 #8), out of the page; Stop only while a run goes.
+    expect([...h.view.tools.querySelectorAll('button')].map((b) => [b.textContent, b.hidden])).toEqual([
+      ['Back up everything', false],
+      ['Back up selected', false],
+      ['Restore…', false],
+      ['Stop', true],
+    ]);
+    expect(h.view.el.querySelectorAll('button')).toHaveLength(0);
     h.unplug();
     expect(h.view.el.textContent).toContain('Device unplugged');
+    // Nothing left to back up from: the group goes, and with it the tool bar.
+    expect(h.view.tools.children).toHaveLength(0);
     expect(h.notices).toEqual([[{ id: 'unplugged', kind: 'problem', state: 'Testbox was unplugged.', text: 'Plug it back in and open it again from the Devices screen.' }, h.device]]);
     h.view.dispose();
   });
@@ -91,18 +101,18 @@ describe('device screen, unplugged', () => {
     installFakeIndexedDB();
     const h = harness();
     await h.view.init();
-    button(h.view.el, 'Back up everything').click();
+    button(h.view.tools, 'Back up everything').click();
     const slot = (label: string) => h.view.el.querySelector(`label.slot[data-slot="${label}"]`)!;
     await until(h.clock, () => slot('2').getAttribute('data-state') === 'done');
     h.unplug();
     await until(h.clock, () => !!h.view.el.querySelector('.result h3'));
     expect(h.view.el.querySelector('.result h3')!.textContent).toBe('Device unplugged');
-    expect(button(h.view.el, 'Back up everything').disabled).toBe(true);
+    expect(button(h.view.tools, 'Back up everything').disabled).toBe(true);
     // Ticking a slot doesn't bring Back up selected back.
     const box = slot('5').querySelector('input')!;
     box.checked = true;
     box.dispatchEvent(new Event('change'));
-    expect(button(h.view.el, 'Back up selected').disabled).toBe(true);
+    expect(button(h.view.tools, 'Back up selected').disabled).toBe(true);
     h.view.dispose();
   });
 
@@ -126,10 +136,10 @@ describe('device screen, unplugged', () => {
     b!.querySelectorAll('input')[3]!.disabled = true;
     expect(press(boxB, { key: 'a', ctrlKey: true })).toBe(true);
     expect(ticks()).toEqual([0, 0, 0, 0, 1, 1, 1, 0]);
-    expect(button(h.view.el, 'Back up selected').textContent).toBe('Back up selected (3)');
+    expect(button(h.view.tools, 'Back up selected').textContent).toBe('Back up selected (3)');
     expect(press(a!.querySelector('input')!, { key: 'a', metaKey: true })).toBe(true);
     expect(ticks()).toEqual([1, 1, 1, 1, 1, 1, 1, 0]);
-    expect(button(h.view.el, 'Back up selected').textContent).toBe('Back up selected (7)');
+    expect(button(h.view.tools, 'Back up selected').textContent).toBe('Back up selected (7)');
     h.view.dispose();
     document.body.replaceChildren();
   });

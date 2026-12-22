@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { dirname, join } from 'node:path';
+import { expect, test, type Download, type Page } from '@playwright/test';
 import JSZip from 'jszip';
 
 // The demo synth runs on the page clock; ?simspeed makes its 64 paced dumps take a fraction of real time.
@@ -9,6 +10,20 @@ const nav = (page: Page, name: string) => page.getByRole('navigation', { name: '
 async function backUpEverything(page: Page) {
   await page.getByRole('button', { name: 'Back up everything' }).click();
   await expect(page.getByRole('heading', { name: '64 programs backed up' })).toBeVisible();
+}
+
+/** A download saved under its own name: Playwright keeps it without one, and Open… opens only names ending in .mtlib. */
+async function saved(download: Download): Promise<string> {
+  const to = join(dirname((await download.path())!), 'named', download.suggestedFilename());
+  await download.saveAs(to);
+  return to;
+}
+
+/** Imports files through the Library's Open… → Import .mtlib… (ui-conventions §8.5 #8). */
+async function importMtlib(page: Page, files: Parameters<import('@playwright/test').FileChooser['setFiles']>[0]) {
+  await page.locator('.mt-shell-toolbar').getByRole('button', { name: 'Open…' }).click();
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('dialog', { name: 'Open' }).getByRole('button', { name: 'Import .mtlib…' }).click()]);
+  await chooser.setFiles(files);
 }
 
 type Hooks = { miditools: { demoEdit(b: number, s: number, n: string): void; demoUnplug(): void; demoHoldAfter(n: number): void; demoRelease(): void } };
@@ -143,7 +158,7 @@ test('an .mtlib of another format version is refused on import', async ({ page }
   const zip = new JSZip();
   zip.file('manifest.json', JSON.stringify({ app: 'miditools', kind: 'device-backup', schemaVersion: 2, created: '2026-12-14T10:00:00.000Z' }));
   const bytes = await zip.generateAsync({ type: 'nodebuffer' });
-  await page.locator('#import').setInputFiles({ name: 'old.mtlib', mimeType: 'application/zip', buffer: bytes });
+  await importMtlib(page, { name: 'old.mtlib', mimeType: 'application/zip', buffer: bytes });
   // The Library goes on: a notice in the shell's notice line (ui-conventions §3.7), not a card.
   const notice = page.locator('#notice .mt-notice');
   await expect(notice.locator('.mt-notice-state')).toHaveText('This file can’t be imported.');
@@ -194,8 +209,7 @@ test('export a backup as .mtlib, import it back, compare it with itself, then de
   const backups = page.getByRole('table', { name: 'Backups of Miditools Demo synth' });
   const [download] = await Promise.all([page.waitForEvent('download'), backups.getByRole('button', { name: 'Export .mtlib' }).click()]);
   expect(download.suggestedFilename()).toMatch(/^Miditools Demo synth .+\.mtlib$/);
-  const path = await download.path();
-  await page.locator('#import').setInputFiles(path!);
+  await importMtlib(page, await saved(download));
   await expect(backups.getByRole('row')).toHaveCount(3);
   for (const box of await backups.getByRole('checkbox').all()) await box.check();
   await page.getByRole('button', { name: 'Compare the two ticked backups' }).click();

@@ -3,7 +3,7 @@
  * imported as .mtlib and deleted without the device connected; and Compare, two backups slot by slot.
  */
 import { download, safeName, type DeviceProfile } from '@miditools/core';
-import { formatBytes, h, mountStorageView } from '@miditools/ui';
+import { formatBytes, h, mountStorageView, type ExportItem } from '@miditools/ui';
 import { NO_CARD_WRITES } from './card-view';
 import { filesText, folderZip, skipReasonText } from './folder-backup';
 import { byFolder, compareFolders, fileCountsText, type FileComparison } from './folder-compare';
@@ -48,21 +48,23 @@ function cannotOpen(r: Exclude<Loaded, { backup: Backup }>, what = 'This backup'
   return state(`${what} is damaged`, ['Its record in this browser’s storage can’t be read as a backup, so it can’t be opened.'], { level: 2 });
 }
 
+/** What the Library's `Open…` reads (ui-conventions §8.5 #8). */
+export const MTLIB_TYPES = ['.mtlib'];
+/** The `Open…` item that imports one (§3.5: import of the tool's own files sits in Open…). */
+export const IMPORT_LABEL = 'Import .mtlib…';
+
+/** Imports an .mtlib into the library, then draws the Library again; a file it can't import is a notice. */
+export async function importMtlib(ctx: Ctx, f: File, rerender: () => void): Promise<void> {
+  try {
+    await saveBackup(await readMtlib(f));
+    rerender();
+  } catch (e) {
+    failed(ctx, 'import-failed', 'This file can’t be imported')(e);
+  }
+}
+
 export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) => void): Promise<HTMLElement> {
   const { entries, otherVersion, damaged, oldCards } = await listBackups();
-  const file = h('input', { type: 'file', accept: '.mtlib', id: 'import', class: 'sr-only' });
-  file.addEventListener('change', async () => {
-    const f = file.files?.[0];
-    file.value = '';
-    if (!f) return;
-    try {
-      const b = await readMtlib(f);
-      await saveBackup(b);
-      rerender();
-    } catch (e) {
-      failed(ctx, 'import-failed', 'This file can’t be imported')(e);
-    }
-  });
   const reminder = ctx.exportReminder();
   const storage = h('div', {});
   mountStorageView(storage, { ns: 'librarian', onDeleted: () => rerender() });
@@ -78,7 +80,6 @@ export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) =
     { class: 'page library' },
     h('h2', {}, 'Library'),
     h('p', { class: 'dim' }, 'Backups are kept in this browser and open without the device connected. Export them so clearing browser data can’t lose them.'),
-    h('div', { class: 'actions' }, h('label', { class: 'btn', for: 'import' }, 'Import .mtlib…'), file),
     reminder,
     not(otherVersion, 'saved by another version of the Librarian'),
     not(damaged, 'damaged, their records in this browser can’t be read'),
@@ -208,26 +209,37 @@ function deviceGroup(ctx: Ctx, list: LibraryEntry[], rerender: (focusHeading?: b
   );
 }
 
-export async function backupView(ctx: Ctx, id: string): Promise<HTMLElement> {
+/** A backup's screen and its tool bar's `Export` items (ui-conventions §8.5 #8); null when there is nothing to export. */
+export interface BackupScreen {
+  el: HTMLElement;
+  exports: ExportItem[] | null;
+}
+
+/** Why a backup read over MIDI has no ZIP: only a card's files have paths to lay out in one. */
+export const NO_ZIP_WHY = 'Only a backup of a card or drive folder has files to put in a ZIP.';
+
+/** `Backup (.mtlib)`: a failure is a notice, which the next export that works clears. */
+const mtlibItem = (ctx: Ctx, id: string): ExportItem => ({
+  label: 'Backup (.mtlib)',
+  run: () => ctx.exportBackup(id).then(() => ctx.clearNotice('export-failed'), failed(ctx, 'export-failed', 'This backup could not be exported')),
+});
+
+export async function backupView(ctx: Ctx, id: string): Promise<BackupScreen> {
   const r = await loadBackup(id);
   const back = h('a', { class: 'back', href: '#/library' }, '← Library');
-  if (!('backup' in r)) return h('div', { class: 'page' }, back, cannotOpen(r));
+  if (!('backup' in r)) return { el: h('div', { class: 'page' }, back, cannotOpen(r)), exports: null };
   const m = r.backup.manifest;
   if (m.route === 'files') return folderBackupView(ctx, id, r.backup, back);
   const profile = await ctx.profileFor(m.device.profile);
-  return h(
+  // Only a SysEx route with a write recipe can be restored (Librarian §11).
+  const restore = m.route === 'sysex' && m.items.length && profile && restorableTypes(profile).length ? h('a', { class: 'btn write', href: `#/restore/${encodeURIComponent(id)}` }, 'Restore…') : null;
+  const el = h(
     'div',
     { class: 'page' },
     back,
     h('h2', {}, `${deviceName(m)} · ${when(m.created)}`),
     h('p', { class: 'dim' }, [contents(m), m.device.firmware ? `firmware ${m.device.firmware}` : '', m.note, m.tags.length ? `tags: ${m.tags.join(', ')}` : ''].filter(Boolean).join(' · ')),
-    h(
-      'div',
-      { class: 'actions' },
-      h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(id).then(() => ctx.clearNotice('export-failed'), failed(ctx, 'export-failed', 'This backup could not be exported')) }, 'Export .mtlib'),
-      // Only a SysEx route with a write recipe can be restored (Librarian §11).
-      m.route === 'sysex' && m.items.length && profile && restorableTypes(profile).length ? h('a', { class: 'btn write', href: `#/restore/${encodeURIComponent(id)}` }, 'Restore…') : null,
-    ),
+    restore ? h('div', { class: 'actions' }, restore) : null,
     m.route === 'receive_only' ? h('p', { class: 'dim' }, 'Sent to a device that only receives. Nothing was read back from it: this is what was sent. Open the device to send it again.') : null,
     m.failed?.length ? state('A partial backup', [`These slots are not in it: ${m.failed.map((f) => `${labelFor(profile, f)} (${f.reason})`).join(', ')}.`]) : null,
     h(
@@ -243,24 +255,19 @@ export async function backupView(ctx: Ctx, id: string): Promise<HTMLElement> {
       ),
     ),
   );
+  return { el, exports: [mtlibItem(ctx, id), { label: 'Backup as ZIP', why: NO_ZIP_WHY, run: () => {} }] };
 }
 
-/** The files of a card backup, by folder; Download as ZIP gives them back at their paths, to copy to the card by hand. */
-function folderBackupView(ctx: Ctx, id: string, b: Backup, back: HTMLElement): HTMLElement {
+/** The files of a card backup, by folder; Backup as ZIP gives them back at their paths, to copy to the card by hand. */
+function folderBackupView(ctx: Ctx, id: string, b: Backup, back: HTMLElement): BackupScreen {
   const m = b.manifest;
   const zip = async () => download(folderZip(b), `${safeName(m.folder || 'folder')}.zip`, 'application/zip');
-  return h(
+  const el = h(
     'div',
     { class: 'page' },
     back,
     h('h2', {}, `${deviceName(m)} · ${when(m.created)}`),
     h('p', { class: 'dim' }, [contents(m), m.note, m.tags.length ? `tags: ${m.tags.join(', ')}` : ''].filter(Boolean).join(' · ')),
-    h(
-      'div',
-      { class: 'actions' },
-      h('button', { class: 'btn', type: 'button', onclick: () => void ctx.exportBackup(id).then(() => ctx.clearNotice('export-failed'), failed(ctx, 'export-failed', 'This backup could not be exported')) }, 'Export .mtlib'),
-      h('button', { class: 'btn', type: 'button', onclick: () => void zip().then(() => ctx.clearNotice('zip-failed'), failed(ctx, 'zip-failed', 'The ZIP could not be made')) }, 'Download as ZIP'),
-    ),
     h('p', { class: 'dim' }, NO_CARD_WRITES),
     m.failedFiles?.length ? state('A partial backup', [`These files are not in it: ${m.failedFiles.map((f) => `${f.path} (${f.reason})`).join(', ')}.`]) : null,
     m.skippedFiles?.length ? state('Left out of this backup', [`These files were left out and are not in it: ${m.skippedFiles.map((f) => `${f.path} (${skipReasonText(f.reason)})`).join(', ')}.`]) : null,
@@ -282,6 +289,10 @@ function folderBackupView(ctx: Ctx, id: string, b: Backup, back: HTMLElement): H
       ),
     ),
   );
+  return {
+    el,
+    exports: [mtlibItem(ctx, id), { label: 'Backup as ZIP', run: () => zip().then(() => ctx.clearNotice('zip-failed'), failed(ctx, 'zip-failed', 'The ZIP could not be made')) }],
+  };
 }
 
 function fileChangeText(r: FileComparison): string {

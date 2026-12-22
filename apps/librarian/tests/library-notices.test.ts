@@ -23,7 +23,7 @@ vi.mock('@miditools/core', async (original) => {
 
 const { saveBackup } = await import('../src/library');
 const { makeBackup } = await import('../src/mtlib');
-const { libraryView } = await import('../src/library-view');
+const { backupView, libraryView } = await import('../src/library-view');
 type Ctx = import('../src/common').Ctx;
 
 const flush = async () => {
@@ -76,5 +76,32 @@ describe('Library notices', () => {
     await flush();
     expect(log.slice(3)).toEqual([`clear ${id}`]);
     document.body.replaceChildren();
+  });
+
+  test('a MIDI backup’s Export menu: Backup (.mtlib) says when it failed and clears that; Backup as ZIP is off, saying why', async () => {
+    const id = await saveBackup(
+      await makeBackup({ created: '2026-12-14T10:00:00.000Z', device: { profile: 'testbox', manufacturer: 'Acme', model: 'Testbox' }, route: 'sysex', done: [{ type: 'program', slot: 1, name: 'X', data: new Uint8Array([1]), raw: new Uint8Array([0xf0, 0xf7]) }], failed: [] }),
+    );
+    const log: (Notice | string)[] = [];
+    let exportFails = true;
+    const ctx = {
+      exportBackup: async () => {
+        if (exportFails) throw new Error('The browser refused the download.');
+      },
+      profileFor: async () => null,
+      notify: (n: Notice) => void log.push(n),
+      clearNotice: (id: string) => void log.push(`clear ${id}`),
+    } as unknown as Ctx;
+    const { el, exports } = await backupView(ctx, id);
+    expect(el.querySelectorAll('button')).toHaveLength(0);
+    expect(exports!.map((i) => [i.label, i.why ?? null])).toEqual([
+      ['Backup (.mtlib)', null],
+      ['Backup as ZIP', 'Only a backup of a card or drive folder has files to put in a ZIP.'],
+    ]);
+    await exports![0]!.run!();
+    expect(log).toEqual([{ id: 'export-failed', kind: 'problem', state: 'This backup could not be exported.', text: 'The browser refused the download.' }]);
+    exportFails = false;
+    await exports![0]!.run!();
+    expect(log.slice(1)).toEqual(['clear export-failed']);
   });
 });
