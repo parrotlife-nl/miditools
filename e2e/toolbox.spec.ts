@@ -978,4 +978,18 @@ test('several files at once: a file that can not be read is still named after th
   await expect(notice).toContainText('2 files could not be opened.');
   await expect(notice).toContainText('Could not open bad-a.mid');
   await expect(notice).toContainText('Also: bad-b.mid.');
+
+  // In the Batch view too, and once per file: the same file failing twice is one entry.
+  await notice.getByRole('button', { name: /dismiss/i }).click();
+  await page.getByRole('button', { name: 'Batch…' }).click();
+  for (let i = 0; i < 2; i++) {
+    await page.evaluate(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new TextEncoder().encode('not a MIDI file')], 'bad-a.mid'));
+      for (const type of ['dragenter', 'dragover', 'drop']) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+    });
+    await expect(page.locator('#status-message')).toContainText('Could not open bad-a.mid');
+  }
+  await expect(notice).toContainText('A file could not be opened.');
+  await expect(notice).not.toContainText('Also:');
 });
