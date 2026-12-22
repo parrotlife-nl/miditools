@@ -144,12 +144,13 @@ test('group 7: a dropped file opens, Open… in §3.5 order, Export says why, �
   type Hook = { miditools: { drop: { test: { active(): boolean } } } };
   await page.goto('/analyzer/');
   const status = page.locator('#status-message');
-  const drag = (type: string, name: string, bytes: number[] = [...progression()]) =>
-    page.evaluate(([type, name, bytes]) => {
+  // `on`: where the file is let go; the whole page takes it (§3.5), not only the main area.
+  const drag = (type: string, name: string, bytes: number[] = [...progression()], on = '#main') =>
+    page.evaluate(([type, name, bytes, on]) => {
       const dt = new DataTransfer();
       dt.items.add(new File([new Uint8Array(bytes as number[])], name as string));
-      document.getElementById('main')!.dispatchEvent(new DragEvent(type as string, { dataTransfer: dt, bubbles: true, cancelable: true }));
-    }, [type, name, bytes] as const);
+      document.querySelector(on as string)!.dispatchEvent(new DragEvent(type as string, { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }, [type, name, bytes, on] as const);
   const dropActive = () => page.evaluate(() => (window as unknown as Hook).miditools.drop.test.active());
 
   // Export before anything is recorded: the items that can't run are disabled and say why; Dashboard as PNG can run.
@@ -178,9 +179,9 @@ test('group 7: a dropped file opens, Open… in §3.5 order, Export says why, �
   await expect(status).toContainText('.mtproj');
   await expect(page.getByRole('region', { name: 'Play something, see what it is.' })).toBeVisible();
 
-  // A .mid dropped anywhere on the page opens.
-  await drag('dragenter', 'progression.mid');
-  await drag('drop', 'progression.mid');
+  // A .mid dropped anywhere on the page opens: here on the app bar, outside the main area.
+  await drag('dragenter', 'progression.mid', undefined, '[role=banner]');
+  await drag('drop', 'progression.mid', undefined, '[role=banner]');
   await expect(status).toContainText('Opened progression.mid');
   await expect(status).not.toHaveAttribute('data-error');
   await expect(readout(page, 'key')).not.toHaveText('–');
@@ -572,6 +573,43 @@ test('export the demo session as a MIDI file, its event log and the analysis bar
   expect(json).toMatchObject({ app: 'miditools', kind: 'analyzer-bars', schemaVersion: 1 });
   expect(json.bars.length).toBeGreaterThanOrEqual(2);
   await expect(page.locator('#status-message')).toContainText(`Saved ${bars.suggestedFilename()}.`);
+});
+
+test('Put marker range on shelf… opens the range in the right panel; the range goes on the shelf and opens', async ({ page }) => {
+  await page.goto('/analyzer/');
+  await recordDemo(page);
+  const pos = page.getByLabel('Position (bar:beat)');
+  await expect(pos).toHaveText(/^([2-9]|\d{2,}):[1-4]$/, { timeout: 15_000 });
+  await page.keyboard.press('m');
+  await expect(page.getByRole('button', { name: 'Drop marker' })).toHaveText('Marker · 1');
+  // The second marker on a later bar, so the range holds at least a bar of the demo.
+  await expect(pos).toHaveText(/^([4-9]|\d{2,}):[1-4]$/, { timeout: 20_000 });
+  await page.keyboard.press('m');
+  await expect(page.getByRole('button', { name: 'Drop marker' })).toHaveText('Marker · 2');
+  await page.getByRole('button', { name: 'Stop' }).click();
+
+  await (await exportItem(page, 'Put marker range on shelf…')).click();
+  const range = page.getByRole('region', { name: 'Marker range' });
+  await expect(range).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Marker range' })).toBeVisible();
+  // From the first marker to the last, picked by default.
+  await expect(range.getByLabel('From marker').locator('option')).toHaveCount(2);
+  await expect(range.getByLabel('To marker').locator('option')).toHaveCount(2);
+  await expect(range.getByLabel('From marker')).toBeFocused();
+  await range.getByLabel('To marker').selectOption({ index: 1 });
+  await range.getByRole('button', { name: 'Put on shelf' }).click();
+  await expect(page.locator('#status-message')).toContainText(/analyzer-\d{4}-\d\d-\d\d-\d{4}-markers-1-2\.mid/);
+  await expect(page.locator('#status-message')).not.toHaveAttribute('data-error');
+
+  // Back returns the card library to the panel.
+  await range.getByRole('button', { name: 'Back' }).click();
+  await expect(range).toBeHidden();
+  await expect(page.getByRole('complementary', { name: 'Card library' })).toBeVisible();
+
+  // The range is on the shelf and opens.
+  await page.getByRole('button', { name: 'Open…', exact: true }).click();
+  await page.getByRole('button', { name: /^Open analyzer-\d{4}-\d\d-\d\d-\d{4}-markers-1-2\.mid$/ }).click();
+  await expect(page.locator('#status-message')).toContainText(/Opened analyzer-\d{4}-\d\d-\d\d-\d{4}-markers-1-2\.mid/);
 });
 
 test('put the demo session on the shelf, open it from there, and save the dashboard as a PNG', async ({ page }) => {
