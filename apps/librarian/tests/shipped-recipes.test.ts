@@ -102,6 +102,8 @@ describe('every shipped storage recipe through the Librarian', () => {
       devices: () => [device],
       exportReminder: () => document.createElement('div'),
       blockLeaving: () => {},
+      notify: () => {},
+      clearNotice: () => {},
     };
     const view = new DeviceView(device, ctx);
     await view.init();

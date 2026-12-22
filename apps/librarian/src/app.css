@@ -18,9 +18,11 @@ h3 { font-size: var(--fs-title); font-weight: 600; margin: var(--s4) 0 var(--s2)
 input[type='text'] { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; width: 100%; }
 input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14px; margin: 0; }
 
-.midi-state { border: 1px dashed var(--line); padding: var(--s2) var(--s3); margin: var(--s3) 0; max-width: 720px; }
-.midi-state h2, .midi-state h3 { margin-top: 0; }
-.midi-state p { margin: 0 0 var(--s2); }
+/* The shared state card (ui-conventions §3.7) in a page: in the flow with the page's other parts, not centred. */
+.lib-state.mt-state-host { min-height: 0; padding: 0; margin: var(--s3) 0; }
+.lib-state .mt-state { margin: 0; }
+/* The start card's steps are done in order: numbered (§3.8). */
+.start .mt-state-checks { list-style: decimal; }
 
 table.grid { border-collapse: collapse; width: 100%; }
 .grid th { text-align: left; font-size: var(--fs-label); font-weight: 600; color: var(--text-dim); border-bottom: 1px solid var(--line); padding: var(--s1) var(--s3) var(--s1) 0; }
@@ -54,5 +56,5 @@ select { background: var(--frame-2); border: 1px solid var(--line); border-radiu
 .group { margin-bottom: var(--s5); }
 .counts { font-weight: 600; }
 
-.drop-zone { border: 1px dashed var(--line); border-radius: 4px; padding: var(--s3); text-align: center; }
+.drop-zone { border: 1px dashed var(--line); border-radius: var(--r); padding: var(--s3); text-align: center; }
 .drop-zone.over { border-color: var(--focus); color: var(--text); }

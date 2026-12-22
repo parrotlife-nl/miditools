@@ -155,7 +155,10 @@ test('a card folder dragged onto the drop zone opens the card screen as the pick
   const pick = page.getByRole('combobox', { name: 'Which device is the folder from?' });
   await expect(pick.getByRole('option', { name: 'Roland TR-8S' })).toBeAttached();
   await pick.selectOption({ label: 'Roland TR-8S' });
-  const box = (await page.getByText('Or drag the card’s folder here from your file manager.').boundingBox())!;
+  // The drop lands at a point in the window: the zone, below the start card, is scrolled to first.
+  const zone = page.getByText('Or drag the card’s folder here from your file manager.');
+  await zone.scrollIntoViewIfNeeded();
+  const box = (await zone.boundingBox())!;
   const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   const cdp = await page.context().newCDPSession(page);
   const data = { items: [], files: [dir], dragOperationsMask: 1 };
@@ -172,7 +175,10 @@ test('an empty folder picked through the file input says there is nothing to bac
   await page.goto('/librarian/');
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open an SD card or drive folder' }).click()]);
   await chooser.setFiles(dir);
-  await expect(page.getByRole('alert')).toContainText('This folder is empty: nothing to back up.');
+  // The Devices screen goes on: a notice in the shell's notice line (ui-conventions §3.7), not a card.
+  const notice = page.locator('#notice .mt-notice');
+  await expect(notice.locator('.mt-notice-state')).toHaveText('The folder could not be opened.');
+  await expect(notice.locator('.mt-notice-sentence')).toHaveText('This folder is empty: nothing to back up.');
 });
 
 test('a drop beside the drop zone stays in the page on every screen and says where to drop; the guard goes with the page', async ({ page }, info) => {
@@ -257,6 +263,8 @@ test('every main page has one h1, the app bar’s tool name; the page’s own he
     await expect(page.locator('h1')).toHaveCount(1);
     // The caret is aria-hidden: the heading's name is the tool's.
     await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName('Librarian');
+    // Every state is the shared state card (ui-conventions §8.5 #5): no dashed box is left.
+    await expect(page.locator('.midi-state')).toHaveCount(0);
   };
   const backUp = async () => {
     await page.getByRole('button', { name: 'Back up everything' }).click();
