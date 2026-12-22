@@ -2,11 +2,11 @@
  * The My devices screen (Profiles proposal §7): the user's own devices with rename and delete, records another version
  * saved (refused, with a notice), a storage note with the export reminder and core's storage view, and starting a
  * device from a device in the index, General MIDI, a similar device's extension, MIDI Guide CSV files, or exported
- * files (an Export all ZIP restores its devices exactly).
+ * files (the ZIP of Export's All my devices restores its devices exactly).
  */
 import { GENERAL_MIDI_ID, unzipFiles } from '@miditools/core';
 import type { Attribution, DeviceProfile, NamedFile, ProfileIndex } from '@miditools/core';
-import { h, noticeBar, showNotice, stateCard, type Notice } from '@miditools/ui';
+import { h, noticeBar, showNotice, stateCard, type ExportItem, type Notice } from '@miditools/ui';
 import { contributionFiles, contributionZip, type FetchText } from './contribute';
 import { CREDITS_FILE, fromBuiltIn, fromFiles, importNeeds, type ExtensionFrom, type ImportNeeds, fromGeneralMidi, fromSimilar, recordFile, resolveMyDevice, restoreRecords, type CsvFile, type ImportProblem, type MyDevice, type MyDeviceList, type RowsFrom, type StartOptions } from './mine';
 import { deviceName } from './model';
@@ -27,6 +27,10 @@ export const START_LABEL: Record<StartKind, string> = {
   csv: 'A MIDI Guide CSV file',
   files: 'Exported files (.zip, or a .mtdevice with its CSVs)',
 };
+
+export const EXPORT_ALL_LABEL = 'All my devices (.zip)';
+/** The disabled item's reason (§3.5): nothing to put in the ZIP yet. */
+export const NOTHING_TO_EXPORT = 'No devices of your own yet: start one below.';
 
 /** What to focus after the list is drawn again. */
 /** `notRestored`: a restore that stopped midway, said in a notice once the list is drawn again (`1 of 3 devices restored; …`). */
@@ -61,6 +65,8 @@ export interface MinePageDeps {
 
 export interface MinePage {
   element: HTMLElement;
+  /** The tool bar's Export items for this page (ui-conventions §3.5, §8.7 #8). */
+  exportItems(): ExportItem[];
   /** The device list arrived (or failed) after the page was drawn: only the start panel's device choice changes. */
   indexChanged(index: ProfileIndex | null, error: string | null): void;
   focus(f: MineFocus): void;
@@ -106,27 +112,30 @@ export function minePage(list: MyDeviceList, deps: MinePageDeps): MinePage {
     ),
     deps.reminder,
   ];
-  if (list.devices.length) {
-    const exportAll = h('button', { type: 'button', class: 'btn' }, 'Export all (.zip)');
-    exportAll.onclick = async () => {
-      exportAll.disabled = true;
-      try {
-        const { blob, skipped } = await allDevicesZip(list.devices, new Date(), deps.fetchText);
-        deps.saveFile(blob, 'My devices.zip', 'application/zip');
-        if (skipped.length) showNotice(deps.notice, problem('export', `Saved My devices.zip without ${skipped.join(', ')}.`, 'Open them to see what is wrong, then export again.'));
-        else {
-          await deps.exported();
-          noticeBar(deps.notice).clear('export');
-          deps.say('Saved My devices.zip.');
-        }
-      } catch (e) {
-        showNotice(deps.notice, problem('export', 'Not exported.', `Nothing was saved (${e instanceof Error ? e.message : String(e)}), so press Export all (.zip) again.`));
-      } finally {
-        exportAll.disabled = false;
+  let saving = false;
+  /** Export's `All my devices (.zip)` (ui-conventions §8.7 #8): every device in one ZIP, which Start from exported files restores. */
+  const exportAll = async () => {
+    saving = true;
+    try {
+      const { blob, skipped } = await allDevicesZip(list.devices, new Date(), deps.fetchText);
+      deps.saveFile(blob, 'My devices.zip', 'application/zip');
+      if (skipped.length) showNotice(deps.notice, problem('export', `Saved My devices.zip without ${skipped.join(', ')}.`, 'Open them to see what is wrong, then export again.'));
+      else {
+        await deps.exported();
+        noticeBar(deps.notice).clear('export');
+        deps.say('Saved My devices.zip.');
       }
-    };
+    } catch (e) {
+      showNotice(deps.notice, problem('export', 'Not exported.', `Nothing was saved (${e instanceof Error ? e.message : String(e)}), so choose Export, ${EXPORT_ALL_LABEL} again.`));
+    } finally {
+      saving = false;
+    }
+  };
+  const exportItems = (): ExportItem[] => [
+    { label: EXPORT_ALL_LABEL, id: 'export-all', why: !list.devices.length ? NOTHING_TO_EXPORT : saving ? 'Saving My devices.zip…' : null, run: exportAll },
+  ];
+  if (list.devices.length) {
     body.push(
-      h('p', { class: 'actions' }, exportAll),
       h(
         'table',
         { class: 'grid mine', 'aria-label': 'My devices' },
@@ -176,6 +185,7 @@ export function minePage(list: MyDeviceList, deps: MinePageDeps): MinePage {
   const element = h('div', { class: 'mine-page' }, ...body);
   return {
     element,
+    exportItems,
     indexChanged: start.indexChanged,
     focus(f) {
       const target = f.kind === 'rename' ? element.querySelector<HTMLElement>(`[data-rename="${CSS.escape(f.key)}"]`) : null;
@@ -343,7 +353,7 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
     device: h('div', { class: 'efield' }, h('label', { for: 'start-device' }, 'Device'), deviceSel),
     identity: h('div', { class: 'efields' }, h('div', { class: 'efield' }, h('label', { for: 'start-maker' }, 'Maker'), maker), h('div', { class: 'efield' }, h('label', { for: 'start-model' }, 'Model'), model)),
     files: h('div', { class: 'efield' }, h('label', { for: 'start-files' }, 'MIDI Guide CSV files'), csvFiles, h('span', { class: 'dim hint' }, 'A <Device>.csv for CCs, a <Device>.triggers.csv for notes, or both.')),
-    exported: h('div', { class: 'efield' }, h('label', { for: 'start-exported' }, 'Exported files'), exported, h('span', { class: 'dim hint' }, 'An Export all ZIP restores its devices as they were; a contribution ZIP or a .mtdevice with its CSVs makes a new device.')),
+    exported: h('div', { class: 'efield' }, h('label', { for: 'start-exported' }, 'Exported files'), exported, h('span', { class: 'dim hint' }, 'My devices.zip restores its devices as they were; a contribution ZIP or a .mtdevice with its CSVs makes a new device.')),
   };
   const rowsChoice = (): RowsFrom | null => {
     const v = rowsFrom.querySelector<HTMLInputElement>('input:checked')?.value;
@@ -391,7 +401,7 @@ function startPanel(deps: MinePageDeps, taken: ReadonlySet<string>): { element: 
       ),
     );
   };
-  /** Exported files: an Export all ZIP's records restore as they were; anything else is files for a new device. */
+  /** Exported files: My devices.zip's records restore as they were; anything else is files for a new device. */
   const fromExported = async (): Promise<MyDevice | 'restored' | null> => {
     const chosen = [...(exported.files ?? [])];
     let entries = await exportedEntries;
