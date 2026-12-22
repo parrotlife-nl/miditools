@@ -415,7 +415,8 @@ open.dispose(); exp.dispose(); gear.dispose(); drop.dispose();
 
 - Unit tests: every part's `test` has `isOpen()`, `open()`, `close()` (as Escape), `items()` (`{ label, disabled,
   why, note }` in order, read without the DOM) and `pick(label)` (as a press: closes first; throws when missing or
-  disabled). Open… adds `choose(files)` (as the file dialog), `shelf()` (names it would list) and `pickShelf(name)`.
+  disabled). Open… adds `choose(files)` (as the file dialog), `shelf()` (names it would list), `pickShelf(name)` and
+  `seedShelf(file)` (puts a file on the shelf through Core, so a tool's e2e never writes the shelf's storage itself).
   The drop target's `test` has `active()`, `line()` and `drop(files)`.
 - Playwright: buttons by role and name (`Open…`, `Export`, `Settings`), panels by role and name (`dialog` `Open`,
   `menu` `Export`, `dialog` `<Tool> settings`), ⚙ controls by label; the file dialog through `page.waitForEvent

@@ -67,6 +67,11 @@ export interface OpenMenuTestHook extends MenuTestHook {
   shelf(): Promise<string[]>;
   /** Opens a shelf file by name, as its Open button does. */
   pickShelf(name: string): Promise<void>;
+  /**
+   * Puts a file on the shelf, as another tool's "Put on the shelf" would, so a tool's e2e can test From the shelf without
+   * writing Core's storage itself. An open menu shows it at once.
+   */
+  seedShelf(file: ShelfPut): Promise<void>;
 }
 
 export interface OpenMenu {
@@ -191,6 +196,10 @@ export function openMenu(slot: HTMLElement, opts: OpenMenuOptions): OpenMenu {
         if (!got) throw new Error(`"${name}" is no longer on the shelf`);
         pop.close(true);
         await openThrough(opts, new File([got.data as BlobPart], got.entry.name), { from: 'shelf', entry: got.entry });
+      },
+      async seedShelf(file) {
+        await shelfPut(file);
+        if (pop.isOpen()) render();
       },
     },
     dispose() {
