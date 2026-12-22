@@ -345,6 +345,8 @@ test('Timing sits in the shared shell: tool switcher, [ and ] panels, Space stil
   // A first visit: the start card (§3.8) under the self-test's name; Use your own device opens the MIDI popover.
   const startCard = page.locator('#start-card');
   await expect(startCard.getByRole('heading', { name: 'How tight is your setup?' })).toBeVisible();
+  // Step 2 names the pickers the self-test's wiring shows: Input and Output.
+  await expect(startCard).toContainText('Pick those ports as Input and Output in the tool bar.');
   await startCard.getByRole('button', { name: 'Use your own device' }).click();
   await expect.poll(() => chip(page).isOpen()).toBe(true);
   await chip(page).close();

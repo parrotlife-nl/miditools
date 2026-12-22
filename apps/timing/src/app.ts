@@ -1021,8 +1021,9 @@ export class App {
     const missing = (need.input && !this.sel.input) || (need.output === true && !this.sel.output) || (need.inputB && !this.sel.inputB);
     if (!this.startAsked && !(this.runIndex.length === 0 && missing)) return null;
     const d = this.demoLoopback();
-    // Step 2 names the pickers this test uses, as the tool bar labels them.
-    const pickers = [need.input ? (need.inputB ? 'Input A' : 'Input') : null, need.inputB ? 'Input B' : null, need.output === true ? 'Output' : null].filter((x): x is string => !!x);
+    // Step 2 names the pickers this test uses, as the tool bar labels them; the self-test's optional Output too, as its
+    // wiring shows it.
+    const pickers = [need.input ? (need.inputB ? 'Input A' : 'Input') : null, need.inputB ? 'Input B' : null, need.output ? 'Output' : null].filter((x): x is string => !!x);
     const named = pickers.length > 1 ? `${pickers.slice(0, -1).join(', ')} and ${pickers.at(-1)}` : pickers[0];
     const card = stateCard({
       id: 'start-card',
