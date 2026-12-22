@@ -74,6 +74,11 @@ export interface OpenMenu {
   readonly button: HTMLButtonElement;
   /** Opens it: what the tool's §5.1 `open` key (Ctrl/Cmd+O, registered with registerKeys) runs. */
   open(): void;
+  /**
+   * Opens the file dialog straight away, with the menu closed (a start card's `Open a MIDI file…`): the same input as
+   * `From this computer…`, so the files go the same way, `multiple` included.
+   */
+  pick(): void;
   /** Rebuilds the items while open (a take was kept, so Reopen now shows). */
   refresh(): void;
   readonly test: OpenMenuTestHook;
@@ -82,11 +87,11 @@ export interface OpenMenu {
 }
 
 /**
- * `Open…` (§3.5): `From this computer…`, `Reopen last <take|file>`, the tool's extras, then `From the shelf` with the
- * shelf list filtered to what the tool opens. Ctrl/Cmd+O is the tool's: it registers §5.1's `open` key with
- * `run: () => menu.open()` and links it to `menu.button`, which gives the button its title and aria-keyshortcuts.
- * Every file goes through `onOpen`; one the
- * tool can't read gets §3.5's refusal in the status bar.
+ * `Open…` (§3.5), its rows in §3.5's order: `From this computer…`, `From the shelf` with the shelf list filtered to
+ * what the tool opens, `Reopen last <take|file>` when there is one, then the tool's extras. Ctrl/Cmd+O is the tool's:
+ * it registers §5.1's `open` key with `run: () => menu.open()` and links it to `menu.button`, which gives the button
+ * its title and aria-keyshortcuts. Every file goes through `onOpen`; one the tool can't read gets §3.5's refusal in
+ * the status bar.
  */
 export function openMenu(slot: HTMLElement, opts: OpenMenuOptions): OpenMenu {
   const pickLabel = opts.fromComputer ?? 'From this computer…';
@@ -159,6 +164,11 @@ export function openMenu(slot: HTMLElement, opts: OpenMenuOptions): OpenMenu {
     el: pop.el,
     button: pop.button,
     open: pop.open,
+    pick: () => {
+      // Like every row of the menu, the picker runs with the popover closed.
+      if (pop.isOpen()) pop.close(true);
+      input.click();
+    },
     refresh: () => {
       if (pop.isOpen()) render();
     },

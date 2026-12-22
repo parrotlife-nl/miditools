@@ -20,8 +20,9 @@
   .sep { width: 1px; align-self: stretch; background: var(--line); }
   .spacer { flex: 1; }
 
+  /* border-box: a button is that already, and an a.btn must be as high. */
   .btn {
-    display: inline-flex; align-items: center; justify-content: center; gap: var(--s1);
+    box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: var(--s1);
     height: var(--control-h); padding: 0 var(--s3);
     font: inherit; font-size: var(--fs-body); color: var(--text); white-space: nowrap; text-decoration: none;
     background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); cursor: pointer;
