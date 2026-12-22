@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Download, type Page } from '@playwright/test';
 import JSZip from 'jszip';
 
 /*
@@ -17,6 +17,26 @@ import JSZip from 'jszip';
  * A month later: PTN005, PTN077 and KIT010 changed (same size, other bytes), KIT128 removed, SMP041 and SMP042 added
  * (60,000 bytes each): 298 files, 3,937,000 - 4,000 + 120,000 = 4,053,000 bytes.
  */
+/** A download saved under its own name: Playwright keeps it without one, and Open… opens only names ending in .mtlib. */
+async function saved(download: Download): Promise<string> {
+  const to = join(dirname((await download.path())!), 'named', download.suggestedFilename());
+  await download.saveAs(to);
+  return to;
+}
+
+/** Picks an item of a backup page's Export menu in the tool bar (ui-conventions §8.5 #8). */
+async function exportItem(page: Page, name: string) {
+  await page.locator('.mt-shell-toolbar').getByRole('button', { name: 'Export' }).click();
+  await page.getByRole('menu', { name: 'Export' }).getByRole('menuitem', { name }).click();
+}
+
+/** Imports a file through the Library's Open… → Import .mtlib…. */
+async function importMtlib(page: Page, path: string) {
+  await page.locator('.mt-shell-toolbar').getByRole('button', { name: 'Open…' }).click();
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('dialog', { name: 'Open' }).getByRole('button', { name: 'Import .mtlib…' }).click()]);
+  await chooser.setFiles(path);
+}
+
 const BASE = 'ROLAND/TR-8S/BACKUP';
 const num = (n: number) => String(n).padStart(3, '0');
 
@@ -109,7 +129,7 @@ test('user goal 2: back up a full TR-8S card folder, a month later back it up ag
   await page.getByRole('navigation', { name: 'Librarian pages' }).getByRole('link', { name: 'Library' }).click();
   await backups.getByRole('row').nth(1).getByRole('link', { name: 'Open' }).click();
   await expect(page.getByRole('table', { name: `Files in ${BASE}/SAMPLE` }).getByRole('row')).toHaveCount(43); // header + 42
-  const [zipDl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download as ZIP' }).click()]);
+  const [zipDl] = await Promise.all([page.waitForEvent('download'), exportItem(page, 'Backup as ZIP')]);
   expect(zipDl.suggestedFilename()).toBe('SD 2026-12.zip');
   const zip = await JSZip.loadAsync(readFileSync((await zipDl.path())!));
   const names = Object.values(zip.files).filter((f) => !f.dir).map((f) => f.name);
@@ -120,9 +140,9 @@ test('user goal 2: back up a full TR-8S card folder, a month later back it up ag
   expect(smp042.equals(fill(60000, 2042))).toBe(true);
 
   // Exported and imported again, the card backup compares the same as itself.
-  const [mtlib] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export .mtlib' }).click()]);
+  const [mtlib] = await Promise.all([page.waitForEvent('download'), exportItem(page, 'Backup (.mtlib)')]);
   await page.getByRole('navigation', { name: 'Librarian pages' }).getByRole('link', { name: 'Library' }).click();
-  await page.locator('#import').setInputFiles((await mtlib.path())!);
+  await importMtlib(page, await saved(mtlib));
   await expect(backups.getByRole('row')).toHaveCount(4);
   await backups.getByRole('row').nth(1).getByRole('checkbox').check();
   await backups.getByRole('row').nth(2).getByRole('checkbox').check();
@@ -241,11 +261,11 @@ test('a card folder of 257 MiB backs up, exports, imports again and compares the
   const backedUp = Date.now();
   await page.getByRole('link', { name: 'Open in the library' }).click();
   await expect(page.getByRole('table', { name: 'Files in SAMPLES' }).getByRole('row')).toHaveCount(6); // header + 5
-  const [mtlib] = await Promise.all([page.waitForEvent('download', STEP), page.getByRole('button', { name: 'Export .mtlib' }).click()]);
-  const mtlibPath = (await mtlib.path())!;
+  const [mtlib] = await Promise.all([page.waitForEvent('download', STEP), exportItem(page, 'Backup (.mtlib)')]);
+  const mtlibPath = await saved(mtlib);
   const exported = Date.now();
   await page.getByRole('navigation', { name: 'Librarian pages' }).getByRole('link', { name: 'Library' }).click();
-  await page.locator('#import').setInputFiles(mtlibPath);
+  await importMtlib(page, mtlibPath);
   const backups = page.getByRole('table', { name: 'Backups of Any device (whole folder)' });
   await expect(backups.getByRole('row')).toHaveCount(3, STEP);
   const imported = Date.now();
