@@ -831,7 +831,8 @@ export class App {
   async openFile(f: File) {
     try {
       const buf = new Uint8Array(await f.arrayBuffer());
-      if (/\.(mid|midi)$/i.test(f.name) || (buf[0] === 0x4d && buf[1] === 0x54)) {
+      // The shared Open… and drop let only Score's extensions through, so the name decides.
+      if (/\.(mid|midi)$/i.test(f.name)) {
         this.openMidi(buf, f.name);
       } else if (isMusicXml(f.name, buf)) {
         await this.openMusicXml(buf, f.name);
