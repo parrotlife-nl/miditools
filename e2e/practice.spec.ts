@@ -664,16 +664,22 @@ test('a wait-mode take of wait-mode scores notes only, as expected.json', async 
   await page.locator('#wait').click();
   await expect(page.locator('#wait')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#clock-why')).toHaveCount(0);
-  // Clock on, the output unplugged and plugged back: Clock is still on; Choose… turns it off.
+  // Clock belongs to the output it was turned on for: unplugged (with the input too) and plugged back, it is still on.
   await page.locator('#send-clock').check();
-  const plug = (on: boolean) => page.evaluate((c) => (window as unknown as { __practice: { plugOutput(c: boolean): void } }).__practice.plugOutput(c), on);
-  await plug(false);
+  const port = (f: string, arg?: unknown) => page.evaluate(`window.__practice.${f}(${arg === undefined ? '' : JSON.stringify(arg)})`);
+  await port('plugOutput', false);
+  await port('unplugPlayer');
   await expect(page.locator('#send-clock')).toBeDisabled();
-  await plug(true);
+  await port('plugOutput', true);
+  await port('replugPlayer');
   await expect(page.locator('#send-clock')).toBeEnabled();
   await expect(page.locator('#send-clock')).toBeChecked();
-  await page.evaluate(() => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort(null, 'output'));
+  // Another output turns it off.
+  await port('addOutput', 'Second receiver (simulated)');
+  await page.evaluate(() => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort('Second receiver (simulated)', 'output'));
+  await expect(page.locator('#send-clock')).toBeEnabled();
   await expect(page.locator('#send-clock')).not.toBeChecked();
+  await page.evaluate(() => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort(null, 'output'));
   await useTake(page, 'wait-mode.take.mid');
   await page.locator('#main').click();
   await page.keyboard.press('w');
