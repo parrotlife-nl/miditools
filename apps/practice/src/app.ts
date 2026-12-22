@@ -1106,16 +1106,17 @@ export class App {
     return {
       id: 'start-card',
       heading: 'Open a part to practise.',
-      checks: [
-        'Open a part with Open…: a MIDI file from this computer or the shelf, or an exercise from Exercise packs… (or drop a MIDI file anywhere on this page). Or choose Groove to play against the grid.',
+      steps: [
+        'Open a part with Open… (a MIDI file from this computer or the shelf, or an exercise from Exercise packs…), or choose Groove to play against the grid.',
         'In the part bar, set the track you play to Play; the other tracks play along as Backing.',
         'Press Play (Space) and play along: each take’s score shows in the Take panel.',
       ],
       buttons: [
         ...(demo ? [{ id: 'try-demo', label: 'Try a demo exercise', disabled, onClick: () => this.tryDemo() }] : []),
-        // Until Core's OpenMenu.pick() lands, the file way in opens Open… (PM ruling in #7).
-        { id: 'start-open', label: 'Open a MIDI file…', disabled, onClick: () => this.openCtl.open() },
+        { id: 'start-open', label: 'Open a MIDI file…', disabled, onClick: () => this.openCtl.pick() },
       ],
+      link: { label: 'Use your own device', onClick: () => this.chip.open() },
+      note: 'You can also drop a .mid file anywhere on this page.',
     };
   }
 

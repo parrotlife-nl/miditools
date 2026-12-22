@@ -50,19 +50,24 @@ test('the page loads with its designed states', async ({ page }) => {
   // No file yet: the start card says what to do (ui-conventions §3.8); Play is disabled.
   const start = (await page.evaluate(() => (window as unknown as { __practice: { startCard(): unknown } }).__practice.startCard())) as {
     heading: string;
-    checks: string[];
+    steps: string[];
     buttons: { label: string; primary: boolean }[];
+    link: string;
+    note: string;
   };
   expect(start.heading).toBe('Open a part to practise.');
-  expect(start.checks).toHaveLength(3);
-  // Step 1 names the ways in that are on the page: Open… and its items, and the drop.
-  expect(start.checks[0]).toBe('Open a part with Open…: a MIDI file from this computer or the shelf, or an exercise from Exercise packs… (or drop a MIDI file anywhere on this page). Or choose Groove to play against the grid.');
+  expect(start.steps).toHaveLength(3);
+  // Step 1 names the ways in that are on the page: Open… and its items; the note names the drop.
+  expect(start.steps[0]).toBe('Open a part with Open… (a MIDI file from this computer or the shelf, or an exercise from Exercise packs…), or choose Groove to play against the grid.');
+  expect(start.link).toBe('Use your own device');
+  expect(start.note).toBe('You can also drop a .mid file anywhere on this page.');
   expect(start.buttons.map((b) => [b.label, b.primary])).toEqual([
     ['Try a demo exercise', true],
     ['Open a MIDI file…', false],
   ]);
   await expect(page.locator('#start').getByRole('heading', { name: 'Open a part to practise.' })).toBeVisible();
-  await expect(page.locator('#start').getByRole('listitem')).toHaveCount(3);
+  // Numbered: the steps are an ordered list.
+  await expect(page.locator('#start ol').getByRole('listitem')).toHaveCount(3);
   await expect(page.locator('#play')).toBeDisabled();
   // No latency calibration stored: the warning shows in the top bar.
   await midiPopover(page);
@@ -158,16 +163,18 @@ test('Play with no input in use opens the MIDI popover instead of starting a tak
   expect(await page.evaluate(() => (window as unknown as { __practice: { running(): boolean } }).__practice.running())).toBe(false);
 });
 
-test('the start card: the demo exercise opens with the demo player; Open a MIDI file… opens the Open… menu', async ({ page }) => {
+test('the start card: the demo exercise opens with the demo player; Open a MIDI file… opens the file dialog; Use your own device opens the MIDI popover', async ({ page }) => {
   await page.goto(URL);
   const card = page.locator('#start');
-  // Open a MIDI file…: the Open… menu, whose From this computer… gives the file chooser.
-  await card.getByRole('button', { name: 'Open a MIDI file…' }).click();
-  const openDialog = page.getByRole('dialog', { name: 'Open' });
-  await expect(openDialog).toBeVisible();
+  // Open a MIDI file…: straight to the file dialog, without the Open… menu.
   const chooser = page.waitForEvent('filechooser');
-  await openDialog.getByRole('button', { name: 'From this computer…' }).click();
+  await card.getByRole('button', { name: 'Open a MIDI file…' }).click();
   await chooser;
+  await expect(page.getByRole('dialog', { name: 'Open' })).toBeHidden();
+  // Use your own device: the MIDI popover.
+  await card.getByRole('button', { name: 'Use your own device' }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __practice: { chip(): { open: boolean } } }).__practice.chip().open)).toBe(true);
+  await page.keyboard.press('Escape');
   // Try a demo exercise: the first exercise of the first pack (Drums), its drum part to play, the demo player as input.
   await card.getByRole('button', { name: 'Try a demo exercise' }).click();
   await expect(page.locator('.ptitle')).toHaveText('Four on the floor: kick and off-beat hat');

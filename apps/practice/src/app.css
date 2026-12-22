@@ -181,8 +181,6 @@ table.data thead th { color: var(--text-dim); font-weight: 400; }
 /* The start card (ui-conventions §3.8) over the empty stage; the card centres itself in its host. */
 #start { position: absolute; inset: 0; overflow: auto; }
 #start[hidden] { display: none; }
-/* Its checks are steps, done in order: numbered (§3.8). */
-#start .mt-state-checks { list-style: decimal; }
 /* The transport buttons' box (registerKeys' transport): its buttons sit in the tool bar as if it weren't there. */
 .transport { display: contents; }
 /* The tool bar's two parts sit in it as if they weren't there (§2.3's group order). */
