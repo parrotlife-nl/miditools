@@ -9,7 +9,6 @@ h2.gap { margin-top: var(--s5); }
 h3 { font-size: var(--fs-label); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); margin: var(--s3) 0 var(--s2); }
 
 /* The shell (packages/ui) draws the frame; these fill its regions. */
-.dragging #main { outline: 2px dashed var(--text-dim); outline-offset: -8px; }
 
 /* side panels */
 #files-body, #side-body { overflow-x: hidden; padding: var(--s3); }

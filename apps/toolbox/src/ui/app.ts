@@ -3,7 +3,7 @@
  * The centre area shows the current file, a recipe being edited, or the Batch view (see recipes.ts).
  */
 import { download, readMidiFile, Scheduler, writeMidiFile, zipFiles, type ShelfDevice, type ShelfPut } from '@miditools/core';
-import { EditableRoll, ICON, barRange, bbt, exportMenu, h, midiChip, openMenu, type FileSource, type OpenFiles, type OpenMenu, type ExportItem, registerKeys, type MidiChip, type KeyDef, type Keys, mountAppShell, mountShelf, mountStorageView, noticeBar, rollBars, showNotice, stateCard, type AppShell, type Notice, type RollBar, type RollEdit, type RollMerge, type RollNote, type StateCard } from '@miditools/ui';
+import { EditableRoll, ICON, acceptDrop, barRange, bbt, exportMenu, h, midiChip, openMenu, type FileSource, type OpenFiles, type OpenMenu, type ExportItem, registerKeys, type MidiChip, type KeyDef, type Keys, mountAppShell, mountShelf, mountStorageView, noticeBar, rollBars, showNotice, stateCard, type AppShell, type Notice, type RollBar, type RollEdit, type RollMerge, type RollNote, type StateCard } from '@miditools/ui';
 import { isEditStep, type Edit, type EditStep } from '../edit';
 import { History } from '../history';
 import { recipeFromHistory, serializeRecipe, slug } from '../recipes/recipe';
@@ -165,20 +165,10 @@ export class App {
     this.keys = registerKeys({ tool: 'toolbox', shell: this.shell, transport: this.tb.group, start: () => this.showStart(), keys: this.keyDefs() });
     // Outside the regions, which are re-rendered with replaceChildren.
     this.shell.setFacts(['Works without Web MIDI']);
-    const app = this.shell.root;
     this.player.onTick = (tick) => this.onPlayTick(tick);
     this.player.onStop = () => this.renderTransport();
-    // The whole page takes drops, so a file let go next to the drop zone still opens.
-    document.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      app.classList.add('dragging');
-    });
-    document.addEventListener('dragleave', (e) => !e.relatedTarget && app.classList.remove('dragging'));
-    document.addEventListener('drop', (e) => {
-      e.preventDefault();
-      app.classList.remove('dragging');
-      void this.openFiles([...(e.dataTransfer?.files ?? [])]);
-    });
+    // Every file dropped anywhere on the page opens, as Open… does (§3.5).
+    acceptDrop(this.shell.main, { ...this.fileOpts, multiple: true });
     // A drag in the roll holds a mouse button; Esc then only cancels the drag (onKey).
     this.roll.el.addEventListener('pointerdown', () => (this.rollPointerDown = true));
     document.addEventListener('pointerup', () => (this.rollPointerDown = false));
@@ -202,27 +192,24 @@ export class App {
     say: (text, err) => this.flash(text, err),
     onOpen: async (file: File, source: FileSource) => {
       const entry = source.from === 'shelf' ? source.entry : undefined;
-      this.openData(file.name.replace(/\.midi?$/i, ''), new Uint8Array(await file.arrayBuffer()), entry ? { device: entry.device, slot: entry.slot } : undefined, true, file.name);
+      this.openData(file.name.replace(/\.midi?$/i, ''), new Uint8Array(await file.arrayBuffer()), entry ? { device: entry.device, slot: entry.slot } : undefined, false, file.name);
+      this.renderSoon();
     },
   };
 
-  private open!: OpenMenu;
+  private renderQueued = false;
 
-  async openFiles(list: File[]) {
-    const mids = list.filter((f) => /\.midi?$/i.test(f.name) || f.type === 'audio/midi');
-    if (!mids.length) {
-      if (list.length) this.flash('Only .mid and .midi files can be opened here.', true);
-      return;
-    }
-    for (const f of mids) {
-      try {
-        this.openData(f.name.replace(/\.midi?$/i, ''), new Uint8Array(await f.arrayBuffer()), undefined, false, f.name);
-      } catch (err) {
-        this.flash(`Could not open ${f.name}: ${(err as Error).message}`, true);
-      }
-    }
-    this.render();
+  /** One render for several files opened together: Open… and the drop hand them over one at a time. */
+  private renderSoon() {
+    if (this.renderQueued) return;
+    this.renderQueued = true;
+    setTimeout(() => {
+      this.renderQueued = false;
+      this.render();
+    });
   }
+
+  private open!: OpenMenu;
 
   /** Opens a file's bytes, from disk or from the shelf alike. */
   openData(name: string, data: Uint8Array, home?: Opened['home'], render = true, label = name) {
@@ -608,12 +595,11 @@ export class App {
     this.renderSide();
     this.renderStatus();
     this.recipes.afterRender();
-    // The Open files buttons say their key (§5.3) once they are in the page; each is linked once.
-    for (const b of [this.cards.start?.el.querySelector('button')]) {
-      if (b?.isConnected && !this.openLinked.has(b)) {
-        this.openLinked.add(b);
-        this.keys.link('open', b);
-      }
+    // The start card's Open files… says its key (§5.3) once it is in the page, linked once.
+    const b = this.cards.start?.el.querySelector('button');
+    if (b?.isConnected && !this.openLinked.has(b)) {
+      this.openLinked.add(b);
+      this.keys.link('open', b);
     }
   }
 
