@@ -62,12 +62,26 @@ export class Devices {
     if (missing.length) void this.cache.ensure(missing).then(() => this.onChange());
   }
 
-  /** The Target device picker for the top bar. */
+  private picker: { el: HTMLElement; select: HTMLSelectElement; choices: string } | null = null;
+
+  /**
+   * The Target device picker for the top bar: one element, brought up to date on each call. A new one on every render
+   * would take the focus away from someone choosing with the keyboard.
+   */
   pickerEl(): HTMLElement {
+    const choices: [string, string][] = [['', 'None'], ...this.choices()];
+    const key = JSON.stringify(choices);
+    if (!this.picker) {
+      const sel = select(choices, this.target, (v) => void this.setTarget(v), { 'aria-label': 'Target device' });
+      this.picker = { el: h('label', { class: 'target' }, h('span', { class: 'lbl' }, 'Target device'), sel), select: sel, choices: key };
+    } else if (this.picker.choices !== key) {
+      this.picker.select.replaceChildren(...choices.map(([v, label]) => h('option', { value: v }, label)));
+      this.picker.choices = key;
+    }
+    this.picker.select.value = this.target;
     const err = this.target && this.cache.failed.get(this.target);
-    return h('label', { class: 'target', title: err || 'Device the file is meant for: its problems join the list, and drum and controller names come from it' },
-      h('span', { class: 'lbl' }, 'Target device'),
-      select([['', 'None'], ...this.choices()], this.target, (v) => void this.setTarget(v), { 'aria-label': 'Target device' }));
+    this.picker.el.title = err || 'Device the file is meant for: its problems join the list, and drum and controller names come from it';
+    return this.picker.el;
   }
 }
 

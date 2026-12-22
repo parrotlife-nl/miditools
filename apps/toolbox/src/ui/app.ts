@@ -194,7 +194,8 @@ export class App {
     onOpen: async (file: File, source: FileSource) => {
       const entry = source.from === 'shelf' ? source.entry : undefined;
       const failed = this.openData(file.name.replace(/\.midi?$/i, ''), new Uint8Array(await file.arrayBuffer()), entry ? { device: entry.device, slot: entry.slot } : undefined, false, file.name);
-      if (failed) this.openFailed.push(failed);
+      // Once per file: the same file failing again keeps its newest reason.
+      if (failed) this.openFailed.set(file.name, failed);
       this.renderSoon();
     },
   };
@@ -204,7 +205,7 @@ export class App {
    * Files that could not be read, until the notice listing them is dismissed. Several files arrive one at a time, so
    * the status line's "Could not open" would go under the next file's "Opened"; the notice keeps it.
    */
-  private openFailed: string[] = [];
+  private openFailed = new Map<string, string>();
 
   /** One render for several files opened together: Open… and the drop hand them over one at a time. */
   private renderSoon() {
@@ -218,8 +219,10 @@ export class App {
 
   private open!: OpenMenu;
 
-  /** Opens a file's bytes, from disk or from the shelf alike. */
-  /** Returns the failure line when the file could not be read, so a caller opening several can keep it. */
+  /**
+   * Opens a file's bytes, from disk or from the shelf alike. Returns the failure line when the file could not be read,
+   * so a caller opening several can keep it.
+   */
   openData(name: string, data: Uint8Array, home?: Opened['home'], render = true, label = name): string | null {
     let failed: string | null = null;
     try {
@@ -634,13 +637,25 @@ export class App {
    */
   private dismissed = new Set<string>();
 
+  /** The notice line has room for one reason: the first file's, then the other names. */
+  private openFailedNotice(): Notice | null {
+    const lines = [...this.openFailed.values()];
+    if (!lines.length) return null;
+    const others = [...this.openFailed.keys()].slice(1);
+    return {
+      id: 'open-failed', kind: 'problem',
+      state: lines.length === 1 ? 'A file could not be opened.' : `${lines.length} files could not be opened.`,
+      text: others.length ? `${lines[0]} Also: ${others.join(', ')}.` : lines[0],
+    };
+  }
+
   private noticeFor(): Notice | null {
     const c = this.cur;
     const v = this.view;
     const file = this.centre === 'file' && c && v;
     const all: [about: string, n: Notice | null][] = [
       ['', this.recipes.batchNotice()],
-      [this.openFailed.join('\n'), this.openFailed.length ? { id: 'open-failed', kind: 'problem', state: this.openFailed.length === 1 ? 'A file could not be opened.' : `${this.openFailed.length} files could not be opened.`, text: this.openFailed.join(' ') } : null],
+      [[...this.openFailed.values()].join('\n'), this.openFailedNotice()],
       [`${c?.id}:${v?.error}`, file && v.error ? { id: 'step-failed', kind: 'problem', state: 'An operation failed.', text: v.error } : null],
       [`${c?.id}`, file && c.skipped.length ? {
         id: 'damaged-file', kind: 'problem', state: 'Damaged or non-standard file.',
@@ -656,7 +671,7 @@ export class App {
       const key = `${n.id}|${about}|${n.id === 'batch-stopped' ? n.text : ''}`;
       if (this.dismissed.has(key)) continue;
       return { ...n, onDismiss: () => {
-        if (n.id === 'open-failed') this.openFailed = [];
+        if (n.id === 'open-failed') this.openFailed.clear();
         else this.dismissed.add(key);
         this.render();
       } };
@@ -688,7 +703,9 @@ export class App {
       this.el.openSlot,
       this.el.exportSlot,
     );
-    this.el.pickerSlot.replaceChildren(devices.pickerEl());
+    // The same element each time, updated in place; put in once so it keeps focus.
+    const picker = devices.pickerEl();
+    if (picker.parentElement !== this.el.pickerSlot) this.el.pickerSlot.append(picker);
     this.undoBtn.disabled = !c?.history.canUndo;
     if (!this.linked) this.linkControls();
     this.redoBtn.disabled = !c?.history.canRedo;

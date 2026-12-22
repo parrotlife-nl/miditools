@@ -174,9 +174,12 @@ test('an unknown device id shows the designed state', async ({ page }) => {
   await page.goto('/profiles/#/device/nosuchdevice');
   await expect(page.getByRole('heading', { name: 'No device with this id' })).toBeVisible();
   await expect(page.getByText('nosuchdevice')).toBeVisible();
-  // A page to go to stays a real link next to the card (#7, 08:08 UTC); only actions are the card's buttons.
-  await expect(page.getByRole('link', { name: 'All devices', exact: true }).last()).toHaveAttribute('href', '#/');
-  await page.getByRole('main').getByRole('link', { name: 'Open General MIDI' }).click();
+  // A page to go to is a real link (middle-click, open in a new tab) among the card's actions, styled as a button.
+  const card = page.getByRole('region', { name: 'No device with this id' });
+  await expect(card.locator('a.btn')).toHaveText(['All devices', 'Open General MIDI']);
+  await expect(card.getByRole('link', { name: 'All devices', exact: true })).toHaveAttribute('href', '#/');
+  await expect(card.getByRole('link', { name: 'Open General MIDI' })).toHaveAttribute('href', '#/device/gm');
+  await card.getByRole('link', { name: 'Open General MIDI' }).click();
   await expect(page.getByRole('heading', { level: 2, name: 'General MIDI Level 1' })).toBeVisible();
   await expect(page.locator('#sec-controls')).toContainText('General MIDI');
 });
@@ -191,8 +194,9 @@ test('no search results and a failed device list have designed states', async ({
   await page.getByRole('searchbox', { name: 'Search' }).fill('zzzzy');
   await expect(page.getByRole('main')).toContainText('Nothing in the list matches “zzzzy” with these filters.');
   await expect(page.getByRole('heading', { name: 'No devices match' })).toHaveCount(1);
-  await expect(page.getByRole('main').getByRole('link', { name: 'Open General MIDI' })).toHaveAttribute('href', '#/device/gm');
-  await page.getByRole('button', { name: 'Clear search and filters' }).click();
+  const noMatch = page.getByRole('region', { name: 'No devices match' });
+  await expect(noMatch.getByRole('link', { name: 'Open General MIDI' })).toHaveAttribute('href', '#/device/gm');
+  await noMatch.getByRole('button', { name: 'Clear search and filters' }).click();
   await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
 
   await page.route('**/data/profiles/*/index.json', (r) => r.fulfill({ status: 500, body: '' }));
@@ -206,15 +210,24 @@ test('no search results and a failed device list have designed states', async ({
   await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
 });
 
-// Known gap until Core's showNotice announces a notice shown again with the same content (#7, 08:08 UTC).
-test.fixme('a Contribute Try again that fails with the same error is announced again', async ({ page }) => {
+test('a Contribute Try again that fails with the same error is announced again', async ({ page }) => {
   await page.route('**/upstream-todo*', (r) => r.fulfill({ status: 500, body: '' }));
-  await page.goto('/profiles/#/device/roland-tb-3');
+  await page.goto('/profiles/#/device/tb3');
   const notice = page.locator('#notice');
-  await expect(notice).toContainText('Not in MIDI Guide yet: the list could not be loaded.');
+  const said = 'Not in MIDI Guide yet: the list could not be loaded.';
+  await expect(notice).toContainText(said);
+  // The polite live region reads what is put in it: count the notice's text arriving anew in the shell's slot.
+  await page.evaluate((text) => {
+    const w = window as unknown as { arrived: number };
+    w.arrived = 0;
+    new MutationObserver((records) => {
+      for (const r of records) for (const n of r.addedNodes) if (n.textContent?.includes(text)) w.arrived++;
+    }).observe(document.getElementById('notice')!, { childList: true, subtree: true });
+  }, said);
   await notice.getByRole('button', { name: 'Try again' }).click();
-  // Announced again: the polite live region gets the notice's text anew.
-  await expect(notice).toContainText('Not in MIDI Guide yet: the list could not be loaded.');
+  await expect(page.getByText('Loading the list again…')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { arrived: number }).arrived)).toBeGreaterThan(0);
+  await expect(notice).toContainText(said);
 });
 
 test('a broken escape in the device id still shows the unknown-device state', async ({ page }) => {
@@ -606,6 +619,9 @@ test('My devices with browser storage refused: the designed state, and no tool b
   });
   await page.goto('/profiles/#/mine');
   await expect(page.getByRole('heading', { name: 'Browser storage is not available' })).toBeVisible();
+  const card = page.getByRole('region', { name: 'Browser storage is not available' });
+  await expect(card.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(card.getByRole('link', { name: 'All devices', exact: true })).toHaveAttribute('href', '#/');
   await expect(page.locator('.mt-shell-toolbar')).toBeHidden();
   expect(await page.evaluate(() => (window as unknown as ExportItems).miditools.exportMenu.test.items())).toEqual([]);
 });
@@ -679,7 +695,7 @@ test('? opens the key overlay: the shared Esc and the shell keys under Everywher
   await page.keyboard.press('Escape');
   await expect(overlay).toBeHidden();
 
-  // A device page lists the same keys: Esc is the shared line, never Search's.
+  // On a device page Esc is the shared line, never Search's.
   await page.goto('/profiles/#/device/tb3');
   await expect(page.getByRole('complementary', { name: 'Sections' })).toBeVisible();
   await page.getByRole('button', { name: 'Keys and help' }).click();
@@ -688,6 +704,30 @@ test('? opens the key overlay: the shared Esc and the shell keys under Everywher
   expect(deviceRows.filter((r) => r.keys.includes('Esc'))).toEqual([{ column: 'Everywhere', keys: ['Esc'], action: 'Close the open popover' }]);
   await expect(overlay).toContainText('Close the open popover');
   await expect(overlay).not.toContainText('Clear the search');
+});
+
+test('the ? overlay lists / Search only where Search is: on All devices, not on a device page', async ({ page }) => {
+  type Row = { column: string; keys: string[]; action: string };
+  type Hook = { miditools: { keys: { test: { rows(): Row[] } } } };
+  const rows = () => page.evaluate(() => (window as unknown as Hook).miditools.keys.test.rows());
+  const overlay = page.getByRole('dialog', { name: 'Keys' });
+
+  await page.goto('/profiles/#/device/tb3');
+  await expect(page.getByRole('complementary', { name: 'Sections' })).toBeVisible();
+  await page.getByRole('button', { name: 'Keys and help' }).click();
+  await expect(overlay).toBeVisible();
+  // Only Profiles' own rows are asserted: the shared rows' words are Core's.
+  expect((await rows()).filter((r) => r.column === 'Profiles')).toEqual([]);
+  await expect(overlay).not.toContainText('Search');
+  await page.keyboard.press('Escape');
+  await expect(overlay).toBeHidden();
+
+  await page.getByRole('navigation', { name: 'Profiles pages' }).getByRole('link', { name: 'All devices' }).click();
+  await expect(page.getByRole('searchbox', { name: 'Search' })).toBeVisible();
+  await page.getByRole('button', { name: 'Keys and help' }).click();
+  await expect(overlay).toBeVisible();
+  expect(await rows()).toContainEqual({ column: 'Profiles', keys: ['/'], action: 'Search' });
+  await expect(overlay).toContainText('Search');
 });
 
 test('the shared base look: a weak status is the shared chip, a strong one the shared badge, Start the primary button, Send a plain button', async ({ page }) => {

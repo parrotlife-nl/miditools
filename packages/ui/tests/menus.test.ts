@@ -413,6 +413,18 @@ describe('openMenu', () => {
     await expect(o.test.pickShelf('missing.mid')).rejects.toThrow();
   });
 
+  it('the hook seeds the shelf, which an open menu shows and From the shelf opens (Toolbox #400)', async () => {
+    const { o, opened } = mount();
+    o.open();
+    await settle();
+    await o.test.seedShelf({ name: 'device.mid', source: 'librarian', data: smf() });
+    await settle();
+    expect(panelOf(o.button).querySelectorAll('.mt-shelf-row')).toHaveLength(1);
+    expect(await o.test.shelf()).toEqual(['device.mid']);
+    await o.test.pickShelf('device.mid');
+    expect(opened.map((x) => [x.name, x.source.from])).toEqual([['device.mid', 'shelf']]);
+  });
+
   it('multiple: the file dialog takes several, and every file the tool reads opens (Toolbox’s batch)', async () => {
     const { o, opened, said } = mount({ multiple: true });
     o.test.open();

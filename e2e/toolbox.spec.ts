@@ -464,9 +464,12 @@ test('target device: a TR-8S problem is fixed, drums are mapped with the table, 
 
   const target = page.getByLabel('Target device');
   await expect(target.locator('option', { hasText: 'Roland TR-8S' })).toHaveCount(1);
+  await target.focus();
   await target.selectOption({ label: 'Roland TR-8S' });
   const problems = page.getByRole('region', { name: 'Problems' });
   await expect(problems).toContainText('Parts on channels the TR-8S doesn’t use');
+  // The page has redrawn for the new device; someone choosing with the keyboard is still on the picker.
+  await expect(target).toBeFocused();
   // Whether the TR-8S profile has sequencer data is the profiles' business; devices.test.ts covers both cases.
   const steps = page.getByRole('list', { name: 'Steps' });
 
@@ -968,4 +971,28 @@ test('several files at once: a file that can not be read is still named after th
   await expect(notice).toContainText('Could not open broken.mid');
   await notice.getByRole('button', { name: /dismiss/i }).click();
   await expect(page.locator('#notice .mt-notice')).toHaveCount(0);
+
+  // After a dismissal, new failures show again: two files, the first one's reason and the other's name.
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    for (const n of ['bad-a.mid', 'bad-b.mid']) dt.items.add(new File([new TextEncoder().encode('not a MIDI file')], n));
+    for (const type of ['dragenter', 'dragover', 'drop']) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await expect(notice).toContainText('2 files could not be opened.');
+  await expect(notice).toContainText('Could not open bad-a.mid');
+  await expect(notice).toContainText('Also: bad-b.mid.');
+
+  // In the Batch view too, and once per file: the same file failing twice is one entry.
+  await notice.getByRole('button', { name: /dismiss/i }).click();
+  await page.getByRole('button', { name: 'Batch…' }).click();
+  for (let i = 0; i < 2; i++) {
+    await page.evaluate(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new TextEncoder().encode('not a MIDI file')], 'bad-a.mid'));
+      for (const type of ['dragenter', 'dragover', 'drop']) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+    });
+    await expect(page.locator('#status-message')).toContainText('Could not open bad-a.mid');
+  }
+  await expect(notice).toContainText('A file could not be opened.');
+  await expect(notice).not.toContainText('Also:');
 });

@@ -132,8 +132,11 @@ test('two takes give progress with two points and the line; exported, cleared an
   await expect(page.locator('#progress-message')).toContainText('another kind (timing-run)');
 
   // A take on the shared shelf as a MIDI file, and opened from the shelf as a part to practise (§11.2).
-  await page.locator('#progress-kept li').last().getByRole('button', { name: 'Put on shelf' }).click();
-  await expect(page.locator('#progress-message')).toHaveText('"scale-late Take 1.mid" is on the shelf.');
+  // Export saves the take replayed in Progress: replay Take 1 (the oldest, listed last), then Put take on shelf.
+  await page.locator('#progress-kept li').last().getByRole('button', { name: 'Replay' }).click();
+  await page.locator('#export-menu').click();
+  await page.getByRole('menu', { name: 'Export' }).getByRole('menuitem', { name: 'Put take on shelf' }).click();
+  await expect(page.locator('#status-message')).toHaveText('“scale-late Take 1.mid” is on the shelf.');
   // The shelf is in Open… (From the shelf), not a tool bar button.
   await page.locator('#open-menu').click();
   await page.getByRole('dialog', { name: 'Open' }).getByRole('button', { name: 'Open scale-late Take 1.mid' }).click();
