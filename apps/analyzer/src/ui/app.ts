@@ -35,6 +35,7 @@ import {
   type SettingsPopover,
   type StateButton,
   type StateCard,
+  type StateTextLink,
   type StorageView,
 } from '@miditools/ui';
 import { emptySnapshot, fileToInputs, type EngineInput, type EngineOptions, type FromWorker, type Snapshot, type WindowSize } from '../engine';
@@ -49,7 +50,7 @@ import { sameLink, type Link } from './link';
 import { markerLabel, Markers, NOTE_MAX, type Marker } from './markers';
 import { persistDashboard, type DashboardSaver } from './store';
 import { drawAnalyzerRoll, type RollNote } from './roll';
-import { hasNotes, idleText, noNotesNotice, startCard } from './states';
+import { DROP_NOTE, hasNotes, idleText, noNotesNotice, startCard } from './states';
 import { SessionAutosave } from '../project/autosave';
 import { parseSession, sessionText, type SessionState } from '../project/session';
 
@@ -474,7 +475,7 @@ export class App {
   // ------------------------------------------------------------------ designed states
 
   /** The start card in the dashboard's place while nothing was played or opened (ui-conventions §3.8). */
-  readonly startCard: StateCard = stateCard(startCard(this.startButtons()));
+  readonly startCard: StateCard = stateCard(startCard(this.startButtons(), this.ownDevice));
   /** When each showing state began: the newest one is the notice (ui-conventions §3.7, one notice at a time). */
   private noticeSince = new Map<string, number>();
   private noticeSeq = 0;
@@ -484,8 +485,8 @@ export class App {
   private startButtons(): StateButton[] {
     return [
       { label: 'Try the demo sequencer', onClick: () => this.tryDemo() },
-      // Opens Open…, whose first item is the file dialog.
-      { label: 'Open a MIDI file…', onClick: () => this.showOpen() },
+      // Straight to the file dialog: the shelf and the kept take are Open…'s.
+      { label: 'Open a MIDI file…', onClick: () => this.openMenu.pick() },
     ];
   }
 
@@ -572,17 +573,18 @@ export class App {
     const st = this.inputs.hub.status;
     const buttons = this.startButtons();
     // Granted with no device: the shared no-devices card (ui-conventions §3.7), one card at a time.
-    card.update(st === 'ready' && this.inputs.devices() === 0 ? { ...noMidiDevicesCard(buttons), id: 'start-card' } : startCard(buttons));
-    if (!card.card.contains(this.ownDevice)) card.card.append(this.ownDevice);
+    card.update(
+      st === 'ready' && this.inputs.devices() === 0
+        ? { ...noMidiDevicesCard(buttons), id: 'start-card', link: this.ownDevice, note: DROP_NOTE }
+        : startCard(buttons, this.ownDevice),
+    );
     if (card.el.parentElement !== this.el.dash) this.el.dash.prepend(card.el);
   }
 
   /** The start card's third way in (ui-conventions §3.8): opens the MIDI popover, where the devices are picked. */
-  private ownDevice = (() => {
-    const b = h('button', { type: 'button', class: 'start-link' }, 'Use your own device');
-    b.addEventListener('click', () => this.chip.open());
-    return b;
-  })();
+  private get ownDevice(): StateTextLink {
+    return { label: 'Use your own device', onClick: () => this.chip.open() };
+  }
 
   private tryDemo() {
     // Added to the inputs in use; the chip's onChange starts it before the take does.
