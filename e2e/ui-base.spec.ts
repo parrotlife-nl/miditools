@@ -150,10 +150,11 @@ test.describe('ui base CSS', () => {
     }
   });
 
-  test('a link styled as a button has no underline', async ({ page }) => {
+  test('a link styled as a button has no underline, and is as high as a button: 28px (--control-h)', async ({ page }) => {
     await mount(page);
     await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<a class="btn" id="link" href="#x">Open</a>'));
     expect(await style(page, '#link', ['text-decoration-line', 'display'])).toEqual({ 'text-decoration-line': 'none', display: 'inline-flex' });
+    expect((await page.locator('#link').boundingBox())!.height).toBe(28);
   });
 
   test('the tokens alone restyle nothing, so tools that have not switched keep their look', async ({ page }) => {

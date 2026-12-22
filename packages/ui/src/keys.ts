@@ -55,8 +55,10 @@ export interface KeyDef {
   label?: string;
   /** Runs the key. `key` is the chord that matched, as registered. */
   run: (e: KeyboardEvent, key: string) => void;
-  /** While false, the key does nothing and the press goes on to the page. */
+  /** While false, the key does nothing and the press goes on to the page. The overlay still lists it: it is one of the tool's keys. */
   when?: () => boolean;
+  /** While false, the overlay leaves the key out, for a key the page doesn't have at all (Profiles' `/ Search` off its device pages). Asked each time the overlay opens. */
+  listed?: () => boolean;
   /** Runs again while the key is held (arrows that step a value). Default: a held key runs once. */
   repeat?: boolean;
   /** Controls that do the same: their title becomes `<name> (<key>)` and they get `aria-keyshortcuts`. */
@@ -349,6 +351,7 @@ export function registerKeys(opts: KeysOptions): Keys {
   function rows(): KeyRow[] {
     const out: KeyRow[] = [];
     const shell = opts.shell;
+    const live = entries.filter((e) => !e.def.listed || e.def.listed());
     for (const s of SHARED_KEYS) {
       if (s.id === 'help') {
         if (shell?.root.querySelector('.mt-shell-help')) out.push({ column: 'Everywhere', keys: ['?'], action: s.label });
@@ -358,13 +361,13 @@ export function registerKeys(opts: KeysOptions): Keys {
         if (l && r) out.push({ column: 'Everywhere', keys: ['[', ']'], action: s.label });
         else if (l || r) out.push({ column: 'Everywhere', keys: [l ? '[' : ']'], action: `Hide / show the ${l ? 'left' : 'right'} panel` });
       } else {
-        const mine = entries.filter((e) => e.shared === s);
+        const mine = live.filter((e) => e.shared === s);
         // Every page's popovers close with Esc, whether or not the tool gives Esc more to do.
         if (s.id === 'escape' && !mine.length) out.push({ column: 'Everywhere', keys: ['Esc'], action: 'Close the open popover' });
         for (const e of mine) out.push({ column: 'Everywhere', keys: e.chords.map(show), action: e.label });
       }
     }
-    for (const e of entries) if (!e.shared) out.push({ column: info!.name, keys: e.chords.map(show), action: e.label });
+    for (const e of live) if (!e.shared) out.push({ column: info!.name, keys: e.chords.map(show), action: e.label });
     return out;
   }
 

@@ -737,8 +737,12 @@ export class EditableRoll {
   private onKey(e: KeyboardEvent) {
     // Typing in a form field keeps its own keys: Backspace there must never delete notes.
     if (e.target instanceof HTMLElement && e.target.closest('input, select, textarea, [contenteditable="true"]')) return;
-    // Escape first cancels a drag in progress; without one it selects none, through the key map.
-    if (e.key === 'Escape' && this.cancelDrag()) return;
+    // Escape first cancels a drag in progress; without one it selects none, through the key map. Either way the
+    // press is used up, so the tool's own Escape (stop) doesn't run as well.
+    if (e.key === 'Escape' && this.cancelDrag()) {
+      e.preventDefault();
+      return;
+    }
     if (e.target !== this.scroller || this.drag) return;
     const a = rollKeyAction(e);
     if (a && this.act(a)) e.preventDefault();

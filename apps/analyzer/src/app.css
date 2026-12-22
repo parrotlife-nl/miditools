@@ -18,9 +18,6 @@ input, select, button:not(.btn, .seg > button) { font: inherit; color: inherit; 
 select { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; max-width: 200px; }
 .floor { font-family: var(--font-num); }
 
-.settings { position: relative; }
-.settings-panel { position: absolute; top: calc(100% + var(--s1)); right: 0; width: 360px; max-width: calc(100vw - 2 * var(--s3)); background: var(--frame-1); border: 1px solid var(--line); padding: var(--s3); z-index: 5; }
-.settings-title { font-size: var(--fs-label); font-weight: 600; color: var(--text-dim); margin: 0 0 var(--s2); }
 .settings-stored .mt-storage { padding: 0; }
 
 /* A visible label in front of a segmented control. */
@@ -175,13 +172,7 @@ table.data tbody th { color: var(--text); }
 #rollwrap { flex: none; min-height: 80px; background: var(--frame-0); }
 #roll { width: 100%; height: 100%; display: block; }
 
-/* Tool-bar popovers (Export): a panel under the button, like Settings. */
-.pop { position: relative; }
-.pop-panel { position: absolute; top: calc(100% + var(--s1)); left: 0; width: 360px; max-width: calc(100vw - 2 * var(--s3)); max-height: 70vh; overflow: auto; background: var(--frame-1); border: 1px solid var(--line); padding: var(--s3); z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); }
-.pop-title { font-size: var(--fs-label); font-weight: 600; color: var(--text-dim); margin: var(--s2) 0 0; }
-.pop-title:first-child { margin-top: 0; }
-.export-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s1); }
-.export-list li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-.export-why { font-size: var(--fs-label); color: var(--text-dim); margin: 0; }
-.export-range { display: flex; align-items: center; gap: var(--s1); flex-wrap: wrap; }
-.open-panel .mt-shelf { align-self: stretch; }
+/* Put marker range on shelf…'s options, in the right panel in the card library's place. */
+.export-range { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s3); }
+.export-range[hidden], .lib-panel[hidden] { display: none; }
+.export-range-pick, .export-range .btnrow { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }

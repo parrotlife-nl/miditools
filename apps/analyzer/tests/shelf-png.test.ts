@@ -5,7 +5,8 @@ import { readMidiFile, type MidiFileModel } from '@miditools/core';
 import { emptySnapshot, type EngineInput, type Meter, type Snapshot } from '../src/engine';
 import { PPQ, rangeEvents } from '../src/export/midi';
 import { canvasScale, dashboardShot, MAX_AREA, MAX_SIDE, paintDashboard, svgDataUrl, type Palette } from '../src/export/png';
-import { ExportMenu, type ExportSource } from '../src/ui/export';
+import { exportMenu } from '@miditools/ui';
+import { Exports, type ExportSource } from '../src/ui/export';
 import type { Marker } from '../src/ui/markers';
 
 const NAME = /^analyzer-\d{4}-\d\d-\d\d-\d{4}/;
@@ -87,7 +88,7 @@ describe('marker range', () => {
   });
 
   test('the range file starts on the first bar line, in either marker order, and holds its markers', () => {
-    const menu = new ExportMenu(source());
+    const menu = new Exports(source());
     for (const [a, b] of [[1, 3], [3, 1]]) {
       const put = menu.rangePut(a, b);
       expect(put.source).toBe('analyzer');
@@ -112,26 +113,34 @@ describe('marker range', () => {
   });
 
   test('two markers on one bar are refused in plain words', () => {
-    const menu = new ExportMenu(source([marker(1, 2), marker(2, 2)]));
+    const menu = new Exports(source([marker(1, 2), marker(2, 2)]));
     expect(() => menu.rangePut(1, 2)).toThrow(/same bar/);
   });
 
-  test('the range row shows only with two markers, with first and last picked', () => {
-    const menu = new ExportMenu(source());
-    menu.pop.setOpen(true);
-    const row = menu.pop.panel.querySelector('.export-range')!.closest('li')!;
-    expect(row.hidden).toBe(false);
-    const [from, to] = [...row.querySelectorAll('select')];
+  test('Put marker range on shelf… shows only with two markers, last; it opens From and To with first and last picked', async () => {
+    const slot = document.createElement('div');
+    document.body.append(slot);
+    const exp = new Exports(source());
+    let opened = 0;
+    exp.onRangeOpen = () => opened++;
+    const m = exportMenu(slot, { say: () => {}, items: () => exp.items() });
+    const items = m.test.items();
+    expect(items.map((i) => i.label).slice(-2)).toEqual(['Put take on shelf', 'Put marker range on shelf…']);
+    expect(items[items.length - 1].disabled).toBe(false);
+    await m.test.pick('Put marker range on shelf…');
+    expect(opened).toBe(1);
+    const [from, to] = [...exp.range.querySelectorAll('select')];
     expect([from.value, to.value]).toEqual(['1', '3']);
-    const one = new ExportMenu(source([marker(1, 2)]));
-    one.pop.setOpen(true);
-    expect(one.pop.panel.querySelector('.export-range')!.closest('li')!.hidden).toBe(true);
+    expect([...from.options].map((o) => o.textContent)).toEqual(['Marker 1 · bar 2', 'Marker 2 · bar 3', 'Marker 3 · bar 4']);
+    m.dispose();
+    slot.remove();
+    expect(new Exports(source([marker(1, 2)])).items().map((i) => i.label)).not.toContain('Put marker range on shelf…');
   });
 });
 
 describe('session on the shelf', () => {
   test('the same bytes as the Session download, named like it, from the Analyzer', () => {
-    const put = new ExportMenu(source()).sessionPut()!;
+    const put = new Exports(source()).sessionPut()!;
     expect(put.source).toBe('analyzer');
     expect(put.name).toMatch(new RegExp(`${NAME.source}\\.mid$`));
     const { file, skipped } = readMidiFile(put.data);
@@ -140,7 +149,7 @@ describe('session on the shelf', () => {
   });
 
   test('nothing recorded: nothing to put', () => {
-    expect(new ExportMenu({ ...source(), events: () => [] }).sessionPut()).toBeNull();
+    expect(new Exports({ ...source(), events: () => [] }).sessionPut()).toBeNull();
   });
 });
 

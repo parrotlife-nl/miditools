@@ -12,11 +12,18 @@
   background: var(--frame-1); border: 1px solid var(--line); border-radius: var(--r);
 }
 .mt-state-heading { margin: 0 0 var(--s2); font-size: var(--fs-title); font-weight: 600; }
-.mt-state-lines[hidden], .mt-state-checks[hidden], .mt-state-actions[hidden] { display: none; }
+.mt-state-lines[hidden], .mt-state-checks[hidden], .mt-state-steps[hidden], .mt-state-actions[hidden] { display: none; }
 .mt-state-line { margin: 0 0 var(--s2); }
-.mt-state-checks { margin: 0 0 var(--s2); padding-left: var(--s4); }
-.mt-state-check + .mt-state-check { margin-top: var(--s1); }
+.mt-state-checks, .mt-state-steps { margin: 0 0 var(--s2); padding-left: var(--s4); }
+.mt-state-steps { list-style: decimal; }
+.mt-state-check + .mt-state-check, .mt-state-step + .mt-state-step { margin-top: var(--s1); }
 .mt-state-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+/* §3.8's plain-text link: the card's words, underlined, on a line of its own under the buttons. */
+.mt-state-link {
+  display: block; margin: var(--s3) 0 0; padding: 0; background: none; border: 0;
+  font: inherit; color: var(--text); text-decoration: underline; cursor: pointer;
+}
+.mt-state-note { margin: var(--s3) 0 0; color: var(--text-dim); }
 
 /* Fills the shell's notice slot: one line, --notice-h high. */
 .mt-notice {
