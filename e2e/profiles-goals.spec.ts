@@ -15,7 +15,7 @@
  *   4. Make a profile for my own gear: import a MIDI Guide CSV pair of 560 CC/NRPN rows and 128 note rows, edit it,
  *      save it, reopen it after a reload (§3 "make profiles for their own gear"; §7 My devices).
  *   5. Contribute: export such a device's CSVs, .mtdevice and contribution ZIP; the CSVs come back byte for byte and
- *      the ZIP carries the attribution. Then Export all with three such devices and restore them in a fresh browser
+ *      the ZIP carries the attribution. Then Export, then All my devices, with three such devices and restore them in a fresh browser
  *      (§3 "contribute them"; §7 Contribute; §12 round trip).
  *
  * Expected values come from the pinned source files in profiles/ (read and parsed here, not by the app) and from the
@@ -561,15 +561,21 @@ test('goal 5: contribute a large device: CSVs byte for byte, .mtdevice and a ZIP
   expect(errors).toEqual([]);
 });
 
-/** Export all from the My devices page, as a ZIP. */
+/** Export, then All my devices (.zip), in the My devices tool bar (ui-conventions §8.7 #8). */
+async function exportAllMyDevices(page: Page): Promise<void> {
+  await page.locator('.mt-shell-toolbar').getByRole('button', { name: 'Export' }).click();
+  await page.getByRole('menu', { name: 'Export' }).getByRole('menuitem', { name: 'All my devices (.zip)' }).click();
+}
+
+/** All my devices from the My devices page, as a ZIP. */
 async function exportAll(page: Page): Promise<{ bytes: Buffer; zip: JSZip }> {
-  const [all] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export all (.zip)' }).click()]);
+  const [all] = await Promise.all([page.waitForEvent('download'), exportAllMyDevices(page)]);
   expect(all.suggestedFilename()).toBe('My devices.zip');
   const bytes = readFileSync((await all.path())!);
   return { bytes, zip: await JSZip.loadAsync(bytes) };
 }
 
-/** Every device's CSVs in an Export all ZIP equal what was imported, byte for byte; one record each; one licence text. */
+/** Every device's CSVs in My devices.zip equal what was imported, byte for byte; one record each; one licence text. */
 async function expectAllDevices(zip: JSZip, devs: Generated[]): Promise<void> {
   for (const x of devs) {
     expect(await zip.file(`${MAKER}/${x.model}.csv`)!.async('string')).toBe(x.ccCsv);
@@ -579,7 +585,7 @@ async function expectAllDevices(zip: JSZip, devs: Generated[]): Promise<void> {
   expect(Object.keys(zip.files).filter((n) => n.endsWith('LICENSE-midi-guide.txt'))).toEqual(['LICENSE-midi-guide.txt']);
 }
 
-test('goal 5: Export all with three large devices, restored in a fresh browser as they were', async ({ page, browser }) => {
+test('goal 5: Export, then All my devices, with three large devices, restored in a fresh browser as they were', async ({ page, browser }) => {
   test.slow();
   const errors = pageErrors(page);
   const devs = [makeDevice('Polymorph 61', 0), makeDevice('Polymorph 49', 1), makeDevice('Polymorph Rack', 2)];
@@ -587,7 +593,7 @@ test('goal 5: Export all with three large devices, restored in a fresh browser a
   await navMine(page).click();
   await expect(pageTitle(page)).toHaveText('My devices');
   await expect(page.getByRole('table', { name: 'My devices' }).locator('tbody tr')).toHaveCount(3);
-  const first = await timed('Export all of 3 devices', () => exportAll(page));
+  const first = await timed('All my devices, 3 devices', () => exportAll(page));
   await expectAllDevices(first.zip, devs);
 
   // A fresh browser has none of them; the ZIP brings all three back, and they export as they were imported.

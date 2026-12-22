@@ -4,7 +4,7 @@
  * where it sits, and the My devices problems the work goes on through are notices in the shell's slot.
  */
 import { describe, expect, test } from 'vitest';
-import { noticeBar, stateCard } from '@miditools/ui';
+import { exportMenu, noticeBar, stateCard } from '@miditools/ui';
 import JSZip from 'jszip';
 import { fromFiles, recordFile, type MyDevice } from '../src/mine';
 import { minePage, type MinePageDeps } from '../src/mine-page';
@@ -81,25 +81,41 @@ describe('My devices', () => {
     expect(page.element.querySelector('.empty')).toBeNull();
   });
 
-  test('Export all that fails is a problem notice; a complete export clears it and goes to the status bar', async () => {
+  test('Export, then All my devices: a failure is a problem notice; a complete export clears it and goes to the status bar', async () => {
     let broken = true;
+    const saved: [string, string][] = [];
     const d = deps({
-      saveFile: () => {
+      saveFile: (_data, name, type) => {
         if (broken) throw new Error('disk full');
+        saved.push([name, type]);
       },
     });
     const page = minePage({ devices: [device('dbox', 'Box')], refused: [] }, d);
-    document.body.replaceChildren(d.notice, page.element);
-    const exportAll = [...page.element.querySelectorAll('button')].find((b) => b.textContent === 'Export all (.zip)')!;
-    exportAll.click();
+    const slot = document.createElement('div');
+    const menu = exportMenu(slot, { say: d.say, items: page.exportItems });
+    document.body.replaceChildren(slot, d.notice, page.element);
+    // The page itself has no export button: Export in the tool bar has it (ui-conventions §8.7 #8).
+    expect([...page.element.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('Export all (.zip)');
+    expect(menu.test.items()).toEqual([{ label: 'All my devices (.zip)', disabled: false, why: null, note: null }]);
+    await menu.test.pick('All my devices (.zip)');
     await flush();
-    expect(noticeBar(d.notice).test.read()).toEqual({ id: 'export', kind: 'problem', state: 'Not exported.', text: 'Nothing was saved (disk full), so press Export all (.zip) again.', actions: [] });
+    expect(noticeBar(d.notice).test.read()).toEqual({ id: 'export', kind: 'problem', state: 'Not exported.', text: 'Nothing was saved (disk full), so choose Export, then All my devices (.zip).', actions: [] });
     expect(page.element.textContent).not.toContain('Not exported');
     broken = false;
-    exportAll.click();
+    await menu.test.pick('All my devices (.zip)');
     await flush();
+    expect(saved).toEqual([['My devices.zip', 'application/zip']]);
     expect(noticeBar(d.notice).test.read()).toBeNull();
     expect(d.said).toEqual(['Saved My devices.zip.']);
+    menu.dispose();
+  });
+
+  test('no devices of your own: All my devices is disabled and says why', () => {
+    const page = minePage({ devices: [], refused: [] }, deps());
+    const slot = document.createElement('div');
+    const menu = exportMenu(slot, { say: () => undefined, items: page.exportItems });
+    expect(menu.test.items()).toEqual([{ label: 'All my devices (.zip)', disabled: true, why: 'No devices of your own yet: start one below.', note: null }]);
+    menu.dispose();
   });
 
   test('a restore that saves nothing is a notice, one period at the end; a new restore clears it first', async () => {
