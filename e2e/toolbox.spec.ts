@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { parseMidi, writeMidi, type MidiEvent } from 'midi-file';
 
 /** Four quarter notes on C4–G4, one exact duplicate of the first and one note that is never released. */
@@ -19,6 +19,12 @@ function faulty(): Buffer {
     { deltaTime: 960, meta: true, type: 'endOfTrack' },
   ];
   return Buffer.from(writeMidi({ header: { format: 1, numTracks: 2, ticksPerBeat: 480 }, tracks: [meta, notes] }));
+}
+
+/** Picks an item of the tool bar's Export menu (ui-conventions §3.5), as the user would. */
+async function exportPick(page: Page, label: string) {
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByRole('menu', { name: 'Export' }).getByRole('menuitem', { name: label }).click();
 }
 
 test('opens a file, fixes a problem, transposes, undoes, redoes and exports', async ({ page }) => {
@@ -81,7 +87,7 @@ test('opens a file, fixes a problem, transposes, undoes, redoes and exports', as
   await page.keyboard.press('Control+Shift+z');
   await expect(steps.getByRole('listitem')).toHaveCount(2);
 
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export', exact: true }).click()]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), exportPick(page, 'File as MIDI (.mid)')]);
   expect(dl.suggestedFilename()).toBe('faulty-edited.mid');
   const out = parseMidi(readFileSync((await dl.path())!));
   const pitches = out.tracks.flat().flatMap((e) => (e.type === 'noteOn' && e.velocity > 0 ? [e.noteNumber] : []));
@@ -361,7 +367,7 @@ test('channel scope transposes only the chosen channel', async ({ page }) => {
   await form.getByRole('button', { name: 'Apply' }).click();
   await expect(page.getByRole('list', { name: 'Steps' })).toContainText('Transpose');
 
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export', exact: true }).click()]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), exportPick(page, 'File as MIDI (.mid)')]);
   const out = parseMidi(readFileSync((await dl.path())!));
   const byChannel = (ch: number) => out.tracks.flat().flatMap((e) => (e.type === 'noteOn' && e.velocity > 0 && e.channel === ch ? [e.noteNumber] : []));
   expect(byChannel(0)).toEqual([60, 62]); // left alone
@@ -520,8 +526,8 @@ test('the shared shelf: put the result on it, open it back, see it in the storag
 
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
   await page.getByRole('region', { name: 'Problems' }).getByRole('button', { name: /^Fix:/ }).first().click();
-  await page.getByRole('button', { name: 'Put on shelf' }).click();
-  await expect(page.locator('#status-message')).toContainText('"faulty-edited" is on the shelf.');
+  await exportPick(page, 'Put on shelf');
+  await expect(page.locator('#status-message')).toContainText('“faulty-edited” is on the shelf.');
   const row = shelf.locator('.mt-shelf-row', { hasText: 'faulty-edited' });
   await expect(row).toContainText('Toolbox');
 
@@ -659,7 +665,7 @@ test('playhead and loop on the ruler, back to the start, and a track extracted f
 test('the shelf: a file put on it can be removed again', async ({ page }) => {
   await page.goto('/toolbox/');
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
-  await page.getByRole('button', { name: 'Put on shelf' }).click();
+  await exportPick(page, 'Put on shelf');
   const shelf = page.getByLabel('Shared shelf');
   await expect(shelf.locator('.mt-shelf-row')).toHaveCount(1);
   await shelf.getByRole('button', { name: /^Remove/ }).click();
@@ -830,4 +836,39 @@ test('Getting started ends with any change, and Ctrl+O opens the file picker of 
   chooser = page.waitForEvent('filechooser');
   await page.locator('body').press('Control+o');
   expect(await (await chooser).element().getAttribute('aria-label')).toBe('Add files to the batch');
+});
+
+test('the Export menu: its items, why one is off, a ZIP of every result and the steps as a recipe', async ({ page }) => {
+  await page.goto('/toolbox/');
+  const button = page.getByRole('button', { name: 'Export', exact: true });
+  await expect(button).toHaveAttribute('aria-haspopup', 'menu');
+  await button.click();
+  const menu = page.getByRole('menu', { name: 'Export' });
+  // §8.6 #3: the four items, Put on shelf last; with no file each says why it is off.
+  await expect(menu.getByRole('menuitem')).toHaveText(['File as MIDI (.mid)', 'All results as ZIP', 'Recipe (.mtrecipe)', 'Put on shelf']);
+  await expect(menu.getByRole('menuitem', { name: 'File as MIDI (.mid)' })).toHaveAttribute('title', 'Nothing to export yet: open a file.');
+  await page.keyboard.press('Escape');
+  // The old buttons are gone from the tool bar.
+  await expect(page.locator('.mt-shell-toolbar').getByRole('button', { name: /^Export all|^Put on shelf/ })).toHaveCount(0);
+
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
+  await expect(page.locator('#status')).toContainText('faulty.mid');
+  await button.click();
+  await expect(menu.getByRole('menuitem', { name: 'All results as ZIP' })).toHaveAttribute('title', 'One result only: export it as a MIDI file.');
+  await expect(menu.getByRole('menuitem', { name: 'Recipe (.mtrecipe)' })).toHaveAttribute('title', 'No steps yet: apply an operation first.');
+  await page.keyboard.press('Escape');
+
+  // Eight bars split every 4 give two results: the ZIP holds both, and the recipe holds the step.
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'eight.mid', mimeType: 'audio/midi', buffer: eightBars() });
+  await expect(page.locator('#status')).toContainText('eight.mid');
+  await page.getByRole('button', { name: 'Split every N bars', exact: true }).click();
+  await page.getByRole('region', { name: 'Split every N bars options' }).getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByRole('group', { name: 'Outputs' })).toBeVisible();
+  const [zip] = await Promise.all([page.waitForEvent('download'), exportPick(page, 'All results as ZIP')]);
+  expect(zip.suggestedFilename()).toBe('eight-edited.zip');
+  const [rec] = await Promise.all([page.waitForEvent('download'), exportPick(page, 'Recipe (.mtrecipe)')]);
+  expect(rec.suggestedFilename()).toBe('eight.mtrecipe');
+  const recipe = JSON.parse(readFileSync((await rec.path())!, 'utf8'));
+  expect(recipe.kind).toBe('recipe');
+  expect(recipe.steps).toHaveLength(1);
 });
