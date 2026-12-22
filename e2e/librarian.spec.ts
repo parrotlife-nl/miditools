@@ -397,3 +397,6 @@ test('Ctrl+A and Esc in the Note field of the Library are the field’s', async 
 
 // Ctrl/Cmd+O (ui-conventions §5.1) comes with the shared Open… menu, where Import .mtlib… moves (§8.5 #8); until then the browser keeps it.
 test.fixme('Ctrl+O opens the Open… menu', () => {});
+
+// Unplugged mid-run with Restore… open: after the run Restore… is off and Stop hidden, so Esc from inside the panel focuses the hidden Stop and focus falls to body. Fix: fall back to the page heading.
+test.fixme('Esc closing Restore… after a mid-run unplug keeps focus on the page', () => {});
