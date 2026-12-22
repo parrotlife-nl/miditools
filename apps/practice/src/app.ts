@@ -109,6 +109,10 @@ export interface PracticeTestHook {
   addOutput(): void;
   /** Unplug the simulated player, as a cable pulled mid-take. */
   unplugPlayer(): void;
+  /** Plug the simulated player back in. */
+  replugPlayer(): void;
+  /** Unplug or plug back the simulated output that addOutput offered. */
+  plugOutput(connected: boolean): void;
   /** Plug in a simulated player who taps along with the clicks, hearing them `audioDelayMs` late, and choose it as input. */
   useTapper(audioDelayMs: number, offsets?: number[]): void;
   /** The current setup's audio output latency, or null. */
@@ -148,6 +152,8 @@ export class App {
   private countIn = 1;
   private metronome = true;
   private sendClock = false;
+  /** The test hook's simulated output, kept to unplug and plug it back. */
+  private receiverOut: ReturnType<typeof createReceiver>['output'] | null = null;
   private inputId = '';
   private outputId = BROWSER;
   private lookAheadS = 3;
@@ -283,7 +289,16 @@ export class App {
       failNextViewUpdate: () => {
         this.failViewUpdate = true;
       },
-      addOutput: () => this.hub.add(createReceiver({ clock: this.clock, name: 'Demo receiver (simulated)' }).output),
+      addOutput: () => {
+        this.receiverOut = createReceiver({ clock: this.clock, name: 'Demo receiver (simulated)' }).output;
+        this.hub.add(this.receiverOut);
+      },
+      plugOutput: (connected) => {
+        const out = this.receiverOut!;
+        out.state = connected ? 'connected' : 'disconnected';
+        if (connected) this.hub.add(out);
+        else this.hub.remove(out);
+      },
       useTapper: (audioDelayMs, offsets) => {
         if (this.tapper) this.hub.remove(this.tapper.input);
         this.tapper = createTapper({ clock: this.clock, audioDelayMs, offset: offsets ? { kind: 'list', values: offsets } : 0 });
@@ -313,6 +328,10 @@ export class App {
       unplugPlayer: () => {
         this.player.state = 'disconnected';
         this.hub.remove(this.player);
+      },
+      replugPlayer: () => {
+        this.player.state = 'connected';
+        this.hub.add(this.player);
       },
       restAt: () => this.restAt,
       shell: () => this.shell.test,
@@ -1961,7 +1980,8 @@ export class App {
     if (input && id !== this.inputId && this.problem?.kind === 'unplugged') this.problem = null;
     this.inputId = id;
     this.outputId = sel.output?.id ?? BROWSER;
-    if (!sel.output) this.sendClock = false;
+    // Choose… turns Clock off; an unplugged output keeps it, so the clock goes on once the output is back.
+    if (!sel.output && sel.unplugged?.direction !== 'output') this.sendClock = false;
     this.render();
   }
 

@@ -305,6 +305,13 @@ test('unplugging the input mid-take stops it without judging', async ({ page }) 
   const panel = page.getByRole('complementary', { name: 'Take' });
   await expect(panel.locator('#take-score')).toHaveCount(0);
   await expect(panel).toContainText('No take yet.');
+  // Plugged back in, the chip picks it again and Enter plays the take.
+  await page.evaluate(() => (window as unknown as { __practice: { replugPlayer(): void } }).__practice.replugPlayer());
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __practice: { inputId(): string } }).__practice.inputId())).toMatch(/sim-player/);
+  await page.locator('#main').click();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Space');
 });
 
 test('Space and Enter on a focused control do that control’s action, not the take’s', async ({ page }) => {
@@ -657,7 +664,16 @@ test('a wait-mode take of wait-mode scores notes only, as expected.json', async 
   await page.locator('#wait').click();
   await expect(page.locator('#wait')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#clock-why')).toHaveCount(0);
+  // Clock on, the output unplugged and plugged back: Clock is still on; Choose… turns it off.
+  await page.locator('#send-clock').check();
+  const plug = (on: boolean) => page.evaluate((c) => (window as unknown as { __practice: { plugOutput(c: boolean): void } }).__practice.plugOutput(c), on);
+  await plug(false);
+  await expect(page.locator('#send-clock')).toBeDisabled();
+  await plug(true);
+  await expect(page.locator('#send-clock')).toBeEnabled();
+  await expect(page.locator('#send-clock')).toBeChecked();
   await page.evaluate(() => (window as unknown as { __practice: { pickPort(n: string | null, d: string): void } }).__practice.pickPort(null, 'output'));
+  await expect(page.locator('#send-clock')).not.toBeChecked();
   await useTake(page, 'wait-mode.take.mid');
   await page.locator('#main').click();
   await page.keyboard.press('w');
