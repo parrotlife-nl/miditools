@@ -13,15 +13,14 @@ import { allDevicesZip, minePage, type MineFocus, type MinePage as MinePageHandl
 import { browse, deviceName, deviceTypes, EMPTY_BROWSE, FILTER_LABEL, KNOWN_LABEL, KNOWN_ORDER, statusesPresent, TYPE_LABEL, type BrowseState } from './model';
 import { BROWSE_HREF, deviceHref, MINE_HREF, mineEditHref, mineHref, parseRoute, type Route } from './route';
 import { SandboxPanel } from './sandbox-panel';
-import { revealMain, setCurrentView } from './shell-views';
 import { TestPanel } from './test-panel';
 
 const TITLE = 'Profiles · Miditools';
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** A page a state card leads on to: a link action, so middle-click and "open in new tab" work. */
 const goTo = (label: string, href: string) => ({ label, href });
-/** Left panel titles: the filters on the list, a device page's sections, and the way back on every other page. */
-type SideTitle = 'Filters' | 'Sections' | 'Back';
+/** Left panel titles: the filters on the list and a device page's sections. Every other page has no left panel (PM ruling in #149). */
+type SideTitle = 'Filters' | 'Sections';
 /** The device list's Search field. */
 const searchField = (): HTMLInputElement | null => {
   const el = document.getElementById('q');
@@ -46,15 +45,7 @@ export class App {
   private list: HTMLElement | null = null;
   /** The device list's state card when nothing matches. */
   private noMatch: StateCard | null = null;
-  /** The address of the page on screen, to put back when a hash is not a route. */
-  private address = '';
   private readonly onHash = () => {
-    // The shell's skip link (#main) is a jump to the main area, not a page: keep the page and its address.
-    if (location.hash === `#${this.main.id}`) {
-      history.replaceState(null, '', this.address || location.pathname + location.search);
-      this.main.focus({ preventScroll: true });
-      return;
-    }
     const ed = this.editor;
     if (ed?.editor.dirty) {
       // Leaving the editor with unsaved changes: keep its address and ask inline first.
@@ -63,7 +54,6 @@ export class App {
       ed.editor.askLeave(() => (location.hash = target));
       return;
     }
-    this.address = location.hash;
     this.go(parseRoute(location.hash));
   };
   /** The open editor and its address, while a My device is edited. */
@@ -114,7 +104,6 @@ export class App {
     this.keys = registerKeys({ tool: 'profiles', shell: this.shell, keys: this.keyDefs() });
     this.shell.setFacts([['Profile data ', { num: PROFILES_VERSION }]]);
     window.addEventListener('hashchange', this.onHash);
-    this.address = location.hash;
     this.go(parseRoute(location.hash));
     await this.loadIndex();
   }
@@ -159,11 +148,22 @@ export class App {
 
   /** Fills the left panel, names it, and shows the keys that go with it. */
   private side(title: SideTitle, ...content: Node[]): void {
-    this.ui.setPanelTitle('left', title);
+    this.backs = [];
+    this.ui.setPanel('left', { title, id: 'side' });
     this.ui.left!.replaceChildren(...content);
     // One key at most per view (`/` on the list), so the status bar shows `? keys` alone (ui-conventions §2.6).
     this.keys?.hints([]);
   }
+
+  /** A page whose left panel would hold only its way back has none: the back links go at the top of the main area. */
+  private noSide(...backs: HTMLElement[]): void {
+    this.backs = backs;
+    this.ui.setPanel('left', null);
+    this.keys?.hints([]);
+  }
+
+  /** The back links show() puts at the top of the main area, on a page with no left panel. */
+  private backs: HTMLElement[] = [];
 
   /** The status bar's context: what is open. */
   private context(...parts: ShellPart[]): void {
@@ -270,14 +270,14 @@ export class App {
     noticeBar(this.ui.notice).clear();
     this.render();
     // A new page: keyboard and screen-reader users start at its content, not at the link they followed.
-    revealMain(this.ui);
+    this.ui.reveal('main');
     this.main.focus({ preventScroll: true });
   }
 
   private render(): void {
     const r = this.route;
     const mine = r.page === 'mine' || r.page === 'mine-device' || r.page === 'mine-edit';
-    setCurrentView(this.ui, mine ? MINE_HREF : r.page === 'browse' ? BROWSE_HREF : null);
+    this.ui.setCurrentView(mine ? MINE_HREF : r.page === 'browse' ? BROWSE_HREF : null);
     if (r.page === 'device') void this.renderDevice(r.id);
     else if (r.page === 'mine') void this.renderMine();
     else if (r.page === 'mine-device') void this.renderMineDevice(r.key);
@@ -306,7 +306,7 @@ export class App {
     this.loading = null;
     // A page that was loading has focus on the main area; one with a failed state has it on its Try again.
     const hadFocus = this.main.contains(document.activeElement);
-    this.main.replaceChildren(...nodes);
+    this.main.replaceChildren(...(this.backs.length ? [h('div', { class: 'backs' }, ...this.backs)] : []), ...nodes);
     const card = this.pendingCard;
     this.pendingCard = null;
     if (card && hadFocus && this.main.contains(card.el)) card.focus();
@@ -323,7 +323,8 @@ export class App {
 
   private loadingIndex(): boolean {
     if (this.index) return false;
-    this.side(this.route.page === 'browse' ? 'Filters' : 'Back');
+    if (this.route.page === 'browse') this.side('Filters');
+    else this.noSide();
     this.context();
     if (this.indexError) {
       this.failed('Could not load the device list');
@@ -478,7 +479,7 @@ export class App {
     const back = h('a', { class: 'back', href: BROWSE_HREF }, '← All devices');
     if (!entry) {
       document.title = `Unknown device · ${TITLE}`;
-      this.side('Back', back);
+      this.noSide(back);
       this.context('Unknown device');
       this.show(
         this.card({
@@ -490,7 +491,8 @@ export class App {
       return;
     }
     document.title = `${entry.model} · ${TITLE}`;
-    this.side('Back', back);
+    // The panel the device page will have, so it doesn't come and go while the profile loads.
+    this.side('Sections', back);
     this.context(deviceName(entry.manufacturer, entry.model));
     this.showLoading(`Loading ${deviceName(entry.manufacturer, entry.model)}…`);
     let profile: DeviceProfile;
@@ -498,6 +500,7 @@ export class App {
       profile = await this.loader.profile(id);
     } catch (e) {
       if (ticket !== this.ticket) return;
+      this.noSide(back);
       this.failed(`Could not load ${deviceName(entry.manufacturer, entry.model)}`);
       this.show(
         this.card({
@@ -523,7 +526,7 @@ export class App {
     this.lastSim = this.test.sim;
     const contribute = contributePanel(profile, ext, { say: this.said, notice: this.ui.notice, onCopy: opts.onCopy, onExport: opts.mine ? () => void noteExport('profiles').catch(() => undefined) : undefined });
     const toSection = (s: (typeof SECTION_NAV)[number][0]) => {
-      revealMain(this.ui);
+      this.ui.reveal('main');
       focusSection(s);
     };
     this.side(
@@ -533,7 +536,7 @@ export class App {
     );
     this.show(devicePage(profile, { test: this.test, sandbox: this.sandbox, contribute, mine: opts.mine }));
     this.main.scrollTop = 0;
-    revealMain(this.ui);
+    this.ui.reveal('main');
     this.main.focus({ preventScroll: true });
   }
 
@@ -570,7 +573,7 @@ export class App {
     const ticket = this.ticket;
     document.title = `My devices · ${TITLE}`;
     this.list = null;
-    this.side('Back', h('a', { class: 'back', href: BROWSE_HREF }, '← All devices'), h('p', { class: 'lbl' }, 'Your own devices, kept in this browser.'));
+    this.noSide(h('a', { class: 'back', href: BROWSE_HREF }, '← All devices'));
     this.context();
     let list: MyDeviceList;
     try {
@@ -623,13 +626,17 @@ export class App {
   /** Loads one My device, or draws the state that says why not; null then. */
   private async loadMine(key: string, ticket: number): Promise<MyDevice | null> {
     this.list = null;
-    this.side('Back', h('a', { class: 'back', href: MINE_HREF }, '← My devices'));
+    const back = h('a', { class: 'back', href: MINE_HREF }, '← My devices');
+    // A My device page gets the Sections panel: have it while the device loads, so it doesn't come and go.
+    if (this.route.page === 'mine-device') this.side('Sections', back);
+    else this.noSide(back);
     this.context();
     let d: MyDevice | undefined;
     try {
       d = await loadMyDevice(key);
     } catch (e) {
       if (ticket !== this.ticket) return null;
+      this.noSide(back);
       if (e instanceof MyDeviceVersionError) {
         document.title = `Not opened · ${TITLE}`;
         this.failed('This device was saved by another version');
@@ -646,6 +653,7 @@ export class App {
     if (ticket !== this.ticket) return null;
     if (!d) {
       document.title = `Unknown device · ${TITLE}`;
+      this.noSide(back);
       this.context('Unknown device');
       this.show(
         this.card({
@@ -670,6 +678,7 @@ export class App {
     } catch (e) {
       const problems = e instanceof ProfileError ? e.problems.map((p) => p.message) : [message(e)];
       document.title = `${d.label} · ${TITLE}`;
+      this.noSide(back);
       this.context(`My device: ${d.label}`);
       this.failed(`${d.label} does not resolve`);
       this.show(
@@ -693,7 +702,7 @@ export class App {
     if (!d) return;
     document.title = `Edit ${d.label} · ${TITLE}`;
     this.context(`Editing ${d.label}`);
-    this.side('Back', h('a', { class: 'back', href: mineHref(key) }, '← The device page'), h('a', { class: 'back', href: MINE_HREF }, '← My devices'));
+    this.noSide(h('a', { class: 'back', href: mineHref(key) }, '← The device page'), h('a', { class: 'back', href: MINE_HREF }, '← My devices'));
     let stored = d;
     const editor = new DeviceEditor(d, {
       save: async (next) => (stored = await saveEdit(stored, next)),

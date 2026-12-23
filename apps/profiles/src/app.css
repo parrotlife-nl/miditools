@@ -22,6 +22,7 @@ input[type='search'], select { width: 100%; background: var(--frame-2); border: 
 .chk { display: flex; align-items: center; gap: var(--s2); }
 input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14px; margin: 0; }
 .back { display: inline-block; margin-bottom: var(--s3); color: var(--text-dim); }
+.backs { display: flex; flex-wrap: wrap; gap: 0 var(--s4); }
 .toc { list-style: none; margin: 0; padding: 0; }
 .link { background: none; border: 0; padding: var(--s1) 0; cursor: pointer; color: var(--text); text-align: left; }
 .link:hover { text-decoration: underline; }

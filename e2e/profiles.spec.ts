@@ -494,6 +494,9 @@ test('My devices: import a CSV, edit a CC name, open its page, export CSV and .m
   await expect(page).toHaveURL(/#\/mine\/d[a-z0-9]+$/);
   await expect(page.getByRole('heading', { level: 2, name: 'Acme Box Two' })).toBeVisible();
   await expect(page.locator('.dhead')).toContainText('My device');
+  // A My device page has the Sections panel, with the way back in it rather than in the main area.
+  await expect(page.getByRole('complementary', { name: 'Sections' }).getByRole('link', { name: '← My devices' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('link', { name: '← My devices' })).toHaveCount(0);
   const filter = page.locator('#sec-controls').getByRole('group', { name: 'Filter' });
   await expect(filter.getByRole('row').filter({ hasText: 'Filter cutoff' }).getByRole('cell').nth(1)).toHaveText('CC 74');
   await expect(page.locator('#sec-controls')).toContainText('Untested');
@@ -837,7 +840,8 @@ test('the shared app shell: views, the Filters and Sections panel, and the statu
   await views.getByRole('link', { name: 'My devices' }).click();
   await expect(views.getByRole('link', { name: 'My devices' })).toHaveAttribute('aria-current', 'page');
   await expect(status).toContainText('0 devices of your own');
-  await expect(page.getByRole('complementary', { name: 'Back' })).toBeVisible();
+  // Its left panel would hold only the way back, so it has none (PM ruling in #149).
+  await expect(page.getByRole('complementary')).toHaveCount(0);
   await expect(hints).toHaveText(['? keys']);
 
   await page.goto('/profiles/#/device/nosuchdevice');
@@ -882,11 +886,56 @@ test('the skip link jumps to the main area and keeps the page and its address', 
   await expect(page.getByRole('table', { name: 'Devices' })).toHaveCount(0);
 });
 
-// Known gap (PM, #149): a page whose left panel holds only a back link should have no left panel, with the link at the
-// top of the main area. The shared shell fixes its panels at mount and has no per-page call yet (asked of Core, #8);
-// until then the panel is titled "Back".
-test.fixme('My devices, the editor and the state pages have no left panel; their back link opens the main area', async ({ page }) => {
+// PM ruling in #149: a page whose left panel would hold only a back link has no left panel; the link is at the top of
+// the main area. The list and a device page keep theirs.
+test('My devices, the editor and the state pages have no left panel; their back link opens the main area', async ({ page }) => {
+  const side = page.getByRole('complementary');
+  const main = page.getByRole('main');
   await page.goto('/profiles/#/mine');
-  await expect(page.getByRole('complementary')).toHaveCount(0);
-  await expect(page.getByRole('main').getByRole('link', { name: '← All devices' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'My devices' })).toBeVisible();
+  await expect(side).toHaveCount(0);
+  await expect(main.getByRole('link', { name: '← All devices' })).toBeVisible();
+  // No panel, so the overlay lists no [ key either.
+  type Hook = { miditools: { keys: { test: { rows(): { keys: string[] }[] } } } };
+  await page.locator('body').focus();
+  await page.keyboard.press('?');
+  await expect(page.getByRole('dialog', { name: 'Keys' })).toBeVisible();
+  const keys = (await page.evaluate(() => (window as unknown as Hook).miditools.keys.test.rows())).flatMap((r) => r.keys);
+  expect(keys).toContain('?');
+  expect(keys).not.toContain('[');
+  await page.keyboard.press('?');
+
+  await page.goto('/profiles/#/mine/nosuchkey/edit');
+  await expect(page.getByRole('heading', { name: 'No device of yours with this key' })).toBeVisible();
+  await expect(side).toHaveCount(0);
+  await expect(main.getByRole('link', { name: '← My devices' })).toBeVisible();
+
+  await page.goto('/profiles/#/device/nosuchdevice');
+  await expect(page.getByRole('heading', { name: 'No device with this id' })).toBeVisible();
+  await expect(side).toHaveCount(0);
+  await main.getByRole('link', { name: '← All devices' }).click();
+  await expect(page.getByRole('complementary', { name: 'Filters' }).getByRole('searchbox', { name: 'Search' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Roland TB-3', exact: true }).click();
+  const sections = page.getByRole('complementary', { name: 'Sections' });
+  await expect(sections.getByRole('link', { name: '← All devices' })).toBeVisible();
+  await expect(main.getByRole('link', { name: '← All devices' })).toHaveCount(0);
+
+  // A device that fails to load: its error card has no Sections beside it, and Try again brings them back.
+  await page.route('**/data/profiles/*/tb3.json', (r) => r.fulfill({ status: 500, body: '' }));
+  await page.goto('/profiles/#/device/tb3');
+  await expect(main.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(side).toHaveCount(0);
+  await expect(main.getByRole('link', { name: '← All devices' })).toBeVisible();
+  await page.unroute('**/data/profiles/*/tb3.json');
+  await main.getByRole('button', { name: 'Try again' }).click();
+  await expect(sections.getByRole('link', { name: '← All devices' })).toBeVisible();
+  await expect(main.getByRole('link', { name: '← All devices' })).toHaveCount(0);
+
+  // Below 1100px a page with no left panel has no tab for one.
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.goto('/profiles/#/mine');
+  await expect(page.getByRole('heading', { level: 2, name: 'My devices' })).toBeVisible();
+  await expect(page.getByRole('tab')).toHaveCount(0);
+  await expect(main.getByRole('link', { name: '← All devices' })).toBeVisible();
 });
