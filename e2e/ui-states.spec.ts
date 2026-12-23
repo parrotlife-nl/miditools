@@ -92,6 +92,36 @@ test.describe('ui state card and notice bar', () => {
     expect(await style(page, '.mt-state button.primary', ['font-weight', 'border-top-color'])).toEqual({ 'font-weight': '600', 'border-top-color': 'rgb(230, 231, 233)' });
   });
 
+  test('placement inline: among a page’s sections the card starts at the column’s left and the host is as high as the card', async ({ page }) => {
+    await mount(page);
+    await page.evaluate(() => {
+      const w = window as unknown as Win;
+      const section = document.createElement('div');
+      section.id = 'page';
+      section.style.padding = '0 24px';
+      const title = document.createElement('h2');
+      title.textContent = 'Round trip';
+      title.id = 'test-name';
+      const next = document.createElement('h3');
+      next.textContent = 'Wiring';
+      next.id = 'wiring';
+      const card = w.MtStates.stateCard({ heading: 'Choose the ports first', lines: ['Pick an input and an output.'], level: 3, placement: 'inline' });
+      section.append(title, card.el, next);
+      w.shell.main.append(section);
+    });
+    const title = await box(page, '#test-name');
+    const host = await box(page, '.mt-state-host');
+    const card = await box(page, '.mt-state');
+    const next = await box(page, '#wiring');
+    // Left-aligned with the section's heading, at its 560px width (the column is 1280 − 48 wide).
+    expect(card.x).toBe(title.x);
+    expect(card.width).toBe(560);
+    // No full-height host: the card's own height plus --s4 (16px) before the next section.
+    expect(host.height).toBe(card.height + 16);
+    expect(next.y).toBeGreaterThanOrEqual(host.y + host.height);
+    expect(next.y).toBeLessThan(host.y + host.height + 40);
+  });
+
   test('a start card: numbered steps, a link action that looks like a button, the underlined text link, a dim note', async ({ page }) => {
     await mount(page);
     await page.evaluate(() => {

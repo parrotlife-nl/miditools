@@ -264,6 +264,7 @@ const start = stateCard({
   link: { label: 'Use your own device', onClick: () => chip.open() }, // §3.8's text link under the buttons, not one of the two
   note: 'You can also drop a .mid file anywhere on this page.',      // one dim line at the end
   role: 'status',                                    // only for a card that changes with no action of the user's; fixed once made
+  placement: 'inline',                               // among a page's sections; default 'fill' centres it in the area; fixed once made
 });
 shell.main.replaceChildren(card.el);                 // el is the .mt-state-host; card.card is the .mt-state
 card.focus();                                        // after an action that replaced the main area (§4)
