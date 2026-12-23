@@ -36,7 +36,7 @@ export function drawRoll(canvas: HTMLCanvasElement, st: RollState) {
   const visibleBeats = (w - labelW) / pxPerBeat;
   const left = Math.max(0, st.now - visibleBeats * 0.85);
   const x = (b: number) => labelW + (b - left) * pxPerBeat;
-  g.font = `12px ${css('--font-ui')}`;
+  g.font = `${css('--fs-label')} ${css('--font-ui')}`;
   // bar lines
   if (st.beatsPerBar) {
     const first = Math.floor(left / st.beatsPerBar) * st.beatsPerBar;
@@ -51,7 +51,7 @@ export function drawRoll(canvas: HTMLCanvasElement, st: RollState) {
       if (isBar) {
         g.globalAlpha = 1;
         g.fillStyle = css('--text-dim');
-        g.font = `11px ${css('--font-num')}`;
+        g.font = `${css('--fs-label')} ${css('--font-num')}`;
         g.fillText(String(Math.round(b / st.beatsPerBar) + 1), x(b) + 3, 11);
       }
     }
@@ -67,7 +67,7 @@ export function drawRoll(canvas: HTMLCanvasElement, st: RollState) {
     g.fillStyle = css('--frame-1');
     g.fillRect(0, y0, labelW, laneH);
     g.fillStyle = css('--text');
-    g.font = `12px ${css('--font-ui')}`;
+    g.font = `${css('--fs-label')} ${css('--font-ui')}`;
     g.fillText(lane.name, 8, y0 + 18);
     const ns = st.notes.filter((n) => n.ch === lane.ch);
     if (!ns.length) return;

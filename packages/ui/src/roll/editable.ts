@@ -110,6 +110,8 @@ interface Colors {
   focus: string;
   fontUi: string;
   fontNum: string;
+  /** --fs-label: all canvas text, never smaller (DESIGN.md Type). */
+  fsLabel: string;
 }
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -444,7 +446,7 @@ export class EditableRoll {
   private readColors(): Colors {
     return (this.colors ??= {
       frame0: css('--frame-0'), frame1: css('--frame-1'), line: css('--line'), text: css('--text'), textDim: css('--text-dim'),
-      accent: css('--accent'), data: css('--data'), focus: css('--focus'), fontUi: css('--font-ui'), fontNum: css('--font-num'),
+      accent: css('--accent'), data: css('--data'), focus: css('--focus'), fontUi: css('--font-ui'), fontNum: css('--font-num'), fsLabel: css('--fs-label'),
     });
   }
 
@@ -611,9 +613,9 @@ export class EditableRoll {
       if (!onScreen(l)) continue;
       const top = laneTop(v, l);
       g.fillStyle = c.text;
-      g.font = `600 12px ${c.fontUi}`;
+      g.font = `600 ${c.fsLabel} ${c.fontUi}`;
       g.fillText(fitText(g, l.name, LABEL_W - 12), 6, top + 13);
-      g.font = `${l.drum ? 11 : 10}px ${l.drum ? c.fontUi : c.fontNum}`;
+      g.font = `${c.fsLabel} ${l.drum ? c.fontUi : c.fontNum}`;
       for (let r = 0; r < l.rows.length; r++) {
         const p = l.rows[r];
         const y = rowY(v, l, r);
@@ -662,7 +664,7 @@ export class EditableRoll {
         g.fill();
       }
     }
-    g.font = `11px ${c.fontNum}`;
+    g.font = `${c.fsLabel} ${c.fontNum}`;
     let lastLabel = -1e9;
     for (const b of this.bars) {
       if (b.tick > tB) break;
@@ -676,7 +678,7 @@ export class EditableRoll {
     }
     g.restore();
     g.fillStyle = c.textDim;
-    g.font = `11px ${c.fontUi}`;
+    g.font = `${c.fsLabel} ${c.fontUi}`;
     g.fillText('Bar', 6, 13);
 
     // velocity lane

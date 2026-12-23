@@ -292,6 +292,26 @@ describe('EditableRoll selection', () => {
       HTMLCanvasElement.prototype.getContext = realGetContext;
     });
 
+    it('all canvas text is drawn at --fs-label, never smaller (DESIGN.md Type)', () => {
+      const fonts: string[] = [];
+      const own = new Proxy({} as Record<string | symbol, unknown>, {
+        get: (t, k) => (k in t ? t[k] : k === 'measureText' ? () => ({ width: 10 }) : () => {}),
+        set: (t, k, v) => (k === 'font' && fonts.push(String(v)), (t[k] = v), true),
+      });
+      const shared = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = (() => own) as never;
+      document.documentElement.style.setProperty('--fs-label', '12px');
+      try {
+        roll.refreshColors();
+        roll.draw();
+      } finally {
+        HTMLCanvasElement.prototype.getContext = shared;
+        document.documentElement.style.removeProperty('--fs-label');
+      }
+      expect(fonts.length).toBeGreaterThan(0);
+      for (const f of fonts) expect(f).toMatch(/^(600 )?12px /);
+    });
+
     it('refreshColors re-reads the tokens and redraws', () => {
       document.documentElement.style.setProperty('--accent', '#111111');
       roll.refreshColors();
