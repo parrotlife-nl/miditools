@@ -521,7 +521,7 @@ export class App {
     const roll = (id: string, key: string[], label: string): KeyDef => ({ id, key, label, when: () => false, run: () => {} });
     return [
       { id: 'play', shared: 'play', when: play, run: () => this.togglePlay(), hint: () => (this.player.playing ? 'stop' : 'play') },
-      // Esc while the mouse is down in the roll cancelled its drag (the roll doesn't mark that key as used); it stops nothing.
+      // Esc that cancels a drag in the roll is the roll's (it marks the key as used), so it stops nothing here.
       { id: 'escape', shared: 'escape', when: () => play() && this.player.playing, run: () => this.togglePlay() },
       { id: 'loop', shared: 'loop', when: play, run: () => this.toggleLoop(), hint: 'loop' },
       { id: 'home', shared: 'home', when: play, run: () => this.toStart(), hint: 'start' },
