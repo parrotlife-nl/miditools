@@ -522,6 +522,9 @@ export class App {
     this.focusNext = false;
     // A notice said what failed on the screen being left (an import, a folder that could not be opened).
     noticeBar(this.shell.notice).clear();
+    // A menu left open would only be hidden with its button and keep the next Esc.
+    this.openCtl?.close();
+    this.exportCtl?.close();
     this.view?.dispose();
     this.view = null;
     this.refreshHints();
