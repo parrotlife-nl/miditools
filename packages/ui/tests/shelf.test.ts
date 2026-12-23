@@ -144,7 +144,7 @@ describe('put on shelf button', () => {
     expect(el.querySelector('.mt-shelf-status')).toBeNull();
     expect(el.children).toHaveLength(1);
     b.click();
-    await vi.waitFor(() => expect(said).toEqual([['"Groove" is on the shelf.', false]]));
+    await vi.waitFor(() => expect(said).toEqual([['“Groove” is on the shelf.', false]]));
     const bad = putOnShelfButton(el, () => ({ name: 'Not MIDI', source: 'toolbox', data: new Uint8Array(20) }), { say: (t, e) => said.push([t, e]) });
     bad.click();
     await vi.waitFor(() => expect(said).toHaveLength(2));
@@ -155,7 +155,7 @@ describe('put on shelf button', () => {
   it('puts the file and confirms in plain words', async () => {
     const b = putOnShelfButton(el, () => ({ name: 'Groove', source: 'toolbox', data: smf() }));
     b.click();
-    await vi.waitFor(() => expect(el.querySelector('.mt-shelf-status')!.textContent).toBe('"Groove" is on the shelf.'));
+    await vi.waitFor(() => expect(el.querySelector('.mt-shelf-status')!.textContent).toBe('“Groove” is on the shelf.'));
     expect((await shelfList()).map((e) => e.name)).toEqual(['Groove']);
   });
 
