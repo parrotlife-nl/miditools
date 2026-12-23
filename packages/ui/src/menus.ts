@@ -80,6 +80,11 @@ export interface OpenMenu {
   /** Opens it: what the tool's §5.1 `open` key (Ctrl/Cmd+O, registered with registerKeys) runs. */
   open(): void;
   /**
+   * Closes it if open, without moving focus: for a page change (a hash route, Alt+←) that hides a menu the tool keeps
+   * for the page's lifetime, so its Escape and the one-open slot don't stay with an invisible menu.
+   */
+  close(): void;
+  /**
    * Opens the file dialog straight away, with the menu closed (a start card's `Open a MIDI file…`): the same input as
    * `From this computer…`, so the files go the same way, `multiple` included.
    */
@@ -168,6 +173,9 @@ export function openMenu(slot: HTMLElement, opts: OpenMenuOptions): OpenMenu {
   return {
     el: pop.el,
     button: pop.button,
+    close: () => {
+      if (pop.isOpen()) pop.close(false);
+    },
     open: pop.open,
     pick: () => {
       // Like every row of the menu, the picker runs with the popover closed.
@@ -236,6 +244,11 @@ export interface ExportMenu {
   readonly button: HTMLButtonElement;
   /** Rebuilds the items while open. */
   refresh(): void;
+  /**
+   * Closes it if open, without moving focus: for a page change (a hash route, Alt+←) that hides a menu the tool keeps
+   * for the page's lifetime, so its Escape and the one-open slot don't stay with an invisible menu.
+   */
+  close(): void;
   readonly test: MenuTestHook;
   dispose(): void;
 }
@@ -299,6 +312,9 @@ export function exportMenu(slot: HTMLElement, opts: ExportMenuOptions): ExportMe
   return {
     el: pop.el,
     button: pop.button,
+    close: () => {
+      if (pop.isOpen()) pop.close(false);
+    },
     refresh: () => {
       if (pop.isOpen()) render();
     },
@@ -344,6 +360,11 @@ export interface SettingsPopover {
   readonly button: HTMLButtonElement;
   /** Rebuilds the rows while open; focus stays on the control or action that had it. */
   refresh(): void;
+  /**
+   * Closes it if open, without moving focus: for a page change (a hash route, Alt+←) that hides a menu the tool keeps
+   * for the page's lifetime, so its Escape and the one-open slot don't stay with an invisible menu.
+   */
+  close(): void;
   readonly test: MenuTestHook;
   dispose(): void;
 }
@@ -432,6 +453,9 @@ export function settingsPopover(slot: HTMLElement, opts: SettingsPopoverOptions)
   return {
     el: pop.el,
     button: pop.button,
+    close: () => {
+      if (pop.isOpen()) pop.close(false);
+    },
     refresh: () => {
       if (pop.isOpen()) render();
     },
