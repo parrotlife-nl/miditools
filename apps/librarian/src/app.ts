@@ -197,8 +197,9 @@ export class App {
     if (!(e.target instanceof Element)) return;
     const a = e.target.closest('a');
     if (!a) return;
-    // A disabled app-bar link does nothing by itself; say why. Links in the main area are undone in onHash.
-    if (!this.leaving || this.main.contains(a)) return;
+    // A disabled app-bar link does nothing by itself; say why. Links in the main area are undone in onHash. A click the
+    // shell already handled (its skip link focuses the main area) leaves nothing.
+    if (!this.leaving || e.defaultPrevented || this.main.contains(a)) return;
     e.preventDefault();
     this.status(this.leaving.message);
   };
