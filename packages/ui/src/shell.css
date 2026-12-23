@@ -52,7 +52,7 @@
 
 .mt-shell-menu {
   position: absolute; top: 100%; left: 0; margin: var(--s1) 0 0; padding: var(--s1) 0; list-style: none;
-  max-width: 360px; background: var(--frame-1); border: 1px solid var(--line); border-radius: var(--r);
+  box-sizing: border-box; width: max-content; max-width: 360px; background: var(--frame-1); border: 1px solid var(--line); border-radius: var(--r);
   white-space: normal; z-index: 3;
 }
 .mt-shell-menu-item {

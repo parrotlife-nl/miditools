@@ -201,6 +201,27 @@ test.describe('ui app shell', () => {
     await expect(page.getByRole('tab')).toHaveText(['Sections', 'Score', 'Selection']);
   });
 
+  test('the tool switcher menu sizes to its one-liners: at most 360px, no line over two rows', async ({ page }) => {
+    await mount(page, { width: 1024, height: 768 });
+    await page.locator('.mt-shell-switch').click();
+    const menu = page.locator('.mt-shell-menu');
+    await expect(menu).toBeVisible();
+    const { width } = (await menu.boundingBox())!;
+    // DESIGN.md caps a popover at 360px, border included; a menu sized to its anchor (the tool name) is under 100px.
+    expect(width).toBeGreaterThan(240);
+    expect(width).toBeLessThanOrEqual(360);
+    const rows = await page.locator('.mt-shell-menu-line').evaluateAll((els) =>
+      els.map((e) => {
+        // One client rect per line box the text wraps onto.
+        const r = document.createRange();
+        r.selectNodeContents(e);
+        return new Set([...r.getClientRects()].map((c) => Math.round(c.top))).size;
+      }),
+    );
+    expect(rows).toHaveLength(7);
+    for (const r of rows) expect(r).toBeLessThanOrEqual(2);
+  });
+
   test('the skip link, from the keyboard, focuses the main area and leaves the address alone', async ({ page }) => {
     await mount(page, { width: 1280, height: 680 });
     const before = page.url();
