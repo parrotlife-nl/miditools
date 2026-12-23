@@ -102,7 +102,7 @@ export function mountShelf(el: HTMLElement, opts: MountShelfOptions): ShelfView 
             h('button', { class: 'mt-shelf-btn', type: 'button', 'data-act': 'open', 'aria-label': `Open ${e.name}`, onclick: () => act(async () => {
               const got = await shelfOpen(e.id);
               if (!got) {
-                say(`"${e.name}" is no longer on the shelf.`);
+                say(`“${e.name}” is no longer on the shelf.`);
                 await refresh();
                 return;
               }
@@ -179,7 +179,7 @@ export function putOnShelfButton(el: HTMLElement, make: () => ShelfPut | null | 
       const input = await make();
       if (!input) return;
       const entry = await shelfPut(input);
-      say(`"${entry.name}" is on the shelf.`, false);
+      say(`“${entry.name}” is on the shelf.`, false);
     } catch (e) {
       say(errorText(e), true);
     } finally {

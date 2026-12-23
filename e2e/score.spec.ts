@@ -716,7 +716,7 @@ test('a lost clock while recording is one notice, cleared with Clock back. or by
   await expect(notice).toHaveCount(1);
   await expect(notice).toHaveAttribute('data-notice-id', 'clock-lost');
   await expect(notice).toHaveAttribute('data-kind', 'problem');
-  await expect(notice.locator('.mt-notice-text')).toHaveText('Clock lost. No MIDI clock from Demo sequencer (simulated) for half a second. Still recording at the last tempo.');
+  await expect(notice.locator('.mt-notice-text')).toHaveText('Clock lost. No MIDI clock from Demo sequencer (simulated). Still recording at the last tempo.');
   // The tool-bar indicator stays as it was.
   await expect(page.locator('.clock')).toHaveText('Clock lost');
   await page.clock.runFor(2000);
