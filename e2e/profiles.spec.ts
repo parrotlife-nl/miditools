@@ -923,7 +923,8 @@ test('My devices, the editor and the state pages have no left panel; their back 
 
   // A device that fails to load: its error card has no Sections beside it, and Try again brings them back.
   await page.route('**/data/profiles/*/tb3.json', (r) => r.fulfill({ status: 500, body: '' }));
-  await page.goto('/profiles/#/device/tb3');
+  // A reload, as the page is already on this address and has the profile in memory.
+  await page.reload();
   await expect(main.getByRole('button', { name: 'Try again' })).toBeVisible();
   await expect(side).toHaveCount(0);
   await expect(main.getByRole('link', { name: '← All devices' })).toBeVisible();
