@@ -217,7 +217,8 @@ export class App {
     });
   }
 
-  private open!: OpenMenu;
+  /** Set in init. Public for its supported test hook (`open.test`), which the e2e reaches through `window.miditools`. */
+  open!: OpenMenu;
 
   /**
    * Opens a file's bytes, from disk or from the shelf alike. Returns the failure line when the file could not be read,
