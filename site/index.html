@@ -8,18 +8,10 @@
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2317181a'/%3E%3Cpath d='M3 4h10M3 7h10M3 10h10M3 13h10' stroke='%23e6e7e9' stroke-width='.8'/%3E%3Cellipse cx='7' cy='10' rx='2' ry='1.4' fill='%23e5484d'/%3E%3C/svg%3E" />
   </head>
   <body>
-    <main class="site">
+    <main class="site" id="main">
       <h1>Miditools</h1>
-      <p class="dim">Tools for MIDI that run in your browser. Nothing is uploaded.</p>
-      <ul class="tools">
-        <li><a class="name" href="/score/">Score</a><span>MIDI to editable notation</span><span class="state">Ready</span></li>
-        <li><a class="name" href="/analyzer/">Analyzer</a><span>Live analysis dashboard</span><span class="state">Ready</span></li>
-        <li><a class="name" href="/practice/">Practice</a><span>Learn parts, tighten timing</span><span class="state">Ready</span></li>
-        <li><a class="name" href="/timing/">Timing</a><span>Clock, latency and drift tests</span><span class="state">Ready</span></li>
-        <li><a class="name" href="/librarian/">Librarian</a><span>Back up devices and SD cards, restore sounds to supported devices</span><span class="state">Ready</span></li>
-        <li><a class="name" href="/toolbox/">Toolbox</a><span>Inspect, fix and batch-edit MIDI files</span><span class="state">Ready</span></li>
-        <li><a class="name" href="/profiles/">Profiles</a><span>What Miditools knows about each device</span><span class="state">Ready</span></li>
-      </ul>
+      <p class="dim">Tools for MIDI gear that run in your browser. Nothing is uploaded.</p>
+      <div id="groups"></div>
       <p class="dim foot">Web MIDI needs Chrome, Edge or Firefox. Open source, MIT licence.</p>
     </main>
     <script type="module" src="/site/main.ts"></script>
