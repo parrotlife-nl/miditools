@@ -22,7 +22,7 @@ export interface Receiver {
 export function createReceiver(options: SimulatedPortOptions = {}): Receiver {
   const received: Received[] = [];
   const output = new SimulatedOutput(
-    { ...options, id: options.id ?? simulatedId('receiver'), name: options.name ?? 'Receiver (simulated)' },
+    { ...options, id: options.id ?? simulatedId('receiver'), name: options.name ?? 'Demo receiver (simulated)' },
     (data, t) => received.push({ t, data: [...data] }),
   );
   return {

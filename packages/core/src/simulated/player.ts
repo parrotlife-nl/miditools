@@ -43,7 +43,7 @@ export class SimulatedPlayer extends SimulatedInput {
   private readonly held = new Set<number>();
 
   constructor(options: PlayerOptions = {}) {
-    super({ ...options, id: options.id ?? simulatedId('player'), name: options.name ?? 'Player (simulated)' });
+    super({ ...options, id: options.id ?? simulatedId('player'), name: options.name ?? 'Demo player (simulated)' });
     const rng = seededRandom(options.seed ?? 1);
     this.crosstalk = (options.crosstalk ?? []).map((c) => {
       if (!(c.level >= 0)) throw new RangeError(`player: crosstalk level must be >= 0 (got ${c.level})`);
