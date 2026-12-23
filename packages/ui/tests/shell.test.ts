@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mountAppShell, TOOLS, type AppShell, type AppShellOptions } from '@miditools/ui';
+import { mountAppShell, registerKeys, TOOLS, typing, type AppShell, type AppShellOptions } from '@miditools/ui';
 
 let host: HTMLElement;
 const shells: AppShell[] = [];
@@ -557,5 +557,232 @@ describe('PM review', () => {
     // A number field is typing.
     key('[', {}, num);
     expect(s.collapsed('left')).toBe(true);
+  });
+});
+
+describe('hash-routed pages', () => {
+  const views = [
+    { label: 'Devices', href: '#/', current: true },
+    { label: 'Library', href: '#/library' },
+  ];
+  const viewLinks = () => [...host.querySelectorAll<HTMLAnchorElement>('.mt-shell-views a')];
+  const marked = () => viewLinks().map((a) => [a.textContent, a.getAttribute('aria-current')]);
+
+  it('setCurrentView marks the one view link to the address, and null marks none', () => {
+    const s = mount({ tool: 'librarian', main: { name: 'Devices' }, views });
+    s.setCurrentView('#/library');
+    expect(marked()).toEqual([['Devices', null], ['Library', 'page']]);
+    s.setCurrentView(null);
+    expect(marked()).toEqual([['Devices', null], ['Library', null]]);
+    // The tool menu marks the tool, not the page: it keeps its mark.
+    expect(host.querySelector('.mt-shell-menu [aria-current="page"]')!.textContent).toContain('Librarian');
+    expect(() => s.setCurrentView('#/nowhere')).toThrow('no view link to #/nowhere');
+  });
+
+  it('setCurrentView still finds the links while navigation is locked, and they come back marked', () => {
+    const s = mount({ tool: 'librarian', main: { name: 'Devices' }, views });
+    s.setNavigationLocked(true);
+    s.setCurrentView('#/library');
+    expect(marked()).toEqual([['Devices', null], ['Library', 'page']]);
+    s.setNavigationLocked(false);
+    expect(viewLinks().map((a) => a.getAttribute('href'))).toEqual(['#/', '#/library']);
+    expect(marked()).toEqual([['Devices', null], ['Library', 'page']]);
+  });
+
+  it('the skip link focuses the main area without changing the address', () => {
+    const s = full();
+    const before = location.href;
+    const skip = host.querySelector<HTMLAnchorElement>('.mt-shell-skip')!;
+    const e = new MouseEvent('click', { bubbles: true, cancelable: true });
+    skip.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(s.main);
+    expect(location.href).toBe(before);
+  });
+
+  it('below 1100px the skip link shows the main tab before it focuses the main area', () => {
+    fakeMedia(true);
+    const s = full();
+    s.reveal('left');
+    host.querySelector<HTMLAnchorElement>('.mt-shell-skip')!.click();
+    expect(s.test.tab()).toBe('main');
+    expect(document.activeElement).toBe(s.main);
+  });
+});
+
+describe("reveal('main')", () => {
+  it('selects the main tab below 1100px, and the tab takes focus that was in the hidden panel', () => {
+    fakeMedia(true);
+    const s = full();
+    s.reveal('left');
+    const link = s.left!.appendChild(document.createElement('button'));
+    link.focus();
+    s.reveal('main');
+    expect(s.test.tab()).toBe('main');
+    expect(s.root.dataset.tab).toBe('main');
+    expect(document.activeElement).toBe(document.getElementById('mt-shell-tab-main'));
+  });
+
+  it('leaves focus where it is when the hidden column did not hold it', () => {
+    fakeMedia(true);
+    const s = full();
+    s.reveal('right');
+    const outside = document.body.appendChild(document.createElement('button'));
+    outside.focus();
+    s.reveal('main');
+    expect(s.test.tab()).toBe('main');
+    expect(document.activeElement).toBe(outside);
+    outside.remove();
+  });
+
+  it('does nothing in a wide window or on a page without panels', () => {
+    fakeMedia(false);
+    const s = full();
+    s.setCollapsed('left', true);
+    s.reveal('main');
+    expect(s.collapsed('left')).toBe(true);
+    expect(s.collapsed('right')).toBe(false);
+    expect(s.test.tab()).toBeNull();
+    shells.splice(0).forEach((x) => x.dispose());
+    fakeMedia(true);
+    const bare = mount();
+    expect(() => bare.reveal('main')).not.toThrow();
+    expect(bare.test.tab()).toBeNull();
+  });
+});
+
+describe('setPanel', () => {
+  const colsShown = () => [...host.querySelectorAll<HTMLElement>('.mt-shell-body > .mt-shell-col')].map((c) => c.dataset.col);
+  const tabNames = () => [...host.querySelectorAll('[role="tab"]')].map((t) => t.textContent);
+
+  it('null takes the left panel away: no panel, strip, key or region, and main takes its place', () => {
+    fakeMedia(false);
+    const s = full();
+    s.setCollapsed('left', true);
+    s.setPanel('left', null);
+    expect(s.left).toBeNull();
+    expect(document.getElementById('channels')).toBeNull();
+    expect(host.querySelector('[aria-label="Show Voices"], [aria-label="Hide Voices"]')).toBeNull();
+    expect(colsShown()).toEqual(['main', 'right']);
+    expect(key('[').defaultPrevented).toBe(false);
+    expect(() => s.collapsed('left')).toThrow('no left panel');
+    // The right panel and its key are untouched.
+    expect(key(']').defaultPrevented).toBe(true);
+    expect(s.collapsed('right')).toBe(true);
+    // A second null changes nothing.
+    expect(() => s.setPanel('left', null)).not.toThrow();
+  });
+
+  it('options bring it back as the same element with its content, the new title and id, and its stored state', () => {
+    fakeMedia(false);
+    const s = full();
+    const body = s.left!;
+    body.append('Filters here');
+    s.setCollapsed('left', true);
+    s.setPanel('left', null);
+    s.setPanel('left', { title: 'Sections', id: 'side' });
+    expect(s.left).toBe(body);
+    expect(body.textContent).toBe('Filters here');
+    expect(colsShown()).toEqual(['left', 'main', 'right']);
+    const panel = document.getElementById('side')!;
+    expect(panel.getAttribute('aria-labelledby')).toBe('side-title');
+    expect(document.getElementById('side-title')!.textContent).toBe('Sections');
+    expect(body.id).toBe('side-body');
+    expect(s.collapsed('left')).toBe(true);
+    const strip = byLabel('Show Sections');
+    expect(strip.textContent).toBe('Sections');
+    expect(strip.getAttribute('aria-controls')).toBe('side-body');
+    key('[');
+    expect(s.collapsed('left')).toBe(false);
+    expect(byLabel('Hide Sections').title).toBe('Hide Sections ([)');
+  });
+
+  it('options on a page that has the panel retitle it in place', () => {
+    const s = full();
+    const body = s.right!;
+    s.setPanel('right', { title: 'Report', id: 'report', wide: true });
+    expect(s.right).toBe(body);
+    expect(document.getElementById('report')!.classList.contains('mt-shell-wide')).toBe(true);
+    expect(byLabel('Hide Report').getAttribute('aria-controls')).toBe('report-body');
+    s.setPanel('right', { title: 'Report', id: 'report' });
+    expect(document.getElementById('report')!.classList.contains('mt-shell-wide')).toBe(false);
+  });
+
+  it('adds a panel to a page mounted without any, tab row and all', () => {
+    const media = fakeMedia(true);
+    const s = mount();
+    expect(host.querySelector('.mt-shell-tabs')).toBeNull();
+    s.setPanel('left', { title: 'Filters' });
+    expect(s.left).toBe(document.getElementById('mt-shell-left-body'));
+    const order = [...s.root.children].map((c) => c.className.split(' ')[0]);
+    expect(order).toEqual(['mt-shell-appbar', 'mt-shell-notice', 'mt-shell-tabs', 'mt-shell-body', 'mt-shell-status']);
+    expect(tabNames()).toEqual(['Filters', 'Score']);
+    expect(s.test.tab()).toBe('main');
+    expect(document.getElementById('mt-shell-col-main')!.getAttribute('role')).toBe('tabpanel');
+    key('[');
+    expect(s.test.tab()).toBe('left');
+    media.set(false);
+    expect(s.test.tab()).toBeNull();
+  });
+
+  it('below 1100px: its tab goes, the main tab is selected, and the last panel gone leaves no tabs', () => {
+    fakeMedia(true);
+    const s = full();
+    s.reveal('left');
+    const inPanel = s.left!.appendChild(document.createElement('button'));
+    inPanel.focus();
+    s.setPanel('left', null);
+    expect(tabNames()).toEqual(['Score', 'Selection']);
+    expect(s.test.tab()).toBe('main');
+    expect(s.root.dataset.tab).toBe('main');
+    // Focus that was in the panel goes to the main area, not to body.
+    expect(document.activeElement).toBe(s.main);
+    s.setPanel('right', null);
+    expect(host.querySelector('.mt-shell-tabs')).toBeNull();
+    expect(s.root.hasAttribute('data-narrow')).toBe(false);
+    expect(s.test.tab()).toBeNull();
+    expect(document.getElementById('mt-shell-col-main')!.hasAttribute('role')).toBe(false);
+    expect(key(']').defaultPrevented).toBe(false);
+    s.setPanel('left', { title: 'Sections' });
+    expect(tabNames()).toEqual(['Sections', 'Score']);
+    expect(s.root.hasAttribute('data-narrow')).toBe(true);
+  });
+
+  it('the keys overlay lists only the panel keys the page has', () => {
+    const s = full({ help: () => k.test.open() });
+    const k = registerKeys({ tool: 'score', keys: [], shell: s });
+    s.setPanel('left', null);
+    k.test.open();
+    expect(k.test.rows().filter((r) => r.keys.includes(']') || r.keys.includes('['))).toEqual([
+      { column: 'Everywhere', keys: [']'], action: 'Hide / show the right panel' },
+    ]);
+    k.test.close();
+    s.setPanel('right', null);
+    k.test.open();
+    expect(k.test.rows().filter((r) => r.keys.includes(']') || r.keys.includes('['))).toEqual([]);
+    k.dispose();
+  });
+});
+
+describe('typing', () => {
+  it('is true for text fields, textareas and contenteditable, false for buttons-like inputs, selects and non-elements', () => {
+    const el = (tag: string, type?: string) => {
+      const e = document.createElement(tag);
+      if (type) e.setAttribute('type', type);
+      return e;
+    };
+    const edit = el('div');
+    Object.defineProperty(edit, 'isContentEditable', { value: true });
+    expect(typing(el('input'))).toBe(true);
+    expect(typing(el('input', 'number'))).toBe(true);
+    expect(typing(el('input', 'search'))).toBe(true);
+    expect(typing(el('textarea'))).toBe(true);
+    expect(typing(edit)).toBe(true);
+    expect(typing(el('input', 'checkbox'))).toBe(false);
+    expect(typing(el('input', 'range'))).toBe(false);
+    expect(typing(el('select'))).toBe(false);
+    expect(typing(el('button'))).toBe(false);
+    expect(typing(document)).toBe(false);
+    expect(typing(null)).toBe(false);
   });
 });

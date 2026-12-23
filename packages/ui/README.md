@@ -49,6 +49,10 @@ shell.setKeys([['Space', 'play'], ['R', 'record']]);
 shell.setPanelTitle('right', 'Shelf');             // a panel whose content switches says which
 shell.setCollapsed('left', true);                  // shell.collapsed('left')
 shell.reveal('right');                             // after filling a panel: opens it, or selects its tab below 1100px
+shell.reveal('main');                              // after a panel link or a new page: the main tab below 1100px; wider, nothing
+shell.setPanel('left', null);                      // a page whose left panel would hold only a back link has none
+shell.setPanel('left', { title: 'Filters' });      // back: the same element and content, options as mountAppShell's
+shell.setCurrentView('#/library');                 // hash routes: aria-current on that view link only; null marks none
 shell.setNavigationLocked(true);                   // during a restore: switcher, home and view links disabled
 shell.dispose();                                   // removes the shell and its document and matchMedia listeners
 ```
@@ -59,13 +63,22 @@ shell.dispose();                                   // removes the shell and its 
 - It assumes `base.css` is loaded: the focus ring is defined there once (ui-conventions §3.10), so a tool mounts the
   shell in the same PR that imports `@miditools/ui/base.css`. The main area, the panels and their bodies carry
   `mt-scroll`, so the ring draws inside them.
-- App bar: skip link (first focusable), `Miditools` → `/`, `/`, the tool switcher (the page's `h1`; a menu of the
+- App bar: skip link (first focusable; it focuses the main area itself, and shows its tab below 1100px, so a
+  hash-routed tool's address doesn't change), `Miditools` → `/`, `/`, the tool switcher (the page's `h1`; a menu of the
   seven tools in Core §2 order and `All tools`; opens on click, Enter, Space or ↓, ↑/↓ move, Esc closes, the current
   tool is `aria-current` and not a link), tagline, view nav, MIDI slot, `?`.
 - Panels: header with title and a collapse button at the outer edge (`‹` left, `›` right, `Hide <title>`); collapsed,
   a `--status-h` strip with the vertical title (`Show <title>`). `[` and `]` toggle them, ignored while typing in a
   text or number field, textarea or contenteditable (not in a select, checkbox, button or range), with Ctrl, Alt or
   Meta (AltGr allowed), and on repeat. The state is kept in `localStorage` as `miditools.<tool>.panels`.
+- `setPanel(side, null)` takes a panel away: no panel, strip, key, overlay line or tab, and the main area takes the
+  width; focus in it moves to the main area. `setPanel(side, options)` brings it back (or retitles the one there) with
+  the same body element, what the tool left in it, and its stored collapsed state. `shell.left` / `shell.right` are
+  null while the page has no such panel.
+- `setCurrentView(href)` matches the views' `href`s (also while navigation is locked) and throws for one no link has.
+  It marks view links only; the tool switcher's current tool stays marked.
+- `typing(target)` (from `src/keytarget.ts`) is the rule the shell's and `registerKeys`' keys use to skip a press: a
+  tool's own single-key handler uses it too, so every key skips the same places.
 - Below 1100px the columns are tabs (`Voices | Score | Selection`, ←/→ move) and the tagline is hidden; `[` and `]`
   then switch to that panel's tab and back. Each column's wrapper (`#mt-shell-col-left`, `-main`, `-right`) is the
   tab panel, so `main` and the panels' `aside`s stay landmarks. Below 1000px the key hints are hidden.
