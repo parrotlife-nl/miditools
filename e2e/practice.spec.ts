@@ -453,12 +453,13 @@ test('Progress follows #progress only: closed from inside it, the keyboard goes 
   expect(typed).toEqual({ running: true, hash: '', panelHidden: true });
   await expect(page.locator('#play')).toHaveAttribute('aria-pressed', 'false');
 
-  // The shell's skip link goes to #main: Progress stays open and current.
+  // The shell's skip link focuses the main area and leaves the address as it is: Progress stays open and current.
   await progress.click();
   await expect(page.locator('#panel')).toBeVisible();
   await page.getByRole('link', { name: 'Skip to Practice' }).focus();
   await page.keyboard.press('Enter');
-  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#main');
+  await expect(page.locator('#main')).toBeFocused();
+  expect(await page.evaluate(() => location.hash)).toBe('#progress');
   await expect(page.locator('#panel')).toBeVisible();
   await expect(progress).toHaveAttribute('aria-current', 'page');
 });
