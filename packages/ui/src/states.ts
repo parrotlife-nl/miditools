@@ -69,6 +69,12 @@ export interface StateCardContent {
    * the page and update() it. Set when the card is made, like the level.
    */
   role?: 'status';
+  /**
+   * `'fill'` (default): the host fills its container and centres the card, for a state that is the whole area.
+   * `'inline'`: among a page's other sections (Timing's start card under its test name), the host takes only the card's
+   * height and the card starts at the column's left, at its full width up to 560px. Set when the card is made.
+   */
+  placement?: 'fill' | 'inline';
 }
 
 export interface StateCardReading {
@@ -108,10 +114,11 @@ export interface StateCard {
 const MAX_LINES = 3;
 const MAX_BUTTONS = 2;
 
-function checkCard(c: StateCardContent, made?: { level: 2 | 3 | 4; role: 'status' | undefined }): void {
+function checkCard(c: StateCardContent, made?: { level: 2 | 3 | 4; role: 'status' | undefined; placement: 'fill' | 'inline' }): void {
   // update() may leave the level and role out; only another one is refused.
   if (made && c.level !== undefined && c.level !== made.level) throw new RangeError(`stateCard: the level is ${made.level}, set when the card was made`);
   if (made && c.role !== undefined && c.role !== made.role) throw new RangeError(`stateCard: the role is set when the card is made`);
+  if (made && c.placement !== undefined && c.placement !== made.placement) throw new RangeError(`stateCard: the placement is set when the card is made`);
   const n = (c.lines?.length ?? 0) + (c.checks?.length ?? 0) + (c.steps?.length ?? 0);
   if (n < 1 || n > MAX_LINES) throw new RangeError(`stateCard: ${n} lines, checks and steps; a card has one to three`);
   if ((c.buttons?.length ?? 0) > MAX_BUTTONS) throw new RangeError(`stateCard: ${c.buttons!.length} buttons; a card has at most two`);
@@ -150,7 +157,7 @@ let cardIds = 0;
  */
 export function stateCard(content: StateCardContent): StateCard {
   checkCard(content);
-  const made = { level: content.level ?? 2, role: content.role };
+  const made = { level: content.level ?? 2, role: content.role, placement: content.placement ?? 'fill' };
   const headingId = `mt-state-h${++cardIds}`;
   const heading = h(`h${made.level}` as 'h2' | 'h3' | 'h4', { class: 'mt-state-heading', id: headingId, tabindex: -1 });
   const lines = h('div', { class: 'mt-state-lines' });
@@ -163,7 +170,7 @@ export function stateCard(content: StateCardContent): StateCard {
   const card = h('section', { class: 'mt-state', 'aria-labelledby': headingId }, heading, lines, checks, steps, actions);
   // The card centres itself in a host of its own, so the container's layout stays as it is for other content. The
   // host is the live region, so the card stays a region named by its heading.
-  const el = h('div', { class: 'mt-state-host', role: made.role });
+  const el = h('div', { class: made.placement === 'inline' ? 'mt-state-host mt-state-host-inline' : 'mt-state-host', role: made.role });
   el.append(card);
   const ac = new AbortController();
   // Each button calls whatever its slot holds now, so update() can swap handlers without replacing the button.
