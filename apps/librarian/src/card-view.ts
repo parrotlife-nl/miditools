@@ -125,6 +125,8 @@ export class CardView {
   private stop: AbortController | null = null;
   /** Set while this screen blocks leaving (Ctx.blockLeaving), so only this screen lets go of its own block. */
   private locked = false;
+  /** From a backup's start to its result, the stored copy's check included; Stop exists only while it reads (`stop`). */
+  private busy = false;
   private disposed = false;
   private readonly backUpBtn = h('button', { class: 'btn', type: 'button', onclick: () => void this.backUp() }, 'Back up this folder');
   private readonly stopBtn = h('button', { class: 'btn', type: 'button', hidden: true, 'data-key': 'escape', onclick: () => this.stop?.abort() }, 'Stop');
@@ -192,6 +194,8 @@ export class CardView {
   }
 
   private lock(message: string): void {
+    // A screen that is gone must not take the app's one block from the screen that replaced it.
+    if (this.disposed) return;
     this.locked = true;
     this.ctx.blockLeaving(message);
   }
@@ -203,14 +207,23 @@ export class CardView {
   }
 
   private async backUp(): Promise<void> {
-    if (this.stop) return;
+    if (this.busy) return;
+    this.busy = true;
     const stop = (this.stop = new AbortController());
     // Until the result shows, the stored copy's check included: leaving would drop the backup (PM ruling, #7).
     this.lock(BACKUP_RUNNING);
     try {
       await this.run(stop);
+    } catch (e) {
+      // As on the device screen: the run ends with a result, not a rejection nobody hears.
+      this.progress.replaceChildren();
+      if (!this.disposed) {
+        this.result.replaceChildren(state('The backup could not run', [e instanceof Error ? e.message : String(e)]));
+        this.focusResult();
+      }
     } finally {
       this.stop = null;
+      this.busy = false;
       this.stopBtn.hidden = true;
       this.backUpBtn.disabled = false;
       this.unlock();
@@ -247,16 +260,16 @@ export class CardView {
         lastDone = p.done;
       },
     });
+    // Stop goes, and with it the message that says to use it; Back up stays off until the result shows.
     this.stop = null;
     this.stopBtn.hidden = true;
-    this.backUpBtn.disabled = false;
+    this.lock(BACKUP_SAVING);
     this.progress.replaceChildren();
     const sum = folderRunSummary(r);
     let saved: string | null = null;
     if (sum.save) {
       const device: BackupDevice = profile ? { profile: profile.id, manufacturer: profile.manufacturer, model: profile.model, profileVersion: PROFILES_VERSION } : ANY_FOLDER_DEVICE;
       const folder = this.check.kind === 'above' ? this.check.prefix.slice(0, -1).split('/').pop()! : picked.name;
-      this.lock(BACKUP_SAVING);
       try {
         // What was stored is read back and checked against the hashes: a progress of its own.
         const checkBar = h('progress', { max: 1, value: 0, 'aria-label': 'Checked so far' });

@@ -42,6 +42,8 @@ export class DeviceView implements KeyScreen {
   private stop: AbortController | null = null;
   /** Set while this screen blocks leaving (Ctx.blockLeaving), so only this screen lets go of its own block. */
   private locked = false;
+  /** From a backup's start to its result, the save included; Stop exists only while it reads (`stop`). */
+  private busy = false;
   private disposed = false;
   /** The device went away during this screen's life. */
   private unplugged = false;
@@ -159,7 +161,7 @@ export class DeviceView implements KeyScreen {
    * (Stop) is left.
    */
   hints(): readonly string[] {
-    if (!this.cells.size || this.stop || this.unplugged || this.disposed) return [];
+    if (!this.cells.size || this.busy || this.unplugged || this.disposed) return [];
     return !this.restorePick.hidden || this.ticked().length ? ['select-all', 'escape'] : [];
   }
 
@@ -171,6 +173,8 @@ export class DeviceView implements KeyScreen {
   }
 
   private lock(message: string): void {
+    // A screen that is gone must not take the app's one block from the screen that replaced it.
+    if (this.disposed) return;
     this.locked = true;
     this.ctx.blockLeaving(message);
   }
@@ -258,15 +262,16 @@ export class DeviceView implements KeyScreen {
   private updateSelected(): void {
     const n = this.ticked().length;
     this.buttons.selected.textContent = n ? `Back up selected (${n})` : 'Back up selected';
-    this.buttons.selected.disabled = !n || !!this.stop || this.unplugged;
+    this.buttons.selected.disabled = !n || this.busy || this.unplugged;
     this.onKeysChange();
   }
 
-  private setRunning(running: boolean): void {
+  /** `stoppable` false: the save, with the start buttons still off and no Stop. */
+  private setRunning(running: boolean, stoppable = running): void {
     // Once the device is gone there is nothing to back up from until it is opened again.
     this.buttons.all.disabled = running || this.unplugged;
     this.buttons.restore.disabled = running || this.unplugged;
-    this.buttons.stop.hidden = !running;
+    this.buttons.stop.hidden = !stoppable;
     for (const c of this.cells.values()) c.box.disabled = running;
     if (this.channel) this.channel.disabled = running;
     this.updateSelected();
@@ -274,9 +279,10 @@ export class DeviceView implements KeyScreen {
 
   private async backUp(only: SlotRef[] | null): Promise<void> {
     const d = this.device;
-    if (this.stop || !d.ports || !d.profile) return;
+    if (this.busy || !d.ports || !d.profile) return;
     const slots = only ?? this.types.flatMap(slotsOf);
     if (!slots.length) return;
+    this.busy = true;
     const stop = (this.stop = new AbortController());
     // Until the result shows, saving included: leaving would drop what was read (PM ruling, #7).
     this.lock(BACKUP_RUNNING);
@@ -317,20 +323,22 @@ export class DeviceView implements KeyScreen {
           },
         });
       } catch (e) {
-        this.stop = null;
-        this.setRunning(false);
         this.progress.replaceChildren();
         this.result.replaceChildren(state('The backup could not run', [e instanceof Error ? e.message : String(e)]));
         this.focusResult();
         return;
       }
+      // Stop goes, and with it the message that says to use it.
       this.stop = null;
-      this.setRunning(false);
+      this.setRunning(true, false);
+      this.lock(BACKUP_SAVING);
       this.progress.replaceChildren();
       // Leaving the screen stops the run; what was read is still saved.
       await this.finish(r, slots);
     } finally {
       this.stop = null;
+      this.busy = false;
+      this.setRunning(false);
       this.unlock();
     }
   }
@@ -364,7 +372,6 @@ export class DeviceView implements KeyScreen {
         done: r.done,
         failed: missingSlots(r, this.unplugged ? 'not read: the device was unplugged' : undefined),
       });
-      this.lock(BACKUP_SAVING);
       try {
         saved = await saveBackup(backup);
       } catch (e) {
