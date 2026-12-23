@@ -323,3 +323,97 @@ test('every main page has one h1, the app bar’s tool name; the page’s own he
   await page.goto('/librarian/#/device/nobody');
   await onlyH1('Device unplugged');
 });
+
+for (const end of ['release', 'escape'] as const) {
+  test(`a running folder backup can’t be left (PM ruling, #7); after it ends (${end}) everything is free again`, async ({ page }, info) => {
+    // A.PRM is read at once; H01–H17 are held until releaseHeld(). 16 files are read at a time (READ_POOL), so with A
+    // done H01–H16 are in flight and H17 waits: Stop leaves H17 unread.
+    await page.addInitScript(() => {
+      const stream = Blob.prototype.stream;
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      (window as unknown as { releaseHeld: () => void }).releaseHeld = release;
+      Blob.prototype.stream = function (this: Blob) {
+        const s = stream.call(this);
+        if (!(this instanceof File && /^H\d+\.PRM$/.test(this.name))) return s;
+        const reader = s.getReader();
+        return new ReadableStream<Uint8Array>({
+          async pull(c) {
+            await gate;
+            const r = await reader.read();
+            if (r.done) c.close();
+            else c.enqueue(r.value);
+          },
+          cancel: (why) => reader.cancel(why),
+        });
+      } as typeof Blob.prototype.stream;
+    });
+    const files = new Map([[`${BASE}/A.PRM`, fill(1000, 1)]]);
+    for (let n = 1; n <= 17; n++) files.set(`${BASE}/H${String(n).padStart(2, '0')}.PRM`, fill(1000, 100 + n));
+    const dir = writeCard(info.outputPath('HELD'), files);
+    await page.goto('/librarian/');
+    await openCard(page, dir);
+    const heading = page.getByRole('heading', { level: 2, name: 'Roland TR-8S · HELD' });
+    await expect(heading).toBeVisible();
+    await page.getByRole('button', { name: 'Back up this folder' }).click();
+    await expect(page.getByRole('button', { name: 'Stop' })).toBeFocused();
+    await expect(page.locator('.progress')).toContainText('1 of 18 files');
+
+    const views = page.getByRole('navigation', { name: 'Librarian pages' });
+    const library = views.getByText('Library', { exact: true });
+    const switcher = page.getByRole('button', { name: 'Librarian', exact: true });
+    const status = page.locator('#status-message');
+    const ctrlO = () =>
+      page.evaluate(() => {
+        const e = new KeyboardEvent('keydown', { key: 'o', code: 'KeyO', ctrlKey: true, bubbles: true, cancelable: true });
+        document.body.dispatchEvent(e);
+        return e.defaultPrevented;
+      });
+    expect(await ctrlO()).toBe(true);
+    await expect(status).toHaveText('A backup is running: stop it first.');
+    for (const link of [library, views.getByText('Devices', { exact: true }), page.getByRole('banner').getByText('Miditools', { exact: true })]) {
+      await expect(link).toHaveAttribute('aria-disabled', 'true');
+      await expect(link).not.toHaveAttribute('href');
+    }
+    await expect(switcher).toBeDisabled();
+    await library.click({ force: true });
+    await expect(heading).toBeVisible();
+    const here = await page.evaluate(() => location.hash);
+    await page.evaluate(() => (location.hash = '#/library'));
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe(here);
+    await expect(heading).toBeVisible();
+    const dialog = page.waitForEvent('dialog');
+    await page.close({ runBeforeUnload: true });
+    const d = await dialog;
+    expect(d.type()).toBe('beforeunload');
+    await d.dismiss();
+    await expect(page.locator('.progress')).toContainText('1 of 18 files');
+
+    if (end === 'escape') {
+      // Esc still stops the run while the page is locked; the files in flight finish first.
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => (window as unknown as { releaseHeld: () => void }).releaseHeld());
+      await expect(page.getByRole('heading', { name: 'Backup stopped halfway' })).toBeFocused();
+      await expect(page.locator('.result')).toContainText('17 files read and saved as a partial backup; 1 file not read.');
+    } else {
+      await page.evaluate(() => (window as unknown as { releaseHeld: () => void }).releaseHeld());
+      await expect(page.getByRole('heading', { name: '18 files, 18 KB backed up' })).toBeFocused();
+    }
+    await expect(status).toHaveText('');
+    await expect(views.getByRole('link', { name: 'Library' })).toHaveAttribute('href', '#/library');
+    await expect(views.getByRole('link', { name: 'Devices' })).toHaveAttribute('href', '#/');
+    await expect(page.getByRole('banner').getByRole('link', { name: 'Miditools', exact: true })).toHaveAttribute('href', '/');
+    await expect(switcher).toBeEnabled();
+    expect(await ctrlO()).toBe(false);
+    await library.click();
+    await expect(page.getByRole('heading', { level: 2, name: 'Library' })).toBeVisible();
+    const asked: string[] = [];
+    page.on('dialog', (x) => {
+      asked.push(x.type());
+      void x.dismiss();
+    });
+    await page.close({ runBeforeUnload: true });
+    await expect.poll(() => page.isClosed()).toBe(true);
+    expect(asked).toEqual([]);
+  });
+}

@@ -21,7 +21,7 @@ import { testProfile } from './helpers';
 // Blob and File stand in for them.
 Object.assign(globalThis, { Blob: NodeBlob, File: NodeFile });
 
-const ctx = { exportReminder: () => document.createElement('div') } as unknown as Ctx;
+const ctx = { exportReminder: () => document.createElement('div'), blockLeaving: () => {} } as unknown as Ctx;
 /** A stream of what `read` gives, as the browser's File.stream would: the backup hashes files as streams. */
 const streamOf = (read: () => Promise<ArrayBuffer>) =>
   new ReadableStream<Uint8Array>({

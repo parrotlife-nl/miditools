@@ -45,8 +45,9 @@ export interface Ctx {
    */
   exportReminder(): HTMLElement;
   /**
-   * While a run writes to a device (a restore, a send), the page can't be left: the top links are off, a change of
-   * address is undone with `message` shown, and closing the tab asks first. Null lets go. Stop is the way out.
+   * While a run writes to a device (a restore, a send) or makes a backup, the page can't be left: the top links are
+   * off, a change of address is undone with `message` shown, and closing the tab asks first. Null lets go. Stop is the
+   * way out.
    */
   blockLeaving(message: string | null): void;
   /**
@@ -58,6 +59,11 @@ export interface Ctx {
   /** The state ended: clears the notice `id` if it is the one showing. */
   clearNotice(id: string): void;
 }
+
+/** Said while a device or folder backup reads (PM ruling, #7): leaving would drop it halfway. */
+export const BACKUP_RUNNING = 'A backup is running: stop it first.';
+/** Said while a finished backup is stored: there is no Stop then, only the wait. */
+export const BACKUP_SAVING = 'A backup is being saved: wait for it to finish.';
 
 /**
  * The profile notes and checklist lines a screen shows: a line starting with "TODO" (any case, after spaces) is a note

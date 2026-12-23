@@ -5,7 +5,7 @@
  */
 import { PROFILES_VERSION, type DeviceProfile, type FolderTree } from '@miditools/core';
 import { formatBytes, h } from '@miditools/ui';
-import { resultHeading, shownNotes, state, type Ctx } from './common';
+import { BACKUP_RUNNING, BACKUP_SAVING, resultHeading, shownNotes, state, type Ctx } from './common';
 import { backUpFolder, filesText, folderLimitText, makeFolderBackup, PROGRESS_MS, saveFailureText, STOPPED_REASON, type FolderBackupResult } from './folder-backup';
 import { checkLayout, fileRecipes, normalise, type LayoutCheck } from './layout';
 import { saveBackup } from './library';
@@ -123,6 +123,10 @@ export function progressAnnouncer(total: number, now: () => number): (index: num
 export class CardView {
   readonly el = h('div', { class: 'page card' });
   private stop: AbortController | null = null;
+  /** Set while this screen blocks leaving (Ctx.blockLeaving), so only this screen lets go of its own block. */
+  private locked = false;
+  /** From a backup's start to its result, the stored copy's check included; Stop exists only while it reads (`stop`). */
+  private busy = false;
   private disposed = false;
   private readonly backUpBtn = h('button', { class: 'btn', type: 'button', onclick: () => void this.backUp() }, 'Back up this folder');
   private readonly stopBtn = h('button', { class: 'btn', type: 'button', hidden: true, 'data-key': 'escape', onclick: () => this.stop?.abort() }, 'Stop');
@@ -185,13 +189,49 @@ export class CardView {
 
   dispose(): void {
     this.disposed = true;
+    this.unlock();
     this.stop?.abort();
   }
 
+  private lock(message: string): void {
+    // A screen that is gone must not take the app's one block from the screen that replaced it.
+    if (this.disposed) return;
+    this.locked = true;
+    this.ctx.blockLeaving(message);
+  }
+
+  private unlock(): void {
+    if (!this.locked) return;
+    this.locked = false;
+    this.ctx.blockLeaving(null);
+  }
+
   private async backUp(): Promise<void> {
-    if (this.stop) return;
-    const { profile, picked } = this.card;
+    if (this.busy) return;
+    this.busy = true;
     const stop = (this.stop = new AbortController());
+    // Until the result shows, the stored copy's check included: leaving would drop the backup (PM ruling, #7).
+    this.lock(BACKUP_RUNNING);
+    try {
+      await this.run(stop);
+    } catch (e) {
+      // As on the device screen: the run ends with a result, not a rejection nobody hears.
+      this.progress.replaceChildren();
+      if (!this.disposed) {
+        this.result.replaceChildren(state('The backup could not run', [e instanceof Error ? e.message : String(e)]));
+        this.focusResult();
+      }
+    } finally {
+      this.stop = null;
+      this.busy = false;
+      this.stopBtn.hidden = true;
+      this.backUpBtn.disabled = false;
+      this.unlock();
+    }
+  }
+
+  private async run(stop: AbortController): Promise<void> {
+    const { profile, picked } = this.card;
     this.result.replaceChildren();
     this.backUpBtn.disabled = true;
     this.stopBtn.hidden = false;
@@ -220,9 +260,10 @@ export class CardView {
         lastDone = p.done;
       },
     });
+    // Stop goes, and with it the message that says to use it; Back up stays off until the result shows.
     this.stop = null;
     this.stopBtn.hidden = true;
-    this.backUpBtn.disabled = false;
+    this.lock(BACKUP_SAVING);
     this.progress.replaceChildren();
     const sum = folderRunSummary(r);
     let saved: string | null = null;

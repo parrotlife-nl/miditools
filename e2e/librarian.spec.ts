@@ -284,6 +284,79 @@ test('held answers arrive when released, and the run finishes', async ({ page })
   await expect(page.getByRole('heading', { name: '64 programs backed up' })).toBeFocused();
 });
 
+/** Ctrl+O dispatched as the browser would get it; true when the page took it (the browser's own Open can't run). */
+const ctrlO = (page: Page) =>
+  page.evaluate(() => {
+    const e = new KeyboardEvent('keydown', { key: 'o', code: 'KeyO', ctrlKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+
+for (const end of ['release', 'escape', 'unplug'] as const) {
+  test(`a running device backup can’t be left (PM ruling, #7); after it ends (${end}) everything is free again`, async ({ page }) => {
+    await startHeldAtA03(page);
+    const views = page.getByRole('navigation', { name: 'Librarian pages' });
+    const library = views.getByText('Library', { exact: true });
+    const switcher = page.getByRole('button', { name: 'Librarian', exact: true });
+    const heading = page.getByRole('heading', { level: 2, name: 'Demo synth (simulated)' });
+    const status = page.locator('#status-message');
+
+    // Ctrl+O is taken on the device page too, and says why.
+    expect(await ctrlO(page)).toBe(true);
+    await expect(status).toHaveText('A backup is running: stop it first.');
+    // The app-bar links are off; a click on one keeps the page.
+    for (const link of [library, views.getByText('Devices', { exact: true }), page.getByRole('banner').getByText('Miditools', { exact: true })]) {
+      await expect(link).toHaveAttribute('aria-disabled', 'true');
+      await expect(link).not.toHaveAttribute('href');
+    }
+    await expect(switcher).toBeDisabled();
+    await library.click({ force: true });
+    await expect(heading).toBeVisible();
+    // A change of address is put back.
+    const here = await page.evaluate(() => location.hash);
+    await page.evaluate(() => (location.hash = '#/library'));
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe(here);
+    await expect(heading).toBeVisible();
+    // Closing the tab asks first; dismissed, the page stays and the run goes on.
+    const dialog = page.waitForEvent('dialog');
+    await page.close({ runBeforeUnload: true });
+    const d = await dialog;
+    expect(d.type()).toBe('beforeunload');
+    await d.dismiss();
+    await expect(page.locator('label.slot[data-slot="A03"]')).toContainText('reading…');
+
+    if (end === 'release') {
+      await page.evaluate(() => (window as unknown as Hooks).miditools.demoRelease());
+      await expect(page.getByRole('heading', { name: '64 programs backed up' })).toBeFocused();
+    } else if (end === 'escape') {
+      // Esc still stops the run while the page is locked.
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('heading', { name: 'Backup stopped halfway' })).toBeFocused();
+    } else {
+      await page.evaluate(() => (window as unknown as Hooks).miditools.demoUnplug());
+      await expect(page.getByRole('heading', { name: 'Device unplugged' })).toBeFocused();
+    }
+    await expect(status).toHaveText('');
+    await expect(views.getByRole('link', { name: 'Library' })).toHaveAttribute('href', '#/library');
+    await expect(views.getByRole('link', { name: 'Devices' })).toHaveAttribute('href', '#/');
+    await expect(page.getByRole('banner').getByRole('link', { name: 'Miditools', exact: true })).toHaveAttribute('href', '/');
+    await expect(switcher).toBeEnabled();
+    // Ctrl+O is left to the browser again on the device page.
+    expect(await ctrlO(page)).toBe(false);
+    await library.click();
+    await expect(page.getByRole('heading', { level: 2, name: 'Library' })).toBeVisible();
+    // Closing the tab no longer asks.
+    const asked: string[] = [];
+    page.on('dialog', (x) => {
+      asked.push(x.type());
+      void x.dismiss();
+    });
+    await page.close({ runBeforeUnload: true });
+    await expect.poll(() => page.isClosed()).toBe(true);
+    expect(asked).toEqual([]);
+  });
+}
+
 test('export a backup as .mtlib, import it back, compare it with itself, then delete the copy', async ({ page }) => {
   await openDemo(page);
   await backUpEverything(page);
