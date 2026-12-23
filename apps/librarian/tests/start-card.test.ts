@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
  * The Devices screen's start card (ui-conventions §3.8, decisions in #239): above the Devices table while it lists no
- * real device, gone when one is plugged in, back when it goes. The whole page in jsdom (no Web MIDI, so the hub is
- * 'unsupported'); a real device is a hardware port added to the page's hub. Expected texts by hand.
+ * real device, gone when one is plugged in, back when it goes. The whole page in jsdom, which has no Web MIDI, so the
+ * hub is 'unsupported' unless a test sets another status, as the browser would (asIn); a real device is a hardware
+ * port added to the page's hub. Expected texts by hand.
  */
 import { afterEach, describe, expect, test } from 'vitest';
 import { simulatedDeviceFor, VirtualClock, type MidiInputPort, type MidiOutputPort } from '@miditools/core';
@@ -50,6 +51,13 @@ function hardware<P extends MidiInputPort | MidiOutputPort>(port: P, id: string)
   });
 }
 
+/** The hub's status as a browser would leave it ('idle': Web MIDI, nothing asked yet), and the Devices screen drawn for it. */
+async function asIn(a: App, status: 'idle' | 'denied' | 'ready'): Promise<void> {
+  a['hub'].status = status;
+  a['renderDevices']();
+  await flush();
+}
+
 let app: App | null = null;
 afterEach(() => {
   app?.dispose();
@@ -57,6 +65,15 @@ afterEach(() => {
   document.body.replaceChildren();
   location.hash = '';
 });
+
+const steps = () => [...startCard()!.querySelectorAll('ol li')].map((li) => li.textContent);
+const buttons = (card: HTMLElement) => [...card.querySelectorAll('button')].map((b) => b.textContent);
+/** The heading of every state card on the page, in order. */
+const cardHeadings = () => [...document.querySelectorAll('.mt-state-heading')].map((e) => e.textContent);
+const getStarted = (a: App) => {
+  a.keys.test.open();
+  [...document.querySelectorAll<HTMLButtonElement>('.mt-keys button')].find((b) => b.textContent === 'Getting started')!.click();
+};
 
 const startCard = () => document.querySelector<HTMLElement>('#start-card');
 
@@ -88,17 +105,18 @@ describe('the start card', () => {
     app = new App(new VirtualClock());
     app.init(root);
     await flush();
+    await asIn(app, 'idle');
 
     const card = startCard()!;
     expect(card).not.toBeNull();
     expect(card.querySelector('.mt-state-heading')!.textContent).toBe('Back up what is stored in your devices.');
-    expect([...card.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
-      'Click Use MIDI devices and allow MIDI with SysEx when the browser asks.',
+    // Core's numbered steps: an ol.
+    expect(steps()).toEqual([
+      'Click Use MIDI devices, then Use MIDI devices in the popover, and allow MIDI with SysEx when the browser asks.',
       'Open a device and click Back up everything.',
       'Find every backup under Library.',
     ]);
-    // jsdom has no Web MIDI: only the demo synth; Use MIDI devices is offered only until access is granted, where it can be.
-    expect([...card.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Open the demo synth']);
+    expect(buttons(card)).toEqual(['Open the demo synth', 'Use MIDI devices']);
     // Above the Devices table.
     const table = document.querySelector('table.devices')!;
     expect(card.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -112,6 +130,62 @@ describe('the start card', () => {
     await flush();
     expect(document.querySelector('table.devices')!.textContent).not.toContain('Real Synth');
     expect(startCard()!.querySelector('.mt-state-heading')!.textContent).toBe('Back up what is stored in your devices.');
+  });
+
+  test('its first step is true in each state: a refusal says Ask again; with access given there is no button to name', async () => {
+    const a = start();
+    await flush();
+    await asIn(a, 'denied');
+    expect(steps()).toEqual([
+      'Click Use MIDI devices, allow MIDI with SysEx for this site at the icon left of the address bar, then press Ask again.',
+      'Open a device and click Back up everything.',
+      'Find every backup under Library.',
+    ]);
+    expect(buttons(startCard()!)).toEqual(['Open the demo synth', 'Use MIDI devices']);
+    await asIn(a, 'ready');
+    expect(steps()).toEqual(['Find your device in the Devices table; if it isn’t there, plug it in and switch it on.', 'Open a device and click Back up everything.', 'Find every backup under Library.']);
+    expect(buttons(startCard()!)).toEqual(['Open the demo synth']);
+    // Getting started with a real device already listed: the same step, still true.
+    a['hub'].add(realSynth);
+    await flush();
+    getStarted(a);
+    await flush();
+    expect(steps()[0]).toBe('Find your device in the Devices table; if it isn’t there, plug it in and switch it on.');
+    a['hub'].remove(realSynth);
+  });
+
+  test.todo('while the browser is asking (requesting), the popover’s button reads Asking…, so step 1’s “then Use MIDI devices in the popover” is briefly untrue');
+  test.todo('after Firefox’s refusal with no device, the popover says to connect it and restart Firefox before Ask again, so step 1’s address-bar wording doesn’t fit');
+
+  test('without Web MIDI the Devices screen shows one card, no Web MIDI, with the demo synth’s button', async () => {
+    const a = start();
+    await flush();
+    // ui-conventions §3.7: one card at a time. Without Web MIDI the start card's first step can't be done.
+    expect(cardHeadings()).toEqual(['Web MIDI is not available in this browser']);
+    expect(startCard()).toBeNull();
+    const card = document.querySelector<HTMLElement>('#no-web-midi')!;
+    // It never changes: no live region (Core's role is for a card that changes with no action of the user's).
+    expect(card.parentElement!.hasAttribute('role')).toBe(false);
+    expect(buttons(card)).toEqual(['Open the demo synth']);
+    expect(card.querySelector('button')!.classList.contains('primary')).toBe(true);
+    // A port change draws the screen again: still the one card, the same element.
+    a['hub'].add(realSynth);
+    await flush();
+    expect(cardHeadings()).toEqual(['Web MIDI is not available in this browser']);
+    expect(document.querySelector('#no-web-midi')).toBe(card);
+    a['hub'].remove(realSynth);
+    await flush();
+    // Getting started shows the card in the start card's place, focus on its heading.
+    location.hash = '#/library';
+    await flush();
+    getStarted(a);
+    await flush();
+    expect(location.hash).toBe('#/');
+    expect(cardHeadings()).toEqual(['Web MIDI is not available in this browser']);
+    expect(document.activeElement).toBe(document.querySelector('#no-web-midi .mt-state-heading'));
+    card.querySelector('button')!.click();
+    await flush();
+    expect(location.hash).toBe('#/device/demo');
   });
 
   test('no dashed state box is left on the Devices screen', async () => {
@@ -158,15 +232,12 @@ describe('the start card', () => {
 describe('Getting started in the keys overlay', () => {
   test('with a real device listed, it shows the start card on the Devices screen, focus on its heading, until another screen opens', async () => {
     const a = start();
+    await asIn(a, 'idle');
     a['hub'].add(realSynth);
     location.hash = '#/library';
     await flush();
     expect(startCard()).toBeNull();
-    const getStarted = () => {
-      a.keys.test.open();
-      [...document.querySelectorAll<HTMLButtonElement>('.mt-keys button')].find((b) => b.textContent === 'Getting started')!.click();
-    };
-    getStarted();
+    getStarted(a);
     await flush();
     expect(location.hash).toBe('#/');
     expect(a.keys.test.isOpen()).toBe(false);
@@ -176,7 +247,7 @@ describe('Getting started in the keys overlay', () => {
     expect(document.activeElement).toBe(card.querySelector('.mt-state-heading'));
     // Asked again on the Devices screen itself: the same card, focus back on its heading.
     (document.querySelector('#card-device') as HTMLElement).focus();
-    getStarted();
+    getStarted(a);
     await flush();
     expect(document.activeElement).toBe(startCard()!.querySelector('.mt-state-heading'));
     // Another screen and back: with a real device listed the card is gone again.

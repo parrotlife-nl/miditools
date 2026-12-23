@@ -21,8 +21,6 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
 /* The shared state card (ui-conventions §3.7) in a page: in the flow with the page's other parts, not centred. */
 .lib-state.mt-state-host { min-height: 0; padding: 0; margin: var(--s3) 0; }
 .lib-state .mt-state { margin: 0; }
-/* The start card's steps are done in order: numbered (§3.8). */
-.start .mt-state-checks { list-style: decimal; }
 
 table.grid { border-collapse: collapse; width: 100%; }
 .grid th { text-align: left; font-size: var(--fs-label); font-weight: 600; color: var(--text-dim); border-bottom: 1px solid var(--line); padding: var(--s1) var(--s3) var(--s1) 0; }

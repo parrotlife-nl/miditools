@@ -21,9 +21,10 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /**
  * An action on a backup failed (import, export, delete, a note saved): the page goes on, so it is a notice, not a card
  * (ui-conventions §3.7). `what` names it in the bold state, the browser's message follows. The next save or export
- * that works ends the state, so it clears its notice.
+ * that works ends the state, so it clears its notice. Each failure follows a press of the user's, so one that fails the
+ * same way again is said again (`again`), and comes back if its notice was dismissed.
  */
-const failed = (ctx: Ctx, id: string, what: string) => (e: unknown) => ctx.notify({ id, kind: 'problem', state: `${what}.`, text: message(e) });
+const failed = (ctx: Ctx, id: string, what: string) => (e: unknown) => ctx.notify({ id, kind: 'problem', state: `${what}.`, text: message(e) }, { again: true });
 
 /** "64 programs", "63 programs, 1 not read"; for a card, "Folder BACKUP: 297 files, 3.8 MB", then any not read or left out. */
 function contents(m: BackupManifest): string {
@@ -87,7 +88,7 @@ export async function libraryView(ctx: Ctx, rerender: (focusHeading?: boolean) =
     not(otherVersion, 'saved by another version of the Librarian'),
     not(damaged, 'damaged, their records in this browser can’t be read'),
     oldCardsLine(ctx, oldCards, rerender),
-    entries.length ? null : state('No backups yet', ['Open a device and use Back up everything; the backup lands here.'], { link: h('a', { class: 'btn', href: '#/' }, 'Devices') }),
+    entries.length ? null : state('No backups yet', ['Open a device and use Back up everything; the backup lands here.'], { buttons: [{ label: 'Devices', href: '#/' }] }),
     [...byDevice.values()].map((list) => deviceGroup(ctx, list, rerender)),
     storage,
   );

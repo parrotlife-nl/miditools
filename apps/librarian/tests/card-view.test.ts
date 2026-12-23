@@ -92,8 +92,12 @@ describe('card screen', () => {
     let reads = 0;
     const read = async () => (reads++, new ArrayBuffer(3));
     const v = new CardView({ profile: null, picked: { name: 'SD', files: [file('A.WAV', 4100 * 1048576, read)], failed: [] } }, ctx);
+    document.body.replaceChildren(v.el);
     await v.init();
     expect(v.el.textContent).toContain('This folder holds 4100 MB; a card backup of its files can hold up to 4094 MB.');
+    // The result of the user's pick: focus goes to its heading, which reads it.
+    expect(document.activeElement!.textContent).toBe('This folder is too large');
+    expect(document.activeElement!.classList.contains('mt-state-heading')).toBe(true);
     const btn = [...v.el.querySelectorAll('button')].find((b) => b.textContent === 'Back up this folder')!;
     expect(btn.disabled).toBe(true);
     btn.click();
@@ -241,6 +245,8 @@ describe('a card backup in the library: files left out and folders not listed', 
     expect(view.querySelectorAll('button')).toHaveLength(0);
     expect(view.textContent).toContain('Folder CARD: 1 file, 3 bytes, 1 not read, 1 left out');
     expect(view.textContent).toContain(`Left out of this backupThese files were left out and are not in it: KITS/KIT1.XML (${CASE_CLASH_REASON}).`);
+    // Part of a screen the user opened, read after its heading takes focus: no live region of its own.
+    expect(view.querySelectorAll('[role="status"]')).toHaveLength(0);
     // Display only: not a file row.
     expect([...view.querySelectorAll('table td:first-child')].map((td) => td.textContent)).toEqual(['kit1.xml']);
     const cmp = await compareView(ctx, older, newer);

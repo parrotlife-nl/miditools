@@ -70,7 +70,7 @@ export interface FolderSectionOptions {
    * A folder could not be opened: the Devices screen goes on, so it is a notice (ui-conventions §3.7), which also
    * outlives the screen being drawn again when a device comes or goes.
    */
-  notify(notice: Notice): void;
+  notify(notice: Notice, o?: { again?: boolean }): void;
   clearNotice(id: string): void;
 }
 
@@ -84,7 +84,8 @@ export function folderSection(o: FolderSectionOptions): HTMLElement {
   });
   pick.addEventListener('change', () => o.onChoice(pick.value));
   /** Takes the device as it is when the folder is chosen, and waits for the read. */
-  const failed = (state: string, text: string) => o.notify({ id: FOLDER_NOTICE, kind: 'problem', state, text });
+  // Each failure follows a pick, so one that fails the same way again is said again (`again`).
+  const failed = (state: string, text: string) => o.notify({ id: FOLDER_NOTICE, kind: 'problem', state, text }, { again: true });
   const read = (reading: Promise<FolderTree | null>, none?: () => void) => {
     const profile = list.find((p) => p.id === pick.value) ?? null;
     o.onChoice(pick.value);
