@@ -171,7 +171,9 @@ export class CardView {
     const limit = folderLimitText(picked.files, picked.failed);
     if (limit) {
       this.backUpBtn.disabled = true;
-      this.result.replaceChildren(state('This folder is too large', [limit], { role: 'status' }));
+      this.result.replaceChildren(state('This folder is too large', [limit]));
+      // The result of the user's pick: focus reads it (ui-conventions §4).
+      this.focusResult();
     }
   }
 

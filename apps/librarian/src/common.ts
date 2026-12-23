@@ -70,11 +70,6 @@ export interface StateOptions {
   level?: 2 | 3;
   /** At most two, the first primary; a `{ label, href }` is a link styled as a button, so middle-click works. */
   buttons?: readonly StateAction[];
-  /**
-   * `'status'` for a card that arrives with no action of the user's or a refusal no focus move reads (stateCard's
-   * role): it is said when it appears.
-   */
-  role?: 'status';
 }
 
 /** A card holds one to three lines (ui-conventions §3.7). */
@@ -86,7 +81,7 @@ const MAX_LINES = 3;
  */
 export function state(heading: string, lines: readonly string[], o: StateOptions = {}): HTMLElement {
   const fitted = lines.length > MAX_LINES ? [...lines.slice(0, MAX_LINES - 1), lines.slice(MAX_LINES - 1).join(' ')] : lines;
-  const card = stateCard({ heading, lines: fitted, buttons: o.buttons, level: o.level ?? 3, role: o.role });
+  const card = stateCard({ heading, lines: fitted, buttons: o.buttons, level: o.level ?? 3 });
   // In a page the card sits in the flow with the page's other parts, not centred in the main area.
   card.el.classList.add('lib-state');
   return card.el;

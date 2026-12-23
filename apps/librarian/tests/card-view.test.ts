@@ -92,11 +92,12 @@ describe('card screen', () => {
     let reads = 0;
     const read = async () => (reads++, new ArrayBuffer(3));
     const v = new CardView({ profile: null, picked: { name: 'SD', files: [file('A.WAV', 4100 * 1048576, read)], failed: [] } }, ctx);
+    document.body.replaceChildren(v.el);
     await v.init();
     expect(v.el.textContent).toContain('This folder holds 4100 MB; a card backup of its files can hold up to 4094 MB.');
-    // A refusal on opening, with no focus move to it: the card is said as a status (Core's role).
-    const refusal = [...v.el.querySelectorAll('.mt-state-host')].find((e) => e.querySelector('.mt-state-heading')!.textContent === 'This folder is too large')!;
-    expect(refusal.getAttribute('role')).toBe('status');
+    // The result of the user's pick: focus goes to its heading, which reads it.
+    expect(document.activeElement!.textContent).toBe('This folder is too large');
+    expect(document.activeElement!.classList.contains('mt-state-heading')).toBe(true);
     const btn = [...v.el.querySelectorAll('button')].find((b) => b.textContent === 'Back up this folder')!;
     expect(btn.disabled).toBe(true);
     btn.click();

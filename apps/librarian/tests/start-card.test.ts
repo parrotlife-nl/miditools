@@ -143,19 +143,29 @@ describe('the start card', () => {
     ]);
     expect(buttons(startCard()!)).toEqual(['Open the demo synth', 'Use MIDI devices']);
     await asIn(a, 'ready');
-    expect(steps()).toEqual(['Plug in your device and switch it on: it shows in the Devices table.', 'Open a device and click Back up everything.', 'Find every backup under Library.']);
+    expect(steps()).toEqual(['Find your device in the Devices table; if it isn’t there, plug it in and switch it on.', 'Open a device and click Back up everything.', 'Find every backup under Library.']);
     expect(buttons(startCard()!)).toEqual(['Open the demo synth']);
+    // Getting started with a real device already listed: the same step, still true.
+    a['hub'].add(realSynth);
+    await flush();
+    getStarted(a);
+    await flush();
+    expect(steps()[0]).toBe('Find your device in the Devices table; if it isn’t there, plug it in and switch it on.');
+    a['hub'].remove(realSynth);
   });
 
-  test('without Web MIDI the Devices screen shows one card, no Web MIDI, said as a status, with the demo synth’s button', async () => {
+  test.todo('while the browser is asking (requesting), the popover’s button reads Asking…, so step 1’s “then Use MIDI devices in the popover” is briefly untrue');
+  test.todo('after Firefox’s refusal with no device, the popover says to connect it and restart Firefox before Ask again, so step 1’s address-bar wording doesn’t fit');
+
+  test('without Web MIDI the Devices screen shows one card, no Web MIDI, with the demo synth’s button', async () => {
     const a = start();
     await flush();
     // ui-conventions §3.7: one card at a time. Without Web MIDI the start card's first step can't be done.
     expect(cardHeadings()).toEqual(['Web MIDI is not available in this browser']);
     expect(startCard()).toBeNull();
     const card = document.querySelector<HTMLElement>('#no-web-midi')!;
-    // It arrives with the page, with no action to move focus to it: a polite live region (Core's role).
-    expect(card.parentElement!.getAttribute('role')).toBe('status');
+    // It never changes: no live region (Core's role is for a card that changes with no action of the user's).
+    expect(card.parentElement!.hasAttribute('role')).toBe(false);
     expect(buttons(card)).toEqual(['Open the demo synth']);
     expect(card.querySelector('button')!.classList.contains('primary')).toBe(true);
     // A port change draws the screen again: still the one card, the same element.

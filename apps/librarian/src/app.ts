@@ -68,7 +68,7 @@ const START_HEADING = 'Back up what is stored in your devices.';
 function startSteps(s: MidiHub['status']): string[] {
   const first =
     s === 'ready'
-      ? 'Plug in your device and switch it on: it shows in the Devices table.'
+      ? 'Find your device in the Devices table; if it isn’t there, plug it in and switch it on.'
       : s === 'denied'
         ? 'Click Use MIDI devices, allow MIDI with SysEx for this site at the icon left of the address bar, then press Ask again.'
         : 'Click Use MIDI devices, then Use MIDI devices in the popover, and allow MIDI with SysEx when the browser asks.';
@@ -135,7 +135,7 @@ export class App {
   private view: View | null = null;
   /** The Devices screen's start card (ui-conventions §3.8), kept across repaints so a button keeps the keyboard. */
   private startCard: StateCard | null = null;
-  /** Without Web MIDI, the Devices screen's one card; kept, like the start card, so its live region stays in the page. */
+  /** Without Web MIDI, the Devices screen's one card; kept, like the start card, so a button keeps the keyboard. */
   private noWebMidi: StateCard | null = null;
   /** The next screen drawn takes focus on its heading once drawn (set by a button that leaves for it). */
   private focusNext = false;
@@ -701,12 +701,12 @@ export class App {
   }
 
   /**
-   * No Web MIDI (§3.7's designed state), with the start card's demo button, since the demo works here. It arrives with
-   * the page, with no action that moves focus to it, so it is a status region.
+   * No Web MIDI (§3.7's designed state), with the start card's demo button, since the demo works here. It never
+   * changes, so it is no live region: it is read with the page.
    */
   private noWebMidiCardEl(): HTMLElement {
     if (!this.noWebMidi) {
-      this.noWebMidi = stateCard({ ...noWebMidiCard(WORKS_WITHOUT_MIDI, [this.openDemoButton()]), id: 'no-web-midi', level: 3, role: 'status' });
+      this.noWebMidi = stateCard({ ...noWebMidiCard(WORKS_WITHOUT_MIDI, [this.openDemoButton()]), id: 'no-web-midi', level: 3 });
       this.noWebMidi.el.classList.add('lib-state');
     }
     return this.noWebMidi.el;

@@ -160,7 +160,8 @@ export class ReceiveView {
     try {
       messages = messagesFor(this.t, l, Number(this.channel.value));
     } catch (e) {
-      this.result.replaceChildren(state('This can’t be sent', [message(e)], { role: 'status' }));
+      this.result.replaceChildren(state('This can’t be sent', [message(e)]));
+      this.focus(this.result);
       return;
     }
     const stop = (this.stop = new AbortController());
@@ -250,13 +251,15 @@ export class ReceiveView {
   private async again(e: LibraryEntry): Promise<void> {
     const r = await loadBackup(e.id);
     if (!('backup' in r)) {
-      this.loaded.replaceChildren(state('This library entry can’t be opened', [r.problem === 'missing' ? 'It is no longer in the library.' : 'Its record can’t be read.'], { role: 'status' }));
+      this.loaded.replaceChildren(state('This library entry can’t be opened', [r.problem === 'missing' ? 'It is no longer in the library.' : 'Its record can’t be read.']));
+      this.focus(this.loaded);
       return;
     }
     try {
       this.offer(await keptLoadable(this.t, r.backup), `Kept in the library on ${new Date(e.manifest.created).toLocaleString()}`, false);
     } catch (x) {
-      this.loaded.replaceChildren(state('This can’t be sent', [message(x)], { role: 'status' }));
+      this.loaded.replaceChildren(state('This can’t be sent', [message(x)]));
+      this.focus(this.loaded);
     }
   }
 }
