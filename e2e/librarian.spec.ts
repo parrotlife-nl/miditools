@@ -453,6 +453,17 @@ test('the skip link focuses the main area and keeps the address', async ({ page 
   await expect(page.getByRole('heading', { level: 2, name: 'Devices' })).toBeVisible();
 });
 
+test('during a backup the skip link still focuses the main area, says nothing and keeps the run', async ({ page }) => {
+  await startHeldAtA03(page);
+  const here = await page.evaluate(() => location.hash);
+  await page.getByRole('link', { name: 'Skip to Librarian' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#main')).toBeFocused();
+  await expect(page.locator('#status-message')).toHaveText('');
+  expect(await page.evaluate(() => location.hash)).toBe(here);
+  await expect(page.locator('label.slot[data-slot="A03"]')).toContainText('reading…');
+});
+
 // Keys (ui-conventions §5): the shared registry runs them, the status bar shows the screen's, `?` lists them.
 const hints = (page: Page) => page.locator('#status .mt-shell-key');
 

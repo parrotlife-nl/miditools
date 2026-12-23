@@ -4,7 +4,7 @@
  * during a backup the progress bar has a name and the line that speaks is not the one that changes per file.
  */
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { storeKeys, storePut, zipFiles, type DeviceProfile, type TreeFile } from '@miditools/core';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
 import { registerKeys } from '@miditools/ui';
@@ -105,14 +105,18 @@ describe('card screen', () => {
   });
 
   test('while reading: a named progress bar; the live region is not the per-file line', async () => {
+    // The hash runs on the thread pool, outside the ticks counted below: answered at once, the reads end on ticks only.
+    const digest = vi.spyOn(globalThis.crypto.subtle, 'digest').mockResolvedValue(new ArrayBuffer(32));
+    onTestFinished(() => digest.mockRestore());
     let release: (b: ArrayBuffer) => void = () => {};
     const pending = new Promise<ArrayBuffer>((r) => (release = r));
-    // F05 and F06 hang; the other reads go on beside them, so 18 of 20 end, F19 last.
+    // F05 and F06 hang; the other reads go on beside them, so 18 of 20 end, in whatever order the pool finishes them.
     const files = Array.from({ length: 20 }, (_, i) => file(`F${String(i).padStart(2, '0')}.PRM`, 3, () => (i === 5 || i === 6 ? pending : Promise.resolve(new ArrayBuffer(3)))));
     const v = new CardView({ profile: null, picked: { name: 'SD', files, failed: [] } }, ctx, () => 0);
     await v.init();
     [...v.el.querySelectorAll('button')].find((b) => b.textContent === 'Back up this folder')!.click();
-    for (let i = 0; i < 100 && !v.el.textContent!.includes('18 of 20 files read'); i++) await new Promise((r) => setTimeout(r, 0));
+    const at18 = '18 of 20 files · 54 bytes of 60 bytes · ';
+    for (let i = 0; i < 100 && !v.el.textContent!.includes(at18); i++) await new Promise((r) => setTimeout(r, 0));
     // By bytes: 18 files of 3 bytes read, of 60.
     expect(v.el.querySelector('progress')!.getAttribute('aria-label')).toBe('Read so far');
     expect([v.el.querySelector('progress')!.value, v.el.querySelector('progress')!.max]).toEqual([54, 60]);
@@ -120,7 +124,8 @@ describe('card screen', () => {
     // One live line. 10 % of 20 files is 2, so it speaks at 1, 3, … 17 files read; at 18 it still says 17.
     expect(live).toHaveLength(1);
     expect(live[0]!.textContent).toBe('17 of 20 files read');
-    expect(v.el.textContent).toContain('18 of 20 files · 54 bytes of 60 bytes · F19.PRM');
+    // The line names the file read last: any of the 18, never a hanging one.
+    expect(v.el.textContent).toMatch(/18 of 20 files · 54 bytes of 60 bytes · F(0[0-47-9]|1\d)\.PRM/);
     release(new ArrayBuffer(3));
     v.dispose();
   });

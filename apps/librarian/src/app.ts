@@ -22,7 +22,6 @@ import { CardView, type OpenCard } from './card-view';
 import { folderSection, guardWindowDrops, STRAY_DROP_TEXT } from './folder-open';
 import { hasFilesRoute } from './layout';
 import { state, type Ctx, type Device } from './common';
-import { setCurrentView } from './shell-views';
 import { librarianKeys, type KeyScreen } from './keys';
 
 const DEMO_NAME = 'Demo synth (simulated)';
@@ -198,14 +197,9 @@ export class App {
     if (!(e.target instanceof Element)) return;
     const a = e.target.closest('a');
     if (!a) return;
-    // The skip link's #main would be taken for a route: focus the main area and keep the address.
-    if (a.getAttribute('href') === `#${this.main.id}`) {
-      e.preventDefault();
-      this.main.focus();
-      return;
-    }
-    // A disabled app-bar link does nothing by itself; say why. Links in the main area are undone in onHash.
-    if (!this.leaving || this.main.contains(a)) return;
+    // A disabled app-bar link does nothing by itself; say why. Links in the main area are undone in onHash. A click the
+    // shell already handled (its skip link focuses the main area) leaves nothing.
+    if (!this.leaving || e.defaultPrevented || this.main.contains(a)) return;
     e.preventDefault();
     this.status(this.leaving.message);
   };
@@ -556,7 +550,7 @@ export class App {
     };
     // Any other address shows the Devices screen.
     const sub = page === 'device' || page === 'card' || PAGE_WORDS.has(page);
-    setCurrentView(this.shell, !sub ? '#/' : page === 'library' ? '#/library' : null);
+    this.shell.setCurrentView(!sub ? '#/' : page === 'library' ? '#/library' : null);
     document.title = pageTitle(!sub ? null : page === 'device' ? (this.devices.get(parts[1] ?? '')?.name ?? 'Device unplugged') : page === 'card' ? (this.card ? cardTitle(this.card) : 'No folder open') : PAGE_WORDS.get(page)!);
     if (page === 'device') {
       const d = this.devices.get(parts[1] ?? '');
