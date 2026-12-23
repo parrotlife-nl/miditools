@@ -375,6 +375,7 @@ const gear = settingsPopover(group7, {
   ],
 });
 gear.refresh();                                      // after a state change while it is open; focus stays put
+gear.close();                                        // on a page change that hides it (open, exp and gear all have it); focus stays put
 const drop = acceptDrop(shell.main, files);          // { ...files, multiple: true } opens every file it reads
 open.dispose(); exp.dispose(); gear.dispose(); drop.dispose();
 ```
