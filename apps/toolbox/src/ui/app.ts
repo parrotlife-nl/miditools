@@ -244,16 +244,9 @@ export class App {
     this.outIndex = 0;
     this.centre = 'file';
     this.histRev++;
-    this.showEditor();
+    // Below 1100px the file just picked or opened shows in the Editor tab; wider, nothing moves.
+    this.shell.reveal('main');
     if (render) this.render();
-  }
-
-  /**
-   * Below 1100px a file just picked or opened shows in the Editor tab (wider, the tab is only remembered). The
-   * shell's reveal() takes a side only, so this presses the tab of the main column, the documented #mt-shell-col-main.
-   */
-  private showEditor() {
-    this.shell.root.querySelector<HTMLButtonElement>('[role=tab][aria-controls="mt-shell-col-main"]')?.click();
   }
 
   pickOp(op: Operation | null, values: Options = {}) {

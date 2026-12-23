@@ -406,6 +406,11 @@ for (const [w, hgt] of [[768, 1024], [1024, 768]]) {
     await page.getByLabel('From this computer…').setInputFiles({ name: 'second.mid', mimeType: 'audio/midi', buffer: faulty() });
     await expect(panels.getByRole('tab', { name: 'Editor' })).toHaveAttribute('aria-selected', 'true');
     await expect(roll).toBeVisible();
+    // So does a file picked under Files.
+    await panels.getByRole('tab', { name: 'Files' }).click();
+    await page.locator('#files').getByRole('button', { name: /^faulty/ }).click();
+    await expect(panels.getByRole('tab', { name: 'Editor' })).toHaveAttribute('aria-selected', 'true');
+    await expect(roll).toBeVisible();
     // / brings the Operations tab forward with the filter focused.
     await page.keyboard.press('/');
     await expect(panels.getByRole('tab', { name: 'Operations' })).toHaveAttribute('aria-selected', 'true');
