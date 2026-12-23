@@ -457,6 +457,8 @@ function drumLoop(): Buffer {
 }
 
 test('target device: a TR-8S problem is fixed, drums are mapped with the table, and play to a simulated output', async ({ page }) => {
+  // The page's clock, so the test can run time past the look-ahead after Stop instead of waiting for it.
+  await page.clock.install();
   await page.goto('/toolbox/');
   await page.getByLabel('From this computer…').setInputFiles({ name: 'loop.mid', mimeType: 'audio/midi', buffer: drumLoop() });
   await expect(page.locator('#status-message')).toContainText('Opened loop.mid');
@@ -514,6 +516,9 @@ test('target device: a TR-8S problem is fixed, drums are mapped with the table, 
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Playback state' })).toHaveText('Playing edited to Silent device (simulated)');
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  // What was handed to the port up to the look-ahead (200 ms), then the note-offs and All Notes Off after it,
+  // still arrive after Stop; past a second the count stays where it is.
+  await page.clock.runFor(1000);
   await chip.click();
   const count = popover.getByRole('status', { name: 'MIDI out' });
   await expect(count).toHaveText(/^[1-9]\d* MIDI messages received$/);
