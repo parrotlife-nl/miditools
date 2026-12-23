@@ -43,7 +43,7 @@ describe('player', () => {
   test('each message arrives with timeStamp origin + t exactly', () => {
     const clock = new VirtualClock();
     const player = createPlayer({ clock });
-    expect(player.name).toBe('Player (simulated)');
+    expect(player.name).toBe('Demo player (simulated)');
     const got = collect(player);
     player.play(
       [
@@ -254,7 +254,7 @@ describe('receiver', () => {
   test('keeps note on/off, clock, Start and Stop with their scheduled times; clear() forgets them', () => {
     const clock = new VirtualClock();
     const rx = createReceiver({ clock });
-    expect(rx.output.name).toBe('Receiver (simulated)');
+    expect(rx.output.name).toBe('Demo receiver (simulated)');
     rx.output.send([0xf8], 10);
     rx.output.send([0xfa], 5);
     rx.output.send([0x90, 60, 100], 20);
