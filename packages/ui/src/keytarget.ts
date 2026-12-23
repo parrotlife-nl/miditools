@@ -1,6 +1,7 @@
 /**
  * Where a key press lands, for the page-wide key handlers (the shell's and `registerKeys`; ui-conventions §5.4).
- * Internal: one definition, so the shell's keys and a tool's keys skip the same places.
+ * One definition, so the shell's keys, `registerKeys` and a tool's own key handler skip the same places; `typing` is
+ * exported for that last one.
  */
 
 /** Input types that don't take single keys as typing. */

@@ -22,6 +22,7 @@ export {
   acceptDrop, dropLineText, fileTypeWords, opensFile, refusalText,
   type AcceptDropOptions, type DropTarget, type DropTestHook, type FileSource, type OpenFiles,
 } from './drop';
+export { typing } from './keytarget';
 export {
   SHARED_KEYS, registerKeys,
   type KeyDef, type KeyRow, type Keys, type KeysOptions, type KeysTestHook, type SharedKey, type SharedKeyId,

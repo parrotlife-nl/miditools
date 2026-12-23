@@ -23,7 +23,14 @@ async function bundle(): Promise<string> {
 }
 
 // Importing shell.ts types would pull its CSS import into this Node-only project; the options are checked at runtime.
-type Shell = { notice: HTMLElement; main: HTMLElement; setKeys(k: [string, string][]): void; setCollapsed(s: string, c: boolean): void; setContext(p: unknown[]): void };
+type Shell = {
+  notice: HTMLElement;
+  main: HTMLElement;
+  setKeys(k: [string, string][]): void;
+  setCollapsed(s: string, c: boolean): void;
+  setContext(p: unknown[]): void;
+  setPanel(side: string, o: { title: string; id?: string } | null): void;
+};
 type Bundled = { MtShell: { mountAppShell: (host: HTMLElement, opts: object) => Shell } };
 
 async function mount(page: Page, size: { width: number; height: number }, opts: { notice?: boolean | 'empty' | 'hidden' } = {}) {
@@ -175,5 +182,32 @@ test.describe('ui app shell', () => {
     // --frame-1 #1f2124 and --frame-0 #17181a.
     expect(look).toEqual(['rgb(31, 33, 36)', 'rgb(31, 33, 36)', 'rgb(31, 33, 36)', 'rgb(23, 24, 26)']);
     expect(await page.locator('.mt-shell-status').evaluate((e) => getComputedStyle(e).fontSize)).toBe('12px');
+  });
+
+  test('a page without its left panel gives main the 240px, and the panel comes back at 240', async ({ page }) => {
+    await mount(page, { width: 1280, height: 680 });
+    await page.evaluate(() => (window as unknown as { shell: Shell }).shell.setPanel('left', null));
+    await expect(page.locator('#channels')).toHaveCount(0);
+    const main = await box(page, '#main');
+    expect(main.x).toBe(0);
+    expect(main.width).toBe(1280 - 280);
+    // No strip is left behind, and [ does nothing.
+    await page.keyboard.press('[');
+    expect((await box(page, '#main')).width).toBe(1280 - 280);
+    await page.evaluate(() => (window as unknown as { shell: Shell }).shell.setPanel('left', { title: 'Sections', id: 'side' }));
+    expect((await box(page, '#side')).width).toBe(240);
+    expect((await box(page, '#main')).width).toBe(1280 - 240 - 280);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await expect(page.getByRole('tab')).toHaveText(['Sections', 'Score', 'Selection']);
+  });
+
+  test('the skip link, from the keyboard, focuses the main area and leaves the address alone', async ({ page }) => {
+    await mount(page, { width: 1280, height: 680 });
+    const before = page.url();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: 'Skip to Score' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#main')).toBeFocused();
+    expect(page.url()).toBe(before);
   });
 });
