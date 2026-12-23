@@ -148,6 +148,20 @@ describe('device screen: leaving during a backup', () => {
     expect(s.all().disabled).toBe(false);
   });
 
+  test('Esc during the save does nothing: the ticks stay as they are until the result', async () => {
+    const s = await deviceScreen();
+    const box = s.view.el.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    gates.save = gates.gate();
+    s.all().click();
+    await until(s.clock, () => gates.save!.reached);
+    // The tick a failed slot gets for another try, set before the save.
+    box.checked = true;
+    expect(s.view.escape()).toBeNull();
+    expect(box.checked).toBe(true);
+    gates.save.open();
+    await until(s.clock, () => s.result() !== null);
+  });
+
   test('left mid-run: the block goes with the screen, and the save that follows asks nothing more', async () => {
     const s = await deviceScreen();
     s.all().click();

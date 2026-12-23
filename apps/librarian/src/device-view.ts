@@ -130,6 +130,8 @@ export class DeviceView implements KeyScreen {
     }
     const stop = this.stop;
     if (stop) return () => stop.abort();
+    // Saving after the read: nothing to stop, and the ticks stay locked until the result.
+    if (this.busy) return null;
     const ticked = [...this.cells.values()].filter((c) => c.box.checked);
     // Unplugged while idle, the grid is gone from the screen: nothing shown to clear.
     if (!ticked.length || !this.el.contains(ticked[0]!.el)) return null;
