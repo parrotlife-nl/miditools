@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mountAppShell, registerKeys, TOOLS, typing, type AppShell, type AppShellOptions } from '@miditools/ui';
+import { buildAppBar, mountAppShell, registerKeys, TOOLS, typing, type AppShell, type AppShellOptions } from '@miditools/ui';
 
 let host: HTMLElement;
 const shells: AppShell[] = [];
@@ -97,6 +97,18 @@ describe('mountAppShell regions', () => {
     expect(TOOLS.map((t) => `${t.name} ${t.path}`)).toEqual([
       'Score /score/', 'Analyzer /analyzer/', 'Practice /practice/', 'Timing /timing/', 'Librarian /librarian/', 'Toolbox /toolbox/', 'Profiles /profiles/',
     ]);
+  });
+});
+
+describe('buildAppBar', () => {
+  it('with no parts is the start page bar: the name as the current page, nothing else', () => {
+    const bar = buildAppBar();
+    expect(bar.tagName).toBe('HEADER');
+    expect(bar.textContent).toBe('Miditools');
+    const home = bar.querySelector('.mt-shell-home')!;
+    expect(home.hasAttribute('href')).toBe(false);
+    expect(home.getAttribute('aria-current')).toBe('page');
+    expect(bar.querySelector('.mt-shell-switcher, .mt-shell-midi, .mt-shell-help, h1')).toBeNull();
   });
 });
 

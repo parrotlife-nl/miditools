@@ -150,6 +150,32 @@ interface Panel {
 /** Each column sits in a wrapper that is the tab panel below 1100px, so main and the asides stay landmarks. */
 const colId = (t: ShellTab) => `mt-shell-col-${t}`;
 
+export interface AppBarParts {
+  skip?: HTMLElement | null;
+  /** The tool's name with its menu, and its tagline. Absent on the start page, where the page is the list. */
+  tool?: { switcher: HTMLElement; tagline: string };
+  views?: HTMLElement | null;
+  midi?: HTMLElement | null;
+  help?: HTMLElement | null;
+}
+
+/** The app bar of DESIGN.md: one markup for the tools (mountAppShell) and the start page (no parts: just `Miditools`). */
+export function buildAppBar(parts: AppBarParts = {}): HTMLElement {
+  const { tool } = parts;
+  return h(
+    'header',
+    { class: 'mt-shell-appbar' },
+    parts.skip,
+    // On the start page the name is the current page, not a link to itself.
+    h('a', { class: 'mt-shell-home', href: tool ? '/' : undefined, 'aria-current': tool ? undefined : 'page' }, 'Miditools'),
+    tool ? [h('span', { class: 'mt-shell-slash', 'aria-hidden': 'true' }, '/'), tool.switcher, h('span', { class: 'mt-shell-tagline' }, tool.tagline)] : null,
+    h('span', { class: 'mt-shell-spacer' }),
+    parts.views,
+    parts.midi,
+    parts.help,
+  );
+}
+
 export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShell {
   const info = TOOLS.find((t) => t.id === opts.tool);
   if (!info) throw new Error(`mountAppShell: unknown tool ${opts.tool}`);
@@ -183,7 +209,6 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
       return all;
     })()),
   );
-  const home = h('a', { class: 'mt-shell-home', href: '/' }, 'Miditools');
   const viewNav = opts.views?.length
     ? h(
         'nav',
@@ -195,24 +220,19 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
   const helpBtn = opts.help
     ? h('button', { class: 'mt-shell-btn mt-shell-help', type: 'button', 'aria-label': 'Keys and help', title: 'Keys and help (?)', 'aria-keyshortcuts': '?', onclick: () => opts.help!() }, '?')
     : null;
-  const appbar = h(
-    'header',
-    { class: 'mt-shell-appbar' },
+  const appbar = buildAppBar({
     // The jump is done here, not by the address: in a hash-routed tool `#main` would be taken for a route.
-    h('a', { class: 'mt-shell-skip', href: `#${mainId}`, onclick: (e: Event) => {
+    skip: h('a', { class: 'mt-shell-skip', href: `#${mainId}`, onclick: (e: Event) => {
       e.preventDefault();
       if (narrow()) selectTab('main');
       main.focus();
     } }, `Skip to ${opts.main.name}`),
-    home,
-    h('span', { class: 'mt-shell-slash', 'aria-hidden': 'true' }, '/'),
-    h('div', { class: 'mt-shell-switcher' }, h('h1', { class: 'mt-shell-tool' }, switcher), menu),
-    h('span', { class: 'mt-shell-tagline' }, info.line),
-    h('span', { class: 'mt-shell-spacer' }),
-    viewNav,
+    tool: { switcher: h('div', { class: 'mt-shell-switcher' }, h('h1', { class: 'mt-shell-tool' }, switcher), menu), tagline: info.line },
+    views: viewNav,
     midi,
-    helpBtn,
-  );
+    help: helpBtn,
+  });
+  const home = appbar.querySelector<HTMLAnchorElement>('.mt-shell-home')!;
 
   // Tool bar and notice slot.
   const toolbar = opts.toolbar ? h('div', { class: 'mt-shell-toolbar' }) : null;

@@ -28,8 +28,8 @@ export {
   type KeyDef, type KeyRow, type Keys, type KeysOptions, type KeysTestHook, type SharedKey, type SharedKeyId,
 } from './keys';
 export {
-  TOOLS, mountAppShell,
-  type AppShell, type AppShellOptions, type ShellKey, type ShellPanelOptions, type ShellPart, type ShellPiece, type ShellSide, type ShellTab, type ShellTestHook,
+  TOOLS, buildAppBar, mountAppShell,
+  type AppBarParts, type AppShell, type AppShellOptions, type ShellKey, type ShellPanelOptions, type ShellPart, type ShellPiece, type ShellSide, type ShellTab, type ShellTestHook,
   type ShellView, type ToolId, type ToolInfo,
 } from './shell';
 export {
