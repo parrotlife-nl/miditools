@@ -90,6 +90,7 @@ export interface AppShell {
   /** The notice bar's slot: it takes no space while empty. */
   readonly notice: HTMLElement;
   readonly main: HTMLElement;
+  /** A panel's body while the page has that panel (`setPanel`); the same element each time it comes back. */
   readonly left: HTMLElement | null;
   readonly right: HTMLElement | null;
   readonly midi: HTMLElement | null;
@@ -106,10 +107,23 @@ export interface AppShell {
   collapsed(side: ShellSide): boolean;
   setCollapsed(side: ShellSide, collapsed: boolean): void;
   /**
-   * Brings a panel into view after the tool put something in it (Export, Shelf, About): it opens a collapsed panel,
-   * and below 1100px it selects the panel's tab. Focus moves as `[`/`]` move it.
+   * Brings a column into view after the tool put something in it. A panel (Export, Shelf, About): it opens a collapsed
+   * panel, and below 1100px it selects the panel's tab. `'main'` (after a link in a panel, or a new page): below 1100px
+   * it selects the main area's tab; wider, every column shows and nothing changes. Focus moves as `[`/`]` move it: to
+   * the new tab, only when the column being hidden held it.
    */
-  reveal(side: ShellSide): void;
+  reveal(column: ShellTab): void;
+  /**
+   * Gives the page a panel on that side, or takes it away (null): a page whose panel would hold only a back link has
+   * none, so no strip, no key and no tab, and the main area takes the width. A panel that comes back is the same
+   * element with what the tool left in it; the options set its title, id and width as `mountAppShell` takes them.
+   */
+  setPanel(side: ShellSide, options: ShellPanelOptions | null): void;
+  /**
+   * Marks the view link to `href` as the current page, and no other; null marks none (a page below a view). A
+   * hash-routed tool calls it on each route, since the views' `current` holds only at mount.
+   */
+  setCurrentView(href: string | null): void;
   /** During a restore the links away from the page are disabled (ui-conventions §2.2). */
   setNavigationLocked(locked: boolean): void;
   readonly test: ShellTestHook;
@@ -122,6 +136,8 @@ const NARROW = '(max-width: 1099.98px)';
 
 interface Panel {
   side: ShellSide;
+  /** The column wrapper around the panel, the tab panel below 1100px. */
+  col: HTMLElement;
   el: HTMLElement;
   body: HTMLElement;
   title: HTMLElement;
@@ -182,7 +198,12 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
   const appbar = h(
     'header',
     { class: 'mt-shell-appbar' },
-    h('a', { class: 'mt-shell-skip', href: `#${mainId}` }, `Skip to ${opts.main.name}`),
+    // The jump is done here, not by the address: in a hash-routed tool `#main` would be taken for a route.
+    h('a', { class: 'mt-shell-skip', href: `#${mainId}`, onclick: (e: Event) => {
+      e.preventDefault();
+      if (narrow()) selectTab('main');
+      main.focus();
+    } }, `Skip to ${opts.main.name}`),
     home,
     h('span', { class: 'mt-shell-slash', 'aria-hidden': 'true' }, '/'),
     h('div', { class: 'mt-shell-switcher' }, h('h1', { class: 'mt-shell-tool' }, switcher), menu),
@@ -208,35 +229,51 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
     return h('button', { class: 'mt-shell-btn mt-shell-tab', type: 'button', role: 'tab', id: `mt-shell-tab-${tab}`, 'aria-controls': colId(tab), 'aria-selected': 'false', tabindex: -1, onclick: () => selectTab(tab) }, label);
   }
 
-  function makePanel(side: ShellSide, p: ShellPanelOptions): Panel {
-    const id = p.id ?? `mt-shell-${side}`;
-    const bodyId = `${id}-body`;
-    const titleId = `${id}-title`;
-    const title = h('h2', { class: 'mt-shell-panel-title', id: titleId }, p.title);
-    const toggle = h('button', { class: 'mt-shell-btn mt-shell-collapse', type: 'button', 'aria-expanded': 'true', 'aria-controls': bodyId, onclick: () => setCollapsed(side, true, true) }, side === 'left' ? '‹' : '›');
-    const stripText = h('span', { class: 'mt-shell-strip-text' }, p.title);
-    const strip = h('button', { class: 'mt-shell-btn mt-shell-strip', type: 'button', 'aria-expanded': 'false', 'aria-controls': bodyId, hidden: true, onclick: () => setCollapsed(side, false, true) }, stripText);
-    const body = h('div', { class: 'mt-shell-panel-body mt-scroll', id: bodyId });
+  function makePanel(side: ShellSide): Panel {
+    const title = h('h2', { class: 'mt-shell-panel-title' });
+    const toggle = h('button', { class: 'mt-shell-btn mt-shell-collapse', type: 'button', 'aria-expanded': 'true', onclick: () => setCollapsed(side, true, true) }, side === 'left' ? '‹' : '›');
+    const stripText = h('span', { class: 'mt-shell-strip-text' });
+    const strip = h('button', { class: 'mt-shell-btn mt-shell-strip', type: 'button', 'aria-expanded': 'false', hidden: true, onclick: () => setCollapsed(side, false, true) }, stripText);
+    const body = h('div', { class: 'mt-shell-panel-body mt-scroll' });
     // The collapse button sits at the panel's outer edge (ui-conventions §2.4).
     const head = h('div', { class: 'mt-shell-panel-head' }, ...(side === 'left' ? [toggle, title] : [title, toggle]));
-    const el = h(
-      'aside',
-      // mt-scroll: the strip and header buttons reach the window's edge, where an outer ring would be cut off.
-      { class: `mt-shell-panel mt-shell-${side} mt-scroll${p.wide ? ' mt-shell-wide' : ''}`, id, 'data-side': side, 'aria-labelledby': titleId },
-      head,
-      body,
-      strip,
-    );
-    return { side, el, body, title, strip, stripText, toggle, tab: tabButton(side, p.title) };
+    // mt-scroll: the strip and header buttons reach the window's edge, where an outer ring would be cut off.
+    const el = h('aside', { class: `mt-shell-panel mt-shell-${side} mt-scroll`, 'data-side': side }, head, body, strip);
+    const col = h('div', { class: 'mt-shell-col', id: colId(side), 'data-col': side }, el);
+    return { side, col, el, body, title, strip, stripText, toggle, tab: tabButton(side, '') };
   }
 
-  if (opts.left) panels.left = makePanel('left', opts.left);
-  if (opts.right) panels.right = makePanel('right', opts.right);
-  const hasPanels = !!(panels.left || panels.right);
-  if (hasPanels) tabs.append(...[panels.left?.tab, mainTab, panels.right?.tab].filter((t): t is HTMLButtonElement => !!t));
-  const cols: Partial<Record<ShellTab, HTMLElement>> = {};
-  const col = (t: ShellTab, el: HTMLElement | undefined) => (el ? (cols[t] = h('div', { class: 'mt-shell-col', id: colId(t), 'data-col': t }, el)) : null);
-  const body = h('div', { class: 'mt-shell-body' }, col('left', panels.left?.el), col('main', main), col('right', panels.right?.el));
+  /** Title, ids and width from the options; the same for a new panel and one that comes back. */
+  function configure(p: Panel, o: ShellPanelOptions) {
+    const id = o.id ?? `mt-shell-${p.side}`;
+    p.el.id = id;
+    p.body.id = `${id}-body`;
+    p.title.id = `${id}-title`;
+    p.el.setAttribute('aria-labelledby', p.title.id);
+    p.toggle.setAttribute('aria-controls', p.body.id);
+    p.strip.setAttribute('aria-controls', p.body.id);
+    p.el.classList.toggle('mt-shell-wide', !!o.wide);
+    p.title.textContent = o.title;
+    p.stripText.textContent = o.title;
+    p.tab.textContent = o.title;
+  }
+
+  /** Every panel built so far, kept while away, so one that comes back keeps its element and content. */
+  const built: Partial<Record<ShellSide, Panel>> = {};
+  function attach(side: ShellSide, o: ShellPanelOptions) {
+    const p = (built[side] ??= makePanel(side));
+    configure(p, o);
+    panels[side] = p;
+    // The left column comes before main, the right one after it.
+    if (side === 'left') body.prepend(p.col);
+    else body.append(p.col);
+  }
+  const hasPanels = () => !!(panels.left || panels.right);
+  const body = h('div', { class: 'mt-shell-body' }, h('div', { class: 'mt-shell-col', id: colId('main'), 'data-col': 'main' }, main));
+  const mainCol = body.firstElementChild as HTMLElement;
+  if (opts.left) attach('left', opts.left);
+  if (opts.right) attach('right', opts.right);
+  const column = (t: ShellTab): HTMLElement | undefined => (t === 'main' ? mainCol : panels[t]?.col);
 
   // Status bar.
   const context = h('span', { class: 'mt-shell-context' });
@@ -245,7 +282,7 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
   const keys = h('span', { class: 'mt-shell-keys' });
   const status = h('footer', { class: 'mt-shell-status', id: 'status' }, context, message, h('span', { class: 'mt-shell-spacer' }), facts, keys);
 
-  const root = h('div', { class: 'mt-shell', 'data-tab': 'main' }, appbar, toolbar, notice, hasPanels ? tabs : null, body, status);
+  const root = h('div', { class: 'mt-shell', 'data-tab': 'main' }, appbar, toolbar, notice, body, status);
   host.replaceChildren(root);
 
   // Panels: collapsed state per tool, kept across visits.
@@ -299,7 +336,7 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
   // Narrow windows: the columns become tabs.
   const mq = typeof window.matchMedia === 'function' ? window.matchMedia(NARROW) : null;
   let tab: ShellTab = 'main';
-  const narrow = () => hasPanels && !!mq?.matches;
+  const narrow = () => hasPanels() && !!mq?.matches;
   function selectTab(t: ShellTab, focus = false) {
     tab = t;
     root.dataset.tab = t;
@@ -318,7 +355,7 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
     tabs.hidden = !n;
     // Below 1100px each column's wrapper is a tab panel; above it the wrappers are plain boxes.
     for (const t of ['left', 'main', 'right'] as const) {
-      const c = cols[t];
+      const c = column(t);
       if (!c) continue;
       if (n) {
         c.setAttribute('role', 'tabpanel');
@@ -329,8 +366,17 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
       }
     }
   }
+  /** The tab row holds a tab per column there is, and is left out on a page with no panels. */
+  function syncTabs() {
+    if (hasPanels()) {
+      tabs.replaceChildren(...[panels.left?.tab, mainTab, panels.right?.tab].filter((t): t is HTMLButtonElement => !!t));
+      if (!tabs.isConnected) root.insertBefore(tabs, body);
+    } else tabs.remove();
+    if (tab !== 'main' && !panels[tab]) selectTab('main');
+    applyWidth();
+  }
   selectTab('main');
-  applyWidth();
+  syncTabs();
   mq?.addEventListener('change', applyWidth);
 
   tabs.addEventListener('keydown', (e) => {
@@ -427,7 +473,7 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
   /** Below 1100px: the column that holds focus is about to be hidden, so the new tab takes it. */
   function showTab(t: ShellTab) {
     if (t === tab) return;
-    selectTab(t, cols[tab]!.contains(document.activeElement));
+    selectTab(t, column(tab)!.contains(document.activeElement));
   }
   document.addEventListener('keydown', onKey);
 
@@ -459,8 +505,12 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
     toolbar,
     notice,
     main,
-    left: panels.left?.body ?? null,
-    right: panels.right?.body ?? null,
+    get left() {
+      return panels.left?.body ?? null;
+    },
+    get right() {
+      return panels.right?.body ?? null;
+    },
     midi,
     say,
     setContext: (list) => parts(context, list),
@@ -478,10 +528,45 @@ export function mountAppShell(host: HTMLElement, opts: AppShellOptions): AppShel
     },
     collapsed: (side) => (panel(side), state[side]),
     setCollapsed: (side, c) => setCollapsed(side, c),
-    reveal(side) {
-      panel(side);
-      if (narrow()) showTab(side);
-      else setCollapsed(side, false);
+    reveal(t) {
+      if (t === 'main') {
+        if (narrow()) showTab('main');
+        return;
+      }
+      panel(t);
+      if (narrow()) showTab(t);
+      else setCollapsed(t, false);
+    },
+    setPanel(side, o) {
+      const p = panels[side];
+      if (o) {
+        if (p) {
+          configure(p, o);
+          render(side);
+          return;
+        }
+        attach(side, o);
+        render(side);
+        syncTabs();
+        return;
+      }
+      if (!p) return;
+      // Focus in the panel, or on its tab, would fall to body once they are gone.
+      const held = p.col.contains(document.activeElement) || p.tab === document.activeElement;
+      p.col.remove();
+      delete panels[side];
+      syncTabs();
+      if (held) main.focus();
+    },
+    setCurrentView(href) {
+      const links = viewNav ? [...viewNav.querySelectorAll('a')] : [];
+      // While navigation is locked a link's address waits in data-href.
+      const to = (a: HTMLAnchorElement) => a.getAttribute('href') ?? a.dataset.href;
+      if (href !== null && !links.some((a) => to(a) === href)) throw new Error(`setCurrentView: no view link to ${href}`);
+      for (const a of links) {
+        if (to(a) === href) a.setAttribute('aria-current', 'page');
+        else a.removeAttribute('aria-current');
+      }
     },
     setNavigationLocked(locked) {
       switcher.disabled = locked;
