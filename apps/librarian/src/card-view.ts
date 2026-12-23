@@ -172,6 +172,8 @@ export class CardView {
     if (limit) {
       this.backUpBtn.disabled = true;
       this.result.replaceChildren(state('This folder is too large', [limit]));
+      // The result of the user's pick: focus reads it (ui-conventions §4).
+      this.focusResult();
     }
   }
 
@@ -253,8 +255,7 @@ export class CardView {
       }
     }
     if (this.disposed) return;
-    const open = saved ? h('a', { class: 'btn', href: `#/backup/${encodeURIComponent(saved)}` }, 'Open in the library') : undefined;
-    this.result.replaceChildren(state(sum.title, sum.lines, { link: open }));
+    this.result.replaceChildren(state(sum.title, sum.lines, { buttons: saved ? [{ label: 'Open in the library', href: `#/backup/${encodeURIComponent(saved)}` }] : [] }));
     this.focusResult();
     if (saved) this.reminder.replaceChildren(this.ctx.exportReminder());
   }

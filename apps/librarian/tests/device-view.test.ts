@@ -40,7 +40,7 @@ function harness(library: Promise<LibraryEntry[]> = Promise.resolve([]), banks?:
     devices: () => [device],
     exportReminder: () => document.createElement('div'),
     blockLeaving: () => {},
-    notify: (n, until) => void notices.push([n, until]),
+    notify: (n, o) => void notices.push([n, o?.until]),
     clearNotice: () => {},
   };
   const unplug = () => {

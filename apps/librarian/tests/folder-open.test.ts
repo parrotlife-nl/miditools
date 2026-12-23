@@ -127,6 +127,29 @@ describe('folder section', () => {
     expect(h.opened).toEqual([]);
   });
 
+  test('a pick that fails the same way twice is said again each time', async () => {
+    const notified: [string, unknown][] = [];
+    const el = folderSection({
+      profiles: Promise.resolve([]),
+      choice: null,
+      onChoice: () => {},
+      onOpen: () => {},
+      picker: simulatedFolder([]),
+      notify: (n, o) => void notified.push([n.text, o]),
+      clearNotice: () => {},
+    });
+    document.body.replaceChildren(el);
+    await flush();
+    el.querySelector('button')!.click();
+    await flush();
+    el.querySelector('button')!.click();
+    await flush();
+    expect(notified).toEqual([
+      ['This folder is empty: nothing to back up.', { again: true }],
+      ['This folder is empty: nothing to back up.', { again: true }],
+    ]);
+  });
+
   test('the window guard takes drags and drops anywhere, says a stray drop, lets the zone open its folder, and is gone once removed', async () => {
     /** A drag of files from the file manager, as the browser types it. */
     const fire = (type: string) => {

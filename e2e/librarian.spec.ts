@@ -159,8 +159,8 @@ test('the start card on a cold start: what you get, three steps, the demo synth 
   await page.goto(URL);
   const card = startCard(page);
   await expect(card.getByRole('heading', { level: 3, name: 'Back up what is stored in your devices.' })).toBeVisible();
-  await expect(card.getByRole('listitem')).toHaveText([
-    'Click Use MIDI devices and allow MIDI with SysEx when the browser asks.',
+  await expect(card.locator('ol > li')).toHaveText([
+    'Click Use MIDI devices, then Use MIDI devices in the popover, and allow MIDI with SysEx when the browser asks.',
     'Open a device and click Back up everything.',
     'Find every backup under Library.',
   ]);
@@ -205,12 +205,33 @@ test('after a refusal the start card still opens the popover, which says Ask aga
   await page.keyboard.press('Escape');
   await expect(popover(page)).toBeHidden();
   await expect(startCard(page).getByRole('button')).toHaveText(['Open the demo synth', 'Use MIDI devices']);
+  // The first step says what the popover now asks for.
+  await expect(startCard(page).locator('ol > li').first()).toHaveText('Click Use MIDI devices, allow MIDI with SysEx for this site at the icon left of the address bar, then press Ask again.');
   await startCard(page).getByRole('button', { name: 'Use MIDI devices' }).click();
   await expect(popover(page).getByRole('button', { name: 'Ask again' })).toBeVisible();
   // Ask again is pressed and refused again: focus stays in the popover, the chip still says refused.
   await popover(page).getByRole('button', { name: 'Ask again' }).click();
   await expect(chip(page)).toHaveAccessibleName('MIDI: MIDI refused');
   expect(await popover(page).evaluate((el) => el.contains(document.activeElement))).toBe(true);
+});
+
+test('a card that goes somewhere has a real link in it: its href, a middle-click opens a new tab, a click goes there', async ({ page, context }) => {
+  await page.goto('/librarian/#/device/gone');
+  const card = page.getByRole('region', { name: 'Device unplugged' });
+  const back = card.getByRole('link', { name: '← Devices' });
+  await expect(back).toHaveAttribute('href', '#/');
+  await expect(back).toHaveClass(/\bbtn\b/);
+  // Nothing of it outside the card.
+  await expect(page.getByRole('link', { name: '← Devices' })).toHaveCount(1);
+  const opened = context.waitForEvent('page');
+  await back.click({ button: 'middle' });
+  const tab = await opened;
+  await tab.waitForLoadState();
+  expect(tab.url()).toMatch(/\/librarian\/#\/$/);
+  await tab.close();
+  await expect(page).toHaveURL(/#\/device\/gone$/);
+  await back.click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Devices' })).toBeVisible();
 });
 
 test('an .mtlib of another format version is refused on import', async ({ page }) => {

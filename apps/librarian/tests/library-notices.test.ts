@@ -78,6 +78,33 @@ describe('Library notices', () => {
     document.body.replaceChildren();
   });
 
+  test('an export that fails the same way twice is said again: each failure follows a press', async () => {
+    await saveBackup(
+      await makeBackup({ created: '2026-12-14T10:00:00.000Z', device: { profile: 'testbox', manufacturer: 'Acme', model: 'Testbox' }, route: 'sysex', done: [{ type: 'program', slot: 1, name: 'X', data: new Uint8Array([1]), raw: new Uint8Array([0xf0, 0xf7]) }], failed: [] }),
+    );
+    const log: unknown[] = [];
+    const ctx = {
+      exportBackup: async () => {
+        throw new Error('The browser refused the download.');
+      },
+      exportReminder: () => document.createElement('div'),
+      notify: (n: Notice, o?: unknown) => void log.push([n.id, o]),
+      clearNotice: (id: string) => void log.push(`clear ${id}`),
+    } as unknown as Ctx;
+    const page = await libraryView(ctx, () => {});
+    document.body.replaceChildren(page);
+    const exportButton = [...page.querySelectorAll('button')].find((b) => b.textContent === 'Export .mtlib')!;
+    exportButton.click();
+    await flush();
+    exportButton.click();
+    await flush();
+    expect(log).toEqual([
+      ['export-failed', { again: true }],
+      ['export-failed', { again: true }],
+    ]);
+    document.body.replaceChildren();
+  });
+
   test('a MIDI backup’s Export menu: Backup (.mtlib) says when it failed and clears that; Backup as ZIP is off, saying why', async () => {
     const id = await saveBackup(
       await makeBackup({ created: '2026-12-14T10:00:00.000Z', device: { profile: 'testbox', manufacturer: 'Acme', model: 'Testbox' }, route: 'sysex', done: [{ type: 'program', slot: 1, name: 'X', data: new Uint8Array([1]), raw: new Uint8Array([0xf0, 0xf7]) }], failed: [] }),
