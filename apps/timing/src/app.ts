@@ -1047,6 +1047,8 @@ export class App {
     const card = stateCard({
       id: 'start-card',
       level: 3,
+      // Among the test page's sections, at the column's left, not filling the panel.
+      placement: 'inline',
       heading: this.test === 'self-test' ? 'How tight is your setup?' : testInfo(this.test).question,
       steps: ['Wire it as shown under Wiring below.', `Pick ${pickers.length > 1 ? 'those ports' : 'that port'} as ${named} in the tool bar.`, 'Press Start.'],
       buttons: d ? [{ id: 'try-demo-loopback', label: 'Try the demo loopback', onClick: () => this.useDemoLoopback(d) }] : [],

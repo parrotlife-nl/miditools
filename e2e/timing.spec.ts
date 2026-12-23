@@ -376,6 +376,12 @@ test('Timing sits in the shared shell: tool switcher, [ and ] panels, Space stil
   // Three numbered steps, a list (§3.8), and the line that says files can be dropped.
   await expect(startCard.getByRole('list').getByRole('listitem')).toHaveCount(3);
   await expect(startCard).toContainText('You can also drop a .mtrun file anywhere on this page.');
+  // It sits among the page's sections, at the column's left like the test's heading above it.
+  const left = await page.evaluate(() => {
+    const x = (el: Element | null) => el!.getBoundingClientRect().left;
+    return { card: x(document.querySelector('#start-card')), heading: x(document.querySelector('#panel h2')) };
+  });
+  expect(left.card).toBe(left.heading);
   await startCard.getByRole('button', { name: 'Use your own device' }).click();
   await expect.poll(() => chip(page).isOpen()).toBe(true);
   await chip(page).close();

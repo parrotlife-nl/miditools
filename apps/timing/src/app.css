@@ -27,8 +27,6 @@ select:disabled, input:disabled { opacity: 0.5; }
 .setup-row { display: flex; gap: var(--s2); }
 .setup-name { flex: 1; min-width: 0; }
 
-/* The start card sits among the test page's sections: no full-height host (until stateCard can sit inline, #8). */
-#panel > .mt-state-host { min-height: 0; padding: 0 0 var(--s4); }
 
 /* test list */
 #tests-body { padding: var(--s2) 0; }
