@@ -94,6 +94,29 @@ describe('popover mechanics (shared by Open…, Export and ⚙)', () => {
     { label: 'Take as JSON', run: () => {} },
   ];
 
+  it('close() on a page change: the menu closes, focus stays put, and the next Escape goes to the page (Librarian)', () => {
+    const ran: string[] = [];
+    keep(registerKeys({ tool: 'librarian', keys: [{ id: 'stop', shared: 'escape', label: 'Stop the run', run: () => void ran.push('stop') }] }));
+    const { m } = exportWith(three());
+    const field = document.createElement('input');
+    const s = keep(settingsPopover(bar, { tool: 'librarian', say: () => {}, items: () => [{ kind: 'control', label: 'Name', control: field }] }));
+    for (const menu of [m, s]) {
+      menu.test.open();
+      const other = document.createElement('button');
+      document.body.append(other);
+      other.focus();
+      menu.close();
+      expect(menu.test.isOpen()).toBe(false);
+      expect(document.activeElement).toBe(other);
+      other.remove();
+    }
+    key(document.body, 'Escape');
+    expect(ran).toEqual(['stop']);
+    // Closing a closed menu changes nothing.
+    m.close();
+    expect(m.test.isOpen()).toBe(false);
+  });
+
   it('the button says what it opens and whether it is open', () => {
     const { m } = exportWith(three());
     expect(m.button.getAttribute('aria-haspopup')).toBe('menu');
@@ -308,6 +331,16 @@ describe('openMenu', () => {
     expect(o.test.isOpen()).toBe(false);
     expect(click).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(o.button);
+  });
+
+  it('close() closes an open Open… menu without moving focus', () => {
+    const { o } = mount({});
+    o.open();
+    document.body.focus();
+    const before = document.activeElement;
+    o.close();
+    expect(o.test.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(before);
   });
 
   it('pick() with the menu open closes it before the file dialog opens', () => {
