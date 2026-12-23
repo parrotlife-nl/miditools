@@ -123,6 +123,49 @@ test('a backup that can’t be opened has nothing to export: no tool bar', async
   await expect(toolbar(page)).toBeHidden();
 });
 
-// Core's menus have no close() yet (asked of Core): on a route change an open Open… or Export is only hidden, so it
-// stays open and the next Esc goes to it rather than to the new page.
-test.fixme('a menu open at a route change is closed, and the next Esc is the new page’s', () => {});
+test('a menu open at a route change is closed, and the next Esc is the new page’s', async ({ page }) => {
+  await backUpDemo(page);
+  const setHash = (hash: string) => page.evaluate((x) => void (location.hash = x), hash);
+
+  // Export on a backup's page, left by a hash change: shut when we come back, focus not moved to it.
+  await page.getByRole('link', { name: 'Open in the library' }).click();
+  await expect(page.getByRole('table', { name: 'Slots in this backup' })).toBeVisible();
+  const backupHash = await page.evaluate(() => location.hash);
+  const exportBtn = toolbar(page).getByRole('button', { name: 'Export' });
+  await exportBtn.click();
+  await expect(page.getByRole('menu', { name: 'Export' })).toBeVisible();
+  await setHash('#/devices');
+  await expect(page.getByRole('heading', { level: 2, name: 'Devices' })).toBeVisible();
+  await expect(page.getByRole('menu', { name: 'Export' })).toBeHidden();
+  await expect(page.locator('#main').getByRole('link', { name: 'Open Demo synth (simulated)' })).not.toBeFocused();
+  await setHash(backupHash);
+  await expect(exportBtn).toBeVisible();
+  await expect(exportBtn).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('menu', { name: 'Export' })).toBeHidden();
+
+  // Open… on the Library, same.
+  await setHash('#/library');
+  const openBtn = toolbar(page).getByRole('button', { name: 'Open…' });
+  await openBtn.click();
+  await expect(page.getByRole('dialog', { name: 'Open' })).toBeVisible();
+  await setHash('#/devices');
+  await expect(page.getByRole('heading', { level: 2, name: 'Devices' })).toBeVisible();
+  await setHash('#/library');
+  await expect(openBtn).toBeVisible();
+  await expect(openBtn).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('dialog', { name: 'Open' })).toBeHidden();
+
+  // Esc is the new page's: with Export left open, a device page's Restore… list is what Esc closes.
+  await setHash(backupHash);
+  await exportBtn.click();
+  await expect(page.getByRole('menu', { name: 'Export' })).toBeVisible();
+  await setHash('#/devices');
+  await page.getByRole('link', { name: 'Open Demo synth (simulated)' }).click();
+  await expect(page.getByRole('group', { name: 'Bank A' })).toBeVisible();
+  const restore = toolbar(page).getByRole('button', { name: 'Restore…' });
+  await restore.click();
+  await expect(restore).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(restore).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#restore-pick')).toBeHidden();
+});
