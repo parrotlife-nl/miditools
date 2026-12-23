@@ -5,7 +5,7 @@
 import { PROFILES_VERSION } from '@miditools/core';
 import { h, unpluggedNotice } from '@miditools/ui';
 import { channelHelp, deviceChannel, setDeviceChannel, usesChannel } from './channel';
-import { labelFor, resultHeading, shownNotes, state, type Ctx, type Device } from './common';
+import { BACKUP_RUNNING, BACKUP_SAVING, labelFor, resultHeading, shownNotes, state, type Ctx, type Device } from './common';
 import { missingSlots, runBackup, type BackupResult, type SlotState } from './backup';
 import { runSummary } from './summary';
 import { DEMO_PROFILE } from './demo';
@@ -40,6 +40,8 @@ export class DeviceView implements KeyScreen {
   private readonly types: ReadableType[];
   private cells = new Map<string, SlotCell>();
   private stop: AbortController | null = null;
+  /** Set while this screen blocks leaving (Ctx.blockLeaving), so only this screen lets go of its own block. */
+  private locked = false;
   private disposed = false;
   /** The device went away during this screen's life. */
   private unplugged = false;
@@ -164,7 +166,19 @@ export class DeviceView implements KeyScreen {
   dispose(): void {
     this.disposed = true;
     this.unlisten();
+    this.unlock();
     this.stop?.abort();
+  }
+
+  private lock(message: string): void {
+    this.locked = true;
+    this.ctx.blockLeaving(message);
+  }
+
+  private unlock(): void {
+    if (!this.locked) return;
+    this.locked = false;
+    this.ctx.blockLeaving(null);
   }
 
   /** The device was unplugged: a running backup stops (and saves what it read); an idle screen says so at once. */
@@ -264,54 +278,61 @@ export class DeviceView implements KeyScreen {
     const slots = only ?? this.types.flatMap(slotsOf);
     if (!slots.length) return;
     const stop = (this.stop = new AbortController());
-    this.result.replaceChildren();
-    for (const c of this.cells.values()) {
-      const inRun = slots.some((s) => slotKey(s) === slotKey(c.ref));
-      c.state.textContent = inRun ? STATE_TEXT.waiting : '';
-      c.el.dataset.state = inRun ? 'waiting' : '';
-    }
-    this.setRunning(true);
-    this.buttons.stop.focus();
-    const bar = h('progress', { max: slots.length, value: 0 });
-    const line = h('span', {}, '');
-    this.progress.replaceChildren(line, bar);
-    let r: BackupResult;
+    // Until the result shows, saving included: leaving would drop what was read (PM ruling, #7).
+    this.lock(BACKUP_RUNNING);
     try {
-      r = await runBackup(d.ports, this.types, slots, {
-        deviceId: d.deviceId,
-        channel: this.channelUsed(),
-        clock: this.ctx.clock,
-        timeoutMs: this.ctx.replyTimeoutMs(),
-        signal: stop.signal,
-        askIdentity: !!d.profile.identity.identity_reply,
-        onProgress: (p) => {
-          const c = this.cells.get(slotKey(p.ref));
-          if (c) {
-            c.state.textContent = STATE_TEXT[p.state];
-            c.el.dataset.state = p.state;
-            if (p.state === 'done') c.name.textContent = p.detail ?? '—';
-            if (p.state === 'failed' || p.state === 'retrying') c.el.title = p.detail ?? '';
-          }
-          bar.value = p.index + (p.state === 'done' || p.state === 'failed' || p.state === 'checking' ? 1 : 0);
-          line.textContent =
-            p.state === 'checking'
-              ? `No answer for three slots: checking the device… · ${p.index + 1} of ${p.total}`
-              : `${p.state === 'retrying' ? 'Asking again for' : 'Reading'} ${typeWord(p.ref.type)} ${labelFor(d.profile, p.ref)} · ${p.index + 1} of ${p.total}`;
-        },
-      });
-    } catch (e) {
+      this.result.replaceChildren();
+      for (const c of this.cells.values()) {
+        const inRun = slots.some((s) => slotKey(s) === slotKey(c.ref));
+        c.state.textContent = inRun ? STATE_TEXT.waiting : '';
+        c.el.dataset.state = inRun ? 'waiting' : '';
+      }
+      this.setRunning(true);
+      this.buttons.stop.focus();
+      const bar = h('progress', { max: slots.length, value: 0 });
+      const line = h('span', {}, '');
+      this.progress.replaceChildren(line, bar);
+      let r: BackupResult;
+      try {
+        r = await runBackup(d.ports, this.types, slots, {
+          deviceId: d.deviceId,
+          channel: this.channelUsed(),
+          clock: this.ctx.clock,
+          timeoutMs: this.ctx.replyTimeoutMs(),
+          signal: stop.signal,
+          askIdentity: !!d.profile.identity.identity_reply,
+          onProgress: (p) => {
+            const c = this.cells.get(slotKey(p.ref));
+            if (c) {
+              c.state.textContent = STATE_TEXT[p.state];
+              c.el.dataset.state = p.state;
+              if (p.state === 'done') c.name.textContent = p.detail ?? '—';
+              if (p.state === 'failed' || p.state === 'retrying') c.el.title = p.detail ?? '';
+            }
+            bar.value = p.index + (p.state === 'done' || p.state === 'failed' || p.state === 'checking' ? 1 : 0);
+            line.textContent =
+              p.state === 'checking'
+                ? `No answer for three slots: checking the device… · ${p.index + 1} of ${p.total}`
+                : `${p.state === 'retrying' ? 'Asking again for' : 'Reading'} ${typeWord(p.ref.type)} ${labelFor(d.profile, p.ref)} · ${p.index + 1} of ${p.total}`;
+          },
+        });
+      } catch (e) {
+        this.stop = null;
+        this.setRunning(false);
+        this.progress.replaceChildren();
+        this.result.replaceChildren(state('The backup could not run', [e instanceof Error ? e.message : String(e)]));
+        this.focusResult();
+        return;
+      }
       this.stop = null;
       this.setRunning(false);
       this.progress.replaceChildren();
-      this.result.replaceChildren(state('The backup could not run', [e instanceof Error ? e.message : String(e)]));
-      this.focusResult();
-      return;
+      // Leaving the screen stops the run; what was read is still saved.
+      await this.finish(r, slots);
+    } finally {
+      this.stop = null;
+      this.unlock();
     }
-    this.stop = null;
-    this.setRunning(false);
-    this.progress.replaceChildren();
-    // Leaving the screen stops the run; what was read is still saved.
-    await this.finish(r, slots);
   }
 
   /** The channel the requests carry; undefined for a device whose recipes have none. */
@@ -343,6 +364,7 @@ export class DeviceView implements KeyScreen {
         done: r.done,
         failed: missingSlots(r, this.unplugged ? 'not read: the device was unplugged' : undefined),
       });
+      this.lock(BACKUP_SAVING);
       try {
         saved = await saveBackup(backup);
       } catch (e) {

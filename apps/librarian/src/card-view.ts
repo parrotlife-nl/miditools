@@ -5,7 +5,7 @@
  */
 import { PROFILES_VERSION, type DeviceProfile, type FolderTree } from '@miditools/core';
 import { formatBytes, h } from '@miditools/ui';
-import { resultHeading, shownNotes, state, type Ctx } from './common';
+import { BACKUP_RUNNING, BACKUP_SAVING, resultHeading, shownNotes, state, type Ctx } from './common';
 import { backUpFolder, filesText, folderLimitText, makeFolderBackup, PROGRESS_MS, saveFailureText, STOPPED_REASON, type FolderBackupResult } from './folder-backup';
 import { checkLayout, fileRecipes, normalise, type LayoutCheck } from './layout';
 import { saveBackup } from './library';
@@ -123,6 +123,8 @@ export function progressAnnouncer(total: number, now: () => number): (index: num
 export class CardView {
   readonly el = h('div', { class: 'page card' });
   private stop: AbortController | null = null;
+  /** Set while this screen blocks leaving (Ctx.blockLeaving), so only this screen lets go of its own block. */
+  private locked = false;
   private disposed = false;
   private readonly backUpBtn = h('button', { class: 'btn', type: 'button', onclick: () => void this.backUp() }, 'Back up this folder');
   private readonly stopBtn = h('button', { class: 'btn', type: 'button', hidden: true, 'data-key': 'escape', onclick: () => this.stop?.abort() }, 'Stop');
@@ -185,13 +187,38 @@ export class CardView {
 
   dispose(): void {
     this.disposed = true;
+    this.unlock();
     this.stop?.abort();
+  }
+
+  private lock(message: string): void {
+    this.locked = true;
+    this.ctx.blockLeaving(message);
+  }
+
+  private unlock(): void {
+    if (!this.locked) return;
+    this.locked = false;
+    this.ctx.blockLeaving(null);
   }
 
   private async backUp(): Promise<void> {
     if (this.stop) return;
-    const { profile, picked } = this.card;
     const stop = (this.stop = new AbortController());
+    // Until the result shows, the stored copy's check included: leaving would drop the backup (PM ruling, #7).
+    this.lock(BACKUP_RUNNING);
+    try {
+      await this.run(stop);
+    } finally {
+      this.stop = null;
+      this.stopBtn.hidden = true;
+      this.backUpBtn.disabled = false;
+      this.unlock();
+    }
+  }
+
+  private async run(stop: AbortController): Promise<void> {
+    const { profile, picked } = this.card;
     this.result.replaceChildren();
     this.backUpBtn.disabled = true;
     this.stopBtn.hidden = false;
@@ -229,6 +256,7 @@ export class CardView {
     if (sum.save) {
       const device: BackupDevice = profile ? { profile: profile.id, manufacturer: profile.manufacturer, model: profile.model, profileVersion: PROFILES_VERSION } : ANY_FOLDER_DEVICE;
       const folder = this.check.kind === 'above' ? this.check.prefix.slice(0, -1).split('/').pop()! : picked.name;
+      this.lock(BACKUP_SAVING);
       try {
         // What was stored is read back and checked against the hashes: a progress of its own.
         const checkBar = h('progress', { max: 1, value: 0, 'aria-label': 'Checked so far' });

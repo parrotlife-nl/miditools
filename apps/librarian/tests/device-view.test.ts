@@ -24,6 +24,8 @@ function harness(library: Promise<LibraryEntry[]> = Promise.resolve([]), banks?:
   const listeners = new Set<() => void>();
   /** Every notify call: the notice, and the device it waits for. */
   const notices: [Notice, Device | undefined][] = [];
+  /** Every blockLeaving call, in order. */
+  const leaving: (string | null)[] = [];
   const ctx: Ctx = {
     clock,
     go: () => {},
@@ -39,7 +41,7 @@ function harness(library: Promise<LibraryEntry[]> = Promise.resolve([]), banks?:
     },
     devices: () => [device],
     exportReminder: () => document.createElement('div'),
-    blockLeaving: () => {},
+    blockLeaving: (m) => void leaving.push(m),
     notify: (n, o) => void notices.push([n, o?.until]),
     clearNotice: () => {},
   };
@@ -47,7 +49,7 @@ function harness(library: Promise<LibraryEntry[]> = Promise.resolve([]), banks?:
     connected = false;
     for (const fn of [...listeners]) fn();
   };
-  return { clock, dev, device, notices, view: new DeviceView(device, ctx), unplug };
+  return { clock, dev, device, notices, leaving, view: new DeviceView(device, ctx), unplug };
 }
 
 const flush = async () => {
@@ -181,5 +183,36 @@ describe('device screen, unplugged', () => {
     keys.dispose();
     h.view.dispose();
     document.body.replaceChildren();
+  });
+});
+
+describe('device screen, leaving during a backup (PM ruling, #7)', () => {
+  const RUNNING = 'A backup is running: stop it first.';
+  const SAVING = 'A backup is being saved: wait for it to finish.';
+
+  test('unplugged halfway: blocked while reading and while saving, then let go', async () => {
+    installFakeIndexedDB();
+    const h = harness();
+    await h.view.init();
+    button(h.view.tools, 'Back up everything').click();
+    expect(h.leaving).toEqual([RUNNING]);
+    const slot = (label: string) => h.view.el.querySelector(`label.slot[data-slot="${label}"]`)!;
+    await until(h.clock, () => slot('2').getAttribute('data-state') === 'done');
+    h.unplug();
+    await until(h.clock, () => !!h.view.el.querySelector('.result h3'));
+    expect(h.view.el.querySelector('.result h3')!.textContent).toBe('Device unplugged');
+    expect(h.leaving).toEqual([RUNNING, SAVING, null]);
+    h.view.dispose();
+    expect(h.leaving).toEqual([RUNNING, SAVING, null]);
+  });
+
+  test('a backup that throws lets go of the page and says it could not run', async () => {
+    const h = harness();
+    await h.view.init();
+    h.device.ports = { input: h.dev.input, output: { send: () => { throw new Error('port closed'); } } as unknown as typeof h.dev.output };
+    button(h.view.tools, 'Back up everything').click();
+    await until(h.clock, () => !!h.view.el.querySelector('.result h3'));
+    expect(h.view.el.querySelector('.result h3')!.textContent).toBe('The backup could not run');
+    expect(h.leaving).toEqual([RUNNING, null]);
   });
 });
