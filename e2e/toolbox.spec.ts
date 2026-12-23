@@ -532,6 +532,9 @@ test('target device: a TR-8S problem is fixed, drums are mapped with the table, 
   await popover.getByRole('button', { name: 'Use MIDI devices' }).click();
   // The permission part changes (Asking…, Ask again, or granted), so the chip's state did.
   await expect(popover.getByRole('button', { name: 'Use MIDI devices', exact: true })).toHaveCount(0);
+  // The answer is a second change of the chip's state; the count is checked after it, so a reset then is seen too.
+  type Hook = { miditools: { chip: { test: { panel(): string } } } };
+  await expect.poll(() => page.evaluate(() => (window as unknown as Hook).miditools.chip.test.panel())).not.toBe('asking');
   await expect(count).toHaveText(received!);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('status', { name: 'Playback state' })).toHaveText('Stopped');

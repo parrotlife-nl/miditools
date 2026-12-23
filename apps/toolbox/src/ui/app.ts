@@ -779,7 +779,8 @@ export class App {
   private undoBtn = h('button', { class: 'btn', type: 'button', onclick: () => this.undo() }, 'Undo') as HTMLButtonElement;
   private redoBtn = h('button', { class: 'btn', type: 'button', onclick: () => this.redo() }, 'Redo') as HTMLButtonElement;
   private keys!: Keys;
-  private chip!: MidiChip;
+  /** Set in init. Public for its supported test hook (`chip.test`), which the e2e reaches through `window.miditools`. */
+  chip!: MidiChip;
   /** Getting started was asked for: the start card shows although files are open. */
   private startShown = false;
   private startAt = '';
