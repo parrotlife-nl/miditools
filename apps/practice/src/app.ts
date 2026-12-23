@@ -1011,10 +1011,7 @@ export class App {
     if (v === 'play' && was !== 'play' && (panelFocus || document.activeElement === document.body || document.activeElement === this.shell.main)) this.panelButton(was)?.focus();
   }
 
-  /**
-   * The shell renders the view nav once and has no call to change the current link, so Practice marks it itself
-   * (renderNav). The links get ids so a closing panel can give the keyboard back to its link (panelButton).
-   */
+  /** The links get ids so a closing panel can give the keyboard back to its link (panelButton). */
   private navLinks() {
     const link = (href: string) => this.shell.root.querySelector<HTMLAnchorElement>(`a[href="${href}"]`);
     const practise = link(VIEWS[0].href);
@@ -1033,7 +1030,7 @@ export class App {
     practise.addEventListener('click', go('play'));
     progress.addEventListener('click', go('progress'));
     // Typing or going back to the hash: the panel follows it, as a click would. Only a move to or from #progress
-    // counts: other hashes (the shell's skip link to #main) leave the view as it is.
+    // counts: other hashes leave the view as it is.
     window.addEventListener('hashchange', (ev) => {
       const from = new URL(ev.oldURL).hash;
       const to = new URL(ev.newURL).hash;
@@ -1051,11 +1048,7 @@ export class App {
   /** Progress is current while its panel shows; every other panel is part of the Practise page. */
   private renderNav() {
     if (!this.nav) return;
-    const progress = this.view === 'progress';
-    for (const [a, on] of [[this.nav.practise, !progress], [this.nav.progress, progress]] as const) {
-      if (on) a.setAttribute('aria-current', 'page');
-      else a.removeAttribute('aria-current');
-    }
+    this.shell.setCurrentView(this.view === 'progress' ? PROGRESS_HASH : VIEWS[0].href);
     // A take keeps the page as it is: the panels' buttons are disabled meanwhile, and so is the Progress link.
     if (this.transport.running) this.nav.progress.setAttribute('aria-disabled', 'true');
     else this.nav.progress.removeAttribute('aria-disabled');
