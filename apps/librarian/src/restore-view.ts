@@ -81,7 +81,7 @@ export class RestoreView {
     const fits = (d: Device) => d.state === 'found' && !!d.ports && d.profile?.id === m.device.profile;
     const d = this.ctx.devices().find((x) => x.key === this.deviceKey && fits(x)) ?? this.ctx.devices().find(fits) ?? null;
     if (!d) {
-      this.el.replaceChildren(back, h('h2', {}, `Restore · ${model}`), state(`Connect the ${model} to restore`, ['A restore writes into the device, so it must be connected both ways (MIDI in and out) and recognised on the Devices screen.'], { link: h('a', { class: 'btn', href: '#/' }, 'Devices') }));
+      this.el.replaceChildren(back, h('h2', {}, `Restore · ${model}`), state(`Connect the ${model} to restore`, ['A restore writes into the device, so it must be connected both ways (MIDI in and out) and recognised on the Devices screen.'], { buttons: [{ label: 'Devices', href: '#/' }] }));
       return;
     }
     this.dev = d;
@@ -154,7 +154,7 @@ export class RestoreView {
       this.dry.replaceChildren();
       this.result.replaceChildren(state('Device unplugged', ['The device is no longer connected, so nothing can be restored. Plug it back in and open it again from the Devices screen.']));
       // Nothing was running, so nothing moves focus here: the notice line says it (ui-conventions §3.7).
-      this.ctx.notify(unpluggedNotice(this.dev.name, 'Plug it back in and open it again from the Devices screen.'), this.dev);
+      this.ctx.notify(unpluggedNotice(this.dev.name, 'Plug it back in and open it again from the Devices screen.'), { until: this.dev });
     }
     this.setBusy(false);
   }
@@ -395,7 +395,6 @@ export class RestoreView {
     if (out.unverified.length) lines.push(`Written but not verified: ${out.unverified.map((u) => `${this.label(u.row.target)} (${u.reason})`).join(', ')}.`);
     if (out.notWritten.length) lines.push(`Not written: ${list(out.notWritten)}.`);
     if (out.unchanged.length) lines.push(`Left alone, already the same: ${list(out.unchanged)}.`);
-    const safety = out.safetyId ? h('a', { class: 'btn', href: `#/backup/${encodeURIComponent(out.safetyId)}` }, 'Open the backup made before') : undefined;
     const safetyLine = `The device as it was just before is in the library, tagged “${SAFETY_TAG}”: restore from it to put things back.`;
     let title: string;
     if (out.end === 'not-saved') {
@@ -420,6 +419,6 @@ export class RestoreView {
       title = `${tally(out.verified.map((r) => r.target))} restored and verified`;
       lines.push(safetyLine);
     }
-    this.result.replaceChildren(state(title, lines, { link: safety }));
+    this.result.replaceChildren(state(title, lines, { buttons: out.safetyId ? [{ label: 'Open the backup made before', href: `#/backup/${encodeURIComponent(out.safetyId)}` }] : [] }));
   }
 }

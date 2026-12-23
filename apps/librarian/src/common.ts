@@ -1,6 +1,6 @@
 /** What the Librarian's screens share: the device model, the page context, designed states and slot labels. */
 import type { DeviceProfile, MidiOutputPort, SysexPorts, TimerClock } from '@miditools/core';
-import { h, stateCard, type Notice, type StateButton } from '@miditools/ui';
+import { stateCard, type Notice, type StateAction } from '@miditools/ui';
 import type { LibraryEntry } from './library';
 import { readableTypes, slotLabel, type SlotRef } from './slots';
 
@@ -51,9 +51,10 @@ export interface Ctx {
   blockLeaving(message: string | null): void;
   /**
    * Shows a notice in the shell's notice line (ui-conventions §3.7): one at a time, the newer replaces it. With
-   * `until`, the notice clears itself once that device is listed again (it was unplugged).
+   * `until`, the notice clears itself once that device is listed again (it was unplugged). With `again`, it is said
+   * again even when the same notice shows, and comes back if dismissed: a retry that failed the same way.
    */
-  notify(notice: Notice, until?: Device): void;
+  notify(notice: Notice, o?: { until?: Device; again?: boolean }): void;
   /** The state ended: clears the notice `id` if it is the one showing. */
   clearNotice(id: string): void;
 }
@@ -67,9 +68,13 @@ export const shownNotes = (notes: readonly string[] | undefined): string[] => (n
 export interface StateOptions {
   /** 2 for a screen that is only this card, under the h1; 3 (the default) for a card in a page under its h2. */
   level?: 2 | 3;
-  buttons?: readonly StateButton[];
-  /** A link (an `a.btn`): a card holds buttons only, so it follows the card in an actions row and stays a link. */
-  link?: HTMLElement | null;
+  /** At most two, the first primary; a `{ label, href }` is a link styled as a button, so middle-click works. */
+  buttons?: readonly StateAction[];
+  /**
+   * `'status'` for a card that arrives with no action of the user's or a refusal no focus move reads (stateCard's
+   * role): it is said when it appears.
+   */
+  role?: 'status';
 }
 
 /** A card holds one to three lines (ui-conventions §3.7). */
@@ -81,10 +86,10 @@ const MAX_LINES = 3;
  */
 export function state(heading: string, lines: readonly string[], o: StateOptions = {}): HTMLElement {
   const fitted = lines.length > MAX_LINES ? [...lines.slice(0, MAX_LINES - 1), lines.slice(MAX_LINES - 1).join(' ')] : lines;
-  const card = stateCard({ heading, lines: fitted, buttons: o.buttons, level: o.level ?? 3 });
+  const card = stateCard({ heading, lines: fitted, buttons: o.buttons, level: o.level ?? 3, role: o.role });
   // In a page the card sits in the flow with the page's other parts, not centred in the main area.
   card.el.classList.add('lib-state');
-  return o.link ? h('div', { class: 'lib-state-group' }, card.el, h('div', { class: 'actions' }, o.link)) : card.el;
+  return card.el;
 }
 
 /** The heading a result area's focus goes to (ui-conventions §4): its first section or state-card heading. */

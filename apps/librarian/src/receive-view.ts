@@ -86,7 +86,7 @@ export class ReceiveView {
       this.loaded.replaceChildren();
       this.result.replaceChildren(state('Device unplugged', ['The device is no longer connected. Plug it back in and open it again from the Devices screen.']));
       // Nothing was running, so nothing moves focus here: the notice line says it (ui-conventions §3.7).
-      this.ctx.notify(unpluggedNotice(this.device.name, 'Plug it back in and open it again from the Devices screen.'), this.device);
+      this.ctx.notify(unpluggedNotice(this.device.name, 'Plug it back in and open it again from the Devices screen.'), { until: this.device });
     }
   }
 
@@ -160,7 +160,7 @@ export class ReceiveView {
     try {
       messages = messagesFor(this.t, l, Number(this.channel.value));
     } catch (e) {
-      this.result.replaceChildren(state('This can’t be sent', [message(e)]));
+      this.result.replaceChildren(state('This can’t be sent', [message(e)], { role: 'status' }));
       return;
     }
     const stop = (this.stop = new AbortController());
@@ -214,7 +214,7 @@ export class ReceiveView {
           `${what[0]!.toUpperCase()}${what.slice(1)} went out to the ${this.model}. Nothing is read back from a receive-only device, so the Librarian can’t check what it stored: play a few ${typeWord(l.type, 2)} on the device to hear that it arrived.`,
           ...(keep ? [keptId ? 'Kept in the library on this computer.' : `It could not be kept in the library: ${keepError}`] : []),
         ],
-        { link: keptId ? h('a', { class: 'btn', href: `#/backup/${encodeURIComponent(keptId)}` }, 'Open in the library') : null },
+        { buttons: keptId ? [{ label: 'Open in the library', href: `#/backup/${encodeURIComponent(keptId)}` }] : [] },
       ),
     );
     this.focus(this.result);
@@ -250,13 +250,13 @@ export class ReceiveView {
   private async again(e: LibraryEntry): Promise<void> {
     const r = await loadBackup(e.id);
     if (!('backup' in r)) {
-      this.loaded.replaceChildren(state('This library entry can’t be opened', [r.problem === 'missing' ? 'It is no longer in the library.' : 'Its record can’t be read.']));
+      this.loaded.replaceChildren(state('This library entry can’t be opened', [r.problem === 'missing' ? 'It is no longer in the library.' : 'Its record can’t be read.'], { role: 'status' }));
       return;
     }
     try {
       this.offer(await keptLoadable(this.t, r.backup), `Kept in the library on ${new Date(e.manifest.created).toLocaleString()}`, false);
     } catch (x) {
-      this.loaded.replaceChildren(state('This can’t be sent', [message(x)]));
+      this.loaded.replaceChildren(state('This can’t be sent', [message(x)], { role: 'status' }));
     }
   }
 }

@@ -6,7 +6,7 @@
  */
 import { buildStorageDump, createReceiver, download, fillStorageWrite, MidiHub, simulatedDeviceFor, noteExport, PROFILES_VERSION, profileLoader } from '@miditools/core';
 import type { DeviceProfile, MidiInputPort, MidiOutputPort, ProfileLoader, SysexPorts, TimerClock, SysexDevice } from '@miditools/core';
-import { exportMenu, exportReminderBanner, h, midiChip, mountAppShell, noticeBar, noWebMidiCard, openMenu, registerKeys, showNotice, stateCard, type AppShell, type ExportItem, type ExportMenu, type ExportReminderBanner, type Keys, type MidiChip, type OpenMenu, type ShellPart, type StateCard, type StateCardContent } from '@miditools/ui';
+import { exportMenu, exportReminderBanner, h, midiChip, mountAppShell, noticeBar, noWebMidiCard, openMenu, registerKeys, showNotice, stateCard, type AppShell, type ExportItem, type ExportMenu, type ExportReminderBanner, type Keys, type MidiChip, type OpenMenu, type ShellPart, type StateButton, type StateCard, type StateCardContent } from '@miditools/ui';
 import { DEMO_DEVICE_ID, DEMO_FM_PROFILE, DEMO_PROFILE, demoProgram, demoPrograms } from './demo';
 import { askIdentity, recognise, replyDeviceId, replyFirmware } from './detect';
 import { DeviceView } from './device-view';
@@ -60,7 +60,20 @@ function controlKey(el: HTMLElement): string {
 
 /** The Devices screen's start card (ui-conventions §3.8), decisions in #239. */
 const START_HEADING = 'Back up what is stored in your devices.';
-const START_STEPS = ['Click Use MIDI devices and allow MIDI with SysEx when the browser asks.', 'Open a device and click Back up everything.', 'Find every backup under Library.'];
+/**
+ * The start card's steps, true in the state the card shows in. Its Use MIDI devices opens the MIDI popover, whose own
+ * button asks (Ask again after a refusal); with access given there is nothing to press. Without Web MIDI the
+ * no-Web-MIDI card shows instead (paintDevices).
+ */
+function startSteps(s: MidiHub['status']): string[] {
+  const first =
+    s === 'ready'
+      ? 'Plug in your device and switch it on: it shows in the Devices table.'
+      : s === 'denied'
+        ? 'Click Use MIDI devices, allow MIDI with SysEx for this site at the icon left of the address bar, then press Ask again.'
+        : 'Click Use MIDI devices, then Use MIDI devices in the popover, and allow MIDI with SysEx when the browser asks.';
+  return [first, 'Open a device and click Back up everything.', 'Find every backup under Library.'];
+}
 
 /** A screen that holds a device or a run: disposed when the address changes. */
 interface View extends KeyScreen {
@@ -122,6 +135,8 @@ export class App {
   private view: View | null = null;
   /** The Devices screen's start card (ui-conventions §3.8), kept across repaints so a button keeps the keyboard. */
   private startCard: StateCard | null = null;
+  /** Without Web MIDI, the Devices screen's one card; kept, like the start card, so its live region stays in the page. */
+  private noWebMidi: StateCard | null = null;
   /** The next screen drawn takes focus on its heading once drawn (set by a button that leaves for it). */
   private focusNext = false;
   /**
@@ -224,9 +239,9 @@ export class App {
         }
         this.shell.setNavigationLocked(!!message);
       },
-      notify: (n, until) => {
-        showNotice(this.shell.notice, n);
-        this.noticeUntil = until ? { id: n.id, key: until.key } : null;
+      notify: (n, o) => {
+        showNotice(this.shell.notice, n, { again: o?.again });
+        this.noticeUntil = o?.until ? { id: n.id, key: o.until.key } : null;
       },
       clearNotice: (id) => noticeBar(this.shell.notice).clear(id),
     };
@@ -313,6 +328,8 @@ export class App {
     this.openCtl = this.exportCtl = null;
     this.startCard?.dispose();
     this.startCard = null;
+    this.noWebMidi?.dispose();
+    this.noWebMidi = null;
     this.keys.dispose();
     this.chip.dispose();
     this.hub.remove(this.demo.output);
@@ -540,7 +557,7 @@ export class App {
     document.title = pageTitle(!sub ? null : page === 'device' ? (this.devices.get(parts[1] ?? '')?.name ?? 'Device unplugged') : page === 'card' ? (this.card ? cardTitle(this.card) : 'No folder open') : PAGE_WORDS.get(page)!);
     if (page === 'device') {
       const d = this.devices.get(parts[1] ?? '');
-      if (!d) return show(state('Device unplugged', ['This device is no longer connected. Plug it back in, or pick another on the Devices screen.'], { level: 2, link: h('a', { class: 'btn', href: '#/' }, '← Devices') }));
+      if (!d) return show(state('Device unplugged', ['This device is no longer connected. Plug it back in, or pick another on the Devices screen.'], { level: 2, buttons: [{ label: '← Devices', href: '#/' }] }));
       const view: View = d.profile && receivesOnly(d.profile) ? new ReceiveView(d, this.ctx) : new DeviceView(d, this.ctx);
       if (view.tools) this.group4.replaceChildren(view.tools);
       // The device's heading is drawn by init: focus waits for it.
@@ -548,7 +565,7 @@ export class App {
         if (focusHeading && ticket === this.ticket) focusOn(view.el.querySelector('h2'));
       }, fail);
     } else if (page === 'card') {
-      if (!this.card) return show(state('No folder open', ['Open an SD card or drive folder on the Devices screen first.'], { level: 2, link: h('a', { class: 'btn', href: '#/' }, '← Devices') }));
+      if (!this.card) return show(state('No folder open', ['Open an SD card or drive folder on the Devices screen first.'], { level: 2, buttons: [{ label: '← Devices', href: '#/' }] }));
       this.open(new CardView(this.card, this.ctx), show).catch(fail);
     } else if (page === 'restore') {
       this.open(new RestoreView(this.ctx, parts[1] ?? '', parts[2]), show).catch(fail);
@@ -590,13 +607,10 @@ export class App {
     const s = this.hub.status;
     const rows = [...this.devices.values()].sort((a, b) => Number(a.simulated) - Number(b.simulated));
     const hardware = rows.filter((d) => !d.simulated);
-    const start = hardware.length && !this.startAsked ? null : this.startCardFor(s);
-    // Permission, asking and refusal are the MIDI chip's (§3.7); backups need Web MIDI, so its absence is a card here too.
-    const boxes: HTMLElement[] = [];
-    if (s === 'unsupported') {
-      const c = noWebMidiCard(WORKS_WITHOUT_MIDI);
-      boxes.push(state(c.heading, c.lines ?? []));
-    }
+    // Permission, asking and refusal are the MIDI chip's (§3.7); backups need Web MIDI, so its absence is a card here
+    // too, and the only one (§3.7: one card at a time): the start card's first step can't be done without it.
+    const start = s === 'unsupported' || (hardware.length && !this.startAsked) ? null : this.startCardFor(s);
+    const boxes: HTMLElement[] = s === 'unsupported' ? [this.noWebMidiCardEl()] : [];
     const last = (p: DeviceProfile | null) => entries.find((e) => p && e.manifest.device.profile === p.id)?.manifest.created;
     const table = h(
       'table',
@@ -637,9 +651,11 @@ export class App {
       // The control pressed is gone: focus goes to the first card's heading, else the screen's.
       else focusOn(boxes[0]?.querySelector<HTMLElement>('.mt-state-heading') ?? start?.querySelector<HTMLElement>('.mt-state-heading') ?? this.main.querySelector('h2'));
     }
-    if (this.focusStart && start) {
+    // Getting started without Web MIDI: the card shown in the start card's place takes focus.
+    const first = start ? this.startCard : boxes.length ? this.noWebMidi : null;
+    if (this.focusStart && first) {
       this.focusStart = false;
-      this.startCard?.focus();
+      first.focus();
     }
   }
 
@@ -658,15 +674,9 @@ export class App {
       id: 'start-card',
       heading: START_HEADING,
       level: 3,
-      checks: START_STEPS,
+      steps: startSteps(s),
       buttons: [
-        {
-          label: 'Open the demo synth',
-          onClick: () => {
-            this.focusNext = true;
-            this.ctx.go('#/device/demo');
-          },
-        },
+        this.openDemoButton(),
         // The way in to the MIDI popover, which says why before it asks (§3.2, §3.8); until access is granted.
         ...(s === 'idle' || s === 'requesting' || s === 'denied' ? [{ label: 'Use MIDI devices', onClick: () => this.chip.open() }] : []),
       ],
@@ -674,9 +684,32 @@ export class App {
     if (this.startCard) this.startCard.update(content);
     else {
       this.startCard = stateCard(content);
-      this.startCard.el.classList.add('lib-state', 'start');
+      this.startCard.el.classList.add('lib-state');
     }
     return this.startCard.el;
+  }
+
+  /** The zero-setup start (ui-conventions §3.8): the demo synth's page, its heading focused once drawn. */
+  private openDemoButton(): StateButton {
+    return {
+      label: 'Open the demo synth',
+      onClick: () => {
+        this.focusNext = true;
+        this.ctx.go('#/device/demo');
+      },
+    };
+  }
+
+  /**
+   * No Web MIDI (§3.7's designed state), with the start card's demo button, since the demo works here. It arrives with
+   * the page, with no action that moves focus to it, so it is a status region.
+   */
+  private noWebMidiCardEl(): HTMLElement {
+    if (!this.noWebMidi) {
+      this.noWebMidi = stateCard({ ...noWebMidiCard(WORKS_WITHOUT_MIDI, [this.openDemoButton()]), id: 'no-web-midi', level: 3, role: 'status' });
+      this.noWebMidi.el.classList.add('lib-state');
+    }
+    return this.noWebMidi.el;
   }
 
   /** Open an SD card or drive folder (Librarian proposal §9): the device it is from, then the folder (see folderSection). */
